@@ -4,7 +4,7 @@ import Testing
 
 @testable import MarkneatEditor
 
-/// Insert ▸ Footnote (`BlockListView.insertFootnote()`).
+/// Insert ▸ Footnote (`BlockListEngine.insertBlock(_:)`).
 extension EditorWindowTests {
     /// The marker goes at the caret and the note last, numbered after the document's own, with the caret in the note
     /// where its text is typed; one undo takes both back, and one redo puts both in again.
@@ -14,8 +14,8 @@ extension EditorWindowTests {
         let editing = Editing(original)
         defer { editing.close() }
         editing.place(0, 7)
-        #expect(editing.list.canInsertBlock(.footnote))
-        editing.list.insertBlock(.footnote)
+        #expect(editing.list.engine.canInsertBlock(.footnote))
+        editing.list.engine.insertBlock(.footnote)
         let inserted = "A claim[^2] here.\n\nMore[^1].\n\n[^1]: One.\n\n[^2]: \n"
         #expect(editing.markdown == inserted)
         #expect(editing.caret == DocumentPosition(index: 3, offset: 6))
@@ -36,9 +36,9 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(0, 2)
         editing.focused?.setSelectedRange(NSRange(location: 2, length: 5))
-        editing.list.insertBlock(.footnote)
+        editing.list.engine.insertBlock(.footnote)
         editing.place(3, 5)
-        editing.list.insertBlock(.footnote)
+        editing.list.engine.insertBlock(.footnote)
         #expect(editing.markdown == "A claim[^1] here.\n\n| one | two |\n| - | - |\n| three[^2] | four |\n\n[^1]: \n\n[^2]: \n")
     }
 
@@ -49,7 +49,7 @@ extension EditorWindowTests {
         let editing = Editing("See [^1] here and more.\n")
         defer { editing.close() }
         editing.place(0, 13)
-        editing.list.insertBlock(.footnote)
+        editing.list.engine.insertBlock(.footnote)
         #expect(editing.markdown == "See [^1] here[^1] and more.\n\n[^1]: \n")
         editing.list.undo()
         #expect(editing.markdown == "See [^1] here and more.\n")
@@ -61,7 +61,7 @@ extension EditorWindowTests {
         let editing = Editing(source)
         defer { editing.close() }
         editing.place(1, 0)
-        editing.list.insertBlock(.footnote)
+        editing.list.engine.insertBlock(.footnote)
         #expect(editing.markdown == inserted)
         #expect(!MarkdownSerializer.serialize(editing.document).isReparsed)
         #expect(Self.view(editing, leaf: 1)?.string == "\u{FFFC}")
@@ -83,7 +83,7 @@ extension EditorWindowTests {
         #expect(session.replace(range, in: context, with: NSAttributedString(string: "First")) != nil)
         let rewritten = editing.markdown
         editing.place(1, 7)
-        editing.list.insertBlock(.footnote)
+        editing.list.engine.insertBlock(.footnote)
         #expect(editing.markdown != rewritten)
         editing.list.undo()
         #expect(editing.markdown == rewritten)
@@ -95,12 +95,12 @@ extension EditorWindowTests {
         let editing = Editing("Text.\n\n```\ncode\n```\n\n[^1]: A note.\n")
         defer { editing.close() }
         editing.place(0, 2)
-        #expect(editing.list.canInsertBlock(.footnote))
+        #expect(editing.list.engine.canInsertBlock(.footnote))
         editing.place(1, 2)
-        #expect(!editing.list.canInsertBlock(.footnote))
+        #expect(!editing.list.engine.canInsertBlock(.footnote))
         editing.place(2, 8)
-        #expect(!editing.list.canInsertBlock(.footnote))
-        editing.list.insertBlock(.footnote)
+        #expect(!editing.list.engine.canInsertBlock(.footnote))
+        editing.list.engine.insertBlock(.footnote)
         #expect(editing.markdown == "Text.\n\n```\ncode\n```\n\n[^1]: A note.\n")
     }
 }

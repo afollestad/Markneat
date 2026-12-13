@@ -392,3 +392,26 @@ final class NameFollow {
         self.latest = latest
     }
 }
+
+/// The workspace changing on disk, as its monitor reports.
+extension WorkspaceWindowModel {
+    func filesChanged(_ events: [WorkspaceFileEvent]) {
+        if let fileIndex {
+            tagIndex?.filesChanged(events, in: fileIndex)
+        }
+        updateFileIndex(for: events)
+        services.summaries.filesChanged(events)
+        if events.contains(where: { !$0.flags.isDisjoint(with: [.removed, .renamed, .mustRescan, .rootChanged]) }) {
+            checkMarkedFiles()
+        }
+        if let tree {
+            for folder in tree.foldersAffected(by: events) {
+                Task { await load(folder) }
+            }
+        }
+        if let openFileRealPath, events.contains(where: { $0.path == openFileRealPath }), let session = document?.session {
+            // Writers that skip file coordination never reach the presenter.
+            Task { await session.checkDisk() }
+        }
+    }
+}

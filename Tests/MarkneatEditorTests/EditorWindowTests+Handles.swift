@@ -31,7 +31,7 @@ extension EditorWindowTests {
     func aHeaderWithNoFrontMatterYetShowsNoHandle() throws {
         let editing = Editing("Body text.\n")
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         let header = try #require(editing.list.engine.frontMatterHeader?.host)
         #expect(!header.isHidden)
         #expect(Self.handle(at: header.frame.midY, editing) == nil)

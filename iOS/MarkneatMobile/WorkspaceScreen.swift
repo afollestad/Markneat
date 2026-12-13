@@ -25,6 +25,7 @@ struct WorkspaceScreen: View {
             DocumentDetail(model: model)
         }
         .modifier(WorkspacePresentations(model: model))
+        .focusedSceneValue(\.workspaceWindow, model)
         .background {
             WindowReader { [model] window in model.attach(window) }
         }
@@ -36,19 +37,24 @@ struct WorkspaceScreen: View {
 /// The open file, in the rendered or source editor.
 private struct DocumentDetail: View {
     let model: WorkspaceWindowModel
+    /// A compact width has the formatting over the keyboard instead (`KeyboardBar`).
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
         FilePane(model: model) { session, document in
             SourcePane(session: session, document: document, model: model)
         } rendered: { session, document in
             RenderedPane(session: session, document: document, model: model) { inputs in
-                MarkdownEditorView(inputs)
+                MarkdownEditorView(inputs) { KeyboardBar(model: model) }
             }
         }
         .navigationTitle(model.document == nil ? "" : model.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let document = model.document, document.session != nil {
+                if sizeClass == .regular {
+                    FormattingToolbar(model: model, route: .responderChain)
+                }
                 ToolbarItemGroup(placement: .primaryAction) {
                     if model.showsSource {
                         Button(MenuCommand.find.title, systemImage: "magnifyingglass") {
@@ -80,7 +86,8 @@ private struct SourcePane: View {
             imageDirectory: session.url.deletingLastPathComponent(),
             fontSize: model.editorSettings.textSize,
             checksSpelling: model.editorSettings.checksSpelling,
-            theme: SourceTheme(accent: accent)
+            theme: SourceTheme(accent: accent),
+            makeKeyboardBar: { KeyboardBar(model: model) }
         )
     }
 }

@@ -12,6 +12,9 @@ struct MarkneatMobileApp: App {
                 WorkspaceScene(workspace: $workspace, services: mobile.services)
             }
         }
+        .commands {
+            EditorMenus()
+        }
     }
 }
 

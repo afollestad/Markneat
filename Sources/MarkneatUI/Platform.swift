@@ -69,6 +69,10 @@ extension PlatformWindow {
         firstResponder == nil || firstResponder === self
     }
 
+    package var keyboardTakesTyping: Bool {
+        !keyboardIsFree
+    }
+
     /// The selection of the text field holding the keyboard, which it loses as it takes the keyboard back: it selects
     /// all its text then, where the next key would replace it.
     var keyboardFieldSelection: NSRange? {
@@ -126,6 +130,11 @@ extension View {
     func fittedSheet() -> some View {
         frame(width: 360)
     }
+
+    /// A window is never short enough to need its room.
+    func hiddenWhileTypingInShortWindow(_ typing: Bool) -> some View {
+        self
+    }
 }
 #else
 package typealias PlatformWindow = UIWindow
@@ -138,6 +147,11 @@ extension PlatformWindow {
 
     package var keyboardIsFree: Bool {
         keyboardHolder == nil
+    }
+
+    /// Whether what holds the keyboard takes typing: a read-only text view holds it only to select in, with none shown.
+    package var keyboardTakesTyping: Bool {
+        keyboardHolder.map { ($0 as? UITextView)?.isEditable ?? true } ?? false
     }
 
     var keyboardFieldSelection: NSRange? {
@@ -247,6 +261,25 @@ extension View {
     /// A sheet as tall as its content: an iPhone otherwise shows a short form floating mid-screen in a full-height one.
     func fittedSheet() -> some View {
         modifier(FittedSheet())
+    }
+
+    /// Gone while `typing` in a compact height (an iPhone held sideways), where over the keyboard it would leave no room
+    /// for the text.
+    func hiddenWhileTypingInShortWindow(_ typing: Bool) -> some View {
+        modifier(HiddenWhileTyping(typing: typing))
+    }
+}
+
+private struct HiddenWhileTyping: ViewModifier {
+    let typing: Bool
+    @Environment(\.verticalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        if typing && sizeClass == .compact {
+            EmptyView()
+        } else {
+            content
+        }
     }
 }
 

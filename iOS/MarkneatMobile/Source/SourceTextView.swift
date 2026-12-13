@@ -7,7 +7,7 @@ import UIKit
 /// Source mode's text view: plain text, no substitutions, and its own undo history (UIKit gives each text view one, apart
 /// from the window's), which a load clears. TextKit 1 with non-contiguous layout, so only what's shown is laid out,
 /// whatever the file's size.
-final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate {
+final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate, EditorCommandTarget {
     weak var controller: SourceEditorController?
     private(set) var highlighter: SourceHighlighter?
     var imageDirectory: URL?
@@ -18,6 +18,7 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     private var compositionReplacesText = false
     /// Whether marked text or a load is changing the text, which reports its own changes (`setMarkedText`).
     private var isChangingMarkedText = false
+    var keyboardBar: UIView?
 
     init(theme: SourceTheme) {
         let storage = NSTextStorage()
@@ -45,6 +46,7 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
         accessibilityLabel = "Markdown source"
         highlighter = SourceHighlighter(host: self, theme: theme)
         storage.delegate = self
+        KeyboardBar.follow(sizeClassOf: self)
     }
 
     @available(*, unavailable)
@@ -141,36 +143,26 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        guard action == #selector(runFormatKey(_:)) else {
+        guard action == #selector(runEditorCommand(_:)) else {
             return super.canPerformAction(action, withSender: sender)
         }
-        return Self.formatCommand(of: sender).map(canRun) ?? false
+        return MenuCommand.of(sender)?.formatCommand.map(canRun) ?? false
     }
 
-    @objc private func runFormatKey(_ sender: UIKeyCommand) {
-        if let command = Self.formatCommand(of: sender) {
+    func runEditorCommand(_ sender: UICommand) {
+        if let command = MenuCommand.of(sender)?.formatCommand {
             run(command)
         }
     }
 
-    private static func formatCommand(of sender: Any?) -> FormatCommand? {
-        ((sender as? UIKeyCommand)?.propertyList as? Int).map { MenuCommand.allCases[$0] }?.formatCommand
-    }
+    private static let formatKeys = MenuCommand.keyCommands { $0.formatCommand != nil }
 
-    /// The menu bar's shortcuts for the Format and Insert commands, ahead of UIKit's own (⌘B, ⌘I, ⌘U).
-    private static let formatKeys: [UIKeyCommand] = MenuCommand.allCases.enumerated().compactMap { index, command in
-        guard command.formatCommand != nil, let shortcut = command.shortcut else {
-            return nil
-        }
-        let key = UIKeyCommand(
-            title: command.title,
-            action: #selector(runFormatKey(_:)),
-            input: shortcut.input,
-            modifierFlags: shortcut.modifierFlags,
-            propertyList: index
-        )
-        key.wantsPriorityOverSystemBehavior = true
-        return key
+    // MARK: Keyboard bar
+
+    override var inputAccessoryView: UIView? {
+        // None over a read-only note, which the view still takes the keyboard for, to select in.
+        get { isEditable ? KeyboardBar.shown(by: self, keyboardBar) : nil }
+        set { keyboardBar = newValue }
     }
 
     // MARK: SourceTextHosting
@@ -255,6 +247,12 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
         window?.keyboardIsFree ?? true
     }
 
+    /// Closing hands the keyboard back with no editing notice over a read-only note.
+    override func findInteraction(_ interaction: UIFindInteraction, didEnd session: UIFindSession) {
+        super.findInteraction(interaction, didEnd: session)
+        NotificationCenter.default.post(name: PlatformWindow.keyboardDidMoveNotification, object: self)
+    }
+
     func takeKeyboard() {
         becomeFirstResponder()
     }
@@ -281,31 +279,4 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
 
     /// UIKit's spelling marks can't be taken off a range.
     func unmarkSpelling(in range: NSRange) {}
-}
-
-extension MenuShortcut {
-    var input: String {
-        switch key {
-        case KeyEquivalent.upArrow.character: UIKeyCommand.inputUpArrow
-        case KeyEquivalent.downArrow.character: UIKeyCommand.inputDownArrow
-        default: String(key)
-        }
-    }
-
-    var modifierFlags: UIKeyModifierFlags {
-        var flags: UIKeyModifierFlags = []
-        if modifiers.contains(.command) {
-            flags.insert(.command)
-        }
-        if modifiers.contains(.shift) {
-            flags.insert(.shift)
-        }
-        if modifiers.contains(.option) {
-            flags.insert(.alternate)
-        }
-        if modifiers.contains(.control) {
-            flags.insert(.control)
-        }
-        return flags
-    }
 }

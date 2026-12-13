@@ -74,7 +74,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.plain)
         defer { editing.close() }
         editing.place(0, 0)
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type("travel", into: .newTag, editing)
         try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
         let action = #selector(FrontMatterHeaderHost.undo(_:))
@@ -101,7 +101,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(0, 4)
         let top = try #require(Self.view(editing, leaf: 0)).frame.minY
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.expectPendingHeader(editing)
         if byLeaving {
             editing.place(1, 0)
@@ -120,7 +120,7 @@ extension EditorWindowTests {
     func leavingAPendingTagMakesTheFrontMatter(byClick: Bool) async throws {
         let editing = Editing(Self.plain)
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type("travel", into: .newTag, editing)
         if byClick {
             try Self.click(editing, 1, 2)
@@ -139,7 +139,7 @@ extension EditorWindowTests {
     func draggingAwayFromAPendingTagSelectsInTheClickedBlock() async throws {
         let editing = Editing("First para.\n\nSecond para.\n\nThird para.\n")
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type("travel", into: .newTag, editing)
         try Self.click(editing, 2, 0, slip: 30)
         await Self.settle()
@@ -152,10 +152,10 @@ extension EditorWindowTests {
         let editing = Editing(Self.plain)
         defer { editing.close() }
         let command: InsertCommand = input == .newTag ? .tags : .frontMatter
-        editing.list.insertBlock(command)
+        editing.list.engine.insertBlock(command)
         try Self.type("travel", into: input, editing)
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
-        editing.list.insertBlock(command)
+        editing.list.engine.insertBlock(command)
         #expect(try Self.host(editing).field(for: input)?.stringValue == "")
         try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
         #expect(editing.markdown == Self.plain)
@@ -166,7 +166,7 @@ extension EditorWindowTests {
     func clickingAwayFromAPendingFieldAddsItBelowTheClick() async throws {
         let editing = Editing(Self.plain)
         defer { editing.close() }
-        editing.list.insertBlock(.frontMatter)
+        editing.list.engine.insertBlock(.frontMatter)
         try Self.type("date", into: .newField, editing)
         let top = try #require(Self.view(editing, leaf: 1)).frame.minY
         try Self.click(editing, 1, 2)
@@ -183,7 +183,7 @@ extension EditorWindowTests {
     func aSelectionDraggedAsAPendingTagLeftStays() async throws {
         let editing = Editing("First para.\n\nSecond para.\n\nThird.\n")
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type("travel", into: .newTag, editing)
         let (start, end) = (try editing.point(0, 2), try editing.point(1, 4))
         let first = try #require(Self.view(editing, leaf: 0))
@@ -201,7 +201,7 @@ extension EditorWindowTests {
     func aHandlePressAfterAPendingTagSelectsItsBlock() async throws {
         let editing = Editing(Self.plain)
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type("travel", into: .newTag, editing)
         let point = try editing.point(1, 0)
         let event = { (type: NSEvent.EventType) throws -> NSEvent in
@@ -238,7 +238,7 @@ extension EditorWindowTests {
     func editYAMLCommitsANewInputFirst(command: InsertCommand) throws {
         let editing = Editing("---\ntitle: Trip\n---\n\nBody.\n")
         defer { editing.close() }
-        editing.list.insertBlock(command)
+        editing.list.engine.insertBlock(command)
         let input: FrontMatterInput = command == .tags ? .newTag : .newField
         try Self.type("date", into: input, editing)
         editing.list.engine.editFrontMatterSource()
@@ -249,7 +249,7 @@ extension EditorWindowTests {
     func theNewTagsPillGrowsWithItsTag() throws {
         let editing = Editing(Self.plain)
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         let host = try Self.host(editing)
         let empty = try #require(host.field(for: .newTag)).frame.width
         try Self.type("photography-trips", into: .newTag, editing)
@@ -262,12 +262,12 @@ extension EditorWindowTests {
     func theNewTagsPillOpensAgainAtItsLeastWidth() throws {
         let editing = Editing(Self.plain)
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         let host = try Self.host(editing)
         let empty = try #require(host.field(for: .newTag)).frame.width
         try Self.type("photography-trips", into: .newTag, editing)
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         #expect(try #require(host.field(for: .newTag)).frame.width == empty)
     }
 
@@ -275,7 +275,7 @@ extension EditorWindowTests {
     func theNewTagsPillStaysInItsRow() throws {
         let editing = Editing(Self.plain)
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type(String(repeating: "long-tag-", count: 30), into: .newTag, editing)
         let host = try Self.host(editing)
         let field = try #require(host.field(for: .newTag))
@@ -286,7 +286,7 @@ extension EditorWindowTests {
     func theNewTagsPillFollowsTheTextSize() throws {
         let editing = Editing(Self.plain)
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type("photography-trips", into: .newTag, editing)
         let host = try Self.host(editing)
         let before = try #require(host.field(for: .newTag)).frame.width
@@ -299,7 +299,7 @@ extension EditorWindowTests {
     func clickingADividerAfterAPendingTagAddsIt() async throws {
         let editing = Editing("First.\n\n---\n\nLast.\n")
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type("travel", into: .newTag, editing)
         let divider = try #require(Self.view(editing, leaf: 1))
         let point = editing.list.canvas.convert(NSPoint(x: divider.frame.midX, y: divider.frame.midY), to: nil)
@@ -314,7 +314,7 @@ extension EditorWindowTests {
     func findingAMatchWithAPendingTagTypedSelectsNothingStale() throws {
         let editing = Editing(Self.plain)
         defer { editing.close() }
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type("travel", into: .newTag, editing)
         let match = (editing.markdown as NSString).range(of: "More")
         editing.list.selectFound(match)
@@ -328,10 +328,10 @@ extension EditorWindowTests {
         let editing = Editing(Self.plain)
         defer { editing.close() }
         editing.place(1, 3)
-        editing.list.insertBlock(.tags)
+        editing.list.engine.insertBlock(.tags)
         try Self.type("travel", into: .newTag, editing)
         try Self.press(#selector(NSResponder.insertNewline(_:)), editing)
-        editing.list.insertBlock(.frontMatter)
+        editing.list.engine.insertBlock(.frontMatter)
         #expect(try Self.editingInput(editing) == .newField)
         try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
         #expect(editing.caret == DocumentPosition(index: 2, offset: 3))
@@ -343,8 +343,8 @@ extension EditorWindowTests {
         let editing = Editing("---\ntitle: Trip\n---\n\nBody.\n")
         defer { editing.close() }
         editing.list.engine.editFrontMatterSource()
-        #expect(editing.list.canInsertBlock(.tags))
-        editing.list.insertBlock(.tags)
+        #expect(editing.list.engine.canInsertBlock(.tags))
+        editing.list.engine.insertBlock(.tags)
         #expect(try Self.editingInput(editing) == .newTag)
         #expect(Self.view(editing, leaf: 0)?.isHidden == true)
         // Back to the YAML's end, the tag added before it.
@@ -360,7 +360,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.plain)
         defer { editing.close() }
         editing.place(1, 0)
-        editing.list.insertBlock(.frontMatter)
+        editing.list.engine.insertBlock(.frontMatter)
         #expect(try Self.editingInput(editing) == .newField)
         try Self.expectPendingHeader(editing)
         #expect(editing.markdown == Self.plain)
@@ -382,7 +382,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.place(80, 0)
         #expect(editing.list.engine.mounted[0] == nil)
-        editing.list.insertBlock(command)
+        editing.list.engine.insertBlock(command)
         let host = try Self.host(editing)
         #expect(try Self.editingInput(editing) == (command == .tags ? .newTag : .newField))
         #expect(!host.isHidden && editing.list.contentView.documentVisibleRect.intersects(host.frame))
@@ -396,9 +396,9 @@ extension EditorWindowTests {
         let editing = Editing(yaml)
         defer { editing.close() }
         editing.place(1, 0)
-        #expect(!editing.list.canInsertBlock(.tags))
-        #expect(editing.list.canInsertBlock(.frontMatter))
-        editing.list.insertBlock(.frontMatter)
+        #expect(!editing.list.engine.canInsertBlock(.tags))
+        #expect(editing.list.engine.canInsertBlock(.frontMatter))
+        editing.list.engine.insertBlock(.frontMatter)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 15))
         #expect(editing.markdown == yaml)
     }
@@ -408,7 +408,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.plain)
         defer { editing.close() }
         editing.list.isEditable = false
-        #expect(!editing.list.canInsertBlock(.tags) && !editing.list.canInsertBlock(.frontMatter))
+        #expect(!editing.list.engine.canInsertBlock(.tags) && !editing.list.engine.canInsertBlock(.frontMatter))
     }
 
     @Test

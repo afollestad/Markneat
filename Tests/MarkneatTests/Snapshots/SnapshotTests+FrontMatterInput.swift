@@ -24,7 +24,7 @@ extension SnapshotTests {
         let list = try await hosted.list()
         let session = try #require(hosted.window.document?.session)
         list.engine.placeCaret(at: DocumentPosition(index: withFrontMatter ? 1 : 0, offset: 2))
-        list.insertBlock(.tags)
+        list.engine.insertBlock(.tags)
         let field = try #require((list.engine.frontMatterHeader?.host as? FrontMatterHeaderHost)?.field(for: .newTag))
         let editor = try #require(field.currentEditor() as? NSTextView)
         editor.insertText("beach", replacementRange: editor.selectedRange())

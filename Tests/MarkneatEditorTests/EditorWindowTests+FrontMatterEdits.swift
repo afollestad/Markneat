@@ -323,7 +323,7 @@ extension EditorWindowTests {
         let editing = Editing(markdown)
         defer { editing.close() }
         editing.place(pending ? 0 : 1, 2)
-        editing.list.insertBlock(.frontMatter)
+        editing.list.engine.insertBlock(.frontMatter)
         try Self.type("date", into: .newField, editing)
         try Self.type("today", into: .newFieldValue, editing)
         editing.list.engine.discardNewFrontMatterField()

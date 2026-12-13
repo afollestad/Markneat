@@ -1,0 +1,78 @@
+import MarkneatUI
+import SwiftUI
+import UIKit
+
+/// The Format and Insert controls over the keyboard, where a compact width leaves the toolbar no room for them.
+final class KeyboardBar: UIInputView {
+    private let host: UIHostingController<KeyboardBarContent>
+
+    init(model: WorkspaceWindowModel) {
+        host = UIHostingController(rootView: KeyboardBarContent(model: model))
+        super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 44), inputViewStyle: .keyboard)
+        // Grown by the safe area below it when it sits at the screen's foot (a hardware keyboard), so its content keeps
+        // clear of the corners: the constraints size it, which a fixed height or `allowsSelfSizing` doesn't let them.
+        // The bar keeps clear of the sides' itself, so the content takes none.
+        autoresizingMask = .flexibleHeight
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.leadingAnchor.constraint(equalTo: safeAreaLayoutGuide.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: safeAreaLayoutGuide.trailingAnchor),
+            host.view.topAnchor.constraint(equalTo: topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: safeAreaLayoutGuide.bottomAnchor),
+            host.view.heightAnchor.constraint(equalToConstant: 44)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("Not decoded")
+    }
+
+    override var intrinsicContentSize: CGSize {
+        .zero
+    }
+
+    /// The bar `view` shows over the keyboard, at a compact width only: a regular one has the toolbar's.
+    static func shown(by view: UIView, _ bar: UIView?) -> UIView? {
+        view.traitCollection.horizontalSizeClass == .compact ? bar : nil
+    }
+
+    static func follow(sizeClassOf view: UIView) {
+        view.registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (view: UIView, _) in
+            if view.isFirstResponder {
+                view.reloadInputViews()
+            }
+        }
+    }
+}
+
+private struct KeyboardBarContent: View {
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        HStack(spacing: 20) {
+            Group {
+                StyleMenu(model: model, route: .responderChain)
+                InlineFormatButtons(route: .responderChain)
+                InsertMenu(model: model, route: .responderChain)
+            }
+            .disabled(!model.takesFormatting)
+            Spacer()
+            Button {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            } label: {
+                Label("Hide Keyboard", systemImage: "keyboard.chevron.compact.down")
+            }
+            .help("Hide Keyboard")
+            .accessibilityLabel("Hide Keyboard")
+        }
+        .labelStyle(.iconOnly)
+        // Kept to a size its row fits a narrow iPhone at, and its 44pt height, as a navigation bar caps its items.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.horizontal, 20)
+        .frame(maxHeight: .infinity)
+    }
+}

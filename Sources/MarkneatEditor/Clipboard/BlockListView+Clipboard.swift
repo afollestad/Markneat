@@ -32,7 +32,7 @@ extension BlockListView {
         case #selector(MarkdownEditorActions.applyBlockStyle(_:)):
             return EditorCommandTag.style(item.tag).map(engine.canApplyBlockStyle) ?? false
         case #selector(MarkdownEditorActions.insertBlock(_:)):
-            return EditorCommandTag.insert(item.tag).map(canInsertBlock) ?? false
+            return EditorCommandTag.insert(item.tag).map(engine.canInsertBlock) ?? false
         case #selector(MarkdownEditorActions.tableCommand(_:)):
             return EditorCommandTag.table(item.tag).map(engine.canApplyTableCommand) ?? false
         case #selector(MarkdownEditorActions.editLink(_:)):
@@ -65,7 +65,7 @@ extension BlockListView {
 
     func performInsert(_ sender: Any?) {
         if let command = Self.commandTag(of: sender).flatMap(EditorCommandTag.insert) {
-            insertBlock(command)
+            engine.insertBlock(command)
         }
     }
 }

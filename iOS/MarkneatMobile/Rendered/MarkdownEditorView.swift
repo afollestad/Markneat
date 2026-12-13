@@ -4,13 +4,16 @@ import SwiftUI
 /// The rendered document in SwiftUI: `BlockListUIView` showing its inputs (`RenderedEditorBinding`).
 struct MarkdownEditorView: UIViewRepresentable {
     let inputs: RenderedEditorInputs
+    var makeKeyboardBar: (() -> UIView)?
 
-    init(_ inputs: RenderedEditorInputs) {
+    init(_ inputs: RenderedEditorInputs, makeKeyboardBar: (() -> UIView)? = nil) {
         self.inputs = inputs
+        self.makeKeyboardBar = makeKeyboardBar
     }
 
     func makeUIView(context: Context) -> BlockListUIView {
         let view = BlockListUIView(theme: inputs.theme)
+        view.canvas.keyboardBar = makeKeyboardBar?()
         context.coordinator.make(view.engine, showing: inputs)
         return view
     }

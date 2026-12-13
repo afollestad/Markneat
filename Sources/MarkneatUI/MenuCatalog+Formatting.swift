@@ -2,6 +2,14 @@ import MarkneatEditorCore
 import MarkneatKit
 
 extension MenuCommand {
+    package static let inlineCommands: [MenuCommand] = [.bold, .italic, .underline, .strikethrough, .inlineCode, .link]
+    package static let blockStyleCommands: [MenuCommand] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6, .codeBlock]
+    package static let listCommands: [MenuCommand] = [.bulletedList, .numberedList, .taskList, .quote]
+    package static let insertCommands: [MenuCommand] = [
+        .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter,
+        .insertTags, .insertFootnote
+    ]
+
     /// The Format or Insert command source mode takes for this one, or nil when it isn't one.
     package var formatCommand: FormatCommand? {
         switch self {

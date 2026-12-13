@@ -154,7 +154,7 @@ private struct BlockDocument: NSViewRepresentable {
             list.engine.beginAddingFrontMatterField()
         }
         if opensTag {
-            list.insertBlock(.tags)
+            list.engine.insertBlock(.tags)
         }
         return list
     }

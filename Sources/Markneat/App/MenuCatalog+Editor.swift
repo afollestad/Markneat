@@ -126,6 +126,20 @@ extension NSWindow {
     }
 }
 
+extension EditorCommandRoute {
+    /// Down the responder chain (`MenuCommand.sendToEditor`), asking the editor in `window` which would act while a menu
+    /// is open (`MenuTracking`).
+    @MainActor
+    static func responderChain(of window: WorkspaceWindowModel?, menus: MenuTracking) -> EditorCommandRoute {
+        EditorCommandRoute { $0.sendToEditor() } validator: {
+            guard menus.isTracking, let hostWindow = window?.hostWindow else {
+                return nil
+            }
+            return { $0.isValid(in: hostWindow) }
+        }
+    }
+}
+
 /// The sender of a command from a SwiftUI menu or the toolbar: the editors read its tag as they would a menu item's.
 final class CommandSender: NSObject, NSValidatedUserInterfaceItem {
     let action: Selector?
@@ -154,13 +168,6 @@ extension MenuCommand {
 
 /// The Format and Insert items leading both editors' context menus, with the menu bar's titles and key equivalents.
 enum EditorContextMenu {
-    static let inlineCommands: [MenuCommand] = [.bold, .italic, .underline, .strikethrough, .inlineCode, .link]
-    static let blockStyleCommands: [MenuCommand] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6, .codeBlock]
-    static let listCommands: [MenuCommand] = [.bulletedList, .numberedList, .taskList, .quote]
-    static let insertCommands: [MenuCommand] = [
-        .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter,
-        .insertTags, .insertFootnote
-    ]
     /// Format ▸ Table's commands, in groups: rows, columns, the table, and alignment. None has a shortcut.
     static let tableCommands: [[TableCommand]] = [
         [.addRowAbove, .addRowBelow, .deleteRow],
@@ -173,19 +180,19 @@ enum EditorContextMenu {
     static func items() -> [NSMenuItem] {
         let blockStyle = NSMenuItem(title: "Block Style", action: nil, keyEquivalent: "")
         blockStyle.submenu = NSMenu(title: "Block Style")
-        for command in blockStyleCommands {
+        for command in MenuCommand.blockStyleCommands {
             blockStyle.submenu?.addItem(command.contextMenuItem())
         }
         blockStyle.submenu?.addItem(.separator())
-        for command in listCommands {
+        for command in MenuCommand.listCommands {
             blockStyle.submenu?.addItem(command.contextMenuItem())
         }
         let insert = NSMenuItem(title: "Insert", action: nil, keyEquivalent: "")
         insert.submenu = NSMenu(title: "Insert")
         // Link… shows ⌘K once, beside the styles.
-        for command in insertCommands where command != .link {
+        for command in MenuCommand.insertCommands where command != .link {
             insert.submenu?.addItem(command.contextMenuItem())
         }
-        return inlineCommands.map { $0.contextMenuItem() } + [.separator(), blockStyle, insert]
+        return MenuCommand.inlineCommands.map { $0.contextMenuItem() } + [.separator(), blockStyle, insert]
     }
 }

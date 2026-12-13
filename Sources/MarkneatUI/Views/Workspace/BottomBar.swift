@@ -20,7 +20,9 @@ package struct BottomBar<Content: View>: View {
             .padding(.horizontal, 12)
             .frame(height: bottomBarHeight)
         }
-        .background(.bar)
+        // Not on into the safe area below (an iPhone's home indicator), where the content would sit off its fill's middle,
+        // and whose height SwiftUI reports the same when a keyboard covers it.
+        .background(.bar, ignoresSafeAreaEdges: [.top, .horizontal])
     }
 }
 

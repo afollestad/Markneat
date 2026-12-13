@@ -237,9 +237,11 @@ extension TextBlockUIView: TypingBlock {
 
     /// In a code block or a wide table row, sideways in its host first, as the Mac's `TextBlockView.scrollToVisible`.
     func scrollListToShow(_ range: NSRange) {
-        guard let list, let rect = rect(of: range) else {
+        guard let list, var rect = rect(of: range) else {
             return
         }
+        // A caret's rect is empty, which `scrollRectToVisible` passes over.
+        rect = rect.insetBy(dx: -0.5, dy: 0)
         host?.scrollRectToVisible(host.map { convert(rect, to: $0) } ?? rect, animated: false)
         list.scrollRectToVisible(canvasRect(fromView: rect), animated: false)
     }

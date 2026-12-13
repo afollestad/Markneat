@@ -78,6 +78,9 @@ extension BlockListEngine {
         case .image:
             chooseImagesToInsert()
             return
+        case .footnote:
+            insertFootnote()
+            return
         default:
             break
         }
@@ -101,7 +104,8 @@ extension BlockListEngine {
         switch command {
         case .frontMatter, .tags:
             return canBeginFrontMatter(command)
-        case .link:
+        // A footnote's marker goes where a link's text can.
+        case .link, .footnote:
             return linkableLeaf() != nil
         case .image:
             return canInsertImages
@@ -116,5 +120,62 @@ extension BlockListEngine {
             return true
         }
         return document.canInsert(command, at: leaves.upperBound - 1)
+    }
+
+    /// Insert ▸ Footnote: a marker at the caret, or after the selection, and its note at the document's end, the caret
+    /// going into the note, as one undo step. The note first, so the marker names one that's there; each is a commit of
+    /// its own, since one over both would show every block between them afresh.
+    private func insertFootnote() {
+        host.commitMarkedText()
+        // A Writing Tools session under way becomes its own step first, not part of this one.
+        if isEditable {
+            host.personWillEdit()
+        }
+        guard let leafIndex = linkableLeaf(), let offset = commandRange()?.end.offset, let new = document?.newFootnote(forMarkerIn: leafIndex) else {
+            host.beep()
+            return
+        }
+        var caret: DocumentPosition?
+        var place = DocumentPosition(index: leafIndex, offset: offset)
+        var landed = false
+        history.asOneStep {
+            let noted = commitStructural(touching: new.index, named: InsertCommand.footnote.title) {
+                // The offset is the view's, and the note makes a `[^1]` typed before it a marker, a character.
+                reconcile([leafIndex], in: &$0)
+                let text = Array(PlainTextProjection.text(of: $0.content(at: leafIndex)).utf16)
+                caret = $0.insertFootnoteDefinition(labelled: new.label, at: new.index)
+                place = $0.position(of: place, relinkedFrom: text)
+            }
+            landed = noted && commitStructural(touching: leafIndex, named: InsertCommand.footnote.title, changing: [leafIndex]) {
+                $0.insertFootnoteMarker(labelled: new.label, at: place.offset, inLeaf: leafIndex)
+            }
+        }
+        if landed, let caret {
+            placeCaret(at: caret)
+        }
+    }
+}
+
+/// The Format and Insert commands source mode takes too (`FormatCommand`), for a host that runs them all through one
+/// action rather than a selector each.
+extension BlockListEngine {
+    package func run(_ command: FormatCommand) {
+        switch command {
+        case .indent, .outdent: shiftSelectedItems(outward: command == .outdent)
+        case .moveUp, .moveDown: moveBlock(down: command == .moveDown)
+        case .toggle(let format): formatInline(format)
+        case .style(let style): applyBlockStyle(style)
+        case .insert(let insert): insertBlock(insert)
+        }
+    }
+
+    package func canRun(_ command: FormatCommand) -> Bool {
+        switch command {
+        case .indent, .outdent: canShiftSelectedItems(outward: command == .outdent)
+        case .moveUp, .moveDown: canMoveBlock(down: command == .moveDown)
+        case .toggle(let format): canFormat(format)
+        case .style(let style): canApplyBlockStyle(style)
+        case .insert(let insert): canInsertBlock(insert)
+        }
     }
 }

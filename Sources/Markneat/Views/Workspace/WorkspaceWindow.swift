@@ -65,7 +65,7 @@ struct WorkspaceWindow: View {
         #endif
         .focusedSceneValue(\.workspaceWindow, model)
         .toolbar {
-            FormattingToolbar(model: model, menus: mac.menuTracking)
+            FormattingToolbar(model: model, route: .responderChain(of: model, menus: mac.menuTracking))
             OutlineToolbarButton(model: model)
             ShareToolbarButton(model: model)
             SettingsToolbarButton(updates: mac.updates)

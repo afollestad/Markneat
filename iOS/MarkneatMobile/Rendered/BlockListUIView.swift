@@ -9,6 +9,8 @@ final class BlockListUIView: UIScrollView {
     let canvas = BlockListCanvasUIView()
     let pool = BlockViewPool<TextBlockUIView>()
     private let tapFilter = TapFilter()
+    /// The height shown, inside the insets, as last laid out.
+    private var shownHeight: CGFloat = 0
     var controller: EditorController? {
         engine.controller
     }
@@ -30,9 +32,6 @@ final class BlockListUIView: UIScrollView {
         NotificationCenter.default.addObserver(
             self, selector: #selector(applicationDidBecomeActive(_:)), name: UIApplication.didBecomeActiveNotification, object: nil
         )
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(keyboardDidShow(_:)), name: UIResponder.keyboardDidShowNotification, object: nil
-        )
     }
 
     @available(*, unavailable)
@@ -50,6 +49,13 @@ final class BlockListUIView: UIScrollView {
         for block in engine.mounted.values {
             block.view.textBlock.followViewport()
         }
+        let height = bounds.inset(by: adjustedContentInset).height
+        // Shortened, it keeps the caret in view: only in the key window, as another window's keyboard may inset it too,
+        // and not under a finger, which may be dragging the keyboard down.
+        if height < shownHeight, !isTracking, window?.isKeyWindow == true, let block = canvas.editedBlock {
+            block.scrollListToShow(block.textSelection)
+        }
+        shownHeight = height
     }
 
     override func didMoveToWindow() {
@@ -122,14 +128,6 @@ final class BlockListUIView: UIScrollView {
     @objc private func applicationDidBecomeActive(_ notification: Notification) {
         engine.checkImagesAfresh()
     }
-
-    /// Shortened by the keyboard, the caret stays in view: only this window's, as each scene and app nearby posts one.
-    @objc private func keyboardDidShow(_ notification: Notification) {
-        let isLocal = notification.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false
-        if isLocal, window?.isKeyWindow == true, let block = canvas.editedBlock {
-            block.scrollListToShow(block.textSelection)
-        }
-    }
 }
 
 /// Which touches the list's tap takes: a delegate of its own, as the scroller is its pan's, which this mustn't answer for.
@@ -178,6 +176,7 @@ final class BlockListCanvasUIView: UIView {
     var changedUnderInput: Bool?
     lazy var selectionDisplay = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
     lazy var historyUndo = HistoryUndoManager(canvas: self)
+    var keyboardBar: UIView?
     var chrome: [BlockChrome] {
         get { chromeView.chrome }
         set { chromeView.chrome = newValue }
@@ -189,6 +188,7 @@ final class BlockListCanvasUIView: UIView {
         addSubview(chromeView)
         addInteraction(selectionDisplay)
         focusEffect = nil
+        KeyboardBar.follow(sizeClassOf: self)
     }
 
     @available(*, unavailable)

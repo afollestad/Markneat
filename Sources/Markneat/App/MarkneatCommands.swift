@@ -4,11 +4,6 @@ import MarkneatKit
 import MarkneatUI
 import SwiftUI
 
-extension FocusedValues {
-    /// The workspace window in front, which window-scoped commands act on.
-    @Entry var workspaceWindow: WorkspaceWindowModel?
-}
-
 /// The menu bar, built from `MenuCommand`. It also hands the router SwiftUI's `openWindow`, which exists here before
 /// any window does.
 struct MarkneatCommands: Commands {
@@ -55,10 +50,12 @@ struct MarkneatCommands: Commands {
         // styling the model can't hold.
         TextFormattingCommands()
         CommandGroup(replacing: .textFormatting) {
-            FormatCommands(window: window, menus: mac.menuTracking)
+            FormatMenuItems(window: window, route: .responderChain(of: window, menus: mac.menuTracking)) {
+                TableCommands(window: window, menus: mac.menuTracking)
+            }
         }
         CommandMenu("Insert") {
-            InsertCommands(window: window, menus: mac.menuTracking)
+            InsertMenuItems(window: window, route: .responderChain(of: window, menus: mac.menuTracking))
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
@@ -296,85 +293,26 @@ private struct PrintCommands: View {
     }
 }
 
-/// The Format menu: inline styles, block styles and lists, list items in and out a level, blocks moved past their
-/// neighbors, the caret out of a code block, and a table's rows, columns, and alignment. Each goes to the editor with
-/// the keyboard (`MenuCommand.sendToEditor`), on while it takes the command (`WorkspaceWindowModel.takes(_:)`); as the
-/// menu opens, only those it would act on.
-private struct FormatCommands: View {
+private struct TableCommands: View {
     let window: WorkspaceWindowModel?
-    /// Whether a menu is open, when the items ask the editor whether they'd act (as `EditCommands`'s do).
     let menus: MenuTracking
 
     var body: some View {
         let validatingIn = menus.isTracking ? window?.hostWindow : nil
-        Group {
-            EditorCommandButtons(window: window, commands: [.bold, .italic, .underline, .strikethrough, .inlineCode], validatingIn: validatingIn)
-            Divider()
-            Menu("Block Style") {
-                EditorCommandButtons(window: window, commands: EditorContextMenu.blockStyleCommands, validatingIn: validatingIn)
-            }
-            EditorCommandButtons(window: window, commands: EditorContextMenu.listCommands, validatingIn: validatingIn)
-            Divider()
-            EditorCommandButtons(window: window, commands: [.indent, .outdent], validatingIn: validatingIn)
-            Divider()
-            EditorCommandButtons(window: window, commands: [.moveBlockUp, .moveBlockDown], validatingIn: validatingIn)
-            Divider()
-            EditorCommandButtons(window: window, commands: [.exitCodeBlock], validatingIn: validatingIn)
-            Menu("Table") {
-                ForEach(EditorContextMenu.tableCommands.indices, id: \.self) { group in
-                    if group > 0 {
-                        Divider()
+        Menu("Table") {
+            ForEach(EditorContextMenu.tableCommands.indices, id: \.self) { group in
+                if group > 0 {
+                    Divider()
+                }
+                ForEach(EditorContextMenu.tableCommands[group], id: \.self) { command in
+                    Button(command.title) {
+                        command.sendToEditor()
                     }
-                    ForEach(EditorContextMenu.tableCommands[group], id: \.self) { command in
-                        Button(command.title) {
-                            command.sendToEditor()
-                        }
-                        .disabled(validatingIn.map { !command.isValid(in: $0) } ?? false)
-                    }
+                    .disabled(validatingIn.map { !command.isValid(in: $0) } ?? false)
                 }
             }
-            .disabled(window?.takesRenderedCommands != true)
         }
-        .disabled(window?.takesEditorCommands != true)
-    }
-}
-
-/// The Insert menu: links and the blocks the editors make at the caret, enabled as Format's items are.
-private struct InsertCommands: View {
-    let window: WorkspaceWindowModel?
-    let menus: MenuTracking
-
-    var body: some View {
-        let validatingIn = menus.isTracking ? window?.hostWindow : nil
-        Group {
-            EditorCommandButtons(window: window, commands: [.link, .insertImage], validatingIn: validatingIn)
-            Divider()
-            EditorCommandButtons(
-                window: window,
-                commands: [
-                    .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter, .insertTags, .insertFootnote
-                ],
-                validatingIn: validatingIn
-            )
-        }
-        .disabled(window?.takesEditorCommands != true)
-    }
-}
-
-private struct EditorCommandButtons: View {
-    let window: WorkspaceWindowModel?
-    let commands: [MenuCommand]
-    /// The window whose editor says which commands would act, while a menu opens; `nil` leaves them all on.
-    let validatingIn: NSWindow?
-
-    var body: some View {
-        ForEach(commands, id: \.self) { command in
-            Button(command.title) {
-                command.sendToEditor()
-            }
-            .menuShortcut(command)
-            .disabled(window?.takes(command) != true || validatingIn.map { !command.isValid(in: $0) } ?? false)
-        }
+        .disabled(window?.takesRenderedCommands != true)
     }
 }
 

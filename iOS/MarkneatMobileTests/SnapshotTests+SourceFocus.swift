@@ -1,5 +1,6 @@
 import MarkneatEditorCore
 import MarkneatTestSupport
+import MarkneatUI
 import Testing
 import UIKit
 
@@ -19,5 +20,21 @@ extension SnapshotTests {
 
         window.rootViewController?.view.addSubview(view)
         try await waitUntil { view.isFirstResponder }
+    }
+
+    @Test func aReadOnlySourceViewHoldsTheKeyboardWithoutTyping() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        let view = SourceTextView(theme: SourceTheme(accent: .systemPink))
+        window.rootViewController?.view.addSubview(view)
+        view.isEditable = false
+        #expect(view.becomeFirstResponder())
+        #expect(!window.keyboardTakesTyping)
+        view.isEditable = true
+        #expect(view.becomeFirstResponder())
+        #expect(window.keyboardTakesTyping)
     }
 }

@@ -1,0 +1,184 @@
+import SwiftUI
+
+extension FocusedValues {
+    /// The workspace window in front, which window-scoped commands act on.
+    @Entry package var workspaceWindow: WorkspaceWindowModel?
+}
+
+/// How the Format and Insert controls reach the editor with the keyboard: `send` a command there, and, while a menu is
+/// open, say which would act (`validator`, nil leaving them all on). The validator is read in each menu's body, so only
+/// the menus update as they open and close.
+package struct EditorCommandRoute {
+    let send: @MainActor (MenuCommand) -> Void
+    let validator: @MainActor () -> ((MenuCommand) -> Bool)?
+
+    package init(send: @escaping @MainActor (MenuCommand) -> Void, validator: @escaping @MainActor () -> ((MenuCommand) -> Bool)?) {
+        self.send = send
+        self.validator = validator
+    }
+}
+
+/// The toolbar's formatting. Clicking an item leaves the keyboard where it was, so the styles go to the selection being
+/// formatted.
+package struct FormattingToolbar: ToolbarContent {
+    let model: WorkspaceWindowModel
+    let route: EditorCommandRoute
+
+    package init(model: WorkspaceWindowModel, route: EditorCommandRoute) {
+        self.model = model
+        self.route = route
+    }
+
+    package var body: some ToolbarContent {
+        let takesCommands = model.takesFormatting
+        ToolbarItemGroup(placement: .primaryAction) {
+            StyleMenu(model: model, route: route)
+                .disabled(!takesCommands)
+            ControlGroup {
+                InlineFormatButtons(route: route)
+            }
+            .disabled(!takesCommands)
+            InsertMenu(model: model, route: route)
+                .disabled(!takesCommands)
+        }
+    }
+}
+
+/// The block styles and lists, Inline Code among them: a `</>` button would read as Code Block.
+package struct StyleMenu: View {
+    let model: WorkspaceWindowModel
+    let route: EditorCommandRoute
+
+    package init(model: WorkspaceWindowModel, route: EditorCommandRoute) {
+        self.model = model
+        self.route = route
+    }
+
+    package var body: some View {
+        Menu {
+            EditorCommandButtons(window: model, commands: MenuCommand.blockStyleCommands + [.inlineCode], route: route)
+            Divider()
+            EditorCommandButtons(window: model, commands: MenuCommand.listCommands, route: route)
+        } label: {
+            Label("Style", systemImage: "textformat")
+        }
+        // As listed, not reversed for a menu opening upward from the keyboard bar.
+        .menuOrder(.fixed)
+        .help("Style")
+        // A toolbar menu's own name, without which VoiceOver reads its pulldown arrow's symbol.
+        .accessibilityLabel("Style")
+    }
+}
+
+package struct InsertMenu: View {
+    let model: WorkspaceWindowModel
+    let route: EditorCommandRoute
+
+    package init(model: WorkspaceWindowModel, route: EditorCommandRoute) {
+        self.model = model
+        self.route = route
+    }
+
+    package var body: some View {
+        Menu {
+            EditorCommandButtons(window: model, commands: MenuCommand.insertCommands, route: route)
+        } label: {
+            Label("Insert", systemImage: "text.badge.plus")
+        }
+        .menuOrder(.fixed)
+        .help("Insert")
+        .accessibilityLabel("Insert")
+    }
+}
+
+package struct InlineFormatButtons: View {
+    let route: EditorCommandRoute
+
+    package init(route: EditorCommandRoute) {
+        self.route = route
+    }
+
+    private static let formats: [(command: MenuCommand, symbol: String)] = [
+        (.bold, "bold"), (.italic, "italic"), (.underline, "underline"), (.strikethrough, "strikethrough")
+    ]
+
+    package var body: some View {
+        ForEach(Self.formats, id: \.command) { format in
+            Button {
+                route.send(format.command)
+            } label: {
+                Label(format.command.title, systemImage: format.symbol)
+            }
+            .help(format.command.title)
+        }
+    }
+}
+
+/// The menu bar's Format menu. Each item goes to the editor with the keyboard, on while it takes the command
+/// (`WorkspaceWindowModel.takes(_:)`).
+package struct FormatMenuItems<Extra: View>: View {
+    let window: WorkspaceWindowModel?
+    let route: EditorCommandRoute
+    let extra: Extra
+
+    package init(window: WorkspaceWindowModel?, route: EditorCommandRoute, @ViewBuilder extra: () -> Extra) {
+        self.window = window
+        self.route = route
+        self.extra = extra()
+    }
+
+    package var body: some View {
+        Group {
+            EditorCommandButtons(window: window, commands: [.bold, .italic, .underline, .strikethrough, .inlineCode], route: route)
+            Divider()
+            Menu("Block Style") {
+                EditorCommandButtons(window: window, commands: MenuCommand.blockStyleCommands, route: route)
+            }
+            EditorCommandButtons(window: window, commands: MenuCommand.listCommands, route: route)
+            Divider()
+            EditorCommandButtons(window: window, commands: [.indent, .outdent], route: route)
+            Divider()
+            EditorCommandButtons(window: window, commands: [.moveBlockUp, .moveBlockDown], route: route)
+            Divider()
+            EditorCommandButtons(window: window, commands: [.exitCodeBlock], route: route)
+            extra
+        }
+        .disabled(window?.takesEditorCommands != true)
+    }
+}
+
+package struct InsertMenuItems: View {
+    let window: WorkspaceWindowModel?
+    let route: EditorCommandRoute
+
+    package init(window: WorkspaceWindowModel?, route: EditorCommandRoute) {
+        self.window = window
+        self.route = route
+    }
+
+    package var body: some View {
+        Group {
+            EditorCommandButtons(window: window, commands: [.link, .insertImage], route: route)
+            Divider()
+            EditorCommandButtons(window: window, commands: MenuCommand.insertCommands.filter { $0 != .link && $0 != .insertImage }, route: route)
+        }
+        .disabled(window?.takesEditorCommands != true)
+    }
+}
+
+private struct EditorCommandButtons: View {
+    let window: WorkspaceWindowModel?
+    let commands: [MenuCommand]
+    let route: EditorCommandRoute
+
+    var body: some View {
+        let isValid = route.validator()
+        ForEach(commands, id: \.self) { command in
+            Button(command.title) {
+                route.send(command)
+            }
+            .menuShortcut(command)
+            .disabled(window?.takes(command) != true || isValid.map { !$0(command) } ?? false)
+        }
+    }
+}

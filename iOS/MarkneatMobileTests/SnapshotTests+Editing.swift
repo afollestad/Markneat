@@ -1,5 +1,6 @@
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatUI
 import Testing
 import UIKit
 
@@ -304,6 +305,46 @@ extension SnapshotTests {
         #expect(editor.view.canvas.isFirstResponder)
         editor.view.canvas.undoManager?.undo()
         #expect(editor.markdown == "---\ntitle: Old\n---\n\nBody\n")
+    }
+
+    @Test func formatCommandsReachTheCanvasWithTheKeyboardButNotAHeaderInputOverIt() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        editor.view.window?.makeKey()
+
+        MenuCommand.heading1.sendToEditor()
+        #expect(editor.markdown == "---\ntitle: Old\n---\n\n# Body\n")
+        MenuCommand.link.sendToEditor()
+        #expect(editor.view.engine.linkCard != nil)
+        editor.view.engine.closeLinkCard()
+
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        let input = try #require(header.inputs().first)
+        #expect(header.giveKeyboard(to: input))
+        for command in MenuCommand.allCases where command.formatCommand != nil && command != .insertImage {
+            command.sendToEditor()
+            #expect(editor.markdown == "---\ntitle: Old\n---\n\n# Body\n", "\(command)")
+            #expect(editor.view.engine.linkCard == nil, "\(command)")
+            #expect(header.editingInput == input, "\(command)")
+        }
+    }
+
+    @Test func theCaretStaysInViewAsTheKeyboardShortensTheList() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let body = (1...80).map { "Line \($0)" }.joined(separator: "\n\n")
+        editor.show("\(body)\n", caretAt: DocumentPosition(index: 20, offset: 0))
+        editor.view.window?.makeKey()
+        let caret = try #require(editor.view.canvas.editedBlock)
+        func caretShows() throws -> Bool {
+            let rect = try #require(caret.rect(of: caret.textSelection))
+            return editor.view.bounds.inset(by: editor.view.adjustedContentInset).intersects(caret.canvasRect(fromView: rect).insetBy(dx: -1, dy: 0))
+        }
+        #expect(try caretShows())
+        editor.view.frame.size.height = 120
+        editor.view.layoutIfNeeded()
+        #expect(try caretShows())
     }
 }
 

@@ -11,9 +11,11 @@ struct SourceEditorView: UIViewRepresentable {
     let fontSize: CGFloat
     let checksSpelling: Bool
     let theme: SourceTheme
+    var makeKeyboardBar: (() -> UIView)?
 
     func makeUIView(context: Context) -> SourceTextView {
         let textView = SourceTextView(theme: theme)
+        textView.keyboardBar = makeKeyboardBar?()
         textView.delegate = context.coordinator
         textView.controller = controller
         apply(to: textView, coordinator: context.coordinator)

@@ -295,7 +295,7 @@ extension EditorWindowTests {
         let editing = Editing("Intro.\n")
         defer { editing.close() }
         editing.place(0, 6)
-        editing.list.insertBlock(.table)
+        editing.list.engine.insertBlock(.table)
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
         editing.type("Name")
         #expect(editing.markdown == "Intro.\n\n| Name |  |  |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |\n")

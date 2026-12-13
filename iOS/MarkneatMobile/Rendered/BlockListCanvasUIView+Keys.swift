@@ -1,14 +1,40 @@
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatUI
 import UIKit
 
 /// Keys into `BlockListEngine`'s (`BlockListEngine+Keys.swift`), which takes those that cross a block's edges; the rest
 /// act in the block, as a text view's own keys do.
-extension BlockListCanvasUIView {
+extension BlockListCanvasUIView: EditorCommandTarget {
     /// None while composing, so the input method keeps its own keys (candidates, segments, Esc to cancel); and none while
     /// an input on the canvas has the keyboard (the front matter header's), the canvas only in its responder chain.
     override var keyCommands: [UIKeyCommand]? {
-        isFirstResponder && editedBlock?.hasMarkedText() != true ? Self.editorKeys : nil
+        isFirstResponder && editedBlock?.hasMarkedText() != true ? Self.editorKeys + Self.formatKeys : nil
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        guard action == #selector(runEditorCommand(_:)) else {
+            return super.canPerformAction(action, withSender: sender)
+        }
+        guard isFirstResponder, let engine = list?.engine, let command = MenuCommand.of(sender) else {
+            return false
+        }
+        return command == .exitCodeBlock ? engine.codeBlockWithCaret() != nil : command.formatCommand.map(engine.canRun) ?? false
+    }
+
+    func runEditorCommand(_ sender: UICommand) {
+        guard let engine = list?.engine, let command = MenuCommand.of(sender) else {
+            return
+        }
+        if command == .exitCodeBlock {
+            engine.exitCodeBlock()
+        } else if let format = command.formatCommand {
+            engine.run(format)
+        }
+    }
+
+    override var inputAccessoryView: UIView? {
+        KeyboardBar.shown(by: self, keyboardBar)
     }
 
     @objc private func runEditorKey(_ sender: UIKeyCommand) {
@@ -206,6 +232,8 @@ extension BlockListCanvasUIView {
     }()
 
     private static let commands = keys.map(\.command)
+
+    private static let formatKeys = MenuCommand.keyCommands { $0.formatCommand != nil || $0 == .exitCodeBlock }
 
     private static let editorKeys: [UIKeyCommand] = keys.enumerated().map { index, key in
         let command = UIKeyCommand(

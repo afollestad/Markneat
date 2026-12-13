@@ -139,6 +139,9 @@ package final class WorkspaceWindowModel {
     package private(set) var shownFolderTransfer: FolderTransferProgress?
     /// Where the open file's editor has the window's keyboard (`keyboardMoved()`), or `nil` while something else has it.
     package private(set) var keyboard: DocumentKeyboard?
+    /// Whether anything in the window types with the keyboard, the open file's editor or not (a header input, the link
+    /// card).
+    package private(set) var keyboardIsTaken = false
 
     /// The crawl and index updates under way, in order, each after the one before, and a count telling stale ones apart.
     @ObservationIgnored var indexingChain: [Task<Void, Never>] = []
@@ -263,6 +266,11 @@ package final class WorkspaceWindowModel {
         }
         if place != keyboard {
             keyboard = place
+        }
+        // A find bar's field may sit outside the window, over the keyboard.
+        let taken = place == .findBar || keyboardWindow?.keyboardTakesTyping == true
+        if taken != keyboardIsTaken {
+            keyboardIsTaken = taken
         }
     }
 
@@ -469,26 +477,6 @@ package final class WorkspaceWindowModel {
             if folder.isEmpty {
                 rootUnreadable = true
             }
-        }
-    }
-
-    func filesChanged(_ events: [WorkspaceFileEvent]) {
-        if let fileIndex {
-            tagIndex?.filesChanged(events, in: fileIndex)
-        }
-        updateFileIndex(for: events)
-        services.summaries.filesChanged(events)
-        if events.contains(where: { !$0.flags.isDisjoint(with: [.removed, .renamed, .mustRescan, .rootChanged]) }) {
-            checkMarkedFiles()
-        }
-        if let tree {
-            for folder in tree.foldersAffected(by: events) {
-                Task { await load(folder) }
-            }
-        }
-        if let openFileRealPath, events.contains(where: { $0.path == openFileRealPath }), let session = document?.session {
-            // Writers that skip file coordination never reach the presenter.
-            Task { await session.checkDisk() }
         }
     }
 }
