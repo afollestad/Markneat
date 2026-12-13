@@ -8,6 +8,7 @@ struct WorkspaceNameSheet: View {
     @State private var name: String
     /// Why the last attempt failed, shown under the field rather than as an alert behind the sheet.
     @State private var failure: String?
+    @FocusState private var isNaming: Bool
     @Environment(\.dismiss) private var dismiss
 
     init(sheet: WorkspaceSheet, model: WorkspaceWindowModel) {
@@ -30,6 +31,7 @@ struct WorkspaceNameSheet: View {
                 .foregroundStyle(.secondary)
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
+                .focused($isNaming)
                 .onSubmit(submit)
             if let failure {
                 Text(failure)
@@ -46,7 +48,9 @@ struct WorkspaceNameSheet: View {
             }
         }
         .padding(AppMetrics.paneInset)
-        .frame(width: 360)
+        .fittedSheet()
+        // An iPhone's sheet raises no keyboard by itself.
+        .onAppear { isNaming = true }
     }
 
     private var title: String {

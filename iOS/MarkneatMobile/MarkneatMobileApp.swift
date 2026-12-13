@@ -35,20 +35,12 @@ private struct WorkspaceScene: View {
                     .onAppear(perform: check)
             }
         }
-        .preferredColorScheme(Self.colorScheme(for: services.settings.settings.theme))
+        .background { WindowTheme(theme: services.settings.settings.theme) }
         // The scene in front opens what the router asks for.
         .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {
                 attachOpener()
             }
-        }
-    }
-
-    private static func colorScheme(for theme: AppTheme) -> ColorScheme? {
-        switch theme {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
         }
     }
 
@@ -71,6 +63,35 @@ private struct WorkspaceScene: View {
             } else {
                 binding.wrappedValue = workspace
             }
+        }
+    }
+}
+
+/// Sets the theme on the window, not through `preferredColorScheme`: a sheet open as that turns back to `nil` stays in
+/// the old scheme until it closes.
+private struct WindowTheme: UIViewRepresentable {
+    let theme: AppTheme
+
+    func makeUIView(context: Context) -> ThemedView {
+        ThemedView()
+    }
+
+    func updateUIView(_ view: ThemedView, context: Context) {
+        view.style = switch theme {
+        case .system: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
+    }
+
+    final class ThemedView: UIView {
+        var style = UIUserInterfaceStyle.unspecified {
+            didSet { window?.overrideUserInterfaceStyle = style }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            window?.overrideUserInterfaceStyle = style
         }
     }
 }

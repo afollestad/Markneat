@@ -122,6 +122,10 @@ extension View {
     func borderlessMenuStyle() -> some View {
         menuStyle(.borderlessButton)
     }
+
+    func fittedSheet() -> some View {
+        frame(width: 360)
+    }
 }
 #else
 package typealias PlatformWindow = UIWindow
@@ -234,6 +238,23 @@ extension View {
     /// `text` in a popover on tap, since a touch screen has no hover to show `.help`.
     func helpOnTap(_ text: String) -> some View {
         modifier(HelpOnTap(text: text))
+    }
+
+    /// A sheet as tall as its content: an iPhone otherwise shows a short form floating mid-screen in a full-height one.
+    func fittedSheet() -> some View {
+        modifier(FittedSheet())
+    }
+}
+
+private struct FittedSheet: ViewModifier {
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+            .presentationDetents([.height(height)])
     }
 }
 
