@@ -223,6 +223,23 @@ extension SnapshotTests {
         #expect(value.target(forAction: #selector(FrontMatterInputActions.undo(_:)), withSender: nil) == nil)
     }
 
+    @Test func aNewFieldsInputsShareARowBelowTheFieldsAbove() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        let titleInput = try #require(header.inputs().first)
+        let title = try #require(header.field(for: titleInput))
+        editor.view.engine.beginAddingFrontMatterField()
+        editor.view.layoutIfNeeded()
+
+        let frame = { (view: UIView) in view.convert(view.bounds, to: header) }
+        let name = frame(try #require(header.field(for: .newField)))
+        let value = frame(try #require(header.field(for: .newFieldValue)))
+        #expect(name.minY >= frame(title).maxY)
+        #expect(abs(name.midY - value.midY) < 1)
+    }
+
     @Test func aTagAddedByReturnLeavesItsPillNarrowAndUndoesAsTheNotesStep() throws {
         let editor = try Editor()
         defer { editor.close() }

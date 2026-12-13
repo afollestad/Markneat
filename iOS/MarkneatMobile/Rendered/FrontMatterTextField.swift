@@ -4,7 +4,24 @@ import UIKit
 
 /// An input in the header, a UIKit one so the list can give it the keyboard and take Return, Tab and Esc from it: a
 /// field for one line, which scrolls sideways, and a text view for a value, which wraps.
-struct FrontMatterTextField: UIViewRepresentable {
+struct FrontMatterTextField: View {
+    let spec: FrontMatterField
+    let actions: FrontMatterHeaderActions
+    let onEditing: (Bool) -> Void
+
+    var body: some View {
+        let font = spec.font
+        let centered = !spec.input.wraps
+        Input(spec: spec, actions: actions, onEditing: onEditing)
+            // SwiftUI reads no baseline from a `UITextField`, which then sits its Grid row on the row above. A field
+            // centers its line; a text view, inset by nothing, starts it at the top.
+            .alignmentGuide(.firstTextBaseline) { size in
+                (centered ? (size.height - font.lineHeight) / 2 : 0) + font.ascender
+            }
+    }
+}
+
+private struct Input: UIViewRepresentable {
     let spec: FrontMatterField
     let actions: FrontMatterHeaderActions
     let onEditing: (Bool) -> Void
