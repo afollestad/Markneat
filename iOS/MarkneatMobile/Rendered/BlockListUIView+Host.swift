@@ -160,14 +160,21 @@ extension BlockListUIView: BlockListHost {
     func documentDidChange() {}
 
     func listSelectionDidChange() {
+        updateSelectionOverlay()
         selectionDidChange()
     }
 
-    func updateSelectionOverlay() {}
+    func updateSelectionOverlay() {
+        if case .blocks(let rect) = engine.selectionHighlight() {
+            canvas.blocksHighlight = rect
+        } else {
+            canvas.blocksHighlight = nil
+        }
+    }
 
     func shownSelectionDidChange() {
         controller?.onSelectionChange?()
-        canvas.selectionDisplay.setNeedsSelectionUpdate()
+        canvas.selectionDisplay?.setNeedsSelectionUpdate()
     }
 
     func blockSelectionPresenceDidChange(_ present: Bool) {
@@ -186,7 +193,11 @@ extension BlockListUIView: BlockListHost {
         canvas.chrome = chrome
     }
 
-    func didPlaceBlocks(_ geometry: ColumnGeometry) {}
+    func didPlaceBlocks(_ geometry: ColumnGeometry) {
+        if engine.blockSelection != nil || canvas.blocksHighlight != nil {
+            updateSelectionOverlay()
+        }
+    }
 
     /// Pooled for a view in a host, as a row without the caret is, `view` would take the engine's caret with it.
     func moveIntoHost(_ view: any BlockTextHosting) {
@@ -225,10 +236,6 @@ extension BlockListUIView: BlockListHost {
 
     func place(_ overlay: any ListOverlay, at frame: CGRect) {
         (overlay as? UIView)?.frame = convert(frame, from: canvas)
-    }
-
-    var drawsListSelection: Bool {
-        false
     }
 
     func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting {

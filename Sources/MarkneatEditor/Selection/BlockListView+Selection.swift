@@ -8,29 +8,7 @@ extension BlockListView {
 
     /// Hands the canvas the highlight of whatever's selected, from where the blocks are now.
     package func updateSelectionOverlay() {
-        guard engine.index.count > 0, let document = engine.document else {
-            canvas.highlight = .none
-            return
-        }
-        let geometry = engine.columnGeometry()
-        let leading = geometry.leading
-        let trailing = geometry.leading + geometry.width
-        if let blockSelection = engine.blockSelection, blockSelection.range.upperBound <= document.leaves.count {
-            let range = blockSelection.range
-            let top = engine.blockTop(ofLeaf: range.lowerBound, geometry)
-            let bottom = engine.blockBottom(ofLeaf: range.upperBound - 1, geometry)
-            let inset = (theme.pointsPerEm * 0.4).rounded()
-            let rect = NSRect(x: leading - inset, y: top - inset / 2, width: trailing - leading + 2 * inset, height: bottom - top + inset)
-            canvas.highlight = .blocks(rect)
-        } else if let selection = engine.selection, !selection.isEmpty, selection.end.index < document.leaves.count {
-            // Within one row (a match Find selects while its bar has the keyboard), the row's own text is selected.
-            let wholeRows = selection.start.index != selection.end.index
-            let start = engine.caretLine(at: selection.start, isEnd: false, wholeRows: wholeRows, geometry)
-            let end = engine.caretLine(at: selection.end, isEnd: true, wholeRows: wholeRows, geometry)
-            canvas.highlight = .text(SelectionOverlay.textRects(from: start, to: end, leading: leading, trailing: trailing))
-        } else {
-            canvas.highlight = .none
-        }
+        canvas.highlight = engine.selectionHighlight()
     }
 
     // MARK: - Hearing it move

@@ -187,10 +187,6 @@ extension BlockListView: BlockListHost {
         overlay.frame = convert(frame, from: canvas)
     }
 
-    package var drawsListSelection: Bool {
-        true
-    }
-
     package func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting {
         let header = FrontMatterHeaderHost(actions: actions, canvas: canvas) { [weak self] in
             self?.fieldsUndoManager

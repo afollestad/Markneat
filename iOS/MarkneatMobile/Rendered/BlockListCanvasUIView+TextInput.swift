@@ -4,8 +4,9 @@ import MarkneatUI
 import UIKit
 
 /// The canvas's text input: the document's keyboard, over the text of the block the caret is in (`editedBlock`), so the
-/// keyboard stays up as the caret crosses into another block. Positions are offsets in that block's text, and geometry is
-/// in the canvas; keys that cross a block's edges go to `BlockListEngine` first (`perform(_:)`), as on the Mac.
+/// keyboard stays up as the caret crosses into another block. Positions are places in the document (`Place`), counted
+/// in the edited block's text within it and as find reads the text across blocks, and geometry is in the canvas; keys
+/// that cross a block's edges go to `BlockListEngine` first (`perform(_:)`), as on the Mac.
 extension BlockListCanvasUIView: UITextInput {
     /// The block the keyboard types into: none while the canvas holds the list's own selection.
     var editedBlock: TextBlockUIView? {
@@ -23,8 +24,13 @@ extension BlockListCanvasUIView: UITextInput {
         guard super.becomeFirstResponder() else {
             return false
         }
-        selectionDisplay.isActivated = true
-        selectionDisplay.setNeedsSelectionUpdate()
+        // The list's selection outlasts the keyboard, as a text view's does, and is what the keys act on again.
+        if let engine = list?.engine, engine.selection != nil || engine.blockSelection != nil {
+            holdsSelection = true
+        }
+        // The text interaction shows its caret only for the keyboard its own touches gave; the list's tap gives it too.
+        selectionDisplay?.isActivated = true
+        selectionDisplay?.setNeedsSelectionUpdate()
         // A hardware keyboard's focus would stay where it was (the sidebar's list), which takes Return and Tab.
         UIFocusSystem.focusSystem(for: self)?.requestFocusUpdate(to: self)
         NotificationCenter.default.post(name: PlatformWindow.keyboardDidMoveNotification, object: self)
@@ -42,8 +48,8 @@ extension BlockListCanvasUIView: UITextInput {
         guard super.resignFirstResponder() else {
             return false
         }
-        selectionDisplay.isActivated = false
         holdsSelection = false
+        selectionDisplay?.isActivated = false
         NotificationCenter.default.post(name: PlatformWindow.keyboardDidMoveNotification, object: self)
         return true
     }
@@ -73,7 +79,7 @@ extension BlockListCanvasUIView: UITextInput {
 
     /// The block's selection moved: the caret shows there, and the input system reads it afresh unless it moved it.
     func selectionDidChange() {
-        selectionDisplay.setNeedsSelectionUpdate()
+        selectionDisplay?.setNeedsSelectionUpdate()
         if changedUnderInput == nil {
             inputDelegate?.selectionWillChange(self)
             inputDelegate?.selectionDidChange(self)
@@ -83,7 +89,7 @@ extension BlockListCanvasUIView: UITextInput {
     /// Tells the input system the text it reads changed other than through it (another block, the app's commit of a
     /// composition), so it drops what it knew of it.
     func textDidChangeUnderInput() {
-        selectionDisplay.setNeedsSelectionUpdate()
+        selectionDisplay?.setNeedsSelectionUpdate()
         guard changedUnderInput == nil else {
             changedUnderInput = true
             return
@@ -158,14 +164,18 @@ extension BlockListCanvasUIView: UITextInput {
     // MARK: Text
 
     func text(in range: UITextRange) -> String? {
-        guard let block = editedBlock, let range = clamped(range) else {
+        if let block = editedBlock, let range = local(range) {
+            return (block.storage.string as NSString).substring(with: range)
+        }
+        guard let text = documentText else {
             return nil
         }
-        return (block.storage.string as NSString).substring(with: range)
+        let start = offset(of: Place.of(range.start), in: text), end = offset(of: Place.of(range.end), in: text)
+        return text.string(in: start..<max(start, end))
     }
 
     func replace(_ range: UITextRange, withText text: String) {
-        guard let block = editedBlock, let range = clamped(range) else {
+        guard let block = editedBlock, let range = local(range) else {
             return
         }
         takingInput {
@@ -173,23 +183,37 @@ extension BlockListCanvasUIView: UITextInput {
         }
     }
 
+    /// The edited block's selection, or the list's across blocks; none for blocks selected whole.
     var selectedTextRange: UITextRange? {
         get {
-            editedBlock.map { OffsetRange($0.textSelection) }
+            if holdsSelection {
+                // An empty one draws no caret, as on the Mac, where one would run down a block that takes none.
+                return list?.engine.selection.flatMap { $0.isEmpty ? nil : PlaceRange($0.start, $0.end) }
+            }
+            return editedBlock.flatMap { block in editedLeaf.map { PlaceRange(in: $0, block.textSelection) } }
         }
         set {
-            guard let block = editedBlock, let range = newValue.flatMap(clamped) else {
+            guard let list, let newValue else {
                 return
             }
-            list?.engine.caretMovedByHand()
+            list.engine.caretMovedByHand()
             takingInput {
-                block.selectText(range)
+                if let block = editedBlock, let range = local(newValue) {
+                    block.selectText(range)
+                } else {
+                    // A composition lands before the keyboard leaves its block.
+                    list.commitMarkedText()
+                    list.engine.select(anchor: Place.of(newValue.start), focus: Place.of(newValue.end))
+                }
             }
         }
     }
 
     var markedTextRange: UITextRange? {
-        editedBlock?.marked.map(OffsetRange.init)
+        guard let block = editedBlock, let leaf = editedLeaf else {
+            return nil
+        }
+        return block.marked.map { PlaceRange(in: leaf, $0) }
     }
 
     func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
@@ -210,28 +234,47 @@ extension BlockListCanvasUIView: UITextInput {
     // MARK: Positions
 
     var beginningOfDocument: UITextPosition {
-        Offset(0)
+        Place(DocumentPosition(index: 0, offset: 0))
     }
 
     var endOfDocument: UITextPosition {
-        Offset(editedBlock?.storage.length ?? 0)
+        guard let engine = list?.engine, let last = engine.document.map({ $0.leaves.count - 1 }), last >= 0 else {
+            return beginningOfDocument
+        }
+        return Place(DocumentPosition(index: last, offset: engine.shownLength(ofLeaf: last)))
     }
 
     func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
-        let start = Offset.of(fromPosition), end = Offset.of(toPosition)
-        return OffsetRange(NSRange(location: min(start, end), length: abs(end - start)))
+        let start = Place.of(fromPosition), end = Place.of(toPosition)
+        return PlaceRange(min(start, end), max(start, end))
     }
 
     func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
-        let moved = Offset.of(position) + offset
-        return moved >= 0 && moved <= (editedBlock?.storage.length ?? 0) ? Offset(moved) : nil
-    }
-
-    func position(from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int) -> UITextPosition? {
-        guard let block = editedBlock else {
+        let place = Place.of(position)
+        if let block = editedBlock, place.index == editedLeaf {
+            let moved = place.offset + offset
+            if moved >= 0, moved <= block.storage.length {
+                return Place(DocumentPosition(index: place.index, offset: moved))
+            }
+        }
+        guard let text = documentText, let engine = list?.engine else {
             return nil
         }
-        var location = min(Offset.of(position), block.storage.length)
+        let moved = self.offset(of: place, in: text) + offset
+        guard moved >= 0, moved < text.length, let found = text.position(at: moved) else {
+            return nil
+        }
+        return Place(engine.shownPosition(ofModel: found))
+    }
+
+    /// Left and right a character at a time, up and down a line, in the edited block; elsewhere, a character either way.
+    func position(from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int) -> UITextPosition? {
+        let place = Place.of(position)
+        guard let block = editedBlock, place.index == editedLeaf else {
+            let step = direction == .left || direction == .up ? -1 : 1
+            return self.position(from: position, offset: step * offset)
+        }
+        var location = min(place.offset, block.storage.length)
         for _ in 0..<max(offset, 0) {
             switch direction {
             case .left, .right:
@@ -246,26 +289,34 @@ extension BlockListCanvasUIView: UITextInput {
                 return nil
             }
         }
-        return Offset(location)
+        return Place(DocumentPosition(index: place.index, offset: location))
     }
 
     func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
-        let first = Offset.of(position), second = Offset.of(other)
+        let first = Place.of(position), second = Place.of(other)
         return first < second ? .orderedAscending : first > second ? .orderedDescending : .orderedSame
     }
 
     func offset(from: UITextPosition, to toPosition: UITextPosition) -> Int {
-        Offset.of(toPosition) - Offset.of(from)
+        let start = Place.of(from), end = Place.of(toPosition)
+        if start.index == end.index {
+            return end.offset - start.offset
+        }
+        guard let text = documentText else {
+            return 0
+        }
+        return offset(of: end, in: text) - offset(of: start, in: text)
     }
 
     func position(within range: UITextRange, farthestIn direction: UITextLayoutDirection) -> UITextPosition? {
         direction == .left || direction == .up ? range.start : range.end
     }
 
+    /// To the edge of the position's block.
     func characterRange(byExtending position: UITextPosition, in direction: UITextLayoutDirection) -> UITextRange? {
-        let location = Offset.of(position)
-        let end = direction == .left || direction == .up ? 0 : editedBlock?.storage.length ?? location
-        return textRange(from: position, to: Offset(end))
+        let place = Place.of(position)
+        let edge = direction == .left || direction == .up ? 0 : length(ofLeaf: place.index)
+        return textRange(from: position, to: Place(DocumentPosition(index: place.index, offset: edge)))
     }
 
     func baseWritingDirection(for position: UITextPosition, in direction: UITextStorageDirection) -> NSWritingDirection {
@@ -277,100 +328,110 @@ extension BlockListCanvasUIView: UITextInput {
     // MARK: Geometry
 
     func firstRect(for range: UITextRange) -> CGRect {
-        guard let block = editedBlock, let range = clamped(range) else {
-            return .null
+        guard let block = editedBlock, let local = local(range) else {
+            return selectionRects(for: range).first?.rect ?? caretRect(for: range.start)
         }
-        return block.lineParts(of: range).first.map { block.canvasRect(fromView: $0.rect) } ?? caretRect(for: Offset(range.location))
+        return block.lineParts(of: local).first.map { block.canvasRect(fromView: $0.rect) } ?? caretRect(for: range.start)
     }
 
     func caretRect(for position: UITextPosition) -> CGRect {
-        guard let block = editedBlock, let list else {
+        let place = Place.of(position)
+        guard let list, let document = list.engine.document, place.index < document.leaves.count else {
             return .null
         }
-        let rect = list.engine.caretRect(in: block, at: min(Offset.of(position), block.storage.length))
-        return CGRect(x: rect.minX, y: rect.minY, width: 2, height: rect.height)
+        if let block = editedBlock, place.index == editedLeaf {
+            let rect = list.engine.caretRect(in: block, at: min(place.offset, block.storage.length))
+            return CGRect(x: rect.minX, y: rect.minY, width: 2, height: rect.height)
+        }
+        let line = list.engine.caretLine(at: place, isEnd: false, list.engine.columnGeometry())
+        return CGRect(x: line.caretX, y: line.top, width: 2, height: line.bottom - line.top)
     }
 
     func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
-        guard let block = editedBlock, let range = clamped(range), range.length > 0 else {
+        let start = Place.of(range.start), end = Place.of(range.end)
+        guard start < end, let list, let document = list.engine.document, end.index < document.leaves.count else {
             return []
         }
-        let rects = block.lineRects(of: range).map { SelectionRect(rect: block.canvasRect(fromView: $0)) }
+        let rects: [SelectionRect]
+        if let block = editedBlock, let local = local(range) {
+            rects = block.lineRects(of: local).map { SelectionRect(rect: block.canvasRect(fromView: $0)) }
+        } else {
+            rects = list.engine.highlightRects(from: start, to: end).map(SelectionRect.init)
+        }
         rects.first?.isStart = true
         rects.last?.isEnd = true
         return rects
     }
 
     func closestPosition(to point: CGPoint) -> UITextPosition? {
-        guard let block = editedBlock else {
-            return nil
-        }
-        return Offset(block.insertionIndex(at: block.viewPoint(fromCanvas: point)))
+        list?.engine.position(at: point).map(Place.init)
     }
 
     func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
-        guard let position = closestPosition(to: point) else {
+        guard let found = closestPosition(to: point).map(Place.of) else {
             return nil
         }
-        let offset = Offset.of(position)
-        return Offset(min(max(offset, Offset.of(range.start)), Offset.of(range.end)))
+        return Place(min(max(found, Place.of(range.start)), Place.of(range.end)))
     }
 
     func characterRange(at point: CGPoint) -> UITextRange? {
-        guard let block = editedBlock, let position = closestPosition(to: point), block.storage.length > 0 else {
+        guard let place = closestPosition(to: point).map(Place.of), let block = editedBlock, place.index == editedLeaf,
+              block.storage.length > 0 else {
             return nil
         }
-        let location = min(Offset.of(position), block.storage.length - 1)
-        return OffsetRange(block.storage.mutableString.rangeOfComposedCharacterSequence(at: location))
+        let location = min(place.offset, block.storage.length - 1)
+        return PlaceRange(in: place.index, block.storage.mutableString.rangeOfComposedCharacterSequence(at: location))
     }
 
     var textInputView: UIView {
         self
     }
 
-    /// `range`'s offsets within the edited block's text.
-    private func clamped(_ range: UITextRange) -> NSRange? {
-        guard let length = editedBlock?.storage.length else {
+    /// The leaf of the block the keyboard types into.
+    private var editedLeaf: Int? {
+        guard let block = editedBlock, let engine = list?.engine, let item = engine.item(of: block) else {
             return nil
         }
-        let start = min(max(Offset.of(range.start), 0), length)
-        let end = min(max(Offset.of(range.end), start), length)
-        return NSRange(location: start, length: end - start)
+        return engine.index.leaf(ofItem: item)
+    }
+
+    /// `range` as offsets in the edited block's text, when it's in that block.
+    private func local(_ range: UITextRange) -> NSRange? {
+        let start = Place.of(range.start), end = Place.of(range.end)
+        guard let length = editedBlock?.storage.length, let leaf = editedLeaf, start.index == leaf, end.index == leaf else {
+            return nil
+        }
+        let from = min(max(start.offset, 0), length)
+        let upTo = min(max(end.offset, from), length)
+        return NSRange(location: from, length: upTo - from)
+    }
+
+    /// The document's text across blocks, as find reads it, for ranges outside the edited block's.
+    private var documentText: DocumentText? {
+        list.flatMap { list in list.engine.document.map { DocumentText($0, cache: list.engine.selectionTextCache) } }
+    }
+
+    /// `place`, an offset in what its block shows, in `text`.
+    private func offset(of place: DocumentPosition, in text: DocumentText) -> Int {
+        guard let engine = list?.engine, place.index < text.document.leaves.count else {
+            return text.length
+        }
+        let model = engine.modelPosition(ofShown: place)
+        return text.start(ofLeaf: model.index) + min(max(model.offset, 0), text.document.leaves[model.index].summary.displayLength)
+    }
+
+    func length(ofLeaf leaf: Int) -> Int {
+        if let block = editedBlock, leaf == editedLeaf {
+            return block.storage.length
+        }
+        return list?.engine.shownLength(ofLeaf: leaf) ?? 0
     }
 }
 
-extension BlockListCanvasUIView: UITextSelectionDisplayInteractionDelegate {}
-
-/// An offset in the edited block's text.
-final class Offset: UITextPosition {
-    let offset: Int
-
-    init(_ offset: Int) {
-        self.offset = offset
-    }
-
-    static func of(_ position: UITextPosition) -> Int {
-        (position as? Offset)?.offset ?? 0
-    }
-}
-
-final class OffsetRange: UITextRange {
-    let range: NSRange
-
-    init(_ range: NSRange) {
-        self.range = range
-    }
-
-    override var start: UITextPosition {
-        Offset(range.location)
-    }
-
-    override var end: UITextPosition {
-        Offset(NSMaxRange(range))
-    }
-
-    override var isEmpty: Bool {
-        range.length == 0
+extension BlockListCanvasUIView: UITextInteractionDelegate {
+    /// Touches on text that takes the caret; the list's own tap takes the rest (`BlockListUIView.tapIsTheLists(at:)`).
+    func interactionShouldBegin(_ interaction: UITextInteraction, at point: CGPoint) -> Bool {
+        list?.tapIsTheLists(at: point) == false
     }
 }
 
@@ -401,43 +462,5 @@ private final class SelectionRect: UITextSelectionRect {
 
     override var isVertical: Bool {
         false
-    }
-}
-
-/// The canvas's undo: `EditHistory`'s steps, through the engine, which lands a composition and asks the app first.
-final class HistoryUndoManager: UndoManager {
-    private weak var canvas: BlockListCanvasUIView?
-
-    init(canvas: BlockListCanvasUIView) {
-        self.canvas = canvas
-        super.init()
-    }
-
-    private var history: UndoManager? {
-        canvas?.list?.controller?.undoManager
-    }
-
-    override var canUndo: Bool {
-        canvas?.list?.engine.isEditable == true && history?.canUndo == true
-    }
-
-    override var canRedo: Bool {
-        canvas?.list?.engine.isEditable == true && history?.canRedo == true && canvas?.list?.engine.isComposing == false
-    }
-
-    override var undoActionName: String {
-        history?.undoActionName ?? ""
-    }
-
-    override var redoActionName: String {
-        history?.redoActionName ?? ""
-    }
-
-    override func undo() {
-        _ = canvas?.list?.engine.undo()
-    }
-
-    override func redo() {
-        _ = canvas?.list?.engine.redo()
     }
 }

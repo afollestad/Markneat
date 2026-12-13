@@ -140,32 +140,6 @@ extension SnapshotTests {
         #expect(editor.markdown == "One\n\nXTwo\n")
     }
 
-    @Test func selectingStopsAtTheBlocksEdge() throws {
-        let editor = try Editor()
-        defer { editor.close() }
-        editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 1))
-
-        editor.view.canvas.perform(.extend(.line(forward: true)))
-        editor.view.canvas.perform(.extend(.character(forward: true)))
-        editor.view.canvas.insertText("X")
-
-        #expect(editor.markdown == "OX\n\nTwo\n")
-    }
-
-    @Test func theListsSelectionTakesNoSelectingKeys() throws {
-        let editor = try Editor()
-        defer { editor.close() }
-        editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 0))
-        let start = DocumentPosition(index: 0, offset: 3)
-        editor.view.engine.select(anchor: start, focus: start, natively: false)
-
-        editor.view.canvas.perform(.extend(.line(forward: true)))
-        editor.view.canvas.perform(.cancel)
-
-        #expect(editor.view.engine.selection == DocumentSelection(anchor: start, focus: start))
-        #expect(editor.view.engine.blockSelection == nil)
-    }
-
     @Test func editingALinkGivesItsCardTheKeyboardAndCancelGivesItBack() throws {
         let editor = try Editor()
         defer { editor.close() }
@@ -357,7 +331,7 @@ private func undoAsCommandZ(from view: UIView) {
 
 /// A rendered editor in a window of its own, editable, with its controller's commits applied to its document.
 @MainActor
-private final class Editor {
+final class Editor {
     let view = BlockListUIView(theme: EditorTheme(textSize: 15))
     let controller = EditorController()
     private let window: UIWindow

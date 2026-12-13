@@ -58,6 +58,7 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
         backgroundColor = .clear
         isAccessibilityElement = false
         accessibilityElementsHidden = true
+        isUserInteractionEnabled = false
     }
 
     @available(*, unavailable)

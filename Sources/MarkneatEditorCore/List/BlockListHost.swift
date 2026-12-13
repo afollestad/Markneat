@@ -86,9 +86,6 @@ package protocol BlockListHost: AnyObject {
     func place(_ overlay: any ListOverlay, at frame: CGRect)
     /// A new front matter header on the canvas, hidden, whose controls do `actions`.
     func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting
-    /// Whether the host draws the list's own selection and selected blocks: without, no command makes either, since the next
-    /// key typed would replace what no one sees selected.
-    var drawsListSelection: Bool { get }
     func checkSpelling(of view: any BlockTextHosting)
     /// Shows the outline and handle over the image the pointer is over, or hides them; told the same target again after
     /// each tile, to stay above blocks attached since.

@@ -5,3 +5,4 @@
 - Shared logic is tested once, on the Mac; `MarkneatMobileTests` covers only the iOS app's own code, under `Tests/AGENTS.md`'s rules.
 - Record snapshot baselines only through `./scripts/ios/snapshots.sh`.
 - **Never give the rendered view's canvas (`MarkneatMobile/Rendered/BlockListUIView.swift`), or any view as tall as the document, a `draw(_:)`:** UIKit backs it with one bitmap that size. Draw over the canvas from a view following the viewport, as its chrome does.
+- **Leave every view on the rendered view's canvas taking no touches, unless it's a control (the front matter header):** the canvas's `UITextInteraction` ignores touches landing on another view. Move a sideways scroller's drag to the canvas (`CodeBlockUIHost`).

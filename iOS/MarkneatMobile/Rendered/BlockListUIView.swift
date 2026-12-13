@@ -27,6 +27,7 @@ final class BlockListUIView: UIScrollView {
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tapFilter.list = self
         tap.delegate = tapFilter
+
         addGestureRecognizer(tap)
         NotificationCenter.default.addObserver(self, selector: #selector(imageDidLoad(_:)), name: ImageStore.didLoad, object: nil)
         NotificationCenter.default.addObserver(
@@ -45,7 +46,7 @@ final class BlockListUIView: UIScrollView {
         canvas.follow(bounds)
         engine.tileBlocks()
         // Tiling can move the caret's block (a new width, an image above it loading), which the caret doesn't follow.
-        canvas.selectionDisplay.setNeedsSelectionUpdate()
+        canvas.selectionDisplay?.setNeedsSelectionUpdate()
         for block in engine.mounted.values {
             block.view.textBlock.followViewport()
         }
@@ -67,7 +68,7 @@ final class BlockListUIView: UIScrollView {
         controller?.applyPendingCaret()
     }
 
-    /// A tap places the caret where it lands, as a click does on the Mac.
+    /// Acts on the taps the text interaction leaves the list (`tapIsTheLists(at:)`), as a click there does on the Mac.
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let point = tap.location(in: canvas)
         guard engine.isEditable else {
@@ -89,9 +90,11 @@ final class BlockListUIView: UIScrollView {
         // A composition lands first, which can move what's after it.
         let place = engine.commitMarkedText(carrying: position).position
         guard engine.takesCaret(place.index) else {
-            // Selecting a divider whole waits for touch selection; the gap below it goes to the block below, as on the Mac.
+            // The gap below a divider goes to the block below, as on the Mac; the divider itself is selected whole.
             if point.y > engine.blockBottom(ofLeaf: place.index, engine.columnGeometry()) {
                 engine.restoreCaret(at: DocumentPosition(index: place.index + 1, offset: 0))
+            } else {
+                engine.clickedWholeBlock(at: place)
             }
             return
         }
@@ -100,6 +103,22 @@ final class BlockListUIView: UIScrollView {
         if let block = canvas.editedBlock, let offset = block.characterIndex(at: block.viewPoint(fromCanvas: point)) {
             engine.clickedLink(in: block, at: offset)
         }
+    }
+
+    /// Whether a touch at `point` is the list's tap's rather than the text interaction's; a rendered block's is, to show its source.
+    func tapIsTheLists(at point: CGPoint) -> Bool {
+        guard let touched = canvas.hitTest(point, with: nil), tapFilter.takesTouch(on: touched, at: point) else {
+            return true
+        }
+        guard engine.isEditable, checkbox(at: point) == nil, point.y <= engine.contentBottom, let place = engine.position(at: point),
+              engine.holdsCaret(place.index) else {
+            return true
+        }
+        guard let view = engine.mounted[engine.index.firstItem(ofLeaf: place.index)]?.view,
+              let offset = view.textBlock.characterIndex(at: view.textBlock.viewPoint(fromCanvas: point)) else {
+            return false
+        }
+        return view.link(at: offset) != nil
     }
 
     /// The task box under `point`, with a finger's slack around it.
@@ -134,16 +153,33 @@ final class BlockListUIView: UIScrollView {
 private final class TapFilter: NSObject, UIGestureRecognizerDelegate {
     weak var list: BlockListUIView?
 
-    /// Taps on the blocks, not on a control over them (the front matter header's, a link's card).
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard let list, let view = touch.view else {
+        guard let view = touch.view, let canvas = list?.canvas else {
+            return false
+        }
+        return takesTouch(on: view, at: touch.location(in: canvas))
+    }
+
+    /// Only where the text interaction declines, without waiting for it to fail: its taps wait out a double tap.
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let list else {
+            return false
+        }
+        return list.tapIsTheLists(at: gestureRecognizer.location(in: list.canvas))
+    }
+
+    /// Touches on the blocks, not on a control over them (the front matter header's, a link's card), at `point` in the
+    /// canvas.
+    func takesTouch(on view: UIView, at point: CGPoint) -> Bool {
+        guard let list else {
             return false
         }
         // A tap that stops a fling, the list's or a code block's sideways one, only stops it, as in a text view.
-        if sequence(first: view, next: \.superview).contains(where: { ($0 as? UIScrollView)?.isDecelerating == true }) {
+        let flung = list.canvas.subviews.contains { ($0 as? CodeBlockUIHost)?.isDecelerating == true && $0.frame.contains(point) }
+        if list.isDecelerating || flung {
             return false
         }
-        return view === list || view === list.canvas || view is TextBlockUIView || view is CodeBlockUIHost || view.superview is TextBlockUIView
+        return view === list || view === list.canvas
     }
 }
 
@@ -163,7 +199,7 @@ final class BlockListCanvasUIView: UIView {
     /// The forward Delete presses the canvas took as they began (`BlockListCanvasUIView+Keys.swift`).
     var forwardDeletes: Set<UIPress> = []
     weak var inputDelegate: (any UITextInputDelegate)?
-    lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    lazy var tokenizer: any UITextInputTokenizer = BlockTokenizer(canvas: self)
     var markedTextStyle: [NSAttributedString.Key: Any]?
     /// Markdown's own quotes and dashes, as typed: a curly quote or an em dash would go into the file in their place.
     var smartQuotesType = UITextSmartQuotesType.no
@@ -174,19 +210,30 @@ final class BlockListCanvasUIView: UIView {
     /// Non-nil while the input system calls in, whose own changes it isn't told of: whether something else changed
     /// the text it reads meanwhile (Markdown converting, a block reshown in place), which it's told of after.
     var changedUnderInput: Bool?
-    lazy var selectionDisplay = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
+    let textInteraction = UITextInteraction(for: .editable)
+    /// The text interaction's own, which draws the caret, the selection, and its handles.
+    var selectionDisplay: UITextSelectionDisplayInteraction? {
+        interactions.lazy.compactMap { $0 as? UITextSelectionDisplayInteraction }.first
+    }
     lazy var historyUndo = HistoryUndoManager(canvas: self)
     var keyboardBar: UIView?
     var chrome: [BlockChrome] {
         get { chromeView.chrome }
         set { chromeView.chrome = newValue }
     }
+    /// The blocks selected whole: the text interaction draws a selection of text.
+    var blocksHighlight: CGRect? {
+        get { chromeView.blocksHighlight }
+        set { chromeView.blocksHighlight = newValue }
+    }
     private let chromeView = ChromeView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(chromeView)
-        addInteraction(selectionDisplay)
+        textInteraction.textInput = self
+        textInteraction.delegate = self
+        addInteraction(textInteraction)
         focusEffect = nil
         KeyboardBar.follow(sizeClassOf: self)
     }
@@ -218,6 +265,13 @@ private final class ChromeView: UIView {
             }
         }
     }
+    var blocksHighlight: CGRect? {
+        didSet {
+            if blocksHighlight != oldValue {
+                setNeedsDisplay()
+            }
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -237,6 +291,10 @@ private final class ChromeView: UIView {
             return
         }
         context.translateBy(x: -frame.minX, y: -frame.minY)
-        CanvasPainter.draw(chrome, in: rect.offsetBy(dx: frame.minX, dy: frame.minY), markerFont: theme.bodyFont, accent: theme.accent)
+        let dirty = rect.offsetBy(dx: frame.minX, dy: frame.minY)
+        if let blocksHighlight {
+            CanvasPainter.drawHighlight(.blocks(blocksHighlight), isActive: true, blockRadius: (theme.pointsPerEm * 0.4).rounded(), in: dirty)
+        }
+        CanvasPainter.draw(chrome, in: dirty, markerFont: theme.bodyFont, accent: theme.accent)
     }
 }

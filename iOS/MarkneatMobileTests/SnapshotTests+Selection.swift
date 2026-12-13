@@ -1,0 +1,128 @@
+import MarkneatEditorCore
+import MarkneatKit
+import Testing
+import UIKit
+
+@testable import MarkneatMobile
+
+/// Selecting on the canvas, within a block and across blocks.
+extension SnapshotTests {
+    @Test func selectingGoesOnIntoTheNextBlock() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 1))
+
+        editor.view.canvas.perform(.extend(.line(forward: true)))
+        editor.view.canvas.perform(.extend(.character(forward: true)))
+        editor.view.canvas.insertText("X")
+
+        #expect(editor.markdown == "OXo\n")
+    }
+
+    @Test func aRangeSetAcrossBlocksBecomesTheListsSelection() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let canvas = editor.view.canvas
+        let range = try #require(canvas.textRange(
+            from: Place(DocumentPosition(index: 0, offset: 1)), to: Place(DocumentPosition(index: 1, offset: 2))
+        ))
+
+        canvas.selectedTextRange = range
+
+        #expect(canvas.text(in: range) == "ne\nTw")
+        let rects = canvas.selectionRects(for: try #require(canvas.selectedTextRange))
+        #expect(rects.first?.containsStart == true && rects.last?.containsEnd == true)
+        canvas.insertText("X")
+        #expect(editor.markdown == "OXo\n")
+    }
+
+    @Test func aSelectionAcrossBlocksOutlastsTheKeyboard() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One two\n\nThree\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let canvas = editor.view.canvas
+        canvas.selectedTextRange = canvas.textRange(
+            from: Place(DocumentPosition(index: 0, offset: 1)), to: Place(DocumentPosition(index: 1, offset: 2))
+        )
+
+        _ = canvas.resignFirstResponder()
+        _ = canvas.becomeFirstResponder()
+        let caret = Place(DocumentPosition(index: 0, offset: 3))
+        canvas.selectedTextRange = canvas.textRange(from: caret, to: caret)
+        editor.view.engine.run(.toggle(.bold))
+
+        #expect(editor.view.engine.selection == nil)
+        #expect(!editor.markdown.contains("**Th"))
+    }
+
+    @Test func theListsTapTakesWhatTheTextInteractionDoesNot() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("Text\n\n- [ ] Task\n\n---\n\n<div>hi</div>\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let engine = editor.view.engine
+        let geometry = engine.columnGeometry()
+        func middle(ofLeaf leaf: Int) -> CGPoint {
+            CGPoint(x: geometry.leading + 8, y: (engine.blockTop(ofLeaf: leaf, geometry) + engine.blockBottom(ofLeaf: leaf, geometry)) / 2)
+        }
+        let box = try #require(editor.view.canvas.chrome.lazy.compactMap { item -> CGRect? in
+            if case .checkbox(let rect, _, _, _) = item { rect } else { nil }
+        }.first)
+
+        let canvas = editor.view.canvas
+        func interactionTakes(_ point: CGPoint) -> Bool { canvas.interactionShouldBegin(canvas.textInteraction, at: point) }
+        #expect(interactionTakes(middle(ofLeaf: 0)))
+        #expect(!interactionTakes(CGPoint(x: box.midX, y: box.midY)))
+        #expect(!interactionTakes(middle(ofLeaf: 2)))
+        #expect(!interactionTakes(middle(ofLeaf: 3)))
+    }
+
+    @Test func theCaretShowsForTheKeyboardTheListsTapGives() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n", caretAt: DocumentPosition(index: 0, offset: 1))
+
+        #expect(editor.view.canvas.selectionDisplay?.isActivated == true)
+        _ = editor.view.canvas.resignFirstResponder()
+        #expect(editor.view.canvas.selectionDisplay?.isActivated == false)
+    }
+
+    @Test func noCaretShowsWhileTheHeaderHasTheKeyboard() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        editor.view.engine.editFrontMatterSource()
+        editor.view.layoutIfNeeded()
+        editor.view.canvas.perform(.cancel)
+
+        #expect(editor.view.engine.keyboardAtFrontMatterHeader)
+        #expect(editor.view.canvas.selectedTextRange == nil)
+    }
+
+    @Test func positionsStepOverTheBreakBetweenBlocks() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 3))
+        let canvas = editor.view.canvas
+        let end = Place(DocumentPosition(index: 0, offset: 3))
+
+        let next = try #require(canvas.position(from: end, offset: 2))
+
+        #expect(Place.of(next) == DocumentPosition(index: 1, offset: 1))
+        #expect(canvas.offset(from: end, to: next) == 2)
+    }
+
+    @Test func aWordsEdgeStaysInItsBlock() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("Seed packets.\n\nSketch it\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let canvas = editor.view.canvas
+        let inWord = Place(DocumentPosition(index: 0, offset: 10))
+
+        let end = canvas.tokenizer.position(from: inWord, toBoundary: .word, inDirection: .storage(.forward))
+        let word = canvas.tokenizer.rangeEnclosingPosition(inWord, with: .paragraph, inDirection: .storage(.forward))
+
+        #expect(end.map(Place.of)?.index == 0)
+        #expect(word.map { Place.of($0.end) } == DocumentPosition(index: 0, offset: 13))
+    }
+}
