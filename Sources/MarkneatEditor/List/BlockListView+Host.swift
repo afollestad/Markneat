@@ -67,6 +67,10 @@ extension BlockListView: BlockListHost {
         }
     }
 
+    package func scrollHost(of view: any BlockTextHosting, toX offset: CGFloat) {
+        view.textBlock.host?.scroll(toX: offset)
+    }
+
     package var keyboardView: (any BlockTextHosting)? {
         window?.firstResponder as? TextBlockView
     }
@@ -124,16 +128,6 @@ extension BlockListView: BlockListHost {
         accessibilityValueDidChange()
     }
 
-    package func documentWillBeReplaced() -> Bool {
-        engine.finishFrontMatterEditing(discarding: true)
-        // Its blocks are the document's before; the keyboard a link's card had stays in the document.
-        let cardHadKeyboard = engine.linkCardHasKeyboard
-        engine.closeOverlays()
-        // A run of typing names its block by identity, which another document's blocks can share.
-        engine.history.breakTypingRun()
-        return cardHadKeyboard || listHasKeyboard
-    }
-
     package func listSelectionDidChange() {
         updateSelectionOverlay()
         selectionDidChange()
@@ -141,12 +135,6 @@ extension BlockListView: BlockListHost {
 
     package func blockSelectionPresenceDidChange(_ present: Bool) {
         controller?.onBlockSelectionChange?(present)
-    }
-
-    package func editabilityWillChange() {
-        // Re-showing its block would drop a composition.
-        commitMarkedText()
-        engine.finishFrontMatterEditing(discarding: true)
     }
 
     package func editabilityDidChange() {

@@ -1,12 +1,23 @@
-import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 
 /// Front matter as the rendered view shows it, over its block's slot (`BlockListEngine+FrontMatter.swift`): its
-/// background stays clear, so the canvas's selection and find highlights show through.
-struct FrontMatterHeader: View {
+/// background stays clear, so the canvas's selection and find highlights show through. Each app makes its inputs
+/// (`field`), which its list gives the keyboard, each told whether it edits.
+package struct FrontMatterHeader<Field: View>: View {
     let content: FrontMatterHeaderContent
     let actions: FrontMatterHeaderActions
+    let field: (FrontMatterField, _ onEditing: @escaping (Bool) -> Void) -> Field
+
+    package init(
+        content: FrontMatterHeaderContent,
+        actions: FrontMatterHeaderActions,
+        field: @escaping (FrontMatterField, _ onEditing: @escaping (Bool) -> Void) -> Field
+    ) {
+        self.content = content
+        self.actions = actions
+        self.field = field
+    }
 
     private var size: CGFloat {
         content.theme.pointsPerEm
@@ -21,15 +32,15 @@ struct FrontMatterHeader: View {
         (size * EditorMetrics.frontMatterInputOutset.width).rounded()
     }
 
-    private var detailFont: NSFont {
+    private var detailFont: PlatformFont {
         content.theme.bodyFont.withSize((size * EditorMetrics.frontMatterDetailScale).rounded())
     }
 
-    private var tagFont: NSFont {
+    private var tagFont: PlatformFont {
         content.theme.frontMatterTagFont
     }
 
-    var body: some View {
+    package var body: some View {
         let rowGap = (size * EditorMetrics.frontMatterRowGap).rounded()
         VStack(alignment: .leading, spacing: rowGap) {
             if !content.tags.isEmpty || content.isEditable {
@@ -87,7 +98,7 @@ struct FrontMatterHeader: View {
                         }
                         .padding(-(size * EditorMetrics.frontMatterTagSpacing).rounded())
                         .buttonStyle(.borderless)
-                        .foregroundStyle(Color(nsColor: content.theme.accent).opacity(0.7))
+                        .foregroundStyle(Color(platform: content.theme.accent).opacity(0.7))
                         .help(Text("Remove this tag"))
                         .accessibilityLabel(Text("Remove tag \(tag)"))
                     }
@@ -186,45 +197,52 @@ struct FrontMatterHeader: View {
 
     @ViewBuilder
     private func input(_ input: FrontMatterInput, text: String, placeholder: String, label: String, width: CGFloat? = nil) -> some View {
-        let field = FrontMatterTextField(
+        let spec = FrontMatterField(
             input: input,
             text: text,
             placeholder: placeholder,
             label: label,
             font: input == .newTag ? tagFont : content.theme.bodyFont,
-            width: width,
-            onKeyboard: actions.inputTookKeyboard,
-            onChange: actions.inputChanged,
-            onSelect: actions.inputSelected,
-            onEnd: actions.inputEnded
+            width: width
         )
         if input == .newTag {
             // Its pill shows where it is.
-            field
+            field(spec) { _ in }
         } else {
-            FrontMatterInputBox(field: field, theme: content.theme)
+            FrontMatterInputBox(spec: spec, theme: content.theme, field: field)
         }
     }
 }
 
+/// One of the header's inputs, as each app's field shows it.
+package struct FrontMatterField {
+    package let input: FrontMatterInput
+    package let text: String
+    package let placeholder: String
+    /// What VoiceOver calls it.
+    package let label: String
+    package let font: PlatformFont
+    /// A fixed width, else as wide as it's offered.
+    package let width: CGFloat?
+}
+
 /// An input in its box while it's empty or edits, so a blank one shows where to type and a filled one reads as the
 /// value it holds. A new field's inputs hold nothing of the document, so they stay boxed until it's written.
-private struct FrontMatterInputBox: View {
-    let field: FrontMatterTextField
+private struct FrontMatterInputBox<Field: View>: View {
+    let spec: FrontMatterField
     let theme: EditorTheme
+    let field: (FrontMatterField, _ onEditing: @escaping (Bool) -> Void) -> Field
     @State private var isEditing = false
 
     var body: some View {
         let outset = EditorMetrics.frontMatterInputOutset
         let across = (theme.pointsPerEm * outset.width).rounded()
-        var field = field
-        field.onEditing = { isEditing = $0 }
-        return field
+        return field(spec) { isEditing = $0 }
             .overlay {
-                if isEditing || field.text.isEmpty {
+                if isEditing || spec.text.isEmpty {
                     RoundedRectangle(cornerRadius: across)
                         .strokeBorder(
-                            isEditing ? Color(nsColor: theme.accent) : Color(nsColor: .tertiaryLabelColor).opacity(0.6),
+                            isEditing ? Color(platform: theme.accent) : Color(platform: .tertiaryLabelColor).opacity(0.6),
                             lineWidth: isEditing ? 1.5 : 1
                         )
                         .padding(.horizontal, -across)
@@ -238,7 +256,7 @@ private struct FrontMatterInputBox: View {
 /// A tag, or the new tag's input, on a wash of the accent; or, `isAdding`, the button that opens that input, outlined.
 private struct TagPill<Label: View>: View {
     let theme: EditorTheme
-    let font: NSFont
+    let font: PlatformFont
     var isAdding = false
     /// A circle around its label rather than a capsule inset beside it.
     var isRound = false
@@ -259,13 +277,13 @@ private struct TagPill<Label: View>: View {
             // `strokeBorder` on a capsule draws flat ends at some widths.
             content.background(
                 Capsule()
-                    .stroke(Color(nsColor: .tertiaryLabelColor).opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    .stroke(Color(platform: .tertiaryLabelColor).opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
                     .padding(0.5)
             )
         } else {
             content
-                .foregroundStyle(Color(nsColor: theme.accent))
-                .background(Capsule().fill(Color(nsColor: theme.accent).opacity(0.12)))
+                .foregroundStyle(Color(platform: theme.accent))
+                .background(Capsule().fill(Color(platform: theme.accent).opacity(0.12)))
         }
     }
 }

@@ -4,3 +4,4 @@
 - **Link the package's libraries into the app only:** a module the test bundle links too makes Xcode build the package as frameworks, which warns and fails `scripts/ios/test.sh`.
 - Shared logic is tested once, on the Mac; `MarkneatMobileTests` covers only the iOS app's own code, under `Tests/AGENTS.md`'s rules.
 - Record snapshot baselines only through `./scripts/ios/snapshots.sh`.
+- **Never give the rendered view's canvas (`MarkneatMobile/Rendered/BlockListUIView.swift`), or any view as tall as the document, a `draw(_:)`:** UIKit backs it with one bitmap that size. Draw over the canvas from a view following the viewport, as its chrome does.

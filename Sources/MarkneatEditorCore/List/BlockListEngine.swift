@@ -72,7 +72,9 @@ package final class BlockListEngine {
     package var isEditable = false {
         willSet {
             if newValue != isEditable {
-                host.editabilityWillChange()
+                // Re-showing its block would drop a composition.
+                host.commitMarkedText()
+                finishFrontMatterEditing(discarding: true)
             }
         }
         didSet {
@@ -220,7 +222,7 @@ package final class BlockListEngine {
         stickyX = nil
         selection = nil
         blockSelection = nil
-        let hadKeyboard = host.documentWillBeReplaced()
+        let hadKeyboard = finishOverBlocks()
         renderCache.removeAll()
         listNumbers.removeAll()
         rendersSource.removeAll()
@@ -259,6 +261,17 @@ package final class BlockListEngine {
             // the caret where it was (`MarkdownDocument.position(of:in:endingRange:)`).
             restoreCaret(at: previous.flatMap { previous in document.map { $0.position(of: caret, in: previous) } } ?? caret)
         }
+    }
+
+    /// Finishes what's open over the blocks of the document being replaced, returning whether the keyboard was in the list.
+    private func finishOverBlocks() -> Bool {
+        finishFrontMatterEditing(discarding: true)
+        // Its blocks are the document's before; the keyboard a link's card had stays in the document.
+        let cardHadKeyboard = linkCardHasKeyboard
+        closeOverlays()
+        // A run of typing names its block by identity, which another document's blocks can share.
+        history.breakTypingRun()
+        return cardHadKeyboard || host.listHasKeyboard
     }
 
     private func estimate(_ document: MarkdownDocument?, width: CGFloat) {

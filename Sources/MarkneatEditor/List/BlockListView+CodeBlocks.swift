@@ -2,36 +2,19 @@ import AppKit
 import MarkneatEditorCore
 import MarkneatKit
 
-/// Code blocks scrolled sideways as one, however many segments they show in.
 extension BlockListView {
-    /// A code block scrolled sideways: its other segments on screen follow, and it's where it was when it scrolls back
-    /// into view.
+    /// A code block's or table row's host scrolled sideways: what the canvas draws over it (a selection, find's matches)
+    /// moves with it, and the rest of its block or table follows (`BlockListEngine.sidewaysHostDidScroll`).
     func codeBlockDidScroll(_ host: CodeBlockHost) {
-        guard !engine.isPlacingCode, let document = engine.document, let item = engine.item(of: host.textView), let block = engine.mounted[item],
-              block.leaf < document.leaves.count else {
+        guard !engine.isPlacingCode, engine.item(of: host.textView) != nil else {
             return
         }
-        let id = document.leaves[block.leaf].id
-        let offset = max(host.contentView.bounds.minX, 0)
-        // What the canvas draws over the code (a selection, find's matches) moves with it.
         if engine.selection != nil {
             updateSelectionOverlay()
         }
         if !findMatches.isEmpty {
             updateFindHighlights()
         }
-        if let table = BlockListEngine.tableID(of: document.leaves[block.leaf].kind) {
-            tableDidScroll(host, table: table)
-            return
-        }
-        guard engine.codeScrollOffsets[id] != offset else {
-            return
-        }
-        engine.codeScrollOffsets[id] = offset
-        engine.isPlacingCode = true
-        defer { engine.isPlacingCode = false }
-        for other in engine.mounted.values where other.leaf == block.leaf && other.view !== host.textView {
-            other.view.textBlock.host?.scroll(toX: offset)
-        }
+        engine.sidewaysHostDidScroll(host.textView, toX: max(host.contentView.bounds.minX, 0))
     }
 }

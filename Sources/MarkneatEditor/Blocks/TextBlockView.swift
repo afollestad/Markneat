@@ -10,7 +10,7 @@ import MarkneatKit
 /// The built-in behaviors that would act on this block alone rather than the document are off: its own undo, the find
 /// bar, Writing Tools, text substitutions, and completion; document-wide versions replace them. VoiceOver reads the
 /// canvas's text over the whole document instead of this view (`BlockListCanvas+Accessibility.swift`).
-final class TextBlockView: NSTextView, MarkdownEditorActions {
+final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
     package private(set) var rendered: RenderedBlock?
     weak var list: BlockListView?
     /// The scroll view a code block's or a wide table's row's text sits in (`CodeBlockHost`), which this view lives in
@@ -168,30 +168,18 @@ final class TextBlockView: NSTextView, MarkdownEditorActions {
         }
         list?.engine.counters.layouts += 1
         layoutVersion += 1
-        guard rendered.appearance != .tableDelimiter, rendered.appearance != .frontMatterHeader else {
-            contentWidth = width
-            let header = rendered.appearance == .frontMatterHeader ? list?.engine.frontMatterHeaderHeight(width: width) ?? 0 : 0
-            return (header, header)
-        }
         var block = rendered
         block.table = tableLook
-        let textWidth = BlockMeasurer.textWidth(of: block, in: width)
-        if textContainer.size.width != textWidth {
-            textContainer.size = NSSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
-        }
-        layoutManager.ensureLayout(for: textContainer)
-        if let tableLook {
-            contentWidth = tableLook.layout.width
-        } else {
-            contentWidth = rendered.wraps ? width : BlockMeasurer.widestLine(in: layoutManager) + 2 * rendered.sidePadding
-        }
-        return BlockMeasurer.height(
-            of: layoutManager,
-            in: textContainer,
-            padding: rendered.topPadding + rendered.bottomPadding,
-            isTableRow: tableLook != nil,
-            wraps: rendered.wraps
+        let isHeader = rendered.appearance == .frontMatterHeader
+        let laid = BlockMeasurer.layOut(
+            block,
+            in: layoutManager,
+            container: textContainer,
+            width: width,
+            headerHeight: isHeader ? list?.engine.frontMatterHeaderHeight(width: width) ?? 0 : 0
         )
+        contentWidth = laid.contentWidth
+        return (laid.height, laid.firstLine)
     }
 
     override func drawBackground(in rect: NSRect) {

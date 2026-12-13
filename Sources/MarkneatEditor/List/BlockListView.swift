@@ -42,7 +42,7 @@ public final class BlockListView: NSScrollView {
     /// (`Tests/AGENTS.md`).
     var dragEvents: ((_ follow: (NSEvent) -> Bool) -> Void)?
     let canvas = BlockListCanvas()
-    let pool = BlockViewPool()
+    let pool = BlockViewPool<TextBlockView>()
     var controller: EditorController? {
         engine.controller
     }

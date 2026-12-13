@@ -1,10 +1,11 @@
 import AppKit
+import MarkneatEditorCore
 
 /// A code block's frame in the list: a scroll view that moves its text sideways, since code lines don't wrap. A gesture
 /// that's mostly vertical, or any while the code fits, goes on to the list, which scrolls the document as if the block
 /// weren't there. Its text view is its own (`TextBlockView.host`), and the two are pooled together, until it takes in
 /// another (`adopt(_:)`).
-final class CodeBlockHost: NSScrollView {
+final class CodeBlockHost: NSScrollView, PooledBlockHost {
     private(set) var textView: TextBlockView
     /// How wide the list last placed its text view (`BlockListEngine+Tiling.swift`'s `place`). Tiling the host again, as
     /// hiding a table row's scroller does (`markLastTableRow`), narrowed its text to the block's width on macOS 27.0 with
@@ -40,6 +41,11 @@ final class CodeBlockHost: NSScrollView {
         view.host = self
         documentView = view
         return previous
+    }
+
+    /// A table's rows but its last show no scroller (`BlockListView.markLastTableRow`); code always does.
+    func prepareForNextBlock() {
+        hasHorizontalScroller = true
     }
 
     @available(*, unavailable)

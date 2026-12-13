@@ -33,16 +33,17 @@ struct WorkspaceScreen: View {
     }
 }
 
-/// The open file, in source mode's editor.
+/// The open file, in the rendered or source editor.
 private struct DocumentDetail: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
         FilePane(model: model) { session, document in
             SourcePane(session: session, document: document, model: model)
-        } rendered: { _, _ in
-            // iOS has no rendered view yet: source mode (the toolbar's toggle) shows the file.
-            Color(uiColor: .systemBackground)
+        } rendered: { session, document in
+            RenderedPane(session: session, document: document, model: model) { inputs in
+                MarkdownEditorView(inputs)
+            }
         }
         .navigationTitle(model.document == nil ? "" : model.title)
         .navigationBarTitleDisplayMode(.inline)

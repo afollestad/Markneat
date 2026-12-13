@@ -6,6 +6,16 @@ extension BlockListEngine {
     /// Passes before a tile settles for this frame; measurements rarely change the range more than once.
     package static let tilePasses = 4
 
+    /// Where what showed at the top at the last tile shows now. As the find bar opens or closes, the clip view's top inset
+    /// changes under an unmoved scroll: what showed at the top before is what stays at the top of what shows now. UIKit
+    /// moves the scroll with a bar's inset itself at the top (rotating an iPhone), leaving what shows at the top in place.
+    private var shownTop: CGFloat {
+        if let lastInsetTop, let lastTiledTop, abs(lastTiledTop + lastInsetTop - visibleTop) > 0.01 {
+            return host.viewport.minY + lastInsetTop
+        }
+        return visibleTop
+    }
+
     package func tileBlocks(keeping explicitAnchor: Anchor? = nil) {
         guard !isTiling else {
             return
@@ -17,10 +27,7 @@ extension BlockListEngine {
         isTiling = true
         defer { isTiling = false }
         let geometry = columnGeometry()
-        // As the find bar opens or closes, the clip view's top inset changes under an unmoved scroll: what showed at the top
-        // before is what stays at the top of what shows now.
         let inset = host.viewportInsets.top
-        let shownTop = lastInsetTop.map { host.viewport.minY + $0 } ?? visibleTop
         let anchor = explicitAnchor ?? captureAnchor(geometry, at: shownTop)
         // After the anchor, which holds its item still as the gap above item 0 changes.
         syncPendingFrontMatterGap(geometry)
@@ -458,5 +465,34 @@ extension BlockListEngine {
             scrollX = Self.tableID(of: kind).map { tableScrollOffsets[$0] ?? 0 } ?? codeScrollOffsets[document.leaves[leaf].id] ?? 0
         }
         host.placeHost(of: view, at: frame, contentWidth: contentWidth, scrollX: scrollX)
+    }
+
+    /// The sideways host `view` lives in scrolled to `offset`: the other segments of its code block, or rows of its table,
+    /// on screen follow, and it's where it was when it scrolls back into view.
+    package func sidewaysHostDidScroll(_ view: any BlockTextHosting, toX offset: CGFloat) {
+        guard !isPlacingCode, let document, let item = item(of: view), let block = mounted[item], block.leaf < document.leaves.count else {
+            return
+        }
+        let leaf = document.leaves[block.leaf]
+        let table = Self.tableID(of: leaf.kind)
+        if let table {
+            guard tableScrollOffsets[table] != offset else {
+                return
+            }
+            tableScrollOffsets[table] = offset
+        } else {
+            guard codeScrollOffsets[leaf.id] != offset else {
+                return
+            }
+            codeScrollOffsets[leaf.id] = offset
+        }
+        isPlacingCode = true
+        defer { isPlacingCode = false }
+        for other in mounted.values where other.view !== view && other.leaf < document.leaves.count {
+            let follows = table.map { Self.tableID(of: document.leaves[other.leaf].kind) == $0 } ?? (other.leaf == block.leaf)
+            if follows {
+                host.scrollHost(of: other.view, toX: offset)
+            }
+        }
     }
 }

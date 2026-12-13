@@ -465,11 +465,11 @@ private struct SwappedFileView: View {
     let model: SwappedFile
 
     var body: some View {
-        MarkdownEditorView(
+        MarkdownEditorView(RenderedEditorInputs(
             document: model.showsSecond ? SwappedFile.second : EditorWindowTests.longDocumentForSwap,
             generation: 1,
             theme: EditorTheme(textSize: 14, accent: EditorWindowTests.accent),
             controller: model.showsSecond ? model.secondController : model.firstController
-        )
+        ))
     }
 }

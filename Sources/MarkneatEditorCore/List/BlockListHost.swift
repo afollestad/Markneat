@@ -22,6 +22,8 @@ package protocol BlockListHost: AnyObject {
     func attach(_ view: any BlockTextHosting)
     /// Frames the sideways host `view` lives in, its text `contentWidth` wide and scrolled to `scrollX` when given.
     func placeHost(of view: any BlockTextHosting, at frame: CGRect, contentWidth: CGFloat, scrollX: CGFloat?)
+    /// Scrolls the sideways host `view` lives in to `offset`, as far as its text goes.
+    func scrollHost(of view: any BlockTextHosting, toX offset: CGFloat)
 
     var keyboardView: (any BlockTextHosting)? { get }
     /// Whether the canvas or a view on it (a block, a field over the blocks) has the keyboard.
@@ -51,9 +53,6 @@ package protocol BlockListHost: AnyObject {
 
     func documentWillChange()
     func documentDidChange()
-    /// The document is about to be replaced: finishes what's open over its blocks, and returns whether the keyboard was
-    /// in the list.
-    func documentWillBeReplaced() -> Bool
     func listSelectionDidChange()
     /// Draws whatever's selected afresh, from where the blocks are now.
     func updateSelectionOverlay()
@@ -61,7 +60,6 @@ package protocol BlockListHost: AnyObject {
     /// selected into, or let go of.
     func shownSelectionDidChange()
     func blockSelectionPresenceDidChange(_ present: Bool)
-    func editabilityWillChange()
     func editabilityDidChange()
     func writingToolsEditabilityDidChange()
     /// The quote bars, list markers, and task boxes to draw beside the mounted blocks.
@@ -135,8 +133,6 @@ package protocol BlockTextHosting: AnyObject {
     var tableLook: TableRowLook? { get set }
     var rendered: RenderedBlock? { get }
     var blockStorage: NSTextStorage? { get }
-    /// A table row's cells' ranges in its text.
-    var cellRanges: [NSRange] { get }
     var string: String { get }
     var textSelection: NSRange { get }
     /// Selects `range` as the text view's own selection would be set, reporting the change to the list

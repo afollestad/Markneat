@@ -211,13 +211,13 @@ private struct RereadFileView: View {
     let file: RereadFile
 
     var body: some View {
-        MarkdownEditorView(
+        MarkdownEditorView(RenderedEditorInputs(
             document: file.document,
             generation: file.generation,
             theme: EditorTheme(textSize: 14, accent: EditorWindowTests.accent),
             isEditable: true,
             rereadGeneration: file.reread,
             controller: file.controller
-        )
+        ))
     }
 }

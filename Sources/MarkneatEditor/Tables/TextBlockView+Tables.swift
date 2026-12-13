@@ -6,18 +6,6 @@ import MarkneatKit
 /// (`BlockRenderer+Tables.swift`). Those breaks are the row's structure, so the caret never goes past the last one,
 /// nothing typed or deleted takes one away, and text typed in a cell keeps that cell's paragraph style (its column).
 extension TextBlockView {
-    /// The characters of each cell's text, without its break.
-    package var cellRanges: [NSRange] {
-        guard let storage = textStorage else {
-            return []
-        }
-        var start = 0
-        return BlockRenderer.cellEnds(in: storage).map { end in
-            defer { start = end + 1 }
-            return NSRange(location: start, length: end - start)
-        }
-    }
-
     /// `range` kept short of the last cell's break, which ends the row's text: past it there's no cell.
     func cellSelection(_ range: NSRange) -> NSRange {
         guard let storage = textStorage, storage.length > 0 else {

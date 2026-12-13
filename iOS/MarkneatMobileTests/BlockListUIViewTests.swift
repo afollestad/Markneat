@@ -1,0 +1,85 @@
+import MarkneatEditorCore
+import MarkneatKit
+import Testing
+import UIKit
+
+@testable import MarkneatMobile
+
+@MainActor
+struct BlockListUIViewTests {
+    /// UIKit lays the scroller out at each step of a scroll, which mounts the blocks scrolled to and pools the rest.
+    @Test func scrollingMountsOnlyTheBlocksNearTheView() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let source = (0..<2000).map { "Paragraph \($0) of the document." }.joined(separator: "\n\n")
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer(source)))
+        view.layoutIfNeeded()
+
+        view.contentOffset.y = view.contentSize.height / 2
+        view.layoutIfNeeded()
+
+        let middle = view.bounds.midY
+        #expect(view.engine.mounted.count < 100)
+        #expect(view.engine.mounted.values.contains { $0.view.frameInList.minY <= middle && $0.view.frameInList.maxY >= middle - 40 })
+        #expect(view.pool.spareCount > 0)
+    }
+
+    /// A code block's lines scroll sideways in a host, which the canvas holds.
+    @Test func codeScrollsSidewaysInItsHost() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let line = String(repeating: "word ", count: 40)
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer("```\n\(line)\n```\n")))
+        view.layoutIfNeeded()
+
+        let host = try #require(view.canvas.subviews.compactMap { $0 as? CodeBlockUIHost }.first { !$0.isHidden })
+        #expect(host.contentSize.width > host.bounds.width)
+    }
+
+    /// A block taller than a bitmap should be draws only around what shows.
+    @Test func aTallBlockDrawsOnlyAroundWhatShows() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let lines = (0..<3000).map { "Line \($0) of one paragraph" }.joined(separator: "\n")
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer(lines)))
+        view.layoutIfNeeded()
+
+        let block = try #require(view.engine.mounted.values.first?.view.textBlock)
+        let drawn = try #require(block.subviews.first)
+        #expect(block.bounds.height > 10000)
+        #expect(drawn.frame.height <= 2 * view.bounds.height)
+    }
+
+    /// A long line of code mounted below the view draws no more than around the view either.
+    @Test func aWideBlockBelowTheViewDrawsOnlyAroundIt() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 852, height: 393)
+        let paragraphs = (0..<22).map { "Paragraph \($0)." }.joined(separator: "\n\n")
+        let line = String(repeating: "abcdefgh ", count: 3000)
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer("\(paragraphs)\n\n```\n\(line)\n```\n")))
+        view.layoutIfNeeded()
+
+        #expect(view.engine.mounted.values.contains { $0.view.textBlock.bounds.width > 2048 })
+        for block in view.engine.mounted.values {
+            let drawn = try #require(block.view.textBlock.subviews.first)
+            #expect(drawn.frame.width <= 2 * view.bounds.width && drawn.frame.height <= 2 * max(view.bounds.height, 2048))
+        }
+    }
+
+    /// UIKit keeps the top showing as a bar's inset shrinks at the top (an iPhone rotating), which the list keeps.
+    @Test func theTopStaysShownAsTheTopInsetShrinks() {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        view.contentInsetAdjustmentBehavior = .never
+        view.contentInset.top = 100
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer((0..<200).map { "Paragraph \($0)." }.joined(separator: "\n\n"))))
+        view.contentOffset.y = -100
+        view.layoutIfNeeded()
+
+        view.contentInset.top = 32
+        view.contentOffset.y = -32
+        view.layoutIfNeeded()
+
+        #expect(view.contentOffset.y == -32)
+    }
+}

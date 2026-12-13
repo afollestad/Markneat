@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The front matter header on the canvas, over its block's slot.
 final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations, FrontMatterHeaderHosting {
-    private let controller: NSHostingController<FrontMatterHeader>
+    private let controller: NSHostingController<FrontMatterHeader<FrontMatterTextField>>
     private let actions: FrontMatterHeaderActions
     /// Where its fields' typing is undone: the canvas it sits in would take it to the document's.
     private let fieldsUndo: () -> UndoManager?
@@ -17,7 +17,7 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations, FrontMatt
         self.actions = actions
         self.canvas = canvas
         self.fieldsUndo = fieldsUndo
-        controller = NSHostingController(rootView: FrontMatterHeader(content: FrontMatterHeaderContent(), actions: actions))
+        controller = NSHostingController(rootView: Self.header(FrontMatterHeaderContent(), actions: actions))
         // The list sizes the host from `height(fittingWidth:)`; left to size itself, it would fight the slot's frame.
         controller.sizingOptions = []
         super.init(frame: .zero)
@@ -106,8 +106,26 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations, FrontMatt
             return false
         }
         self.content = content
-        controller.rootView = FrontMatterHeader(content: content, actions: actions)
+        controller.rootView = Self.header(content, actions: actions)
         return true
+    }
+
+    static func header(_ content: FrontMatterHeaderContent, actions: FrontMatterHeaderActions) -> FrontMatterHeader<FrontMatterTextField> {
+        FrontMatterHeader(content: content, actions: actions) { field, onEditing in
+            FrontMatterTextField(
+                input: field.input,
+                text: field.text,
+                placeholder: field.placeholder,
+                label: field.label,
+                font: field.font,
+                width: field.width,
+                onKeyboard: actions.inputTookKeyboard,
+                onChange: actions.inputChanged,
+                onSelect: actions.inputSelected,
+                onEnd: actions.inputEnded,
+                onEditing: onEditing
+            )
+        }
     }
 
     /// How tall the header stands `width` points wide.

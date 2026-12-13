@@ -17,20 +17,4 @@ extension BlockListView {
         defer { engine.isPlacingCode = false }
         pool.enqueue(host.adopt(view))
     }
-
-    /// A table row's host scrolled sideways: the table's other rows on screen follow, and the table is where it was when
-    /// it scrolls back into view.
-    func tableDidScroll(_ host: CodeBlockHost, table: UInt64) {
-        let offset = max(host.contentView.bounds.minX, 0)
-        guard engine.tableScrollOffsets[table] != offset, let document = engine.document else {
-            return
-        }
-        engine.tableScrollOffsets[table] = offset
-        engine.isPlacingCode = true
-        defer { engine.isPlacingCode = false }
-        for other in engine.mounted.values where other.view !== host.textView && other.leaf < document.leaves.count
-            && BlockListEngine.tableID(of: document.leaves[other.leaf].kind) == table {
-            other.view.textBlock.host?.scroll(toX: offset)
-        }
-    }
 }

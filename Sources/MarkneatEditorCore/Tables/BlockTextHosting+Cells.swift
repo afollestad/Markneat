@@ -1,6 +1,18 @@
 import MarkneatKit
 
 extension BlockTextHosting {
+    /// The characters of each of a table row's cells' text, without its break.
+    package var cellRanges: [NSRange] {
+        guard let storage = blockStorage else {
+            return []
+        }
+        var start = 0
+        return BlockRenderer.cellEnds(in: storage).map { end in
+            defer { start = end + 1 }
+            return NSRange(location: start, length: end - start)
+        }
+    }
+
     /// The cell holding `location`, which a cell's end (just before its break) belongs to; `nil` outside a table row.
     package func cell(at location: Int) -> (column: Int, range: NSRange)? {
         guard tableLook != nil else {

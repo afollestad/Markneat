@@ -52,6 +52,43 @@ nonisolated package enum BlockMeasurer {
         return ceil(widest)
     }
 
+    /// A mounted block laid out: its height and its first line's, and how wide its text runs, padding included: the
+    /// block's width, or for code, which doesn't wrap, its longest line's, which its host scrolls across.
+    package struct Layout {
+        package let height: CGFloat
+        package let firstLine: CGFloat
+        package let contentWidth: CGFloat
+    }
+
+    /// Lays `block` out `width` points wide in a mounted view's `layoutManager` and `container`, the same calculation
+    /// `measure` makes off the main actor; a table row with its columns as its view has them now. A front matter header
+    /// stands `headerHeight` tall.
+    package static func layOut(
+        _ block: RenderedBlock,
+        in layoutManager: NSLayoutManager,
+        container: NSTextContainer,
+        width: CGFloat,
+        headerHeight: CGFloat
+    ) -> Layout {
+        guard block.appearance != .tableDelimiter, block.appearance != .frontMatterHeader else {
+            return Layout(height: headerHeight, firstLine: headerHeight, contentWidth: width)
+        }
+        let textWidth = textWidth(of: block, in: width)
+        if container.size.width != textWidth {
+            container.size = CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
+        }
+        layoutManager.ensureLayout(for: container)
+        let contentWidth = block.table?.layout.width ?? (block.wraps ? width : widestLine(in: layoutManager) + 2 * block.sidePadding)
+        let laid = height(
+            of: layoutManager,
+            in: container,
+            padding: block.topPadding + block.bottomPadding,
+            isTableRow: block.table != nil,
+            wraps: block.wraps
+        )
+        return Layout(height: laid.height, firstLine: laid.firstLine, contentWidth: contentWidth)
+    }
+
     /// The width code, whose lines don't wrap (`RenderedBlock.wraps`), is laid out at: wider than any line.
     package static let unwrappedWidth: CGFloat = 10_000_000
 
