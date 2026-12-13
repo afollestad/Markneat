@@ -22,31 +22,65 @@ package struct SidebarFooter: View {
     }
 }
 
-/// Every iCloud workspace, with this window's checked, and the commands to add, rename, and delete them.
+/// Every iCloud workspace, with the window's checked, and the commands to add, rename, and delete them.
+package struct WorkspacesMenuItems: View {
+    let model: WorkspaceWindowModel
+
+    package init(model: WorkspaceWindowModel) {
+        self.model = model
+    }
+
+    package var body: some View {
+        let workspaces = model.iCloudWorkspaces
+        ForEach(workspaces) { workspace in
+            Toggle(workspace.name, isOn: Binding(
+                get: { model.internalID == workspace.id },
+                set: { _ in model.open(workspace) }
+            ))
+        }
+        Divider()
+        Button(MenuCommand.newICloudWorkspace.title) { model.sheet = .newICloudWorkspace }
+        Button("Import Folder…") { Task { await model.importFolder() } }
+            .disabled(model.showsFolderTransfer)
+        if let id = model.internalID, let current = workspaces.first(where: { $0.id == id }) {
+            Divider()
+            Button("Rename “\(current.name)”…") { model.sheet = .renameICloudWorkspace(id) }
+            Button("Export “\(current.name)”…") { Task { await model.exportWorkspace() } }
+                .disabled(model.showsFolderTransfer)
+            Button("Delete “\(current.name)”…") { model.confirmation = .deleteICloudWorkspace(id) }
+                .disabled(workspaces.count < 2)
+        }
+    }
+}
+
+/// Open… and Open Recent.
+package struct OpenMenuItems: View {
+    let model: WorkspaceWindowModel
+
+    package init(model: WorkspaceWindowModel) {
+        self.model = model
+    }
+
+    package var body: some View {
+        let recents = model.recentFolders
+        Button(MenuCommand.open.title) { Task { await model.chooseAndOpen() } }
+        Menu("Open Recent") {
+            ForEach(recents, id: \.path) { folder in
+                Button(folder.url.lastPathComponent) { model.openRecent(folder) }
+            }
+            Divider()
+            Button("Clear Menu") { model.clearRecents() }
+                .disabled(recents.isEmpty)
+        }
+    }
+}
+
 private struct SidebarWorkspacesMenu: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
-        let workspaces = model.iCloudWorkspaces
         Menu {
-            ForEach(workspaces) { workspace in
-                Toggle(workspace.name, isOn: Binding(
-                    get: { model.internalID == workspace.id },
-                    set: { _ in model.open(workspace) }
-                ))
-            }
-            Divider()
-            Button(MenuCommand.newICloudWorkspace.title) { model.sheet = .newICloudWorkspace }
-            Button("Import Folder…") { Task { await model.importFolder() } }
-                .disabled(model.showsFolderTransfer)
-            if let id = model.internalID, let current = workspaces.first(where: { $0.id == id }) {
-                Divider()
-                Button("Rename “\(current.name)”…") { model.sheet = .renameICloudWorkspace(id) }
-                Button("Export “\(current.name)”…") { Task { await model.exportWorkspace() } }
-                    .disabled(model.showsFolderTransfer)
-                Button("Delete “\(current.name)”…") { model.confirmation = .deleteICloudWorkspace(id) }
-                    .disabled(workspaces.count < 2)
-            }
+            WorkspacesMenuItems(model: model)
         } label: {
             Label(model.internalID == nil ? "iCloud Workspaces" : model.name, systemImage: "icloud")
                 .labelStyle(.titleAndIcon)
@@ -59,22 +93,12 @@ private struct SidebarWorkspacesMenu: View {
     }
 }
 
-/// Open… and Open Recent.
 private struct SidebarOpenMenu: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
-        let recents = model.recentFolders
         Menu {
-            Button(MenuCommand.open.title) { Task { await model.chooseAndOpen() } }
-            Menu("Open Recent") {
-                ForEach(recents, id: \.path) { folder in
-                    Button(folder.url.lastPathComponent) { model.openRecent(folder) }
-                }
-                Divider()
-                Button("Clear Menu") { model.clearRecents() }
-                    .disabled(recents.isEmpty)
-            }
+            OpenMenuItems(model: model)
         } label: {
             Image(systemName: "folder")
         }

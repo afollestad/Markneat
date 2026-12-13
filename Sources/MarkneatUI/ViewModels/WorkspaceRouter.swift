@@ -4,9 +4,9 @@ import MarkneatKit
 /// Turns every way of opening something into "show this workspace, with this file selected": launch, Finder, the Open
 /// panel, Open Recent, iCloud workspaces, and the Dock.
 ///
-/// Windows open through SwiftUI's `openWindow`, which `MarkneatCommands` hands over as the menu bar is built, before
-/// launch finishes; requests made before then wait. One window per workspace: opening an open workspace brings its
-/// window forward.
+/// Windows open through the opener each app attaches: the Mac's `MarkneatCommands` hands over SwiftUI's `openWindow` as
+/// the menu bar is built, before launch finishes, and requests made before then wait. One window per workspace: opening
+/// an open workspace brings its window forward.
 @MainActor
 package final class WorkspaceRouter {
     package typealias WindowOpener = @MainActor (WorkspaceRef) -> Void
@@ -16,6 +16,8 @@ package final class WorkspaceRouter {
     private var queued: [WorkspaceRef] = []
     /// Files to select once a workspace's window is up, by workspace.
     private var pendingSelections: [WorkspaceRef: String] = [:]
+    /// What `workspace(forWindow:)` gave windows that haven't come up yet, as iOS restores several at once.
+    private var arriving: Set<WorkspaceRef> = []
     /// Whether launch brought something to open, which then replaces the restored window set.
     private(set) var receivedOpenRequest = false
 
@@ -49,9 +51,10 @@ package final class WorkspaceRouter {
         }
     }
 
-    /// The file a new window for `workspace` should select, handed over once.
+    /// The file a new window for `workspace` should select, handed over once as the window comes up.
     func takePendingSelection(for workspace: WorkspaceRef) -> String? {
-        pendingSelections.removeValue(forKey: workspace)
+        arriving.remove(workspace)
+        return pendingSelections.removeValue(forKey: workspace)
     }
 
     /// Opens what Finder, the Open panel, or a drop on the Dock icon hands over. Anything inside a workspace with an open
@@ -68,9 +71,34 @@ package final class WorkspaceRouter {
     /// Shows the Open panel and opens what's chosen.
     package func chooseAndOpen() async {
         let urls = await services.system.chooseItemsToOpen()
+        // An iOS picker's folder is reachable, and its bookmark keeps that, only while its scope is held.
+        let access = urls.map(FolderAccess.init)
         if !urls.isEmpty {
             open(urls)
         }
+        withExtendedLifetime(access) {}
+    }
+
+    /// What a window asked for `requested`, or for nothing, shows: else the first iCloud workspace no window shows or is
+    /// about to, last-used first; `nil` when there's none. A folder stays even if unreachable: its provider may be slow.
+    package func workspace(forWindow requested: WorkspaceRef?) -> WorkspaceRef? {
+        let isFree = { [services, arriving] (workspace: WorkspaceRef) in
+            services.windows.model(for: workspace) == nil && !arriving.contains(workspace)
+        }
+        let exists = switch requested {
+        case .folder: true
+        case .internal(let id): services.workspaces.directory(for: id) != nil
+        case nil: false
+        }
+        var shown = requested.flatMap { exists && isFree($0) ? $0 : nil }
+        if shown == nil {
+            let ids = [services.workspaces.lastUsedID] + services.workspaces.workspaces.map(\.id)
+            shown = ids.map(WorkspaceRef.internal).first(where: isFree)
+        }
+        if let shown {
+            arriving.insert(shown)
+        }
+        return shown
     }
 
     /// Reopens the windows open at the last quit, or the last-used iCloud workspace when there were none. Skipped when

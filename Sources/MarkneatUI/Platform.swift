@@ -167,9 +167,10 @@ extension PlatformWindow {
         UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest(session: windowScene.session))
     }
 
-    /// Closes the window's scene, as the Mac closes a window.
+    /// Closes the window's scene, as the Mac closes a window. An iPhone's one scene stays: the router shows the next
+    /// workspace in it, in place of the one closing.
     func close() {
-        guard let windowScene else {
+        guard UIApplication.shared.supportsMultipleScenes, let windowScene else {
             return
         }
         UIApplication.shared.requestSceneSessionDestruction(windowScene.session, options: nil)

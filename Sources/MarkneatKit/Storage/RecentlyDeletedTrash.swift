@@ -10,7 +10,7 @@ public struct RecentlyDeletedTrash: FileTrashing {
         public let id: UUID
         /// Where the item waits.
         public let url: URL
-        /// Where it was deleted from, where Restore puts it back.
+        /// Where it was deleted from, where Restore puts it back: in the folder it was in, wherever that is now.
         public let original: URL
         public let deletedAt: Date
 
@@ -47,7 +47,8 @@ public struct RecentlyDeletedTrash: FileTrashing {
         // The record goes first, so an item here always has one.
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
-            try record(id).save(Record(original: relative ?? url.path, isInOwnRoot: relative != nil, deletedAt: now()))
+            let parent = try? url.deletingLastPathComponent().bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+            try record(id).save(Record(original: relative ?? url.path, isInOwnRoot: relative != nil, deletedAt: now(), parent: parent))
             try CoordinatedFiles.delete(url) { try FileManager.default.moveItem(at: $0, to: destination) }
         } catch {
             forget(id)
@@ -86,7 +87,8 @@ public struct RecentlyDeletedTrash: FileTrashing {
         forget(item.id)
     }
 
-    /// Removes what waited longer than `keptFor`, and what's left of items put back.
+    /// Removes what waited longer than `keptFor`, and what's left of items put back. Never while a `trash(_:)` may run:
+    /// it takes that half-made item for what's left of one.
     public func purgeExpired() {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         let cutoff = now().addingTimeInterval(-Self.keptFor)
@@ -105,9 +107,27 @@ public struct RecentlyDeletedTrash: FileTrashing {
         return Item(
             id: id,
             url: folder.appendingPathComponent(name),
-            original: record.isInOwnRoot ? WorkspacePaths.url(of: record.original, in: ownRoot) : URL(fileURLWithPath: record.original),
+            original: followed(
+                record.isInOwnRoot ? WorkspacePaths.url(of: record.original, in: ownRoot) : URL(fileURLWithPath: record.original),
+                parent: record.parent
+            ),
             deletedAt: record.deletedAt
         )
+    }
+
+    /// `original` in where its folder's bookmark finds that folder now, renamed or moved since; as recorded when the
+    /// bookmark finds nothing, or finds the folder deleted too, which must be restored first.
+    private func followed(_ original: URL, parent bookmark: Data?) -> URL {
+        var isStale = false
+        guard let bookmark,
+              let parent = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &isStale),
+              // Unmoved, the path keeps its spelling, which the bookmark's resolves the symlinks of.
+              parent.canonicalFilePath != original.deletingLastPathComponent().canonicalFilePath,
+              WorkspacePaths.relativePath(of: parent, in: directory) == nil,
+              !parent.isInTrash else {
+            return original
+        }
+        return parent.appendingPathComponent(original.lastPathComponent)
     }
 
     private func forget(_ id: UUID) {
@@ -124,5 +144,7 @@ public struct RecentlyDeletedTrash: FileTrashing {
         let original: String
         let isInOwnRoot: Bool
         let deletedAt: Date
+        /// The bookmark of the folder it was in, which finds it after a rename or move, where its path alone is gone.
+        let parent: Data?
     }
 }

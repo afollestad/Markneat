@@ -6,6 +6,7 @@ import SwiftUI
 /// The workspace's folders and files, in the Mac sidebar's rows.
 struct WorkspaceSidebar: View {
     let model: WorkspaceWindowModel
+    @State private var showsRecentlyDeleted = false
 
     var body: some View {
         // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
@@ -17,6 +18,9 @@ struct WorkspaceSidebar: View {
         .navigationTitle(model.name)
         // Leading, beside the buttons: an iPad sidebar's title is otherwise inline, which iOS centers.
         .toolbarTitleDisplayMode(.inlineLarge)
+        .sheet(isPresented: $showsRecentlyDeleted) {
+            RecentlyDeletedScreen(services: model.services)
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
@@ -27,6 +31,24 @@ struct WorkspaceSidebar: View {
                     Label("New", systemImage: "plus")
                 }
                 .disabled(model.root == nil)
+            }
+            // The Mac's sidebar footer.
+            ToolbarItem(placement: .bottomBar) {
+                Menu {
+                    WorkspacesMenuItems(model: model)
+                    Divider()
+                    Button("Recently Deleted", systemImage: "trash") { showsRecentlyDeleted = true }
+                } label: {
+                    Label("iCloud Workspaces", systemImage: "icloud")
+                }
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                Menu {
+                    OpenMenuItems(model: model)
+                } label: {
+                    Label("Open", systemImage: "folder")
+                }
             }
         }
     }

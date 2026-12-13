@@ -24,6 +24,9 @@ struct WorkspaceScreen: View {
             DocumentStandIn(model: model)
         }
         .modifier(WorkspacePresentations(model: model))
+        .background {
+            WindowReader { [model] window in model.attach(window) }
+        }
         .onAppear { model.activate() }
         .onDisappear { Task { await model.deactivate() } }
     }
@@ -46,5 +49,37 @@ private struct DocumentStandIn: View {
         }
         .navigationTitle(model.document == nil ? "" : model.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Hands over the window it's shown in, as it's put in one.
+private struct WindowReader: UIViewRepresentable {
+    let found: (UIWindow) -> Void
+
+    func makeUIView(context: Context) -> ReaderView {
+        ReaderView(found: found)
+    }
+
+    func updateUIView(_ view: ReaderView, context: Context) {}
+
+    final class ReaderView: UIView {
+        private let found: (UIWindow) -> Void
+
+        init(found: @escaping (UIWindow) -> Void) {
+            self.found = found
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("Not decoded")
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let window {
+                found(window)
+            }
+        }
     }
 }

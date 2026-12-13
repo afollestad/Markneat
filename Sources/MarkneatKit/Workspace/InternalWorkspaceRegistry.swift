@@ -107,8 +107,8 @@ public final class InternalWorkspaceRegistry {
         directory.appendingPathComponent(Self.importPrefix + UUID().uuidString, isDirectory: true)
     }
 
-    /// Creates a workspace from `imported`, a folder copied to `newImportFolder()`: named `name`, or `name 2` and so on when
-    /// another workspace has that name.
+    /// Creates a workspace from `imported`, a folder on the workspaces' volume the list doesn't have, as an import's copy
+    /// (`newImportFolder()`) is: named `name`, or `name 2` and so on when another workspace has that name.
     @discardableResult
     public func create(named name: String, adopting imported: URL) throws -> InternalWorkspace {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -162,6 +162,13 @@ public final class InternalWorkspaceRegistry {
         mark(workspace)
         workspaces.sort(by: Self.isOrderedBefore)
         persist()
+    }
+
+    /// Lists a deleted workspace's folder, back from Recently Deleted, as a new workspace with the name it had: its own ID
+    /// went to sync as deleted.
+    @discardableResult
+    public func restore(_ folder: URL) throws -> InternalWorkspace {
+        try create(named: WorkspaceFolderMarker.read(from: folder)?.name ?? folder.lastPathComponent, adopting: folder)
     }
 
     /// Moves the workspace's folder to the Trash and forgets the workspace. The last workspace can't be deleted.

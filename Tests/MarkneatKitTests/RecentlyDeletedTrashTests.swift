@@ -26,6 +26,18 @@ struct RecentlyDeletedTrashTests {
     }
 
     @Test
+    func anItemRestoresIntoItsFolderAfterThatMoved() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: RefusingTrash())
+        try trash.trash(try folder.write("one", to: "Own/Plans/Note.md"))
+        try FileManager.default.moveItem(at: folder.url.appendingPathComponent("Own/Plans"), to: folder.url.appendingPathComponent("Own/Ideas"))
+
+        let restored = try trash.restore(try #require(trash.items().first))
+        #expect(WorkspacePaths.relativePath(of: restored, in: folder.url) == "Own/Ideas/Note.md")
+    }
+
+    @Test
     func restoreRefusesWhileTheFolderItWasInIsGone() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
@@ -47,7 +59,9 @@ struct RecentlyDeletedTrashTests {
         defer { folder.cleanUp() }
         let note = try folder.write("one", to: "Own/Trip/Note.md")
         try recentlyDeleted(in: folder, provider: RefusingTrash()).trash(note)
-        try FileManager.default.moveItem(at: folder.url.appendingPathComponent("Own"), to: folder.url.appendingPathComponent("Moved"))
+        // A copy, as a backup restored on another device is: the folder's bookmark finds nothing there.
+        try FileManager.default.copyItem(at: folder.url.appendingPathComponent("Own"), to: folder.url.appendingPathComponent("Moved"))
+        try FileManager.default.removeItem(at: folder.url.appendingPathComponent("Own"))
 
         let moved = RecentlyDeletedTrash(
             directory: folder.url.appendingPathComponent("Recently Deleted"),

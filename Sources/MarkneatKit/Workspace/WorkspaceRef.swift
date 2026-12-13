@@ -56,7 +56,7 @@ public struct FolderLocation: Codable, Hashable, Sendable {
         if !bookmark.isEmpty,
            let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &isStale) {
             let access = FolderAccess(url)
-            if FileManager.default.fileExists(atPath: url.path), !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) {
+            if FileManager.default.fileExists(atPath: url.path), !url.isInTrash {
                 let canonical = url.canonicalFilePath
                 if canonical == path, !isStale {
                     return (self, access)
@@ -110,6 +110,11 @@ public final class FolderAccess: Sendable {
 }
 
 extension URL {
+    /// In a Trash, where something is deleted, not moved: following it there would edit files in the Trash.
+    public var isInTrash: Bool {
+        pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
+    }
+
     /// The path with symlinks resolved and `.`/`..` removed: one string per file or folder however it was reached, for
     /// telling whether two URLs name the same thing.
     public var canonicalFilePath: String {

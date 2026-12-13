@@ -60,6 +60,25 @@ struct WorkspaceRouterTests {
     }
 
     @Test
+    func aWindowShowsAWorkspaceNoOtherWindowShows() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let router = app.services.router
+        let work = try app.services.workspaces.create(named: "Work")
+        let gone = WorkspaceRef.internal(WorkspaceID(rawValue: "gone"))
+        #expect(router.workspace(forWindow: gone) == .internal(.notes))
+        // Restored beside it, before either window is up.
+        #expect(router.workspace(forWindow: .internal(.notes)) == .internal(work.id))
+        #expect(router.workspace(forWindow: nil) == nil)
+
+        let notes = await app.window(.internal(.notes))
+        let other = await app.window(.internal(work.id))
+        #expect(router.workspace(forWindow: .internal(work.id)) == nil)
+        await notes.deactivate()
+        await other.deactivate()
+    }
+
+    @Test
     func launchWithNothingToRestoreOpensTheLastICloudWorkspace() throws {
         let app = TestApp()
         defer { app.cleanUp() }

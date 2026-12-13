@@ -30,4 +30,18 @@ struct SnapshotTests {
         try assertMobileSnapshot(WorkspaceScreen(model: model))
         await model.deactivate()
     }
+
+    @Test func recentlyDeleted() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let services = MobileServices(profile: profile).services
+        let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Old Projects"), withIntermediateDirectories: true)
+        let trash = services.profile.recentlyDeleted
+        try trash.trash(root.appendingPathComponent("Old Projects"))
+        try trash.trash(root.appendingPathComponent("Welcome.md"))
+        let model = RecentlyDeletedModel(services: services, trash: trash)
+
+        try assertMobileSnapshot(RecentlyDeletedScreen(model: model))
+    }
 }

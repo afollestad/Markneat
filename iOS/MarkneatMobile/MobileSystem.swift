@@ -33,8 +33,10 @@ final class MobileSystem: AppSystem {
         }
     }
 
+    /// Folders only: a file picked alone opens in its folder, which Files gives no access to. One at a time on iPhone,
+    /// whose one scene shows one workspace.
     func chooseItemsToOpen() async -> [URL] {
-        await pick([.folder, UTType(importedAs: MarkdownFileTypes.typeIdentifier)], allowsMultiple: true)
+        await pick([.folder], allowsMultiple: UIApplication.shared.supportsMultipleScenes)
     }
 
     func chooseImages() async -> [URL] {

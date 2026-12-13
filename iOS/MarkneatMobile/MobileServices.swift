@@ -38,5 +38,7 @@ final class MobileServices {
             editorContextMenu: { [] },
             installedFonts: InstalledFonts()
         )
+        // Before any window can delete (`RecentlyDeletedTrash.purgeExpired()`).
+        profile.recentlyDeleted.purgeExpired()
     }
 }
