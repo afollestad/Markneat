@@ -24,6 +24,19 @@ extension BlockListEngine {
         host.giveKeyboardToCanvas()
     }
 
+    /// Selects the whole document: in its one block's own text view, or as the list's selection.
+    package func selectAll() {
+        guard let document, !document.leaves.isEmpty else {
+            return
+        }
+        host.commitMarkedText()
+        let last = document.leaves.count - 1
+        // Its last block mounted where it is, so the selection ends where that shows its text's end.
+        mountingInPlace(ofLeaf: last) {
+            select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
+        }
+    }
+
     /// Selects `blocks` whole, scrolling the focus into view unless not `revealing` (blocks the person is looking at).
     package func selectBlocks(_ blocks: BlockSelection, revealing: Bool = true) {
         guard let document, blocks.range.upperBound <= document.leaves.count else {

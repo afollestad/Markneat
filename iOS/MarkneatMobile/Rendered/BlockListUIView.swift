@@ -9,6 +9,8 @@ final class BlockListUIView: UIScrollView {
     let canvas = BlockListCanvasUIView()
     let pool = BlockViewPool<TextBlockUIView>()
     private let tapFilter = TapFilter()
+    /// Where Copy and Paste go: the general pasteboard, or a test's own.
+    var pasteboard = UIPasteboard.general
     /// The height shown, inside the insets, as last laid out.
     private var shownHeight: CGFloat = 0
     var controller: EditorController? {
@@ -110,7 +112,11 @@ final class BlockListUIView: UIScrollView {
         guard let touched = canvas.hitTest(point, with: nil), tapFilter.takesTouch(on: touched, at: point) else {
             return true
         }
-        guard engine.isEditable, checkbox(at: point) == nil, point.y <= engine.contentBottom, let place = engine.position(at: point),
+        // A read-only note's text interaction selects; the list's tap has nothing to do there.
+        guard engine.isEditable else {
+            return false
+        }
+        guard checkbox(at: point) == nil, point.y <= engine.contentBottom, let place = engine.position(at: point),
               engine.holdsCaret(place.index) else {
             return true
         }
@@ -210,7 +216,9 @@ final class BlockListCanvasUIView: UIView {
     /// Non-nil while the input system calls in, whose own changes it isn't told of: whether something else changed
     /// the text it reads meanwhile (Markdown converting, a block reshown in place), which it's told of after.
     var changedUnderInput: Bool?
-    let textInteraction = UITextInteraction(for: .editable)
+    /// Editable, or for a read-only note only selecting, as the engine starts: its mode is fixed when it's made
+    /// (`followEditability()`).
+    private(set) var textInteraction = UITextInteraction(for: .nonEditable)
     /// The text interaction's own, which draws the caret, the selection, and its handles.
     var selectionDisplay: UITextSelectionDisplayInteraction? {
         interactions.lazy.compactMap { $0 as? UITextSelectionDisplayInteraction }.first
@@ -231,9 +239,7 @@ final class BlockListCanvasUIView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(chromeView)
-        textInteraction.textInput = self
-        textInteraction.delegate = self
-        addInteraction(textInteraction)
+        adopt(textInteraction)
         focusEffect = nil
         KeyboardBar.follow(sizeClassOf: self)
     }
@@ -241,6 +247,30 @@ final class BlockListCanvasUIView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Not decoded")
+    }
+
+    /// Swaps in the text interaction for the note's editability.
+    func followEditability() {
+        let mode: UITextInteractionMode = list?.engine.isEditable == true ? .editable : .nonEditable
+        guard textInteraction.textInteractionMode != mode else {
+            return
+        }
+        removeInteraction(textInteraction)
+        textInteraction = UITextInteraction(for: mode)
+        adopt(textInteraction)
+        // Kept through the swap (a lock lifting over a selection), the keyboard needs the new display shown, and its
+        // keyboard and bar, which a read-only note had none of.
+        if isFirstResponder {
+            selectionDisplay?.isActivated = true
+            selectionDisplay?.setNeedsSelectionUpdate()
+            reloadInputViews()
+        }
+    }
+
+    private func adopt(_ interaction: UITextInteraction) {
+        interaction.textInput = self
+        interaction.delegate = self
+        addInteraction(interaction)
     }
 
     /// Keeps the chrome over `viewport` and as much again around it, behind every block, drawn afresh only once the

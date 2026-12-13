@@ -11,8 +11,7 @@ extension BlockListView {
         case #selector(NSText.cut(_:)):
             return isEditable && engine.hasCopyableSelection
         case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)), #selector(NSTextView.pasteAsRichText(_:)):
-            return isEditable && PasteboardReader.canRead(clipboard) && (engine.blockSelection != nil || engine.selectedRange() != nil)
-                && (!engine.keyboardAtFrontMatterHeader || engine.caretBelowFrontMatterHeader() != nil)
+            return engine.canPaste
         case #selector(NSText.delete(_:)):
             return inBlock ? nil : isEditable && (engine.blockSelection != nil || engine.selection?.isEmpty == false)
         case #selector(NSText.selectAll(_:)):

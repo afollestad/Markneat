@@ -149,9 +149,10 @@ extension PlatformWindow {
         keyboardHolder == nil
     }
 
-    /// Whether what holds the keyboard takes typing: a read-only text view holds it only to select in, with none shown.
+    /// Whether what holds the keyboard takes typing: a read-only text view, or rendered note, holds it only to select in,
+    /// with none shown.
     package var keyboardTakesTyping: Bool {
-        keyboardHolder.map { ($0 as? UITextView)?.isEditable ?? true } ?? false
+        keyboardHolder.map { ($0 as? any UITextInput)?.isEditable ?? true } ?? false
     }
 
     var keyboardFieldSelection: NSRange? {

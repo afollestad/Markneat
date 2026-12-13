@@ -36,7 +36,7 @@ final class MobileServices {
             // iOS installs its profiles itself, and renews them before they lapse.
             profileExpiry: { nil },
             printer: MobilePrinter(),
-            editorContextMenu: { [] },
+            editorContextMenu: EditorEditMenu.items,
             installedFonts: InstalledFonts()
         )
         // Before any window can delete (`RecentlyDeletedTrash.purgeExpired()`).

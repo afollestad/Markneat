@@ -14,7 +14,7 @@ extension BlockListCanvasUIView: EditorCommandTarget {
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         guard action == #selector(runEditorCommand(_:)) else {
-            return super.canPerformAction(action, withSender: sender)
+            return canPerformEditAction(action) ?? super.canPerformAction(action, withSender: sender)
         }
         guard isFirstResponder, let engine = list?.engine, let command = MenuCommand.of(sender) else {
             return false
@@ -33,8 +33,9 @@ extension BlockListCanvasUIView: EditorCommandTarget {
         }
     }
 
+    /// None over a read-only note.
     override var inputAccessoryView: UIView? {
-        KeyboardBar.shown(by: self, keyboardBar)
+        isEditable ? KeyboardBar.shown(by: self, keyboardBar) : nil
     }
 
     @objc private func runEditorKey(_ sender: UIKeyCommand) {
@@ -96,7 +97,15 @@ extension BlockListCanvasUIView: EditorCommandTarget {
             if engine.blockSelection == nil, engine.selection != nil, engine.moveCaretBelowFrontMatterHeader(for: command) {
                 return
             }
-            _ = engine.performOnSelection(command)
+            if !engine.performOnSelection(command) {
+                if command == .pageUp || command == .pageDown {
+                    // As without the selection.
+                    list.scrollPage(down: command == .pageDown)
+                } else if !engine.isEditable, engine.selection?.isEmpty == true {
+                    // A read-only note's empty selection goes with any other key, the keyboard with it (`listSelectionDidChange()`).
+                    engine.selection = nil
+                }
+            }
             return
         }
         guard let block = editedBlock else {

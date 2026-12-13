@@ -66,21 +66,9 @@ extension BlockListView {
         event.map { $0.type == .leftMouseDown && $0.modifierFlags.contains(.shift) } ?? false
     }
 
-    /// Selects the whole document: in its one block's own text view, or as the list's selection.
     func selectAll() {
-        guard let document = engine.document, !document.leaves.isEmpty else {
-            return
-        }
-        commitMarkedText()
-        let last = document.leaves.count - 1
-        // Its last block mounted where it is, so the selection ends where that shows its text's end.
         reportingSelectionChange(AccessibilityTextChange(kind: .extend, granularity: .all)) {
-            engine.mountingInPlace(ofLeaf: last) {
-                engine.select(
-                    anchor: DocumentPosition(index: 0, offset: 0),
-                    focus: DocumentPosition(index: last, offset: engine.shownLength(ofLeaf: last))
-                )
-            }
+            engine.selectAll()
         }
     }
 }

@@ -14,9 +14,12 @@ extension MenuCommand {
     /// Sends the command down the responder chain, as its key does: it does nothing where nothing can act on it.
     @MainActor
     func sendToEditor() {
-        let action = #selector(EditorCommandTarget.runEditorCommand(_:))
-        let sender = UICommand(title: title, action: action, propertyList: MenuCommand.allCases.firstIndex(of: self))
-        UIApplication.shared.sendAction(action, to: nil, from: sender, for: nil)
+        UIApplication.shared.sendAction(#selector(EditorCommandTarget.runEditorCommand(_:)), to: nil, from: editorCommand, for: nil)
+    }
+
+    /// The command as a menu's item, which UIKit sends down the responder chain.
+    var editorCommand: UICommand {
+        UICommand(title: title, action: #selector(EditorCommandTarget.runEditorCommand(_:)), propertyList: MenuCommand.allCases.firstIndex(of: self))
     }
 
     static func of(_ sender: Any?) -> MenuCommand? {
@@ -43,6 +46,30 @@ extension MenuCommand {
             key.wantsPriorityOverSystemBehavior = true
             return key
         }
+    }
+}
+
+/// The Format and Insert items both editors' edit menus show (`EditorController.contextMenuItems`), as the Mac's context
+/// menus do, under one item: the edit menu is a row.
+enum EditorEditMenu {
+    @MainActor
+    static func items() -> [UIMenuElement] {
+        let blockStyle = UIMenu(title: "Block Style", children: [
+            UIMenu(options: .displayInline, children: MenuCommand.blockStyleCommands.map(\.editorCommand)),
+            UIMenu(options: .displayInline, children: MenuCommand.listCommands.map(\.editorCommand))
+        ])
+        // Link… shows once, beside the styles.
+        let insert = UIMenu(title: "Insert", children: MenuCommand.insertCommands.filter { $0 != .link }.map(\.editorCommand))
+        let inline = UIMenu(options: .displayInline, children: MenuCommand.inlineCommands.map(\.editorCommand))
+        return [UIMenu(title: "Format", children: [inline, blockStyle, insert])]
+    }
+
+    /// `suggested`, the system's own items, with `items` after its edit commands.
+    static func menu(_ suggested: [UIMenuElement], adding items: [UIMenuElement]) -> UIMenu {
+        var children = suggested
+        let edit = suggested.firstIndex { ($0 as? UIMenu)?.identifier == .standardEdit }
+        children.insert(contentsOf: items, at: edit.map { $0 + 1 } ?? suggested.count)
+        return UIMenu(children: children)
     }
 }
 

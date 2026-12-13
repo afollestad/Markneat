@@ -66,5 +66,9 @@ struct SourceEditorView: UIViewRepresentable {
         func textViewDidChange(_ textView: UITextView) {
             (textView as? SourceTextView)?.textDidChange()
         }
+
+        func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+            EditorEditMenu.menu(suggestedActions, adding: textView.isEditable ? controller.contextMenuItems?() ?? [] : [])
+        }
     }
 }

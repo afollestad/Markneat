@@ -8,15 +8,22 @@ import UIKit
 /// in the edited block's text within it and as find reads the text across blocks, and geometry is in the canvas; keys
 /// that cross a block's edges go to `BlockListEngine` first (`perform(_:)`), as on the Mac.
 extension BlockListCanvasUIView: UITextInput {
-    /// The block the keyboard types into: none while the canvas holds the list's own selection.
+    /// The block the keyboard types into: none while the canvas holds the list's own selection, or in a read-only note,
+    /// whose selections are all the list's, though a block may still hold the caret it had when the note locked.
     var editedBlock: TextBlockUIView? {
-        guard isFirstResponder, !holdsSelection else {
+        guard isFirstResponder, !holdsSelection, isEditable else {
             return nil
         }
         return list?.engine.keyboardBlock?.textBlock
     }
 
+    /// A read-only note's too, which takes the keyboard to select in, and shows none (`isEditable`). Not refused while
+    /// nothing's selected: the text interaction takes the keyboard before it sets the range.
     override var canBecomeFirstResponder: Bool {
+        list != nil
+    }
+
+    var isEditable: Bool {
         list?.engine.isEditable == true
     }
 
@@ -70,11 +77,23 @@ extension BlockListCanvasUIView: UITextInput {
 
     /// Takes the keyboard for the list's own selection.
     func takeSelection() {
+        guard !holdsNothing else {
+            return
+        }
         holdsSelection = true
         if !isFirstResponder {
             _ = becomeFirstResponder()
         }
         textDidChangeUnderInput()
+    }
+
+    /// Whether a read-only note has nothing selected to copy: its canvas takes no keyboard then, whose keys would take
+    /// the scroll view's, and gives it up once the selection's gone.
+    var holdsNothing: Bool {
+        guard let engine = list?.engine, !engine.isEditable else {
+            return false
+        }
+        return engine.blockSelection == nil && engine.selection?.isEmpty != false
     }
 
     /// The block's selection moved: the caret shows there, and the input system reads it afresh unless it moved it.
@@ -193,7 +212,19 @@ extension BlockListCanvasUIView: UITextInput {
             return editedBlock.flatMap { block in editedLeaf.map { PlaceRange(in: $0, block.textSelection) } }
         }
         set {
-            guard let list, let newValue else {
+            guard let list else {
+                return
+            }
+            // A read-only note's tap away from its selection, which leaves no caret.
+            guard let newValue else {
+                if holdsSelection {
+                    list.engine.selection = nil
+                    list.engine.blockSelection = nil
+                }
+                // Also where nothing was selected (a double-tap that found no word, after taking the keyboard).
+                if isFirstResponder, holdsNothing {
+                    _ = resignFirstResponder()
+                }
                 return
             }
             list.engine.caretMovedByHand()

@@ -162,6 +162,10 @@ extension BlockListUIView: BlockListHost {
     func listSelectionDidChange() {
         updateSelectionOverlay()
         selectionDidChange()
+        // Not for an empty one, which ⇧ and an arrow shrank the selection to, and extend from again.
+        if canvas.isFirstResponder, engine.selection == nil, canvas.holdsNothing {
+            _ = canvas.resignFirstResponder()
+        }
     }
 
     func updateSelectionOverlay() {
@@ -185,6 +189,7 @@ extension BlockListUIView: BlockListHost {
         if !engine.isEditable, canvas.isFirstResponder {
             _ = canvas.resignFirstResponder()
         }
+        canvas.followEditability()
     }
 
     func writingToolsEditabilityDidChange() {}
@@ -266,7 +271,7 @@ extension BlockListUIView: BlockListHost {
     }
 
     var clipboard: any EditorPasteboard {
-        UIPasteboard.general
+        pasteboard
     }
 }
 

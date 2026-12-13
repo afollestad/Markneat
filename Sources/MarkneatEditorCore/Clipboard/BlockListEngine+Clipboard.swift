@@ -50,6 +50,12 @@ extension BlockListEngine {
         return selectedRange().map { $0.start < $0.end } ?? false
     }
 
+    /// Whether Paste can act now: the pasteboard holds what a paste reads, and there's somewhere for it to go.
+    package var canPaste: Bool {
+        isEditable && PasteboardReader.canRead(host.clipboard) && (blockSelection != nil || selectedRange() != nil)
+            && (!keyboardAtFrontMatterHeader || caretBelowFrontMatterHeader() != nil)
+    }
+
     package func copySelection() {
         switch copiedContent() {
         case .fragment(let fragment):
