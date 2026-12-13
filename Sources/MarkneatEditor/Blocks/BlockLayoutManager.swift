@@ -25,7 +25,7 @@ nonisolated final class BlockLayoutManager: NSLayoutManager {
     }
 
     /// AppKit's glyph under `point`, unless in a table row it's off the line under the point, where it's the one found on
-    /// that line (`TextBlockView.cellGlyph(at:correcting:)`). Every search by a point comes through here or the two below:
+    /// that line (`BlockTextHosting.cellGlyph(at:correcting:)`). Every search by a point comes through here or the two below:
     /// a click's, a right-click's or a double-click's, a drag's or drop's, ↑ or ↓'s with or without Shift (which look for
     /// the line beside the caret's), `NSTextView.characterIndex(for:)`'s (an input method's, Look Up's, a tooltip's), and
     /// `characterIndex(for:in:fractionOfDistanceBetweenInsertionPoints:)`'s.

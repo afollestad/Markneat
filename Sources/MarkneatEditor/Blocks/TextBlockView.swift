@@ -20,49 +20,16 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
     /// line's, which its host scrolls across.
     package private(set) var contentWidth: CGFloat = 0
     /// Whether the block is a paragraph or heading, whose text is inline content rather than plain text: line breaks and
-    /// typed styles follow it (`TextBlockView+Typing.swift`).
+    /// typed styles follow it (`TypingBlock.swift`).
     package var isInline = false
-    /// What the edit under way inserts, for `didChangeText` to settle its line breaks, and in place of how many
-    /// characters, for bare links to follow (`InlineContent.followingTyping(typed:replacing:composed:)`).
-    var pendingInsertion: NSRange?
-    var pendingRemoval = 0
-    /// The text a composition's marking, update, or commit puts in (nil for other edits): once committed, typed text
-    /// however much it is (`landComposition(at:)`).
-    var pendingComposedText: String?
-    /// Where a composition's commit just put text other than what it replaced, for `insertText`: the rules it closes
-    /// run, as an input method's commit or as a key typed when the app unmarked it; nil when it put back what it began
-    /// over, which types nothing (`TextBlockView+Compositions.swift`).
-    var landedComposition: NSRange?
     /// The modifiers of the key event being handled, which the command it binds to (`doCommand(by:)`) doesn't carry.
     var keyModifiers: NSEvent.ModifierFlags?
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.
     package var isUnmarking = false
-    /// Where a composition emptied this turn left the caret, until what it left is read back on the next turn of the run
-    /// loop (`readBackEmptiedComposition()`); the block counts as composing meanwhile. An edit beginning there takes it up
-    /// again (`resumesEmptiedComposition(at:)`).
-    var emptiedCompositionEnd: Int?
-    package var awaitsReadBack: Bool {
-        emptiedCompositionEnd != nil
-    }
     package var selectionAnchor: Int?
-    /// What the composition under way carries when committed: the typing attributes where it began. AppKit gives a
-    /// composition the attributes the first one in the view began with, after one ends uncommitted, which would split a
-    /// span the text was composed in or add one it wasn't (`TextBlockView+Compositions.swift`).
-    var compositionAttributes: [NSAttributedString.Key: Any]?
-    /// The text a composition began over (a selection, or text the input method names to reconvert), as it was: put
-    /// back as it was (Esc), it gets its own attributes back (`TextBlockView+Compositions.swift`).
-    var textComposedOver: NSAttributedString?
-    /// The text the composition under way took the place of as it began (a selection, text reconverted), which its commit
-    /// replaces: AppKit takes it out of the view as it marks the composition, before the edit that lands it begins.
-    var replacedByComposition = ""
-    /// What typing at the caret takes once a mark that joined the character before it is in: what it would have taken
-    /// had the mark not joined (a style turned off at the caret stays off), as the mark took that character's
-    /// (`TextBlockView+Typing.swift`).
-    var typingAfterJoining: [NSAttributedString.Key: Any]?
+    package var typing = TypingState()
     /// A table row's columns and role, as its text is laid out now (`BlockListEngine+Tables.swift`); `nil` for other blocks.
     package var tableLook: TableRowLook?
-    /// The edit across a table row's cells just spliced (`spliceCells`), which AppKit can ask about again.
-    var splicedEdit: (range: NSRange, replacement: String)?
     package fileprivate(set) var textVersion = 0
     /// How many times the view's text has been laid out at a width (`layOut(width:)`): the same text lays out otherwise
     /// at another width, or once an image in it has loaded (`BlockListView+AccessibilityLines.swift`).
@@ -135,14 +102,14 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
         rendered = block
         tableLook = block.table
         // Each setter does AppKit work (drag types) even when nothing changes, and most mounts change nothing. Typing
-        // attributes are settled per insertion (`TextBlockView+Typing.swift`).
+        // attributes are settled per insertion (`TypingBlock.swift`).
         if isEditable != editable {
             isEditable = editable
         }
         if isSelectable != editable {
             isSelectable = editable
         }
-        pendingInsertion = nil
+        typing.pendingInsertion = nil
         // The block with the caret keeps it where it was as it's shown again (a new text size), and so does the block the
         // keyboard last had, whose selection Find Next goes on from while the find bar has it, editable or not.
         let hasKeyboard = window?.firstResponder === self
@@ -209,26 +176,19 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
             // The block is going, and its composition with it: nothing it commits is the document's.
             let owner = list
             list = nil
-            emptiedCompositionEnd = nil
+            typing.emptiedCompositionEnd = nil
             if hasMarkedText() {
                 unmarkText()
                 inputContext?.discardMarkedText()
             }
-            owner?.compositionDidChange(in: self)
+            owner?.engine.compositionDidChange(in: self)
         }
         rendered = nil
         contentWidth = 0
         isInline = false
-        pendingInsertion = nil
-        pendingComposedText = nil
-        landedComposition = nil
-        compositionAttributes = nil
-        textComposedOver = nil
-        replacedByComposition = ""
-        typingAfterJoining = nil
+        typing = TypingState()
         tableLook = nil
         isLastTableRow = false
-        splicedEdit = nil
         isEditable = false
         isSelectable = false
         // A view a block drag dimmed shows its next block plainly.

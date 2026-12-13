@@ -8,7 +8,7 @@ import MarkneatKit
 /// edit.
 ///
 /// Each span is its own key holding a `SpanToken`, so typed text joins exactly the spans the typing rules give it
-/// (`TextBlockView+Typing.swift`), and two spans of the same style side by side stay two.
+/// (`TypingBlock.swift`), and two spans of the same style side by side stay two.
 nonisolated package enum SemanticAttributes {
     package static let spanPrefix = "markneat.span."
     package static let origin = NSAttributedString.Key("markneat.origin")
@@ -32,7 +32,7 @@ nonisolated package enum SemanticAttributes {
 nonisolated package final class SpanToken: NSObject, @unchecked Sendable {
     package let style: InlineStyle
     /// Whether it was turned on for typing at the caret (Format ▸ with nothing selected): a deletion of what was typed
-    /// with it leaves it for typing on, as AppKit does (`TextBlockView.dropStylesDeletedWhole(at:)`), until the block is
+    /// with it leaves it for typing on, as AppKit does (`TypingBlock.dropStylesDeletedWhole(at:)`), until the block is
     /// shown afresh from the model, or it's turned off again (`toggleTypingStyle`). Read and set on the main actor only.
     package var isTurnedOn: Bool
 

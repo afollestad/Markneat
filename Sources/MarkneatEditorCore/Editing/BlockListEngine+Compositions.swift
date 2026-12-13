@@ -61,4 +61,27 @@ extension BlockListEngine {
         let opening = found == NSNotFound ? 0 : found - common
         return common + min(max(location - common - opening, 0), (styled as NSString).length)
     }
+
+    /// Tells the app whether an input method is composing in any block, which keeps a reload from taking the
+    /// composition (one block's ending, or typing elsewhere, says nothing of another's), and fits `view`'s block to its
+    /// text: a composition isn't committed, so `apply` doesn't measure it, as it grows or as it's cancelled.
+    package func compositionDidChange(in view: any BlockTextHosting) {
+        controller?.onComposingChange?(isComposing)
+        // A composition is typing, which takes away a card a click showed (`apply`): left showing, it would go as the
+        // composition lands, which a click into the card's field does too, leaving the keyboard nowhere.
+        if view.hasMarkedText() {
+            closeClickedLinkCard()
+        }
+        guard let item = item(of: view), let block = mounted[item] else {
+            return
+        }
+        let widthBefore = view.contentWidth
+        let measured = view.layOut(width: block.width)
+        // Code doesn't wrap: a composition past its edge widens it instead.
+        if abs(measured.height - block.height) > 0.25 || (view.isHosted && view.contentWidth != widthBefore) {
+            index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
+            mounted[item]?.height = measured.height
+            tileBlocks()
+        }
+    }
 }

@@ -218,7 +218,11 @@ extension BlockTextHosting {
     }
 }
 
-extension TextBlockView: BlockTextHosting {
+extension TextBlockView: TypingBlock {
+    package var engine: BlockListEngine? {
+        list?.engine
+    }
+
     package var isHosted: Bool {
         host != nil
     }

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatTestSupport
 import Testing
@@ -180,7 +181,7 @@ extension EditorWindowTests {
     private static func caretStarts(on lines: [NSRange], in view: TextBlockView) -> [CaretStart] {
         let text = view.string as NSString
         return lines.enumerated().flatMap { index, line in
-            let wraps = index > 0 && !TextBlockView.lineBreaks.contains(Unicode.Scalar(text.character(at: line.location - 1)) ?? " ")
+            let wraps = index > 0 && !TypedText.lineBreaks.contains(Unicode.Scalar(text.character(at: line.location - 1)) ?? " ")
             return (line.location..<NSMaxRange(line)).map { CaretStart(location: $0, affinity: .downstream, shownOn: index) }
                 + (wraps ? [CaretStart(location: line.location, affinity: .upstream, shownOn: index - 1)] : [])
         }
@@ -237,7 +238,7 @@ extension EditorWindowTests {
     private static func caretPlaces(of line: NSRange, in view: TextBlockView) -> ClosedRange<Int> {
         let text = view.string as NSString
         let last = NSMaxRange(line) - 1
-        let ends = line.length > 0 && last < text.length && TextBlockView.lineBreaks.contains(Unicode.Scalar(text.character(at: last)) ?? " ")
+        let ends = line.length > 0 && last < text.length && TypedText.lineBreaks.contains(Unicode.Scalar(text.character(at: last)) ?? " ")
         return line.location...(ends ? last : NSMaxRange(line))
     }
 

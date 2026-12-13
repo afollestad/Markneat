@@ -126,7 +126,7 @@ extension BlockListEngine {
         )
         var presented = probe.attributes(at: 0, effectiveRange: nil)
         if view.tableLook != nil {
-            // A cell's paragraph style is its column (`Sources/MarkneatEditor/Tables/TextBlockView+Tables.swift`).
+            // A cell's paragraph style is its column (`TypingBlock+Cells.swift`).
             presented[.paragraphStyle] = attributes[.paragraphStyle]
         }
         return presented
