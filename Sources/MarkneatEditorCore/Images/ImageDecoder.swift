@@ -3,7 +3,8 @@ import MarkneatKit
 import Synchronization
 
 /// Reads and decodes an image off the main actor: ImageIO for bitmaps, scaled down so a huge photo costs no more than a
-/// wide window can show and turned as its EXIF orientation says, and `PlatformImage` for what ImageIO doesn't read (on the Mac, SVG and PDF).
+/// wide window can show and turned as its EXIF orientation says, `PlatformImage` for what ImageIO doesn't read (on the Mac,
+/// SVG and PDF), and a PDF's first page drawn for a platform that doesn't read PDFs either (iOS).
 nonisolated package enum ImageDecoder {
     /// The longest side a bitmap is decoded at: twice a full-width column on a large display.
     package static let maxPixelSize = 3_200
@@ -110,7 +111,7 @@ nonisolated package enum ImageDecoder {
             return bitmap
         }
         guard let image = PlatformImage(data: data), let size = sane(image.size) else {
-            return nil
+            return decodePDF(data, side: side, fit: fit)
         }
         return DecodedImage(image: image, size: size, bytes: vectorBytes)
     }
@@ -140,7 +141,7 @@ nonisolated package enum ImageDecoder {
                 guard file.bytes <= vectorLimit else {
                     return (nil, true)
                 }
-                return (PlatformImage.make(contentsOf: file.url).map(\.size).flatMap(sane), false)
+                return (PlatformImage.make(contentsOf: file.url).map(\.size).flatMap(sane) ?? pdfSize(CGPDFDocument(file.url as CFURL)), false)
             }
         case .data(let url):
             guard let data = try? Data(contentsOf: url) else {
@@ -151,7 +152,7 @@ nonisolated package enum ImageDecoder {
                 guard data.count <= vectorLimit else {
                     return (nil, true)
                 }
-                return (PlatformImage(data: data).map(\.size).flatMap(sane), false)
+                return (PlatformImage(data: data).map(\.size).flatMap(sane) ?? pdfSize(pdfDocument(data)), false)
             }
         }
         return (source.flatMap(pixelSize), false)
