@@ -20,6 +20,17 @@ extension BlockListEngine {
         }
     }
 
+    /// Where item `item`'s segment of leaf `leafIndex` starts in its text (`visibleFindRanges()`): its start for a leaf
+    /// shown whole, and past the break after its text for an item past its last segment.
+    package func segmentStart(ofItem item: Int, inLeaf leafIndex: Int) -> Int {
+        let length = length(ofLeaf: leafIndex)
+        guard let document = document, let segments = segmented[document.leaves[leafIndex].id] else {
+            return item > index.firstItem(ofLeaf: leafIndex) ? length + 1 : 0
+        }
+        let segment = item - index.firstItem(ofLeaf: leafIndex)
+        return segment >= segments.segmentCount ? length + 1 : min(segments.utf16Offset(ofSegment: segment), length)
+    }
+
     /// Scrolls back to `place` (to the top without one), in leaf `leaf` when that's where its leaf is now: by segment,
     /// unless the leaf showed whole and now shows in segments, when as far below its top. An edit leaves a block it grew
     /// past a segment's worth whole until it's shown afresh, split; a place far into it, by segment, would come back

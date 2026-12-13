@@ -193,8 +193,8 @@ extension BlockListView {
         let first = engine.index.leaf(ofItem: firstItem)
         let last = engine.index.leaf(ofItem: lastItem)
         let text = DocumentText(document)
-        let start = text.start(ofLeaf: first) + segmentStart(ofItem: firstItem, inLeaf: first)
-        let end = text.start(ofLeaf: last) + segmentStart(ofItem: lastItem + 1, inLeaf: last)
+        let start = text.start(ofLeaf: first) + engine.segmentStart(ofItem: firstItem, inLeaf: first)
+        let end = text.start(ofLeaf: last) + engine.segmentStart(ofItem: lastItem + 1, inLeaf: last)
         return [NSValue(range: NSRange(location: start, length: end - start))]
     }
 

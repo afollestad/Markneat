@@ -247,17 +247,6 @@ extension BlockListView {
         return head.union(tail)
     }
 
-    /// Where item `item`'s segment of leaf `leafIndex` starts in its text (`visibleFindRanges()`): its start for a leaf
-    /// shown whole, and past the break after its text for an item past its last segment.
-    func segmentStart(ofItem item: Int, inLeaf leafIndex: Int) -> Int {
-        let length = engine.length(ofLeaf: leafIndex)
-        guard let document = engine.document, let segments = engine.segmented[document.leaves[leafIndex].id] else {
-            return item > engine.index.firstItem(ofLeaf: leafIndex) ? length + 1 : 0
-        }
-        let segment = item - engine.index.firstItem(ofLeaf: leafIndex)
-        return segment >= segments.segmentCount ? length + 1 : min(segments.utf16Offset(ofSegment: segment), length)
-    }
-
     /// Where `local`, a range of leaf `leafIndex`'s text, shows in the canvas.
     private func canvasRect(ofLeaf leafIndex: Int, local: NSRange) -> NSRect {
         let geometry = engine.columnGeometry()

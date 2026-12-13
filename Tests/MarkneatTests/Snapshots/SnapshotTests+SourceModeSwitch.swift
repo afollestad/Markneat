@@ -75,8 +75,9 @@ extension SnapshotTests {
         await hosted.window.deactivate()
     }
 
-    /// Source mode takes up the rendered view's caret, or the start of what it shows selected, scrolled into view, with
-    /// the keyboard: typing goes on where the person was, not at the file's top.
+    /// Source mode takes up the rendered view's caret, the start of what it shows selected, or with neither, the start of
+    /// what shows at the top, scrolled into view, with the keyboard: typing goes on where the person was, not at the
+    /// file's top.
     @Test(arguments: RenderedPlace.allCases)
     @MainActor
     func enteringSourceModeKeepsThePlace(_ place: RenderedPlace) async throws {
@@ -97,6 +98,9 @@ extension SnapshotTests {
             expected = NSRange(location: sixtieth.location + 3, length: 0)
         case .blocks:
             list.engine.selectBlocks(BlockSelection(anchor: 59, focus: 60))
+            expected = NSRange(location: sixtieth.location, length: 0)
+        case .top:
+            list.engine.scroll(toLeaf: 59, offset: 2)
             expected = NSRange(location: sixtieth.location, length: 0)
         }
 
@@ -197,5 +201,6 @@ extension SnapshotTests {
         case caret
         case selection
         case blocks
+        case top
     }
 }

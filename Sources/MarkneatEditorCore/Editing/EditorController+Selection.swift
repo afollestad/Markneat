@@ -30,18 +30,23 @@ extension EditorController {
 
     /// Where the person is in the view, for source mode to take up (⌘/): the caret, or the start of what shows selected
     /// (a selection, blocks selected whole, or the selection the block that last had the keyboard still shows while the
-    /// find bar or the sidebar has it). `nil` when it shows none. A caret, not the range: mapped end for end into the
-    /// Markdown, a range would take a code block's or a link's markup on one side only, and typing over it would break
-    /// them.
+    /// find bar or the sidebar has it), or with none, the start of what shows at the top. A caret, not the range: mapped
+    /// end for end into the Markdown, a range would take a code block's or a link's markup on one side only, and typing
+    /// over it would break them.
     ///
     /// As a place in `document`, the one the view shows, which can hold blanks the session's doesn't (a save re-bases
     /// that without the ones Markdown can't hold at a line's ends): the caller carries it into the document it needs
     /// (`MarkdownDocument.position(of:in:endingRange:)`). Taken from what its block shows into that document first, for
     /// a block showing blanks past what a commit takes back into it (`BlockListEngine.takeModelText(into:)`).
     public func shownPlace() -> (position: DocumentPosition, document: MarkdownDocument)? {
-        guard let engine, let document = engine.document,
-              let start = (engine.selectedRange() ?? engine.lastSelectedRange())?.start else {
+        guard let engine, let document = engine.document else {
             return nil
+        }
+        guard let start = (engine.selectedRange() ?? engine.lastSelectedRange())?.start else {
+            return engine.topPlace().map { place in
+                let item = engine.index.firstItem(ofLeaf: place.leaf) + place.segment
+                return (DocumentPosition(index: place.leaf, offset: engine.segmentStart(ofItem: item, inLeaf: place.leaf)), document)
+            }
         }
         var position = start
         engine.mountingInPlace(ofLeaf: start.index) {
