@@ -7,6 +7,7 @@ import SwiftUI
 struct WorkspaceSidebar: View {
     let model: WorkspaceWindowModel
     @State private var showsRecentlyDeleted = false
+    @State private var showsSettings = false
 
     var body: some View {
         // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
@@ -20,6 +21,9 @@ struct WorkspaceSidebar: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         .sheet(isPresented: $showsRecentlyDeleted) {
             RecentlyDeletedScreen(services: model.services)
+        }
+        .sheet(isPresented: $showsSettings) {
+            SettingsSheet(model: model.services.settingsWindow)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -49,6 +53,9 @@ struct WorkspaceSidebar: View {
                 } label: {
                     Label("Open", systemImage: "folder")
                 }
+            }
+            ToolbarItem(placement: .bottomBar) {
+                Button("Settings", systemImage: "gearshape") { showsSettings = true }
             }
         }
     }

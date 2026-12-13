@@ -118,6 +118,11 @@ extension URL {
     /// The path with symlinks resolved and `.`/`..` removed: one string per file or folder however it was reached, for
     /// telling whether two URLs name the same thing.
     public var canonicalFilePath: String {
-        resolvingSymlinksInPath().standardizedFileURL.path
+        let path = resolvingSymlinksInPath().standardizedFileURL.path
+        // Foundation drops `/private` only from a path it sees exists, which an iOS build can't outside a scope it holds.
+        for link in ["/var", "/tmp", "/etc"] where path == "/private" + link || path.hasPrefix("/private" + link + "/") {
+            return String(path.dropFirst("/private".count))
+        }
+        return path
     }
 }

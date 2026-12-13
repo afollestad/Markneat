@@ -322,6 +322,8 @@ extension WorkspaceWindowModel {
         return FileUndoStep(copying ? "Copy" : "Move") { model in
             // What the redo before found, each note where it is once the item went back, and what this undo finds.
             var found = LinkFollower.histories(carried.fresh(at: model.operationsBegun.serial), movedFrom: undo.destination, to: undo.item)
+            let access = model.access(to: destination)
+            defer { withExtendedLifetime(access) {} }
             found.merge(try await model.undoTransfer(undo, of: path, marks: marks, followed: followed)) { $1 }
             let leaving = StepHistories(histories: found, operation: model.operationsBegun.serial)
             return model.redoTransferStep(of: path, to: destination, copying: copying, leaving: leaving, landings: landings)

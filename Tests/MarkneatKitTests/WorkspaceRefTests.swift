@@ -14,6 +14,12 @@ struct WorkspaceRefTests {
     }
 
     @Test
+    func aPathUnderPrivateIsTheSameWhetherOrNotItCanBeSeen() {
+        #expect(URL(fileURLWithPath: "/private/var/folders").canonicalFilePath == "/var/folders")
+        #expect(URL(fileURLWithPath: "/private/var/no-such-folder").canonicalFilePath == "/var/no-such-folder")
+    }
+
+    @Test
     func symlinkedFolderEqualsItsTarget() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

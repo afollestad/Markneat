@@ -18,6 +18,7 @@ final class MobileServices {
     }()
 
     let services: AppServices
+    private var observers: [any NSObjectProtocol] = []
 
     init(profile: AppStorageProfile, system: any AppSystem = MobileSystem()) {
         let machine = SyncMachine(
@@ -40,5 +41,43 @@ final class MobileServices {
         )
         // Before any window can delete (`RecentlyDeletedTrash.purgeExpired()`).
         profile.recentlyDeleted.purgeExpired()
+        services.onOrphanedEdits = { [services] session, access in
+            Task { await services.lifecycle.resolveOrphaned(session, holding: access) }
+        }
+        let center = NotificationCenter.default
+        observers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [services] _ in
+                Task { @MainActor in
+                    let task = BackgroundTask { services.lifecycle.stopFollowingFiles() }
+                    await services.lifecycle.enterBackground()
+                    task.end()
+                }
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [services] _ in
+                Task { @MainActor in
+                    services.lifecycle.enterForeground()
+                }
+            }
+        ]
+    }
+}
+
+private final class BackgroundTask {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    /// The time iOS grants a backgrounded app before suspending it, `expiring` run as it runs out.
+    init(expiring: @escaping () -> Void) {
+        // Left running out of time, iOS ends the app rather than suspending it.
+        id = UIApplication.shared.beginBackgroundTask(withName: "Saving") { [weak self] in
+            expiring()
+            self?.end()
+        }
+    }
+
+    func end() {
+        if id != .invalid {
+            UIApplication.shared.endBackgroundTask(id)
+            id = .invalid
+        }
     }
 }

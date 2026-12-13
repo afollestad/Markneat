@@ -103,7 +103,7 @@ package enum SettingsPage: String, CaseIterable, Identifiable {
     package var description: String {
         switch self {
         case .appearance: "How documents look: the theme, fonts, text size, spacing, and column width."
-        case .editing: "Spelling and grammar checks as you type."
+        case .editing: PlatformWords.checksGrammar ? "Spelling and grammar checks as you type." : "Spelling checks as you type."
         case .general: "Which app opens Markdown files."
         case .iCloud: "Your iCloud workspaces and settings on every device you sign in to."
         case .updates: "New versions of Markneat, downloaded and verified before they install."

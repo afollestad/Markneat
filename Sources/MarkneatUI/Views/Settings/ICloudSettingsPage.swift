@@ -71,14 +71,16 @@ package struct ICloudSettingsPage: View {
     }
 }
 
-/// Open iCloud Settings, Show Backup in Finder, and Sync Now: secondary actions, outside the toggles' labels.
+/// Secondary actions, outside the toggles' labels.
 private struct ICloudActions: View {
     let model: ICloudSyncModel
 
     var body: some View {
         HStack(spacing: 8) {
-            Button("Open iCloud Settings…") { model.openICloudSettings() }
-                .help("Where you sign in to iCloud, or delete Markneat's data from it")
+            if PlatformWords.opensICloudSettings {
+                Button("Open iCloud Settings…") { model.openICloudSettings() }
+                    .help("Where you sign in to iCloud, or delete Markneat's data from it")
+            }
             if PlatformWords.showsAppFolders, model.backupDirectory != nil {
                 Button("Show Backup in Finder") { model.showBackup() }
                     .help("The copy of your iCloud workspaces made before this device first synced")
@@ -168,7 +170,8 @@ private struct ICloudAccountChoice: View {
     }
 
     static let explanation = "This device's iCloud workspaces last synced with another iCloud account. Merge them into this "
-        + "one, or start fresh with only this account's: this device's go to \(PlatformWords.trash), and a backup of them stays in Settings."
+        + "one, or start fresh with only this account's: this device's go to \(PlatformWords.trash)"
+        + (PlatformWords.showsAppFolders ? ", and a backup of them stays in Settings." : ".")
 }
 
 /// The workspaces that stay on this Mac and no longer sync, each of which can sync again.

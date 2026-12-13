@@ -26,12 +26,8 @@ final class MobileSystem: AppSystem {
         UIApplication.shared.open(url)
     }
 
-    /// iOS links to no settings but the app's own.
-    func openICloudSettings() {
-        if let url = URL(string: UIApplication.openSettingsURLString) {
-            UIApplication.shared.open(url)
-        }
-    }
+    /// Never asked: Settings ▸ iCloud has no button for it on iOS (`PlatformWords.opensICloudSettings`).
+    func openICloudSettings() {}
 
     /// Folders only: a file picked alone opens in its folder, which Files gives no access to. One at a time on iPhone,
     /// whose one scene shows one workspace.
@@ -59,8 +55,8 @@ final class MobileSystem: AppSystem {
     func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) async -> Bool {
         var choices: [AlertChoice] = situation.saveAction.map { [AlertChoice(title: $0, style: .default, answer: true)] } ?? []
         choices.append(AlertChoice(title: "Discard Changes", style: .destructive, answer: false))
-        // Unanswered, it answers as saving would: edits that can be kept are asked about again, never discarded.
-        return await ask("Changes to “\(fileName)” haven't been saved.", detail: situation.explanation, choices, unanswered: true)
+        // Unanswered, it asks again: saving would keep this version over a conflict's, and discarding loses the edits.
+        return await ask("Changes to “\(fileName)” haven't been saved.", detail: situation.explanation, choices, unanswered: nil)
     }
 
     func askToStopSharing(_ message: String, detail: String) async -> Bool {
@@ -134,21 +130,29 @@ final class MobileSystem: AppSystem {
     }
 
     /// An alert of `choices` once a window is in front, as none is while the app is in the background; one that goes
-    /// unanswered, as with its scene, answers `unanswered`.
-    private func ask(_ message: String, detail: String, _ choices: [AlertChoice], unanswered: Bool) async -> Bool {
-        while frontWindow == nil {
-            for await _ in NotificationCenter.default.notifications(named: UIScene.didActivateNotification) {
-                break
+    /// unanswered, as with its scene, answers `unanswered`, or when that's `nil` asks again in the next window in front.
+    private func ask(_ message: String, detail: String, _ choices: [AlertChoice], unanswered: Bool?) async -> Bool {
+        while true {
+            guard let window = frontWindow else {
+                for await _ in NotificationCenter.default.notifications(named: UIScene.didActivateNotification) {
+                    break
+                }
+                continue
             }
-        }
-        return await withCheckedContinuation { continuation in
-            let answer = AlertAnswer(continuation, unanswered: unanswered)
-            let alert = UIAlertController(title: message, message: detail, preferredStyle: .alert)
-            for choice in choices {
-                alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { _ in answer.give(choice.answer) })
+            // An alert goes unanswered with the sheet it showed over, and UIKit refuses one while that sheet goes.
+            await transitionsEnd(in: window)
+            let answer = await withCheckedContinuation { continuation in
+                let answer = AlertAnswer(continuation)
+                let alert = UIAlertController(title: message, message: detail, preferredStyle: .alert)
+                for choice in choices {
+                    alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { _ in answer.give(choice.answer) })
+                }
+                if !present(alert, in: window) {
+                    answer.give(nil)
+                }
             }
-            if !present(alert, in: nil) {
-                answer.give(unanswered)
+            if let answer = answer ?? unanswered {
+                return answer
             }
         }
     }
@@ -164,14 +168,34 @@ final class MobileSystem: AppSystem {
     /// Presents over whatever `window`, or the window in front, already shows.
     @discardableResult
     private func present(_ controller: UIViewController, in window: PlatformWindow?) -> Bool {
-        guard var top = (window ?? frontWindow)?.rootViewController else {
+        guard let top = (window ?? frontWindow).flatMap(Self.topController(in:)) else {
             return false
-        }
-        while let presented = top.presentedViewController {
-            top = presented
         }
         top.present(controller, animated: true)
         return true
+    }
+
+    private func transitionsEnd(in window: UIWindow) async {
+        while let coordinator = Self.topController(in: window)?.transitionCoordinator {
+            let queued = await withCheckedContinuation { continuation in
+                let resume = OnceResume(continuation)
+                if !coordinator.animate(alongsideTransition: nil, completion: { _ in resume(true) }) {
+                    resume(false)
+                }
+            }
+            // Past where its end can be waited for, the transition would be found again without a turn to finish in.
+            guard queued else {
+                return
+            }
+        }
+    }
+
+    private static func topController(in window: UIWindow) -> UIViewController? {
+        var top = window.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
     }
 }
 
@@ -198,29 +222,41 @@ private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
     }
 }
 
+/// Resumes its continuation the first time it's called.
+private final class OnceResume {
+    private var continuation: CheckedContinuation<Bool, Never>?
+
+    init(_ continuation: CheckedContinuation<Bool, Never>) {
+        self.continuation = continuation
+    }
+
+    func callAsFunction(_ value: Bool) {
+        continuation?.resume(returning: value)
+        continuation = nil
+    }
+}
+
 private struct AlertChoice {
     let title: String
     let style: UIAlertAction.Style
     let answer: Bool
 }
 
-/// Answers an alert's question once, and with its fallback when the alert goes without a tap: the alert's actions hold it,
-/// so it goes with them.
+/// Answers an alert's question once, and `nil` when the alert goes without a tap: the alert's actions hold it, so it
+/// goes with them.
 private final class AlertAnswer {
-    private var continuation: CheckedContinuation<Bool, Never>?
-    private let unanswered: Bool
+    private var continuation: CheckedContinuation<Bool?, Never>?
 
-    init(_ continuation: CheckedContinuation<Bool, Never>, unanswered: Bool) {
+    init(_ continuation: CheckedContinuation<Bool?, Never>) {
         self.continuation = continuation
-        self.unanswered = unanswered
     }
 
-    func give(_ answer: Bool) {
+    func give(_ answer: Bool?) {
         continuation?.resume(returning: answer)
         continuation = nil
     }
 
     isolated deinit {
-        give(unanswered)
+        give(nil)
     }
 }

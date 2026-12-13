@@ -195,6 +195,22 @@ struct DocumentSessionTests {
     }
 
     @Test
+    func followsARenameMadeWhileNotPresenting() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (session, url) = try await open(Self.original, in: folder, clock: ManualClock())
+
+        session.suspendPresenting()
+        let renamed = url.deletingLastPathComponent().appendingPathComponent("Renamed.md")
+        try FileManager.default.moveItem(at: url, to: renamed)
+        session.resumePresenting()
+        try await waitUntil { session.url.lastPathComponent == "Renamed.md" }
+        await session.checkDisk()
+        #expect(!session.isDeleted)
+        await session.close()
+    }
+
+    @Test
     func followsARenameThatOnlyChangesCase() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

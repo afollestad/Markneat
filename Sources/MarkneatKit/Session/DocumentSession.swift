@@ -100,6 +100,9 @@ public final class DocumentSession {
     @ObservationIgnored let state: SessionState
     @ObservationIgnored let agent: DocumentFileAgent
     @ObservationIgnored let presenter: DocumentFilePresenter
+    @ObservationIgnored var isPresentingSuspended = false
+    /// The file as it was withdrawn, to find it again should it move meanwhile, unheard.
+    @ObservationIgnored var suspendedBookmark: Data?
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private let events: AsyncStream<SessionEvent>
     @ObservationIgnored private let continuation: AsyncStream<SessionEvent>.Continuation
@@ -414,7 +417,9 @@ public final class DocumentSession {
         guard phase == .loading else {
             return
         }
-        NSFileCoordinator.addFilePresenter(presenter)
+        if !isPresentingSuspended {
+            NSFileCoordinator.addFilePresenter(presenter)
+        }
         let file: LoadedMarkdownFile
         do {
             file = try await agent.load(presenter: presenter)

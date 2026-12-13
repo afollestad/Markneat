@@ -20,7 +20,7 @@ struct AppLifecycleTests {
         }
         app.system.orphanAnswers = [true]
 
-        await app.services.lifecycle.resolveOrphaned(session)
+        await app.services.lifecycle.resolveOrphaned(session, holding: nil)
         #expect(app.system.orphanSituations == [.conflict])
         #expect(try contents(of: session.url) == "# Mine\n")
         #expect(app.services.sessions.sessions.isEmpty)
@@ -40,7 +40,7 @@ struct AppLifecycleTests {
         // Even an answer to save can't: the prompt is asked once, and the edits go.
         app.system.orphanAnswers = [true, true]
 
-        await app.services.lifecycle.resolveOrphaned(session)
+        await app.services.lifecycle.resolveOrphaned(session, holding: nil)
         #expect(app.system.orphanSituations == [.readOnly])
         #expect(app.services.sessions.sessions.isEmpty)
     }
@@ -69,6 +69,54 @@ struct AppLifecycleTests {
         await window.deactivate()
     }
 
+    @Test
+    func backgroundSavesTypingAndPausesWatchingUntilForeground() async throws {
+        let monitor = RecordingMonitor()
+        let app = TestApp(monitorFactory: { _, _ in monitor })
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        document.editor.load("# Typed\n")
+        document.editor.onTextChange?()
+
+        let session = try #require(document.session)
+
+        await app.services.lifecycle.enterBackground()
+        #expect(try contents(of: session.url) == "# Typed\n")
+        #expect(monitor.isSuspended)
+        #expect(!NSFileCoordinator.filePresenters.contains { $0 === session.presenter })
+        try coordinatedWrite("# Theirs\n", to: session.url)
+        app.services.lifecycle.enterForeground()
+        #expect(!monitor.isSuspended)
+        try await waitUntil { session.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) } == "# Theirs\n" }
+        await window.deactivate()
+    }
+
+    @Test
+    func comingBackDuringAMoveLeavesFilesFollowed() async throws {
+        let monitor = RecordingMonitor()
+        let app = TestApp(monitorFactory: { _, _ in monitor })
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready }
+        let clock = app.clock
+        window.transferring = Task { try? await clock.sleep(for: .seconds(1)) }
+        await clock.waitForSleepers(1)
+
+        let leaving = Task { await app.services.lifecycle.enterBackground() }
+        try await waitUntil { monitor.isSuspended }
+        app.services.lifecycle.enterForeground()
+        clock.advance(by: .seconds(1))
+        await leaving.value
+        #expect(!monitor.isSuspended)
+        #expect(NSFileCoordinator.filePresenters.contains { $0 === session.presenter })
+        await window.deactivate()
+    }
+
     /// Opens Welcome in a window, sets up unsaved edits that won't save, and closes the window over them.
     private func orphan(
         in app: TestApp,
@@ -82,5 +130,19 @@ struct AppLifecycleTests {
         await window.deactivate()
         #expect(app.services.sessions.owner(of: session) == app.services.appOwner)
         return session
+    }
+}
+
+private final class RecordingMonitor: WorkspaceChangeMonitor {
+    private(set) var isSuspended = false
+
+    func stop() {}
+
+    func suspend() {
+        isSuspended = true
+    }
+
+    func resume() {
+        isSuspended = false
     }
 }

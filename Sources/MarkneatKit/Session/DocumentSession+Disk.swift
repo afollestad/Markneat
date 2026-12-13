@@ -12,6 +12,37 @@ extension DocumentSession {
         await waitUntilApplied(await check.value)
     }
 
+    /// Withdraws the presenter while the app is in the background: a file coordinator in another app would otherwise wait
+    /// on a suspended one.
+    public func suspendPresenting() {
+        guard phase != .closed, !isPresentingSuspended else {
+            return
+        }
+        isPresentingSuspended = true
+        suspendedBookmark = try? url.bookmarkData()
+        NSFileCoordinator.removeFilePresenter(presenter)
+    }
+
+    /// Presents the file again, following it to where it moved meanwhile, and checks it for what changed unheard.
+    public func resumePresenting() {
+        guard isPresentingSuspended else {
+            return
+        }
+        isPresentingSuspended = false
+        let bookmark = suspendedBookmark
+        suspendedBookmark = nil
+        guard phase != .closed else {
+            return
+        }
+        var isStale = false
+        if let bookmark, let moved = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], bookmarkDataIsStale: &isStale),
+           moved.canonicalFilePath != url.canonicalFilePath, FileManager.default.fileExists(atPath: moved.path) {
+            presenter.presentedItemDidMove(to: moved)
+        }
+        NSFileCoordinator.addFilePresenter(presenter)
+        requestDiskCheck()
+    }
+
     /// Discards the change on disk and saves the open document over it. Over a file that was deleted meanwhile, it
     /// writes the file back instead.
     public func keepMine() async {
@@ -118,7 +149,7 @@ extension DocumentSession {
             defer { values.presentsReplacedFile = false }
             return values.presentsReplacedFile
         }
-        guard replaced, phase == .ready else {
+        guard replaced, phase == .ready, !isPresentingSuspended else {
             return
         }
         NSFileCoordinator.removeFilePresenter(presenter)

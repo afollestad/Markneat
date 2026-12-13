@@ -14,6 +14,8 @@ enum PlatformWords {
     static let putBackHint = "where Finder can put it back"
     static let zoomHint: String? = "⌘+ and ⌘− change it too, and ⌘0 puts it back."
     static let showsAppFolders = true
+    static let opensICloudSettings = true
+    static let checksGrammar = true
     static let unreadableFolder = "Markneat may need permission to open it. Check Privacy & Security in System Settings."
     static let workspaceWindows: String? = "Each opens in a window of its own."
 
@@ -34,6 +36,10 @@ enum PlatformWords {
     static let zoomHint: String? = nil
     /// Files can't show the app's container, where iCloud workspaces and the backup live.
     static let showsAppFolders = false
+    /// iOS opens no settings but the app's own, which hold nothing of iCloud's.
+    static let opensICloudSettings = false
+    /// UIKit's text views check spelling only.
+    static let checksGrammar = false
     static let unreadableFolder = "Markneat may no longer have permission to open it, or Files can't reach where it's stored."
     /// An iOS workspace can open in place of the one shown.
     static let workspaceWindows: String? = nil

@@ -95,8 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.registerForRemoteNotifications()
         }
         services.iCloud.start()
-        services.onOrphanedEdits = { [services] session in
-            Task { await services.lifecycle.resolveOrphaned(session) }
+        services.onOrphanedEdits = { [services] session, access in
+            Task { await services.lifecycle.resolveOrphaned(session, holding: access) }
         }
         let tagCaches = services.profile.tagIndexesDirectory
         // Any of these may open now, before its window loads its cache and marks it used.

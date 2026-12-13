@@ -213,7 +213,7 @@ extension WorkspaceWindowModelTests {
         // Written as a follow writes it, unannounced: the session learns of it as its save finds it.
         try Data(rewritten.utf8).write(to: note)
         var orphaned = false
-        app.services.onOrphanedEdits = { _ in orphaned = true }
+        app.services.onOrphanedEdits = { _, _ in orphaned = true }
 
         await window.deactivate()
         #expect(!orphaned)

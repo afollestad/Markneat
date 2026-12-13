@@ -56,8 +56,8 @@ package final class AppServices {
     private lazy var syncHost = AppSyncHost(services: self)
     /// Holds sessions whose window closed before their edits could be saved, until they save or are discarded.
     let appOwner = SessionOwner()
-    /// Asks what to do with such a session; `AppDelegate` sets it.
-    package var onOrphanedEdits: (@MainActor (DocumentSession) -> Void)?
+    /// Asks what to do with such a session, given its window's folder access; each app sets it.
+    package var onOrphanedEdits: (@MainActor (DocumentSession, FolderAccess?) -> Void)?
     /// The device sync runs on.
     private let machine: SyncMachine
     /// When the app's provisioning profile, and with it iCloud, expires.

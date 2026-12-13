@@ -118,11 +118,11 @@ extension WorkspaceWindowModel {
         if !copying {
             cancelRename(within: path)
         }
+        let access = access(to: destination)
+        defer { withExtendedLifetime(access) {} }
         // Where it goes is worked out now, after the wait: a workspace renamed meanwhile has moved its folder.
         guard let (folder, target) = resolved(destination, in: root) else {
-            let name = (path as NSString).lastPathComponent
-            error = WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", message: "The workspace it was going to is gone.")
-            return nil
+            return reportDestinationGone(for: path, copying: copying)
         }
         let crosses = target != workspace
         let item = WorkspacePaths.url(of: path, in: root)
@@ -263,6 +263,20 @@ extension WorkspaceWindowModel {
         case .workspace(let other, let folder):
             services.root(of: other).map { (WorkspacePaths.url(of: folder, in: $0), other) }
         }
+    }
+
+    /// The folder access of the other workspace `destination` is in, which its window holds only while it's open.
+    func access(to destination: TransferDestination.Place) -> FolderAccess? {
+        guard case .workspace(let other, _) = destination else {
+            return nil
+        }
+        return services.open(other)?.access
+    }
+
+    private func reportDestinationGone(for path: String, copying: Bool) -> FileUndoStep? {
+        let name = (path as NSString).lastPathComponent
+        error = WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", message: "The workspace it was going to is gone.")
+        return nil
     }
 
     /// Says which notes still lead where they did: `moved` ones the item carried, and `linking` ones elsewhere in the

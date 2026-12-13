@@ -2,14 +2,20 @@ import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 
-/// `preview` draws a note in the app's own editor with the settings and `InstalledFonts.generation` it's given.
+/// `preview` draws a note in the app's own editor with the settings and `InstalledFonts.generation` it's given; without
+/// one, the page has no Preview section.
 package struct AppearanceSettingsPage<Preview: View>: View {
     let model: SettingsModel
-    let preview: (AppSettings, Int) -> Preview
+    let preview: ((AppSettings, Int) -> Preview)?
 
     package init(model: SettingsModel, preview: @escaping (AppSettings, Int) -> Preview) {
         self.model = model
         self.preview = preview
+    }
+
+    package init(model: SettingsModel) where Preview == EmptyView {
+        self.model = model
+        preview = nil
     }
 
     package var body: some View {
@@ -67,14 +73,16 @@ package struct AppearanceSettingsPage<Preview: View>: View {
                     }
                 }
             }
-            SettingsFormSection("Preview") {
-                let shape = RoundedRectangle(cornerRadius: SettingsScreenLayout.settingsSectionCornerRadius, style: .continuous)
-                preview(current, fonts.generation)
-                    .frame(height: 230)
-                    .clipShape(shape)
-                    // The rendered view's background matches the window's, so without an edge the note floats unframed.
-                    .overlay(shape.strokeBorder(.separator))
-                    .accessibilityLabel("Preview of a note with these settings")
+            if let preview {
+                SettingsFormSection("Preview") {
+                    let shape = RoundedRectangle(cornerRadius: SettingsScreenLayout.settingsSectionCornerRadius, style: .continuous)
+                    preview(current, fonts.generation)
+                        .frame(height: 230)
+                        .clipShape(shape)
+                        // The rendered view's background matches the window's, so without an edge the note floats unframed.
+                        .overlay(shape.strokeBorder(.separator))
+                        .accessibilityLabel("Preview of a note with these settings")
+                }
             }
         }
     }
@@ -119,14 +127,17 @@ package struct EditingSettingsPage: View {
             SettingsToggleRow(
                 "Check spelling while typing",
                 helpText: "Misspelled words are underlined in red, outside code and links.",
-                isOn: Binding(get: { model.settings.checksSpelling }, set: { value in model.update { $0.checksSpelling = value } })
+                isOn: Binding(get: { model.settings.checksSpelling }, set: { value in model.update { $0.checksSpelling = value } }),
+                showsDivider: PlatformWords.checksGrammar
             )
-            SettingsToggleRow(
-                "Check grammar",
-                helpText: "Grammar suggestions are underlined in green.",
-                isOn: Binding(get: { model.settings.checksGrammar }, set: { value in model.update { $0.checksGrammar = value } }),
-                showsDivider: false
-            )
+            if PlatformWords.checksGrammar {
+                SettingsToggleRow(
+                    "Check grammar",
+                    helpText: "Grammar suggestions are underlined in green.",
+                    isOn: Binding(get: { model.settings.checksGrammar }, set: { value in model.update { $0.checksGrammar = value } }),
+                    showsDivider: false
+                )
+            }
         }
     }
 }

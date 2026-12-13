@@ -333,10 +333,18 @@ package final class WorkspaceWindowModel {
             services.windows.sessionReleased(at: session.url)
         } else {
             services.sessions.transfer(session, from: owner, to: services.appOwner)
-            services.onOrphanedEdits?(session)
+            services.onOrphanedEdits?(session, rootAccess)
         }
         // The summaries outlive the window.
         releaseOpenFileTasks()
+    }
+
+    func suspendWatching() {
+        monitor?.suspend()
+    }
+
+    func resumeWatching() {
+        monitor?.resume()
     }
 
     /// The workspace's folder moved, as an iCloud workspace's does when renamed: shows it from its new place, where the

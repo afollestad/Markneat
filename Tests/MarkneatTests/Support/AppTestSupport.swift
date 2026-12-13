@@ -229,14 +229,15 @@ struct TestApp {
     init(
         updates: AppUpdateManager? = nil,
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
-        summarizer: any DocumentSummarizer = UnavailableSummarizer()
+        summarizer: any DocumentSummarizer = UnavailableSummarizer(),
+        monitorFactory: @escaping WorkspaceChangeMonitorFactory = { _, _ in nil }
     ) {
         mac = MacServices(
             profile: profile,
             system: system,
             clock: clock,
             tagClock: tagClock,
-            monitorFactory: { _, _ in nil },
+            monitorFactory: monitorFactory,
             updates: updates,
             updateHelper: updateHelper,
             fontChanges: fontChanges,
