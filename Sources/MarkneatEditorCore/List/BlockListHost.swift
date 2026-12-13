@@ -89,8 +89,6 @@ package protocol BlockListHost: AnyObject {
     /// Whether the host draws the list's own selection and selected blocks: without, no command makes either, since the next
     /// key typed would replace what no one sees selected.
     var drawsListSelection: Bool { get }
-    /// Whether that header has inputs to edit its fields in: without, it shows them read-only, and nothing opens one.
-    var editsFrontMatterHeader: Bool { get }
     func checkSpelling(of view: any BlockTextHosting)
     /// Shows the outline and handle over the image the pointer is over, or hides them; told the same target again after
     /// each tile, to stay above blocks attached since.

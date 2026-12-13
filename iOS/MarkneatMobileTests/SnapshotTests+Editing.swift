@@ -194,6 +194,124 @@ extension SnapshotTests {
         #expect(editor.view.engine.linkCardHasKeyboard)
         #expect(abs(editor.view.contentOffset.y - shown) < 200)
     }
+
+    @Test func theHeaderTakesTapsAfterItsYAMLWasEdited() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        editor.view.engine.editFrontMatterSource()
+        editor.view.layoutIfNeeded()
+        editor.view.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        editor.view.layoutIfNeeded()
+        #expect(!header.isHidden)
+
+        let field = try #require(header.field(for: header.inputs()[0]))
+        let hit = editor.view.hitTest(field.convert(CGPoint(x: 5, y: 5), to: editor.view), with: nil)
+        #expect(hit.map { $0.isDescendant(of: header) } == true)
+    }
+
+    @Test func undoInAHeaderInputTakesItsTypingFirstThenTheNotesStep() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 4))
+        editor.view.canvas.insertText("X")
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        #expect(header.giveKeyboard(to: try #require(header.inputs().first)))
+        let field = try #require(header.editingField as? FrontMatterValueView)
+        field.selectedTextRange = field.textRange(from: field.endOfDocument, to: field.endOfDocument)
+        field.insertText(" and more")
+
+        undoAsCommandZ(from: field)
+        #expect(field.typed == "Old")
+        #expect(field.isFirstResponder)
+        #expect(editor.markdown == "---\ntitle: Old\n---\n\nBodyX\n")
+
+        undoAsCommandZ(from: field)
+        #expect(editor.markdown == "---\ntitle: Old\n---\n\nBody\n")
+        #expect(editor.view.canvas.isFirstResponder)
+    }
+
+    @Test func aNewFieldHoldingANameTakesNoUndoOfTheNotes() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 4))
+        editor.view.canvas.insertText("X")
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        editor.view.engine.beginAddingFrontMatterField()
+        let name = try #require(header.editingField as? FrontMatterLineField)
+        name.insertText("foo")
+        name.pressedFrontMatterKey(UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(FrontMatterInputActions.pressedFrontMatterKey(_:))))
+        let value = try #require(header.editingField)
+        #expect(value.events.input == .newFieldValue)
+
+        #expect(value.target(forAction: #selector(FrontMatterInputActions.undo(_:)), withSender: nil) == nil)
+    }
+
+    @Test func aTagAddedByReturnLeavesItsPillNarrowAndUndoesAsTheNotesStep() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        editor.view.engine.beginAddingFrontMatterTag()
+        let tag = try #require(header.editingField as? FrontMatterLineField)
+        tag.insertText("a-rather-long-tag-name")
+        #expect(header.content.newTagWidth > editor.view.engine.theme.frontMatterNewTagWidth(for: ""))
+
+        _ = tag.textFieldShouldReturn(tag)
+
+        #expect(editor.markdown.contains("tags: [a-rather-long-tag-name]"))
+        editor.view.layoutIfNeeded()
+        #expect(header.content.newTagWidth == editor.view.engine.theme.frontMatterNewTagWidth(for: ""))
+
+        // The tag's typing went with it: ⌘Z takes the tag off.
+        undoAsCommandZ(from: tag)
+        #expect(editor.markdown == "---\ntitle: Old\n---\n\nBody\n")
+    }
+
+    @Test func aTagStillBeingTypedLandsBeforeTheKeyboardIsReleased() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        editor.view.engine.beginAddingFrontMatterTag()
+        try #require(header.editingField as? FrontMatterLineField).insertText("foo")
+
+        editor.controller.releaseKeyboard()
+
+        #expect(editor.markdown.contains("tags: [foo]"))
+        #expect(!header.hasKeyboard)
+    }
+
+    @Test func aFieldTypedInTheHeaderCommitsOnReturnAndUndoesInTheNote() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        let value = try #require(header.inputs().first)
+        #expect(header.giveKeyboard(to: value))
+        let field = try #require(header.editingField as? FrontMatterValueView)
+        // The canvas, in the input's responder chain, leaves it the arrows and the rest.
+        #expect(editor.view.canvas.keyCommands == nil)
+
+        field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+        field.insertText("New")
+        #expect(editor.markdown == "---\ntitle: Old\n---\n\nBody\n")
+        // As UIKit asks of Return from either keyboard: `insertText` asks nothing.
+        _ = field.textView(field, shouldChangeTextIn: field.selectedRange, replacementText: "\n")
+
+        #expect(editor.markdown == "---\ntitle: New\n---\n\nBody\n")
+        #expect(editor.view.canvas.isFirstResponder)
+        editor.view.canvas.undoManager?.undo()
+        #expect(editor.markdown == "---\ntitle: Old\n---\n\nBody\n")
+    }
+}
+
+/// ⌘Z as UIKit sends it: to the responder it finds for `undo:` from `view`.
+@MainActor
+private func undoAsCommandZ(from view: UIView) {
+    let undo = #selector(FrontMatterInputActions.undo(_:))
+    _ = (view.target(forAction: undo, withSender: nil) as? NSObject)?.perform(undo, with: nil)
 }
 
 /// A rendered editor in a window of its own, editable, with its controller's commits applied to its document.

@@ -10,7 +10,7 @@ extension BlockListEngine {
             return false
         }
         let opensInput = first.kind != .frontMatter || rendersConcealed(first)
-        return opensInput ? host.editsFrontMatterHeader : command == .frontMatter
+        return opensInput || command == .frontMatter
     }
 
     package func beginFrontMatter(_ command: InsertCommand) {

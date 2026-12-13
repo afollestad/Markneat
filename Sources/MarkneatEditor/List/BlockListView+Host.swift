@@ -191,10 +191,6 @@ extension BlockListView: BlockListHost {
         true
     }
 
-    package var editsFrontMatterHeader: Bool {
-        true
-    }
-
     package func makeFrontMatterHeader(actions: FrontMatterHeaderActions) -> any FrontMatterHeaderHosting {
         let header = FrontMatterHeaderHost(actions: actions, canvas: canvas) { [weak self] in
             self?.fieldsUndoManager

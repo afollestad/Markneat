@@ -140,7 +140,7 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations, FrontMatt
     }
 
     package func inputs() -> [FrontMatterInput] {
-        Self.fields(in: self).compactMap(\.input).sorted { Self.order($0, of: content) < Self.order($1, of: content) }
+        content.tabOrder(Self.fields(in: self).compactMap(\.input))
     }
 
     var editingField: FrontMatterInputField? {
@@ -208,19 +208,6 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations, FrontMatt
         }
         let origin = editor.textContainerOrigin
         return caret.map { $0.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -1, dy: 0) }
-    }
-
-    private static func order(_ input: FrontMatterInput, of content: FrontMatterHeaderContent) -> Int {
-        switch input {
-        case .newTag:
-            -1
-        case .value(let id):
-            content.rows.firstIndex { $0.id == id } ?? Int.max - 2
-        case .newField:
-            Int.max - 1
-        case .newFieldValue:
-            Int.max
-        }
     }
 
     private static func fields(in view: NSView) -> [FrontMatterInputField] {

@@ -89,7 +89,7 @@ extension BlockListUIView: BlockListHost {
     }
 
     var listHasKeyboard: Bool {
-        canvas.isFirstResponder
+        canvas.isFirstResponder || engine.frontMatterHeaderHasKeyboard
     }
 
     var keyboardIsFree: Bool {
@@ -110,10 +110,12 @@ extension BlockListUIView: BlockListHost {
             return
         }
         engine.closeOverlays()
+        // First, as on the Mac, where the keyboard has moved by the time the list hears: the source the keyboard left would
+        // otherwise still count as its view (`BlockListEngine.isPinned`), keeping a sideways host over the header it hides as.
+        engine.keyboardBlock = view
         engine.concealSource(keepingStill: view)
         engine.selection = nil
         engine.blockSelection = nil
-        engine.keyboardBlock = view
         engine.frontMatterHeader?.returnTo = nil
         canvas.take(view.textBlock)
     }
@@ -226,11 +228,6 @@ extension BlockListUIView: BlockListHost {
     }
 
     var drawsListSelection: Bool {
-        false
-    }
-
-    /// No: `FrontMatterHeaderUIHost` has no inputs for its fields.
-    var editsFrontMatterHeader: Bool {
         false
     }
 

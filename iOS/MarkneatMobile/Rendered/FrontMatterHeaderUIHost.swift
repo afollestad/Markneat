@@ -4,7 +4,7 @@ import UIKit
 
 /// The front matter header on the canvas, over its block's slot.
 final class FrontMatterHeaderUIHost: UIView, FrontMatterHeaderHosting {
-    private let controller: UIHostingController<FrontMatterHeader<EmptyView>>
+    private let controller: UIHostingController<FrontMatterHeader<FrontMatterTextField>>
     private let actions: FrontMatterHeaderActions
     private(set) var content = FrontMatterHeaderContent()
 
@@ -24,8 +24,10 @@ final class FrontMatterHeaderUIHost: UIView, FrontMatterHeaderHosting {
         fatalError("Not decoded")
     }
 
-    private static func header(_ content: FrontMatterHeaderContent, actions: FrontMatterHeaderActions) -> FrontMatterHeader<EmptyView> {
-        FrontMatterHeader(content: content, actions: actions) { _, _ in EmptyView() }
+    private static func header(_ content: FrontMatterHeaderContent, actions: FrontMatterHeaderActions) -> FrontMatterHeader<FrontMatterTextField> {
+        FrontMatterHeader(content: content, actions: actions) { field, onEditing in
+            FrontMatterTextField(spec: field, actions: actions, onEditing: onEditing)
+        }
     }
 
     /// Shows `content`, as a new root view rather than through observation: an observed change reaches the view only on
@@ -45,36 +47,132 @@ final class FrontMatterHeaderUIHost: UIView, FrontMatterHeaderHosting {
     }
 
     func inputs() -> [FrontMatterInput] {
-        []
+        content.tabOrder(fields().map(\.events.input))
     }
 
     var hasKeyboard: Bool {
-        false
+        editingField != nil
     }
 
     var editingInput: FrontMatterInput? {
-        nil
+        editingField?.events.input
     }
 
     var editingText: String? {
-        nil
+        editingField?.typed
     }
 
     func text(of input: FrontMatterInput) -> String? {
-        nil
+        field(for: input)?.typed
     }
 
-    func setText(_ text: String, of input: FrontMatterInput) {}
+    /// Told as a change while the input edits, as the Mac's field editor tells it: the new tag's pill fits what it holds.
+    func setText(_ text: String, of input: FrontMatterInput) {
+        guard let field = field(for: input) else {
+            return
+        }
+        field.typed = text
+        // Its typing's steps would replay over the new text, which UIKit doesn't clear them for: one throws, out of range.
+        field.undoManager?.removeAllActions()
+        if field.isFirstResponder {
+            field.events.changed(text)
+        }
+    }
 
     func giveKeyboard(to input: FrontMatterInput) -> Bool {
-        false
+        guard let field = field(for: input) else {
+            return false
+        }
+        _ = field.becomeFirstResponder()
+        return true
     }
 
-    func abortEditing() {}
+    func abortEditing() {
+        guard let field = editingField else {
+            return
+        }
+        field.events.quietly {
+            _ = field.resignFirstResponder()
+        }
+    }
 
     func wrappedSize(of input: FrontMatterInput) -> CGSize? {
-        nil
+        fields().first { $0.events.input == input }.map { field in
+            CGSize(width: field.bounds.width, height: field.sizeThatFits(CGSize(width: field.bounds.width, height: .greatestFiniteMagnitude)).height)
+        }
     }
 
-    func followSelection(in input: FrontMatterInput) {}
+    func followSelection(in input: FrontMatterInput) {
+        guard let field = fields().first(where: { $0.events.input == input }) as? FrontMatterValueView, field.isFirstResponder,
+              let list = canvas?.list else {
+            return
+        }
+        layoutIfNeeded()
+        guard let caret = field.caretRect else {
+            return
+        }
+        list.scrollRectToVisible(field.convert(caret, to: list), animated: false)
+    }
+
+    /// Whether an input's Undo, or Redo, would do anything: as the Mac's `FrontMatterHeaderHost.undo(_:)` and `redo(_:)`
+    /// decide, for the same reasons. An input's typing is in its own undo manager, which UIKit's fields and text views
+    /// keep whatever `undoManager` says.
+    func canStep(redo: Bool) -> Bool {
+        let typing = editingField?.undoManager
+        if redo ? typing?.canRedo == true : typing?.canUndo == true {
+            return true
+        }
+        guard !holdsNewField, !(redo && typing?.canUndo == true), let history = canvas?.undoManager else {
+            return false
+        }
+        return redo ? history.canRedo : history.canUndo
+    }
+
+    /// Undoes, or redoes, an input's typing, else the document's step once the input lets go.
+    func step(redo: Bool) {
+        let step = { (undo: UndoManager?) in
+            if redo {
+                undo?.redo()
+            } else {
+                undo?.undo()
+            }
+        }
+        let typing = editingField?.undoManager
+        if redo ? typing?.canRedo == true : typing?.canUndo == true {
+            step(typing)
+        } else if canStep(redo: redo), let canvas {
+            canvas.list?.engine.finishFrontMatterEditing(discarding: true)
+            step(canvas.undoManager)
+        }
+    }
+
+    static func header(of view: UIView) -> FrontMatterHeaderUIHost? {
+        sequence(first: view, next: \.superview).lazy.compactMap { $0 as? FrontMatterHeaderUIHost }.first
+    }
+
+    private var canvas: BlockListCanvasUIView? {
+        superview as? BlockListCanvasUIView
+    }
+
+    /// `FrontMatterHeaderHost.holdsNewField`.
+    private var holdsNewField: Bool {
+        editingInput?.isNewField == true && fields().contains { $0.events.input.isNewField && !$0.typed.isEmpty }
+    }
+
+    var editingField: (any FrontMatterInputView)? {
+        fields().first { $0.isFirstResponder }
+    }
+
+    /// The input for `input`, laid out first: a new row's shows only then. Asked from one of the header's own buttons,
+    /// SwiftUI holds the new root view back until its hosting view is next laid out, which nothing has asked of yet.
+    func field(for input: FrontMatterInput) -> (any FrontMatterInputView)? {
+        controller.view.setNeedsLayout()
+        layoutIfNeeded()
+        return fields().first { $0.events.input == input }
+    }
+
+    private func fields(in view: UIView? = nil) -> [any FrontMatterInputView] {
+        let view = view ?? self
+        return (view as? any FrontMatterInputView).map { [$0] } ?? view.subviews.flatMap { fields(in: $0) }
+    }
 }

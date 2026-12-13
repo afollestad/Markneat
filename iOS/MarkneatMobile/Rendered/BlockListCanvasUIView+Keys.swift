@@ -5,9 +5,10 @@ import UIKit
 /// Keys into `BlockListEngine`'s (`BlockListEngine+Keys.swift`), which takes those that cross a block's edges; the rest
 /// act in the block, as a text view's own keys do.
 extension BlockListCanvasUIView {
-    /// None while composing, so the input method keeps its own keys (candidates, segments, Esc to cancel).
+    /// None while composing, so the input method keeps its own keys (candidates, segments, Esc to cancel); and none while
+    /// an input on the canvas has the keyboard (the front matter header's), the canvas only in its responder chain.
     override var keyCommands: [UIKeyCommand]? {
-        editedBlock?.hasMarkedText() == true ? nil : Self.editorKeys
+        isFirstResponder && editedBlock?.hasMarkedText() != true ? Self.editorKeys : nil
     }
 
     @objc private func runEditorKey(_ sender: UIKeyCommand) {

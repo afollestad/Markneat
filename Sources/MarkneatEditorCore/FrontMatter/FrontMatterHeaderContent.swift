@@ -49,6 +49,24 @@ package struct FrontMatterHeaderContent: Equatable {
         self.isEditable = isEditable
         self.theme = theme
     }
+
+    /// `inputs` in the order Tab goes through them: the new tag's, the rows' values, then the new field's name and value.
+    package func tabOrder(_ inputs: [FrontMatterInput]) -> [FrontMatterInput] {
+        inputs.sorted { order(of: $0) < order(of: $1) }
+    }
+
+    private func order(of input: FrontMatterInput) -> Int {
+        switch input {
+        case .newTag:
+            -1
+        case .value(let id):
+            rows.firstIndex { $0.id == id } ?? Int.max - 2
+        case .newField:
+            Int.max - 1
+        case .newFieldValue:
+            Int.max
+        }
+    }
 }
 
 /// What the header's controls do (`BlockListEngine+FrontMatterEdits.swift`).
