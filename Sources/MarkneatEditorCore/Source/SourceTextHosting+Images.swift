@@ -1,21 +1,19 @@
-import AppKit
-import MarkneatEditorCore
 import MarkneatKit
 
 /// Insert ▸ Image… in source mode: the files chosen are brought beside the file as the rendered view brings them
 /// (`ImageIntake`), then their Markdown goes in at the caret.
-extension SourceTextView {
+extension SourceTextHosting {
     /// Whether Insert ▸ Image… can ask for images: the file has a folder to bring them to, and the app a panel to ask.
-    var canChooseImages: Bool {
+    package var canChooseImages: Bool {
         isEditable && imageDirectory != nil && controller?.chooseImages != nil
     }
 
     /// Asks for image files and puts them in, if the view still shows the file asked about.
-    func chooseImagesToInsert() {
+    package func chooseImagesToInsert() {
         commitComposition()
         guard canChooseImages, let controller, let choose = controller.chooseImages, let (text, states) = lineStates(),
-              SourceCommands.canInsert(.image, in: text, selection: selectedRange(), states: states) else {
-            NSSound.beep()
+              SourceCommands.canInsert(.image, in: text, selection: sourceSelection, states: states) else {
+            beep()
             return
         }
         Task { [weak self, weak controller] in
@@ -33,14 +31,14 @@ extension SourceTextView {
     /// selection only if the text and selection are as they were; otherwise they go in at the caret. Their copies are
     /// taken back if they can't go in. The task tells whether they did; `nil` when they can't go in from the start.
     @discardableResult
-    func insertImages(_ images: [ImageImport]) -> Task<Bool, Never>? {
+    package func insertImages(_ images: [ImageImport]) -> Task<Bool, Never>? {
         guard isEditable, let directory = imageDirectory, !images.isEmpty, let controller, let highlighter else {
-            NSSound.beep()
+            beep()
             return nil
         }
         let progress = ImageImportProgress(count: images.count)
         controller.onImportingImages?(progress)
-        let asked = (selection: selectedRange(), edits: highlighter.edits)
+        let asked = (selection: sourceSelection, edits: highlighter.edits)
         let previous = imageImport
         let task = Task { [weak self] in
             defer { progress.finish() }
@@ -53,7 +51,7 @@ extension SourceTextView {
             let claim = controller.assetClaim?()
             guard let brought = await ImageIntake.bringIn(images, into: directory, claim: claim, progress: progress.copy) else {
                 if !progress.copy.isCancelled {
-                    NSSound.beep()
+                    beep()
                 }
                 return false
             }
@@ -64,11 +62,11 @@ extension SourceTextView {
             }
             guard shows(controller), imageDirectory == directory, isEditable, let highlighter = self.highlighter else {
                 discard()
-                NSSound.beep()
+                beep()
                 return false
             }
             commitComposition()
-            var selection = selectedRange()
+            var selection = sourceSelection
             if selection != asked.selection || highlighter.edits != asked.edits {
                 selection = NSRange(location: NSMaxRange(selection), length: 0)
             }
@@ -76,7 +74,7 @@ extension SourceTextView {
             guard let (text, states) = lineStates(),
                   let edit = SourceCommands.images(markdown, in: text, selection: selection, states: states) else {
                 discard()
-                NSSound.beep()
+                beep()
                 return false
             }
             apply(edit, named: "Insert Image")

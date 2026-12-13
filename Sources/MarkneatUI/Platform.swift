@@ -65,7 +65,7 @@ extension PlatformWindow {
         (firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : nil } ?? firstResponder
     }
 
-    var keyboardIsFree: Bool {
+    package var keyboardIsFree: Bool {
         firstResponder == nil || firstResponder === self
     }
 
@@ -136,7 +136,7 @@ extension PlatformWindow {
         Self.firstResponder(in: self)
     }
 
-    var keyboardIsFree: Bool {
+    package var keyboardIsFree: Bool {
         keyboardHolder == nil
     }
 

@@ -1,3 +1,4 @@
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
 import SwiftUI
@@ -21,7 +22,7 @@ struct WorkspaceScreen: View {
         NavigationSplitView {
             WorkspaceSidebar(model: model)
         } detail: {
-            DocumentStandIn(model: model)
+            DocumentDetail(model: model)
         }
         .modifier(WorkspacePresentations(model: model))
         .background {
@@ -32,23 +33,54 @@ struct WorkspaceScreen: View {
     }
 }
 
-/// Where the editor goes, once iOS has one; until then, the open file's title over nothing.
-private struct DocumentStandIn: View {
+/// The open file, in source mode's editor.
+private struct DocumentDetail: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
-        Group {
-            if model.document == nil {
-                EmptyState(systemImage: "doc.text", title: "No File Open", message: "Choose a file, or make a new one.", size: .pane) {
-                    Button(MenuCommand.newFile.title) { Task { await model.newFile() } }
-                        .disabled(model.root == nil)
-                }
-            } else {
-                Color.clear
-            }
+        FilePane(model: model) { session, document in
+            SourcePane(session: session, document: document, model: model)
+        } rendered: { _, _ in
+            // iOS has no rendered view yet: source mode (the toolbar's toggle) shows the file.
+            Color(uiColor: .systemBackground)
         }
         .navigationTitle(model.document == nil ? "" : model.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let document = model.document, document.session != nil {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if model.showsSource {
+                        Button(MenuCommand.find.title, systemImage: "magnifyingglass") {
+                            (document.editor.host as? SourceTextView)?.findInteraction?.presentFindNavigator(showingReplace: false)
+                        }
+                    }
+                    Button(
+                        (model.showsSource ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title,
+                        systemImage: model.showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
+                    ) {
+                        Task { await model.toggleSource() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct SourcePane: View {
+    let session: DocumentSession
+    let document: OpenDocument
+    let model: WorkspaceWindowModel
+    @Environment(\.appAccent) private var accent
+
+    var body: some View {
+        SourceEditorView(
+            controller: document.editor,
+            isEditable: session.isEditable,
+            imageDirectory: session.url.deletingLastPathComponent(),
+            fontSize: model.editorSettings.textSize,
+            checksSpelling: model.editorSettings.checksSpelling,
+            theme: SourceTheme(accent: accent)
+        )
     }
 }
 

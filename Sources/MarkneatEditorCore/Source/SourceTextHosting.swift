@@ -1,13 +1,24 @@
+import MarkneatKit
+
 /// Source mode's text view, as `SourceEditorController` and `SourceHighlighter` reach it on either platform.
 @MainActor
 package protocol SourceTextHosting: AnyObject {
     var controller: SourceEditorController? { get set }
+    var highlighter: SourceHighlighter? { get }
     var string: String { get }
+    var isEditable: Bool { get }
+    /// The file's folder, which images inserted are brought beside (`SourceTextHosting+Images.swift`).
+    var imageDirectory: URL? { get }
+    /// The images last inserted, which the next wait for (`insertImages(_:)`).
+    var imageImport: Task<Bool, Never>? { get set }
     var sourceStorage: NSTextStorage? { get }
     var sourceSelection: NSRange { get }
     func selectSource(_ range: NSRange)
     func scrollRangeToVisible(_ range: NSRange)
     func replaceAll(with text: String)
+    /// Makes `changes` one undo step called `name`, kept apart from the typing around it; false when the view refuses.
+    func replace(_ changes: [SourceEdit.Change], named name: String) -> Bool
+    func beep()
 
     /// Whether an input method's marked text is in the view, not chosen yet. The view shows no other marked text, with
     /// predictions and math results turned off: a pause's commit would wait on one, and a flush write it into the file.

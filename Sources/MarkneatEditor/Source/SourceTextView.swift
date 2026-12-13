@@ -11,9 +11,7 @@ final class SourceTextView: NSTextView, SourceTextHosting {
         }
     }
     var highlighter: SourceHighlighter?
-    /// The file's folder, which images inserted are brought beside (`SourceTextView+Images.swift`).
     var imageDirectory: URL?
-    /// The images last inserted, which the next wait for (`insertImages(_:)`).
     var imageImport: Task<Bool, Never>?
     private let history = UndoManager()
     /// Whether an input method's composition was open as last told (`SourceEditorController.onComposingChange`).

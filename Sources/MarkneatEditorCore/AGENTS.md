@@ -7,6 +7,11 @@
 - **Mark anything AppKit, UIKit, or TextKit calls off the main thread `nonisolated`, reading only immutable state,** here and in `Sources/MarkneatEditor/`. A main-actor method invoked from TextKit's layout or a finder's background search traps at runtime.
 - **Change what a copy puts on the pasteboard, or how a paste reads it back (`Clipboard/`), together with the copy fuzz's `randomCopy` and `throughPasteboard`** (`Tests/MarkneatKitTests/DocumentEditFuzzTests+Copies.swift`), which stand in for them from Kit tests.
 
+## Source Mode
+
+- **Change source mode's text for a command only through `SourceTextHosting.apply(_:named:)`, with the edit made by `SourceCommands` (`Sources/MarkneatKit/SourceEditing/`),** from either platform's host: it keeps the command one undo step, apart from the typing around it.
+- **Keep each command's check within the lines `FormatCommand.readsLines` and `readsHeader` name.** Menus ask `canRun(_:)` as they open, and it bounds only those lines by `EditorLimits`, so a check reading further stalls a large file.
+
 ## Block List
 
 - **Leave a selection inside one editable block to that block's text view; set `BlockListEngine.selection` only for one across blocks or in a block that can't hold one.** The canvas has the keyboard while it's set, where no input method composes.
