@@ -3,9 +3,9 @@ import Observation
 import Synchronization
 
 /// Holds coordinated reads of a file, as a cloud provider downloading it does, until the test lets them go, or for at
-/// most 30 seconds, so a read made on the main actor ends the wait rather than the test; longer than any `waitUntil`, as
-/// a busy test process can take seconds to reach the main actor. Holding `writes`, it holds coordinated writes instead (a
-/// move, a delete), as an app saving the file would, letting reads through.
+/// most 90 seconds, so a read made on the main actor ends the wait rather than the test; longer than the `waitUntil`s a
+/// test makes before letting go, as a busy test process can take seconds to reach the main actor. Holding `writes`, it
+/// holds coordinated writes instead (a move, a delete), as an app saving the file would, letting reads through.
 ///
 /// Given `whileHeld`, it runs that on each access it holds, with how many it has held, then lets the access through: so a
 /// test acts while the access waits (cancelling the work that made it) on the presenter's own queue, never waiting on the
@@ -61,7 +61,7 @@ public nonisolated final class HeldReads: NSObject, NSFilePresenter, @unchecked 
             whileHeld(held)
             return
         }
-        if release.wait(timeout: .now() + 30) == .timedOut {
+        if release.wait(timeout: .now() + 90) == .timedOut {
             Task { @MainActor in
                 state.gaveUp += 1
             }

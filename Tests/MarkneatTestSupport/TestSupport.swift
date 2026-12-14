@@ -33,9 +33,10 @@ public struct TemporaryFolder {
 public struct WaitTimedOut: Error {}
 
 /// Waits for an observable `condition` to hold, failing after `timeout`. For changes that arrive asynchronously, such
-/// as a file presenter's notifications; the timeout only bounds a broken test.
+/// as a file presenter's notifications; the timeout only bounds a broken test. A full parallel run can keep the main
+/// actor and file coordination's relay busy for tens of seconds.
 @MainActor
-public func waitUntil(timeout: Duration = .seconds(10), _ condition: @escaping @MainActor @Sendable () -> Bool) async throws {
+public func waitUntil(timeout: Duration = .seconds(30), _ condition: @escaping @MainActor @Sendable () -> Bool) async throws {
     if condition() {
         return
     }
@@ -51,7 +52,8 @@ public func waitUntil(timeout: Duration = .seconds(10), _ condition: @escaping @
     }
     let met = await observation.value
     timer.cancel()
-    if !met {
+    // On a busy main actor the timer can run between a change and the observation's next pass.
+    if !met, !condition() {
         throw WaitTimedOut()
     }
 }
