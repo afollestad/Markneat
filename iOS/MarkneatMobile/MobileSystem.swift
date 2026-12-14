@@ -96,10 +96,10 @@ final class MobileSystem: AppSystem {
         anchor: SharingAnchor?,
         chose: @escaping (SharingExtra) -> Void
     ) {
-        let sheet = UIActivityViewController(activityItemsConfiguration: UIActivityItemsConfiguration(itemProviders: [item]))
-        sheet.popoverPresentationController?.sourceView = anchor?.view
-        sheet.popoverPresentationController?.sourceRect = anchor?.rect ?? .zero
-        present(sheet, in: window)
+        guard let window = window ?? frontWindow else {
+            return
+        }
+        present(SharingSheet.make(item, extras: extras, in: window, anchor: anchor, chose: chose), in: window)
     }
 
     /// Received notes wait in the inbox until the app asks where they go.

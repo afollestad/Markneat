@@ -60,9 +60,13 @@ enum PlatformWords {
 enum PlatformMetrics {
     #if os(macOS)
     static let popoverInset: CGFloat = 12
+    /// The `arrowEdge` that opens a popover above its button.
+    static let popoverAboveEdge = Edge.top
     #else
     /// Clear of a glass popover's wider corners.
     static let popoverInset: CGFloat = 20
+    /// UIKit reads `arrowEdge` as the popover's own edge, not its button's.
+    static let popoverAboveEdge = Edge.bottom
     #endif
 }
 

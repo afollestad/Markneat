@@ -66,8 +66,10 @@ private struct NoteShareStatusBody: View {
             }
             .buttonStyle(.plain)
             .help("Who this note is shared with, and its latest edits")
-            .popover(isPresented: $showsDetails, arrowEdge: .top) {
+            .popover(isPresented: $showsDetails, arrowEdge: PlatformMetrics.popoverAboveEdge) {
                 NoteShareDetailsPopover(model: model)
+                    // An iPhone would show it as a sheet, as wide as the screen.
+                    .presentationCompactAdaptation(.popover)
             }
             // Or the popover would open by itself once another shared note opens.
             .onDisappear { showsDetails = false }
@@ -111,7 +113,11 @@ private struct NoteShareDetailsBody: View {
 
     var body: some View {
         if let status = model.openNoteShareStatus() {
-            NoteShareDetails(status: status)
+            // A popover on an iPhone in landscape has room for few rows.
+            ViewThatFits(in: .vertical) {
+                NoteShareDetails(status: status)
+                ScrollView { NoteShareDetails(status: status) }
+            }
         }
     }
 }

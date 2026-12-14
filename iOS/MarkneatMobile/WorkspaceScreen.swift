@@ -118,6 +118,7 @@ private struct DocumentDetail: View {
     @Bindable var model: WorkspaceWindowModel
     /// A compact width has the formatting over the keyboard instead (`KeyboardBar`).
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var width: CGFloat = 0
 
     var body: some View {
         FilePane(model: model) { session, document in
@@ -127,6 +128,7 @@ private struct DocumentDetail: View {
                 MarkdownEditorView(inputs) { KeyboardBar(model: model) }
             }
         }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
         .navigationTitle(model.document == nil ? "" : model.title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(OutlinePresentation(model: model))
@@ -147,19 +149,35 @@ private struct DocumentDetail: View {
                     }
                 }
                 if let document = model.document, document.session != nil {
-                    Button(MenuCommand.find.title, systemImage: "magnifyingglass") {
-                        let source = (document.editor.host as? SourceTextView)?.findInteraction
-                        let rendered = (document.renderedEditor.engine?.host as? BlockListUIView)?.findInteraction
-                        (model.showsSource ? source : rendered)?.presentFindNavigator(showingReplace: false)
+                    if sizeClass == .regular, width < 600 {
+                        // Beside the formatting, four buttons leave no room for the title in an 11-inch iPad's portrait split
+                        // (about 510 pt); the bar drops the title before it folds anything away.
+                        Menu("More", systemImage: "ellipsis") { viewActions(document) }
+                    } else {
+                        viewActions(document)
                     }
-                    Button(
-                        (model.showsSource ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title,
-                        systemImage: model.showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
-                    ) {
-                        Task { await model.toggleSource() }
+                    // Last, so the share sheet's popover points at the bar's trailing end (`SharingSheet.make`).
+                    Button("Share", systemImage: "square.and.arrow.up") {
+                        Task { await model.shareOpenFile() }
                     }
+                    .disabled(model.isPreparingShare)
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func viewActions(_ document: OpenDocument) -> some View {
+        Button(MenuCommand.find.title, systemImage: "magnifyingglass") {
+            let source = (document.editor.host as? SourceTextView)?.findInteraction
+            let rendered = (document.renderedEditor.engine?.host as? BlockListUIView)?.findInteraction
+            (model.showsSource ? source : rendered)?.presentFindNavigator(showingReplace: false)
+        }
+        Button(
+            (model.showsSource ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title,
+            systemImage: model.showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
+        ) {
+            Task { await model.toggleSource() }
         }
     }
 }
