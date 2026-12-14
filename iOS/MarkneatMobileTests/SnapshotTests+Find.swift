@@ -1,0 +1,217 @@
+import MarkneatEditorCore
+import MarkneatKit
+import Testing
+import UIKit
+
+@testable import MarkneatMobile
+
+/// Find and Replace through a find session over the rendered view, as its find navigator drives one.
+extension SnapshotTests {
+    @Test func findHighlightsSelectsAndReplacesMatches() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("A cat.\n\nConcat cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let find = editor.view.find
+        let session = UITextSearchingFindSession(searchableObject: find)
+
+        session.performSearch(query: "cat", options: nil)
+        await find.search?.value
+        #expect(session.resultCount == 3)
+        session.highlightNextResult(in: .forward)
+        #expect(editor.view.engine.findSelectedRange() == NSRange(location: 2, length: 3))
+        find.updateHighlights()
+        #expect(editor.view.canvas.findHighlights.current.count == 1)
+        #expect(editor.view.canvas.findHighlights.found.count == 2)
+
+        session.performSingleReplacement(query: "cat", replacementString: "kitten", options: nil)
+        #expect(editor.markdown == "A kitten.\n\nConcat cat.\n")
+        // As the app's binding shows the commit again, once SwiftUI updates.
+        editor.view.engine.document = editor.view.engine.document
+        await find.search?.value
+        #expect(session.resultCount == 2)
+        session.highlightNextResult(in: .forward)
+        session.performSingleReplacement(query: "cat", replacementString: "kitten", options: nil)
+        #expect(editor.markdown == "A kitten.\n\nConkitten cat.\n")
+        session.replaceAll(searchQuery: "cat", replacementString: "dog", options: nil)
+        #expect(editor.markdown == "A kitten.\n\nConkitten dog.\n")
+        find.updateHighlights()
+        #expect(editor.view.canvas.findHighlights == FindHighlights())
+    }
+}
+
+extension SnapshotTests {
+    @Test func closingFindGivesTheKeyboardBackAtTheMatch() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("A cat.\n\nConcat cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let interaction = editor.view.findInteraction
+
+        editor.view.canvas.find(nil)
+        #expect(interaction.isFindNavigatorVisible)
+        #expect(editor.view.keyboard == .findBar)
+        let session = try #require(interaction.activeFindSession)
+        session.performSearch(query: "cat", options: nil)
+        await editor.view.find.search?.value
+        session.highlightNextResult(in: .forward)
+        session.highlightNextResult(in: .forward)
+        interaction.dismissFindNavigator()
+        await Task.yield()
+
+        #expect(editor.view.canvas.isFirstResponder)
+        #expect(editor.view.engine.selection == nil)
+        editor.view.find.updateHighlights()
+        #expect(editor.view.canvas.findHighlights == FindHighlights())
+        #expect(editor.view.engine.findSelectedRange() == NSRange(location: 10, length: 3))
+    }
+
+    @Test func closingFindOpenedFromAHeaderFieldGivesTheKeyboardToTheMatch() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nA cat.\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        editor.view.window?.makeKey()
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        try #require(header.giveKeyboard(to: header.inputs()[0]))
+        let interaction = editor.view.findInteraction
+
+        editor.view.canvas.find(nil)
+        let session = try #require(interaction.activeFindSession)
+        session.performSearch(query: "cat", options: nil)
+        await editor.view.find.search?.value
+        session.highlightNextResult(in: .forward)
+        interaction.dismissFindNavigator()
+        await Task.yield()
+
+        #expect(editor.view.canvas.isFirstResponder)
+        #expect(editor.view.engine.findSelectedRange() == NSRange(location: 21, length: 3))
+    }
+
+    @Test func closingFindInAReadOnlyNoteKeepsTheMatchSelected() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("A cat.\n\nConcat cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        editor.view.window?.makeKey()
+        editor.view.engine.isEditable = false
+        editor.view.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 1))
+        try #require(editor.view.canvas.becomeFirstResponder())
+        let interaction = editor.view.findInteraction
+
+        editor.view.canvas.find(nil)
+        let session = try #require(interaction.activeFindSession)
+        session.performSearch(query: "cat", options: nil)
+        await editor.view.find.search?.value
+        session.highlightNextResult(in: .forward)
+        session.highlightNextResult(in: .forward)
+
+        interaction.dismissFindNavigator()
+        await Task.yield()
+
+        #expect(editor.view.canvas.isFirstResponder)
+        #expect(editor.view.canvas.selectionDisplay?.isActivated == true)
+        #expect(editor.view.canvas.target(forAction: #selector(UIResponder.findAndReplace(_:)), withSender: nil) == nil)
+        #expect(editor.view.engine.findSelectedRange() == NSRange(location: 10, length: 3))
+    }
+
+    @Test(arguments: [true, false])
+    func aFieldThatClosesFindKeepsTheKeyboard(isEditable: Bool) async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("A cat.\n\nConcat cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        editor.view.window?.makeKey()
+        editor.view.engine.isEditable = isEditable
+        // The first find bar since launch can keep the keyboard from another field.
+        editor.view.canvas.find(nil)
+        editor.view.findInteraction.dismissFindNavigator()
+        await Task.yield()
+        editor.view.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 1))
+        try #require(editor.view.canvas.becomeFirstResponder())
+        let field = UITextField()
+        editor.view.window?.addSubview(field)
+        defer { field.removeFromSuperview() }
+        editor.view.canvas.find(nil)
+        let session = try #require(editor.view.findInteraction.activeFindSession)
+        session.performSearch(query: "cat", options: nil)
+        await editor.view.find.search?.value
+        session.highlightNextResult(in: .forward)
+
+        try #require(field.becomeFirstResponder())
+        #expect(!editor.view.findInteraction.isFindNavigatorVisible)
+        let turn = { RunLoop.main.run(until: .now) }
+        for _ in 0..<5 {
+            await Task.yield()
+            turn()
+        }
+
+        // Not whether the field still has it: the find bar can take it back on its way out.
+        #expect(!editor.view.canvas.isFirstResponder)
+    }
+
+    @Test func aReloadUnderOpenFindSearchesAgain() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("A cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        editor.view.canvas.find(nil)
+        let session = try #require(editor.view.findInteraction.activeFindSession)
+        session.performSearch(query: "cat", options: nil)
+        await editor.view.find.search?.value
+        #expect(session.resultCount == 1)
+
+        editor.view.engine.setDocument(MarkdownParser.parse(SourceBuffer("A cat.\n\nAnother cat.\n")))
+        await editor.view.find.search?.value
+
+        #expect(session.resultCount == 2)
+    }
+
+    /// Find began without the keyboard, which the person then took at the match.
+    @Test func findClosingWithTheKeyboardInAMatchLeavesItsBlocksSource() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("Intro.\n\n<div>cat</div>\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let find = editor.view.find
+        let session = UITextSearchingFindSession(searchableObject: find)
+        session.performSearch(query: "cat", options: nil)
+        await find.search?.value
+        session.highlightNextResult(in: .forward)
+        #expect(editor.view.engine.revealedBlock != nil)
+
+        find.findInteraction(editor.view.findInteraction, didEnd: session)
+
+        #expect(editor.view.canvas.isFirstResponder)
+        #expect(editor.view.engine.revealedBlock != nil)
+    }
+
+    @Test func highlightsFollowCodeScrolledSideways() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let line = String(repeating: "filler ", count: 30) + "needle"
+        editor.show("Intro.\n\n```\n\(line)\n```\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let find = editor.view.find
+        let session = UITextSearchingFindSession(searchableObject: find)
+        session.performSearch(query: "needle", options: nil)
+        await find.search?.value
+        session.highlightNextResult(in: .forward)
+        find.updateHighlights()
+        let shown = try #require(editor.view.canvas.findHighlights.current.first)
+        let host = try #require(editor.view.canvas.subviews.lazy.compactMap { $0 as? CodeBlockUIHost }.first { $0.contentOffset.x > 0 })
+
+        host.contentOffset.x = 0
+
+        #expect(editor.view.canvas.findHighlights.current.first != shown)
+    }
+
+    /// Taller than the screen, the HTML block shows rendered, outlined whole once for all its matches.
+    @Test func aTallRenderedBlockShowsItsMatches() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let paragraphs = (0..<60).map { "<p>Line \($0) zq</p>" }.joined(separator: "\n")
+        editor.show("Intro zq.\n\n<div>\n\(paragraphs)\n</div>\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let find = editor.view.find
+        let session = UITextSearchingFindSession(searchableObject: find)
+        session.performSearch(query: "zq", options: nil)
+        await find.search?.value
+        session.highlightNextResult(in: .forward)
+
+        find.updateHighlights()
+
+        #expect(editor.view.canvas.findHighlights.found.count { $0.height > editor.view.bounds.height } == 1)
+    }
+}

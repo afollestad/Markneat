@@ -6,7 +6,8 @@ import Synchronization
 /// break, which the find bar searches on a background queue while incremental search runs.
 ///
 /// Only the string is read off the main thread, from a snapshot of the document the list hands over as it changes;
-/// where matches are, selecting one, and replacing go to the list (`BlockListView+Find.swift`).
+/// where matches are, and gathering Replace All's, go to the list (`BlockListView+Find.swift`), which the engine selects
+/// and replaces through (`BlockListEngine+Find.swift`).
 final class MarkdownFindClient: NSObject, NSTextFinderClient {
     weak var list: BlockListView?
     private let snapshot = Mutex<DocumentText?>(nil)
@@ -71,7 +72,7 @@ final class MarkdownFindClient: NSObject, NSTextFinderClient {
     }
 
     var firstSelectedRange: NSRange {
-        list?.findSelectedRange(orLastCaret: true) ?? NSRange(location: 0, length: 0)
+        list?.engine.findSelectedRange(orLastCaret: true) ?? NSRange(location: 0, length: 0)
     }
 
     var selectedRanges: [NSValue] {
@@ -80,13 +81,13 @@ final class MarkdownFindClient: NSObject, NSTextFinderClient {
         }
         set {
             if let range = newValue.first?.rangeValue {
-                list?.selectFound(range)
+                list?.engine.selectFound(range)
             }
         }
     }
 
     func scrollRangeToVisible(_ range: NSRange) {
-        list?.revealFound(range)
+        list?.engine.revealFound(range)
     }
 
     /// Whether any of `ranges` can be replaced: Replace All replaces those, and leaves the rest

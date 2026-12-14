@@ -130,7 +130,7 @@ extension EditorWindowTests {
         try Self.selectThenFind(editing)
         editing.list.engine.scroll(toLeaf: 59)
         editing.list.engine.tileBlocks()
-        editing.list.selectFound(Self.match("filler", inLeaf: 55, editing))
+        editing.list.engine.selectFound(Self.match("filler", inLeaf: 55, editing))
         editing.list.engine.scroll(toLeaf: 0)
         editing.list.engine.tileBlocks()
         #expect(Self.view(editing, leaf: 1)?.selectedRange() == NSRange(location: 1, length: 0))

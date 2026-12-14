@@ -91,6 +91,11 @@ extension BlockListView: BlockListHost {
         (window?.firstResponder as? NSView)?.isDescendant(of: canvas) == true
     }
 
+    package var textHasKeyboard: Bool {
+        let responder = window?.firstResponder
+        return responder === canvas || responder is TextBlockView
+    }
+
     package var keyboardIsFree: Bool {
         window?.firstResponder == nil || window?.firstResponder === window
     }

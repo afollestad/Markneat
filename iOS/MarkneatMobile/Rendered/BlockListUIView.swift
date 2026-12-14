@@ -11,6 +11,8 @@ final class BlockListUIView: UIScrollView {
     let tapFilter = TapFilter()
     private let imageTapFilter = ImageTapFilter()
     let handleFilter = HandleFilter()
+    let find = RenderedFind()
+    lazy var findInteraction = UIFindInteraction(sessionDelegate: find)
     /// Where a pointer hovers over the canvas (an iPad's trackpad), in the window, so the handle follows the blocks that
     /// scroll under it.
     var hover: CGPoint?
@@ -51,6 +53,8 @@ final class BlockListUIView: UIScrollView {
         addGestureRecognizer(press)
         canvas.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
         addInteraction(UIDropInteraction(delegate: self))
+        find.list = self
+        addInteraction(findInteraction)
         let imageTap = UITapGestureRecognizer(target: self, action: #selector(tappedImage(_:)))
         imageTap.cancelsTouchesInView = false
         imageTapFilter.list = self
@@ -65,6 +69,11 @@ final class BlockListUIView: UIScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("Not decoded")
+    }
+
+    /// UIKit enables Find and Replace for the view carrying the find interaction, past the canvas's refusal.
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        action == #selector(findAndReplace(_:)) ? engine.isEditable : super.canPerformAction(action, withSender: sender)
     }
 
     /// UIKit lays the scroller out at each step of a scroll, as at a new size.
@@ -285,6 +294,10 @@ final class BlockListCanvasUIView: UIView {
         get { chromeView.dropCaret }
         set { chromeView.dropCaret = newValue }
     }
+    var findHighlights: FindHighlights {
+        get { chromeView.findHighlights }
+        set { chromeView.findHighlights = newValue }
+    }
     var imageTarget: ImageResizeTarget? {
         get { imageOverlay.target }
         set {
@@ -381,6 +394,13 @@ private final class ChromeView: UIView {
             }
         }
     }
+    var findHighlights = FindHighlights() {
+        didSet {
+            if findHighlights != oldValue {
+                setNeedsDisplay()
+            }
+        }
+    }
     var handle: BlockHandle? {
         didSet {
             if handle != oldValue {
@@ -422,6 +442,7 @@ private final class ChromeView: UIView {
         }
         context.translateBy(x: -frame.minX, y: -frame.minY)
         let dirty = rect.offsetBy(dx: frame.minX, dy: frame.minY)
+        findHighlights.draw(in: dirty)
         if let blocksHighlight {
             CanvasPainter.drawHighlight(.blocks(blocksHighlight), isActive: true, blockRadius: (theme.pointsPerEm * 0.4).rounded(), in: dirty)
         }

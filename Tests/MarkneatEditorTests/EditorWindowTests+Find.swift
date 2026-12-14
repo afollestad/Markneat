@@ -58,7 +58,7 @@ extension EditorWindowTests {
         editing.list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 5))
         #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("<p align") == true)
         try Self.focusFindBar(editing)
-        editing.list.selectFound(Self.match("foo", inLeaf: 1, editing))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: 1, editing))
         #expect(Self.view(editing, leaf: 0)?.string == "foo bar")
         // With nothing selected, as before any match is found.
         editing.list.engine.selection = nil
@@ -179,16 +179,16 @@ extension EditorWindowTests {
         editing.list.isEditable = false
         editing.window.makeFirstResponder(editing.list.canvas)
         let first = Self.match("foo", inLeaf: 1, editing)
-        editing.list.selectFound(first)
-        #expect(editing.list.findSelectedRange() == first)
+        editing.list.engine.selectFound(first)
+        #expect(editing.list.engine.findSelectedRange() == first)
         #expect(Self.view(editing, leaf: 1)?.string.hasPrefix("<p align") == true)
         let second = Self.match("foo", inLeaf: 1, editing, occurrence: 1)
-        editing.list.selectFound(second)
-        #expect(editing.list.findSelectedRange() == second)
+        editing.list.engine.selectFound(second)
+        #expect(editing.list.engine.findSelectedRange() == second)
 
-        editing.list.selectFound(Self.match("foo", inLeaf: 0, editing))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: 0, editing))
         #expect(Self.view(editing, leaf: 1)?.string == "foo bar foo")
-        editing.list.selectFound(first)
+        editing.list.engine.selectFound(first)
         #expect(Self.view(editing, leaf: 1)?.string.hasPrefix("<p align") == true)
         let after = try #require(Self.view(editing, leaf: 2))
         try editing.click(at: editing.list.canvas.convert(NSPoint(x: after.frameInList.midX, y: after.frameInList.midY), to: nil))
@@ -203,7 +203,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         editing.list.isEditable = false
         try Self.focusFindBar(editing)
-        editing.list.selectFound(Self.match("foo", inLeaf: 1, editing, occurrence: 1))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: 1, editing, occurrence: 1))
         #expect(Self.view(editing, leaf: 1)?.string.hasPrefix("<p align") == true)
         editing.list.isFindBarVisible = false
         #expect(Self.view(editing, leaf: 1)?.string == "foo bar foo")
@@ -222,7 +222,7 @@ extension EditorWindowTests {
         let html = 30
         editing.list.isEditable = false
         try Self.focusFindBar(editing)
-        editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: html, editing))
         let source = try #require(Self.view(editing, leaf: html))
         // Not scrolled away, the view's top is further into the source than the block shows rendered, below the bar.
         editing.list.engine.scroll(toTop: scrolledAway ? source.frameInList.maxY + 600 : source.frameInList.maxY - 100)
@@ -244,7 +244,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = board.pasteboard
         editing.list.isEditable = false
         try Self.focusFindBar(editing)
-        editing.list.selectFound(Self.match("foo", inLeaf: 1, editing, occurrence: 1))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: 1, editing, occurrence: 1))
         editing.list.isEditable = true
         editing.window.makeFirstResponder(editing.list.canvas)
         editing.list.canvas.paste(nil)
@@ -258,9 +258,9 @@ extension EditorWindowTests {
         let editing = Editing("<p align=\"center\">foo bar</p>\n\n| foo | x |\n| --- | --- |\n")
         defer { editing.close() }
         try Self.focusFindBar(editing)
-        editing.list.selectFound(Self.match("foo", inLeaf: 0, editing))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: 0, editing))
         #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("<p align") == true)
-        editing.list.selectFound(Self.match("foo", inLeaf: 1, editing))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: 1, editing))
         #expect(Self.view(editing, leaf: 0)?.string == "foo bar")
     }
 
@@ -274,13 +274,13 @@ extension EditorWindowTests {
         defer { editing.close() }
         let html = 30
         try Self.focusFindBar(editing)
-        editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: html, editing))
         editing.list.engine.scroll(toLeaf: html)
         editing.list.engine.tileBlocks()
         #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == true)
         let below = try #require(Self.view(editing, leaf: html + 1))
         let shown = below.frameInList.minY - editing.list.engine.visibleTop
-        editing.list.selectFound(Self.match("foo", inLeaf: html + 1, editing))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: html + 1, editing))
         #expect(Self.view(editing, leaf: html)?.string == "foo")
         #expect(abs(below.frameInList.minY - editing.list.engine.visibleTop - shown) < 0.5)
     }
@@ -329,7 +329,7 @@ extension EditorWindowTests {
         editing.list.engine.tileBlocks()
         editing.list.isEditable = false
         editing.window.makeFirstResponder(editing.list.canvas)
-        editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: html, editing))
         #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == true)
         let clicked = try #require(Self.view(editing, leaf: html + 2))
         let shown = clicked.frameInList.minY - editing.list.engine.visibleTop
@@ -364,7 +364,7 @@ extension EditorWindowTests {
         editing.list.engine.tileBlocks()
         editing.list.isEditable = false
         editing.window.makeFirstResponder(editing.list.canvas)
-        editing.list.selectFound(Self.match("foo", inLeaf: html, editing))
+        editing.list.engine.selectFound(Self.match("foo", inLeaf: html, editing))
         #expect(Self.view(editing, leaf: html)?.string.hasPrefix("<p align") == true)
         // The source at the top, where the click's conceal holds the divider still by scrolling.
         editing.list.engine.scroll(toLeaf: html)

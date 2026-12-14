@@ -54,7 +54,7 @@ extension BlockListView {
             let last = blockSelection.range.upperBound - 1
             return NSRange(location: start, length: text.start(ofLeaf: last) + engine.length(ofLeaf: last) - start)
         }
-        return findSelectedRange()
+        return engine.findSelectedRange()
     }
 
     /// The end of the selection that moves as it's extended, whose line VoiceOver reads.

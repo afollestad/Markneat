@@ -28,6 +28,8 @@ package protocol BlockListHost: AnyObject {
     var keyboardView: (any BlockTextHosting)? { get }
     /// Whether the canvas or a view on it (a block, a field over the blocks) has the keyboard.
     var listHasKeyboard: Bool { get }
+    /// Whether the canvas or a block has the keyboard, not a field on or over the blocks.
+    var textHasKeyboard: Bool { get }
     /// Whether nothing in the window has the keyboard.
     var keyboardIsFree: Bool { get }
     /// Whether the list is in a window, where it can take the keyboard.

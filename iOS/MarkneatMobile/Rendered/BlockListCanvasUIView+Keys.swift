@@ -14,7 +14,7 @@ extension BlockListCanvasUIView: EditorCommandTarget {
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         guard action == #selector(runEditorCommand(_:)) else {
-            return canPerformEditAction(action) ?? super.canPerformAction(action, withSender: sender)
+            return canPerformEditAction(action) ?? canPerformFindAction(action) ?? super.canPerformAction(action, withSender: sender)
         }
         guard isFirstResponder, let engine = list?.engine, let command = MenuCommand.of(sender) else {
             return false

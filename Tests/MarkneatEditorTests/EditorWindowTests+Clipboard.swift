@@ -137,8 +137,8 @@ extension EditorWindowTests {
         let code = (0..<2_000).map { "let line\($0) = cat" }.joined(separator: "\n")
         let editing = Editing("Intro cat.\n\n```\n" + code + "\n```\n")
         defer { editing.close() }
-        #expect(editing.list.canReplace(NSRange(location: 6, length: 3)))
-        #expect(!editing.list.canReplace(NSRange(location: 30, length: 3)))
+        #expect(editing.list.engine.canReplace(NSRange(location: 6, length: 3)))
+        #expect(!editing.list.engine.canReplace(NSRange(location: 30, length: 3)))
         editing.list.replaceFound(NSRange(location: 30, length: 3), with: "dog")
         #expect(editing.text(1).hasPrefix("let line0 = cat"))
     }
@@ -191,10 +191,10 @@ extension EditorWindowTests {
         #expect(read.2)
 
         editing.place(0, 0)
-        editing.list.selectFound(NSRange(location: 11, length: 6))
+        editing.list.engine.selectFound(NSRange(location: 11, length: 6))
         #expect(editing.caret?.index == 1)
         #expect(editing.focused?.selectedRange() == NSRange(location: 5, length: 6))
-        #expect(editing.list.findSelectedRange() == NSRange(location: 11, length: 6))
+        #expect(editing.list.engine.findSelectedRange() == NSRange(location: 11, length: 6))
         let rects = try #require(editing.list.findRects(for: NSRange(location: 11, length: 6)))
         #expect(rects.count == 1)
     }
@@ -219,7 +219,7 @@ extension EditorWindowTests {
         let local = (text.text(ofLeaf: leaf) as NSString).range(of: word, options: .backwards)
         let found = NSRange(location: text.start(ofLeaf: leaf) + local.location, length: local.length)
 
-        editing.list.selectFound(found)
+        editing.list.engine.selectFound(found)
         #expect(view.selectedRange() == shown)
         let layoutManager = try #require(view.layoutManager)
         let glyphs = layoutManager.glyphRange(forCharacterRange: shown, actualCharacterRange: nil)
@@ -229,8 +229,8 @@ extension EditorWindowTests {
         #expect(abs((rects.first?.width ?? 0) - drawn.width) < 0.5)
 
         view.setSelectedRange(shown)
-        #expect(editing.list.findSelectedRange() == found)
-        editing.list.replaceFound(editing.list.findSelectedRange(), with: "XYZ")
+        #expect(editing.list.engine.findSelectedRange() == found)
+        editing.list.replaceFound(editing.list.engine.findSelectedRange(), with: "XYZ")
         #expect(Self.markdown(editing) == replaced)
     }
 
@@ -253,7 +253,7 @@ extension EditorWindowTests {
         editing.list.engine.tileBlocks()
         #expect(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 0)] == nil)
 
-        editing.list.selectFound(NSRange(location: 8, length: 3))
+        editing.list.engine.selectFound(NSRange(location: 8, length: 3))
         let view = try #require(editing.focused)
         #expect(view.string == "abc  def ghi")
         #expect(view.selectedRange() == NSRange(location: 9, length: 3))
@@ -279,7 +279,7 @@ extension EditorWindowTests {
         editing.type(" ")
         Self.readBackAsSaved(editing, leaf: 0)
         editing.window.makeFirstResponder(nil)
-        editing.list.selectFound(NSRange(location: 8, length: 3))
+        editing.list.engine.selectFound(NSRange(location: 8, length: 3))
         let shown = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 9), focus: DocumentPosition(index: 0, offset: 12))
         #expect(editing.list.engine.selection == shown)
         editing.list.engine.scroll(toLeaf: editing.document.leaves.count - 1)

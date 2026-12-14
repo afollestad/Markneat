@@ -317,7 +317,7 @@ extension EditorWindowTests {
         editing.list.engine.insertBlock(.tags)
         try Self.type("travel", into: .newTag, editing)
         let match = (editing.markdown as NSString).range(of: "More")
-        editing.list.selectFound(match)
+        editing.list.engine.selectFound(match)
         #expect(editing.markdown == "---\ntags: [travel]\n---\n\n" + Self.plain)
         #expect(editing.list.engine.selection == nil && editing.caret == nil)
     }

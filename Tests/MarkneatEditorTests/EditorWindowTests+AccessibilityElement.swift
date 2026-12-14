@@ -105,7 +105,7 @@ extension EditorWindowTests {
         editing.place(0, 0)
         try Self.focusFindBar(editing)
         let match = Self.match("leave", inLeaf: 1, editing)
-        editing.list.selectFound(match)
+        editing.list.engine.selectFound(match)
         #expect(editing.list.engine.selection != nil)
         editing.list.canvas.setAccessibilityFocused(true)
         #expect(editing.list.engine.selection == nil)

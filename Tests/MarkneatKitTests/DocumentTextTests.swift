@@ -74,4 +74,20 @@ struct DocumentTextTests {
         #expect(breaks(1) == [1])
         #expect(finds == 2)
     }
+
+    @Test
+    func matchesKeepToTheirBlockAndWords() {
+        let text = DocumentText(MarkdownParser.parse(SourceBuffer("Cat catalog concat.\n\nCat\n")))
+        func starts(_ target: String, _ options: NSString.CompareOptions, _ word: DocumentText.WordMatch) -> [Int] {
+            text.matches(of: target, options: options, word: word).map(\.location)
+        }
+        #expect(starts("cat", .literal, .anywhere) == [4, 15])
+        #expect(starts("cat", .caseInsensitive, .anywhere) == [0, 4, 15, 20])
+        #expect(starts("cat", .caseInsensitive, .wordStart) == [0, 4, 20])
+        #expect(starts("cat", .caseInsensitive, .wholeWord) == [0, 20])
+        #expect(starts(".\nCat", .literal, .anywhere).isEmpty)
+        let joined = DocumentText(MarkdownParser.parse(SourceBuffer("user_id id can't can 'can'\n")))
+        #expect(joined.matches(of: "id", word: .wholeWord).map(\.location) == [8])
+        #expect(joined.matches(of: "can", word: .wholeWord).map(\.location) == [11, 17, 22])
+    }
 }

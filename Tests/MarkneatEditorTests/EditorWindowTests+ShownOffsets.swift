@@ -193,7 +193,7 @@ extension EditorWindowTests {
         Self.readBackAsSaved(editing, leaf: 0)
         let view = try #require(editing.focused)
         #expect(view.string == "abc ")
-        editing.list.selectFound(NSRange(location: 3, length: 3))
+        editing.list.engine.selectFound(NSRange(location: 3, length: 3))
         #expect(view.selectedRange() == NSRange(location: 4, length: 0))
 
         // So is a range VoiceOver selects from the document's end, clamped there.
@@ -230,7 +230,7 @@ extension EditorWindowTests {
         let text = DocumentText(editing.document)
         #expect(text.text(ofLeaf: 0) == "abc def ghi")
         #expect(text.start(ofLeaf: 1) == 12)
-        editing.list.selectFound(NSRange(location: 8, length: 3))
+        editing.list.engine.selectFound(NSRange(location: 8, length: 3))
         #expect(view.selectedRange() == NSRange(location: 9, length: 3))
         #expect(editing.list.engine.modelPosition(ofShown: DocumentPosition(index: 0, offset: 4)) == DocumentPosition(index: 0, offset: 3))
         #expect(editing.list.engine.modelPosition(ofShown: DocumentPosition(index: 0, offset: 5)) == DocumentPosition(index: 0, offset: 4))
@@ -309,7 +309,7 @@ extension EditorWindowTests {
         let editing = Self.droppedSpace("abc\ndef ghi\n\nNext.\n", leaf: 0)
         defer { editing.close() }
         editing.list.engine.selectBlocks(BlockSelection(anchor: 0, focus: 0))
-        #expect(editing.list.findSelectedRange(orLastCaret: true) == NSRange(location: 0, length: 11))
+        #expect(editing.list.engine.findSelectedRange(orLastCaret: true) == NSRange(location: 0, length: 11))
         editing.list.engine.formatInline(.bold)
         #expect(String(utf8: MarkdownSerializer.serialize(editing.document).bytes).hasPrefix("**abc\ndef ghi**\n"))
     }

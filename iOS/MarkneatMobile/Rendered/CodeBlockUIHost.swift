@@ -60,6 +60,10 @@ final class CodeBlockUIHost: UIScrollView, PooledBlockHost, UIScrollViewDelegate
         textView.followViewport()
         textView.list?.engine.sidewaysHostDidScroll(textView, toX: max(contentOffset.x, 0))
         textView.list?.canvas.selectionDisplay?.setNeedsSelectionUpdate()
+        // Once, as the row the person scrolls, not again as each other row of its table follows it.
+        if textView.list?.engine.isPlacingCode == false {
+            textView.list?.find.updateHighlights()
+        }
     }
 
     /// Scrolls sideways to `offset`, as far as the code goes. Code pulled past that edge already, as a bounce pulls it,

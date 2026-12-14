@@ -429,15 +429,15 @@ extension EditorWindowTests {
         let editing = Editing("| foo x | foo y |\n| --- | --- |\n\n<p align=\"center\">foo</p>\n")
         defer { editing.close() }
         let row = DocumentText(editing.document).start(ofLeaf: 0)
-        editing.list.selectFound(NSRange(location: row + 6, length: 3))
-        #expect(editing.list.findSelectedRange() == NSRange(location: row + 6, length: 3))
+        editing.list.engine.selectFound(NSRange(location: row + 6, length: 3))
+        #expect(editing.list.engine.findSelectedRange() == NSRange(location: row + 6, length: 3))
         // Closing the find bar keeps the match selected.
         editing.list.isFindBarVisible = true
         editing.list.isFindBarVisible = false
-        #expect(editing.list.findSelectedRange() == NSRange(location: row + 6, length: 3))
+        #expect(editing.list.engine.findSelectedRange() == NSRange(location: row + 6, length: 3))
         let html = DocumentText(editing.document).start(ofLeaf: 2)
-        editing.list.selectFound(NSRange(location: html + 18, length: 3))
-        #expect(editing.list.findSelectedRange() == NSRange(location: html + 18, length: 3))
+        editing.list.engine.selectFound(NSRange(location: html + 18, length: 3))
+        #expect(editing.list.engine.findSelectedRange() == NSRange(location: html + 18, length: 3))
         let view = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 2)]?.view.textBlock)
         #expect(view.string.hasPrefix("<p align"))
     }

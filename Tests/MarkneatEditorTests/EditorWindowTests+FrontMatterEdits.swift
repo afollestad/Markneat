@@ -369,14 +369,14 @@ extension EditorWindowTests {
         defer { editing.close() }
         let match = Self.match("Lisbon", inLeaf: 0, editing)
         try Self.type("Trip to Portugal", into: Self.valueInput(editing, "title"), editing)
-        editing.list.selectFound(match)
+        editing.list.engine.selectFound(match)
         #expect(editing.markdown.contains("title: Trip to Portugal\n"))
         #expect(editing.list.engine.selection == nil)
         #expect(Self.view(editing, leaf: 0)?.isHidden == true)
         // One below the front matter keeps its place, and is selected straight away.
         let below = Self.match("text", inLeaf: 1, editing)
         try Self.type("Trip", into: Self.valueInput(editing, "title"), editing)
-        editing.list.selectFound(below)
+        editing.list.engine.selectFound(below)
         #expect(editing.markdown.contains("title: Trip\n"))
         #expect(editing.list.findClient.firstSelectedRange == Self.match("text", inLeaf: 1, editing))
     }

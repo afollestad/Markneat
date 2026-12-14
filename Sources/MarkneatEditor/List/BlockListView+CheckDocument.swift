@@ -22,7 +22,7 @@ extension BlockListView {
             NotificationCenter.default.post(name: .learnedWordsDidChange, object: self)
             spellingFileDidChange()
         }
-        let selected = findSelectedRange(orLastCaret: true)
+        let selected = engine.findSelectedRange(orLastCaret: true)
         let tag = spelling.searchTag()
         if let words = controller?.ignoredWords {
             words.give(toSpellDocumentWithTag: tag)
@@ -38,12 +38,12 @@ extension BlockListView {
         check.start(
             search, from: fromStart ? selected.location : NSMaxRange(selected),
             moved: { [weak self, weak responder] in
-                self.map { $0.window?.firstResponder !== responder || $0.findSelectedRange(orLastCaret: true) != selected } ?? true
+                self.map { $0.window?.firstResponder !== responder || $0.engine.findSelectedRange(orLastCaret: true) != selected } ?? true
             },
             select: { [weak self] range in
                 // Scrolled to where it shows, in its block, as find scrolls to a match.
-                self?.selectFound(range)
-                self?.revealFound(range)
+                self?.engine.selectFound(range)
+                self?.engine.revealFound(range)
             }
         )
     }

@@ -122,21 +122,7 @@ extension BlockListView {
 
     /// Every match for `target` in the text find searches, block by block, as the find bar finds them.
     public func findMatches(of target: String) -> [NSRange] {
-        guard let document = engine.document else {
-            return []
-        }
-        let text = DocumentText(document)
-        var matches: [NSRange] = []
-        for leaf in 0..<document.leaves.count {
-            let start = text.start(ofLeaf: leaf)
-            let string = text.text(ofLeaf: leaf) as NSString
-            var rest = NSRange(location: 0, length: string.length)
-            while case let found = string.range(of: target, options: .literal, range: rest), found.location != NSNotFound {
-                matches.append(NSRange(location: start + found.location, length: found.length))
-                rest = NSRange(location: NSMaxRange(found), length: string.length - NSMaxRange(found))
-            }
-        }
-        return matches
+        engine.document.map { DocumentText($0).matches(of: target) } ?? []
     }
 
     /// Replace All over `matches`, as AppKit hands them to the find client: asked about together, each replaced, the

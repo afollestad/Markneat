@@ -92,6 +92,10 @@ extension BlockListUIView: BlockListHost {
         canvas.isFirstResponder || engine.frontMatterHeaderHasKeyboard
     }
 
+    var textHasKeyboard: Bool {
+        canvas.isFirstResponder
+    }
+
     var keyboardIsFree: Bool {
         window?.keyboardIsFree ?? true
     }
@@ -128,7 +132,10 @@ extension BlockListUIView: BlockListHost {
     }
 
     var keyboard: EditorKeyboard? {
-        canvas.isFirstResponder ? .text : nil
+        if canvas.isFirstResponder {
+            return .text
+        }
+        return findInteraction.isFindNavigatorVisible ? .findBar : nil
     }
 
     func keyboardReturn(for view: PlatformView) -> PlatformView {
@@ -163,7 +170,9 @@ extension BlockListUIView: BlockListHost {
 
     func documentWillChange() {}
 
-    func documentDidChange() {}
+    func documentDidChange() {
+        find.documentDidChange()
+    }
 
     func listSelectionDidChange() {
         updateSelectionOverlay()
@@ -214,6 +223,7 @@ extension BlockListUIView: BlockListHost {
         fadeDragged()
         // The blocks moved under the handle (a scroll, an edit): it follows the block its place is in now.
         refreshHandle()
+        find.updateHighlights()
     }
 
     /// Pooled for a view in a host, as a row without the caret is, `view` would take the engine's caret with it.

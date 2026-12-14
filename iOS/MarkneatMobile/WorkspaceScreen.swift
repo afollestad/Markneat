@@ -56,10 +56,10 @@ private struct DocumentDetail: View {
                     FormattingToolbar(model: model, route: .responderChain)
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if model.showsSource {
-                        Button(MenuCommand.find.title, systemImage: "magnifyingglass") {
-                            (document.editor.host as? SourceTextView)?.findInteraction?.presentFindNavigator(showingReplace: false)
-                        }
+                    Button(MenuCommand.find.title, systemImage: "magnifyingglass") {
+                        let source = (document.editor.host as? SourceTextView)?.findInteraction
+                        let rendered = (document.renderedEditor.engine?.host as? BlockListUIView)?.findInteraction
+                        (model.showsSource ? source : rendered)?.presentFindNavigator(showingReplace: false)
                     }
                     Button(
                         (model.showsSource ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title,

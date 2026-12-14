@@ -302,7 +302,7 @@ extension EditorWindowTests {
         defer { editing.close() }
         try Self.focusFindBar(editing)
         if selected {
-            editing.list.selectFound(Self.match("Trip", inLeaf: 0, editing))
+            editing.list.engine.selectFound(Self.match("Trip", inLeaf: 0, editing))
         }
         editing.list.replaceAll(editing.list.findMatches(of: "Trip"), with: "Home")
         try #require(editing.markdown.contains("title: Home"))
@@ -320,7 +320,7 @@ extension EditorWindowTests {
         let editing = Editing("---\ntitle: Home\n---\n\n[^1]: Trip note.\n\nBody.[^1]\n")
         defer { editing.close() }
         editing.list.engine.editFrontMatterSource()
-        editing.list.selectFound(try #require(editing.list.findMatches(of: "Trip").first))
+        editing.list.engine.selectFound(try #require(editing.list.findMatches(of: "Trip").first))
         #expect(editing.focused === Self.view(editing, leaf: 1))
         #expect(editing.list.engine.selection == nil)
         try Self.expectSlotFitsHeader(editing)
@@ -331,7 +331,7 @@ extension EditorWindowTests {
         let editing = Editing(Self.tagged)
         defer { editing.close() }
         try Self.focusFindBar(editing)
-        editing.list.selectFound(Self.match("Trip", inLeaf: 0, editing))
+        editing.list.engine.selectFound(Self.match("Trip", inLeaf: 0, editing))
         #expect(Self.view(editing, leaf: 0)?.string.hasPrefix("---\ntitle: Trip") == true)
         #expect(try Self.header(editing).host.isHidden)
     }
