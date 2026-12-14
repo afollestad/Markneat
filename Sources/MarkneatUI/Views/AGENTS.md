@@ -11,4 +11,5 @@
 
 - **Hoist every view-model read above a `GeometryReader`.** Its closure re-runs on each geometry change.
 - **Give list rows an `Equatable` conformance that excludes their closures**, so a parent that re-renders doesn't rebuild every row.
+- **Show rows that grow with a file's size in each app's own table (`Sources/Markneat/Views/Workspace/WorkspaceWindow+OutlineTable.swift`, `iOS/MarkneatMobile/OutlineTable.swift`), or cap them; never in a bare SwiftUI `List`,** which diffs every row as its data changes and runs out of memory.
 - **Present a window root's sheet from a model `Bool` (`showsExportProgress`), never `value != nil` of a property that changes while it shows.** The root would redraw at every change, such as each progress step.

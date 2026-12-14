@@ -23,19 +23,24 @@ package struct EditorCommandRoute {
 package struct FormattingToolbar: ToolbarContent {
     let model: WorkspaceWindowModel
     let route: EditorCommandRoute
+    let placement: ToolbarItemPlacement
 
-    package init(model: WorkspaceWindowModel, route: EditorCommandRoute) {
+    package init(model: WorkspaceWindowModel, route: EditorCommandRoute, placement: ToolbarItemPlacement = .primaryAction) {
         self.model = model
         self.route = route
+        self.placement = placement
     }
 
     package var body: some ToolbarContent {
         let takesCommands = model.takesFormatting
-        ToolbarItemGroup(placement: .primaryAction) {
+        ToolbarItemGroup(placement: placement) {
             StyleMenu(model: model, route: route)
                 .disabled(!takesCommands)
             ControlGroup {
                 InlineFormatButtons(route: route)
+            } label: {
+                // What the group shows folded into a menu, as a narrow window's toolbar does.
+                Label("Format", systemImage: "bold.italic.underline")
             }
             .disabled(!takesCommands)
             InsertMenu(model: model, route: route)

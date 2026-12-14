@@ -5,7 +5,6 @@
 ## Render Cost
 
 - **Never use `ViewThatFits` in a window's root layout.** The root hosting view recomputes the window's minimum size on every frame of a resize, and `ViewThatFits` re-measures every candidate each time.
-- **Show rows that grow with a file's size in an AppKit table (`Workspace/WorkspaceWindow+OutlineTable.swift`), or cap them; never in a bare SwiftUI `List`,** which diffs every row as its data changes and runs out of memory.
 
 ## Focus And Keyboard
 

@@ -5,20 +5,32 @@ import SwiftUI
 
 /// The workspace's folders and files, in the Mac sidebar's rows.
 struct WorkspaceSidebar: View {
-    let model: WorkspaceWindowModel
-    @Environment(\.appAccent) private var accent
+    @Bindable var model: WorkspaceWindowModel
+    @Binding var isSearchPresented: Bool
+    var isSearchFocused: FocusState<Bool>.Binding
     @State private var showsRecentlyDeleted = false
     @State private var showsSettings = false
 
     var body: some View {
-        // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
-        List(selection: Binding(get: { model.selectedNote }, set: { model.select($0) })) {
-            FolderContents(folder: "", depth: 0, model: model)
+        Group {
+            if model.searchQuery.isEmpty {
+                FileList(model: model)
+            } else {
+                SidebarSearchResults(model: model)
+            }
         }
-        .listStyle(.sidebar)
-        // The open note's fill, and the keyboard's focus ring around it: opaque, so the two meet without a seam.
-        .tint(Color(accent).mix(with: Color(.systemBackground), by: 0.75))
-        .overlay { SidebarEmptyStates(model: model) }
+        .searchable(text: $model.searchQuery, isPresented: $isSearchPresented, prompt: "Search Workspace")
+        .searchFocused(isSearchFocused)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .safeAreaBar(edge: .top, spacing: 0) {
+            if !model.tagFilters.isEmpty {
+                SidebarFilterChips(model: model)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
         .navigationTitle(model.name)
         // Leading, beside the buttons: an iPad sidebar's title is otherwise inline, which iOS centers.
         .toolbarTitleDisplayMode(.inlineLarge)
@@ -29,6 +41,9 @@ struct WorkspaceSidebar: View {
             SettingsSheet(model: model.services.settingsWindow)
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                TagFilterButton(model: model)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     // Beside the highlighted note: on iPhone, going back clears it while its file stays open, whose
@@ -64,6 +79,56 @@ struct WorkspaceSidebar: View {
     }
 }
 
+/// The Mac's tag filter button (`SidebarTagFilterButton`), in a toolbar's style.
+private struct TagFilterButton: View {
+    @Bindable var model: WorkspaceWindowModel
+    @Environment(\.appAccent) private var accent
+
+    var body: some View {
+        let isFiltering = !model.tagFilters.isEmpty
+        Button("Filter by Tags", systemImage: "line.3.horizontal.decrease") {
+            model.showsTagPicker.toggle()
+        }
+        .tint(isFiltering ? Color(accent) : nil)
+        .accessibilityValue(isFiltering ? model.tagFilters.joined(separator: ", ") : "Off")
+        .popover(isPresented: $model.showsTagPicker) {
+            SidebarTagPicker(model: model)
+                .tint(Color(accent))
+                // Not a sheet over the whole screen for a few tags.
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+/// The files, or with tags filtered by, the notes carrying them all, flat.
+private struct FileList: View {
+    let model: WorkspaceWindowModel
+    @Environment(\.appAccent) private var accent
+
+    var body: some View {
+        // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
+        List(selection: Binding(get: { model.selectedNote }, set: { model.select($0) })) {
+            if model.tagFilters.isEmpty {
+                FolderContents(folder: "", depth: 0, model: model)
+            } else {
+                ForEach(model.filteredFiles()) { node in
+                    FileRow(node: node, depth: 0, folder: WorkspacePaths.parent(of: node.relativePath), model: model)
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        // The open note's fill, and the keyboard's focus ring around it: opaque, so the two meet without a seam.
+        .tint(Color(accent).mix(with: Color(.systemBackground), by: 0.75))
+        .overlay {
+            if model.tagFilters.isEmpty {
+                SidebarEmptyStates(model: model)
+            } else {
+                SidebarFilteredEmptyStates(model: model)
+            }
+        }
+    }
+}
+
 private struct FolderContents: View {
     let folder: String
     let depth: Int
@@ -79,7 +144,7 @@ private struct FolderContents: View {
                     FolderContents(folder: node.relativePath, depth: depth + 1, model: model)
                 }
             case .markdown, .other:
-                FileRow(node: node, depth: depth, model: model)
+                FileRow(node: node, depth: depth, folder: nil, model: model)
             }
         }
     }
@@ -133,16 +198,18 @@ private struct FolderRow: View, Equatable {
 private struct FileRow: View, Equatable {
     let node: FileTreeNode
     let depth: Int
+    /// The folder it's in, shown where the list is flat.
+    let folder: String?
     let model: WorkspaceWindowModel
 
     static func == (lhs: FileRow, rhs: FileRow) -> Bool {
-        lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.model === rhs.model
+        lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.folder == rhs.folder && lhs.model === rhs.model
     }
 
     var body: some View {
         let summary = model.summary(for: node)
         let tags = model.tags(for: node)
-        SidebarFileRowContent(node: node, summary: summary, tags: tags, mark: model.sharedMark(for: node), folder: nil) {
+        SidebarFileRowContent(node: node, summary: summary, tags: tags, mark: model.sharedMark(for: node), folder: folder) {
             RowName(node: node, model: model)
         }
         .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))

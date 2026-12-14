@@ -28,23 +28,14 @@ struct WorkspaceWindow: View {
         } detail: {
             DocumentPane(model: model)
                 .inspector(isPresented: $model.showsOutline) {
-                    OutlinePane(model: model)
-                        .inspectorColumnWidth(min: 180, ideal: 230, max: 380)
+                    OutlinePane(model: model) { headings, jump in
+                        OutlineTable(headings: headings, jump: jump)
+                    }
+                    .inspectorColumnWidth(min: 180, ideal: 230, max: 380)
                 }
         }
         .modifier(WorkspacePresentations(model: model))
-        .overlay(alignment: .top) {
-            if model.showsQuickOpen {
-                ZStack(alignment: .top) {
-                    // A click anywhere else closes it.
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.closeQuickOpen() }
-                    QuickOpenPanel(model: model)
-                        .padding(.top, 48)
-                }
-            }
-        }
+        .modifier(QuickOpenOverlay(model: model, top: 48))
         // Stays visible: it names the open file, and the window to VoiceOver and the Window menu.
         .navigationTitle(model.title)
         .navigationSubtitle(model.openFile == nil ? "" : model.name)

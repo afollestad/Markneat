@@ -6,6 +6,17 @@ import SwiftUI
 /// A workspace's files beside the open one.
 struct WorkspaceScreen: View {
     @State private var model: WorkspaceWindowModel
+    /// Not the model's `columnVisibility`, which the Mac keeps: dismissing an iPad's portrait overlay would save the
+    /// sidebar hidden for every launch after.
+    @State private var columns = NavigationSplitViewVisibility.all
+    /// The column a collapsed split shows: the editor whenever a note is picked, not only from the files' list.
+    @State private var compactColumn = NavigationSplitViewColumn.sidebar
+    @State private var isSearchPresented = false
+    /// Takes the keyboard back for a search already under way, which presenting again wouldn't.
+    @FocusState private var isSearchFocused: Bool
+    /// Find in Workspace's own trip back to the list, whose search field takes the keyboard.
+    @State private var isGoingToSearch = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     init(workspace: WorkspaceRef, services: AppServices) {
         _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: services))
@@ -17,14 +28,36 @@ struct WorkspaceScreen: View {
     }
 
     var body: some View {
-        // Not the model's `columnVisibility`, which the Mac keeps: dismissing an iPad's portrait overlay would save the
-        // sidebar hidden for every launch after.
-        NavigationSplitView {
-            WorkspaceSidebar(model: model)
+        NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
+            WorkspaceSidebar(model: model, isSearchPresented: $isSearchPresented, isSearchFocused: $isSearchFocused)
         } detail: {
             DocumentDetail(model: model)
         }
         .modifier(WorkspacePresentations(model: model))
+        .modifier(QuickOpenOverlay(model: model, top: 8))
+        .onChange(of: model.wantsSearchFocus, initial: true) { showSearch() }
+        .onChange(of: model.selectedNote, initial: true) { _, note in
+            if note != nil {
+                compactColumn = .detail
+            }
+        }
+        .onChange(of: sizeClass) { _, size in
+            // Going back cleared the selection a widened window's list should show for the file still open.
+            if size == .regular, model.selectedPath == nil {
+                model.selectedPath = model.openFile
+            }
+        }
+        .onChange(of: compactColumn) { _, column in
+            // Going back, as the files' list does on its own. The editor gone from view lets go of the keyboard, which
+            // would otherwise type into it unseen.
+            if column == .sidebar, sizeClass == .compact {
+                model.select(nil)
+                if !isGoingToSearch {
+                    model.hostWindow?.dropKeyboard()
+                }
+            }
+            isGoingToSearch = false
+        }
         .focusedSceneValue(\.workspaceWindow, model)
         .background {
             WindowReader { [model] window in model.attach(window) }
@@ -32,11 +65,57 @@ struct WorkspaceScreen: View {
         .onAppear { model.activate() }
         .onDisappear { Task { await model.deactivate() } }
     }
+
+    /// Find in Workspace shows the sidebar's search field, with the keyboard.
+    private func showSearch() {
+        guard model.wantsSearchFocus else {
+            return
+        }
+        model.wantsSearchFocus = false
+        if sizeClass == .compact {
+            isGoingToSearch = compactColumn != .sidebar
+            compactColumn = .sidebar
+        } else if columns == .detailOnly {
+            columns = .all
+        }
+        isSearchPresented = true
+        isSearchFocused = true
+    }
+}
+
+/// The outline: an inspector beside the editor on a regular width, and a sheet over it on a compact one. Never an
+/// inspector in a collapsed split: a note opened other than by a tap in the list then shows under the list's bars, with
+/// no way back.
+private struct OutlinePresentation: ViewModifier {
+    @Bindable var model: WorkspaceWindowModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        if sizeClass == .regular {
+            content.inspector(isPresented: $model.showsOutline) { outline(closesOnJump: false) }
+        } else {
+            content.sheet(isPresented: $model.showsOutline) {
+                outline(closesOnJump: true)
+                    .presentationDetents([.medium, .large])
+            }
+        }
+    }
+
+    private func outline(closesOnJump: Bool) -> some View {
+        OutlinePane(model: model) { headings, jump in
+            OutlineTable(headings: headings) { heading in
+                if closesOnJump {
+                    model.showsOutline = false
+                }
+                jump(heading)
+            }
+        }
+    }
 }
 
 /// The open file, in the rendered or source editor.
 private struct DocumentDetail: View {
-    let model: WorkspaceWindowModel
+    @Bindable var model: WorkspaceWindowModel
     /// A compact width has the formatting over the keyboard instead (`KeyboardBar`).
     @Environment(\.horizontalSizeClass) private var sizeClass
 
@@ -50,12 +129,24 @@ private struct DocumentDetail: View {
         }
         .navigationTitle(model.document == nil ? "" : model.title)
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(OutlinePresentation(model: model))
+        .toolbarRole(.editor)
         .toolbar {
-            if let document = model.document, document.session != nil {
-                if sizeClass == .regular {
-                    FormattingToolbar(model: model, route: .responderChain)
+            if model.document?.session != nil, sizeClass == .regular {
+                // Gives way first as the editor narrows; the actions after it would otherwise be cut off.
+                FormattingToolbar(model: model, route: .responderChain, placement: .secondaryAction)
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                // Also with no file open, or an iPad's outline would have no way to close.
+                if model.document?.session != nil || model.showsOutline {
+                    Button(
+                        (model.showsOutline ? MenuCommand.toggleOutline.alternateTitle : nil) ?? MenuCommand.toggleOutline.title,
+                        systemImage: "list.bullet.indent"
+                    ) {
+                        model.toggleOutline()
+                    }
                 }
-                ToolbarItemGroup(placement: .primaryAction) {
+                if let document = model.document, document.session != nil {
                     Button(MenuCommand.find.title, systemImage: "magnifyingglass") {
                         let source = (document.editor.host as? SourceTextView)?.findInteraction
                         let rendered = (document.renderedEditor.engine?.host as? BlockListUIView)?.findInteraction

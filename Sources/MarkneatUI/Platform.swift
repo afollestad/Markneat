@@ -54,6 +54,15 @@ enum PlatformWords {
     #endif
 }
 
+enum PlatformMetrics {
+    #if os(macOS)
+    static let popoverInset: CGFloat = 12
+    #else
+    /// Clear of a glass popover's wider corners.
+    static let popoverInset: CGFloat = 20
+    #endif
+}
+
 #if os(macOS)
 package typealias PlatformWindow = NSWindow
 package typealias PlatformResponder = NSResponder
@@ -84,7 +93,7 @@ extension PlatformWindow {
         isMainWindow
     }
 
-    func dropKeyboard() {
+    package func dropKeyboard() {
         makeFirstResponder(nil)
     }
 
@@ -167,7 +176,7 @@ extension PlatformWindow {
         isKeyWindow
     }
 
-    func dropKeyboard() {
+    package func dropKeyboard() {
         endEditing(true)
     }
 

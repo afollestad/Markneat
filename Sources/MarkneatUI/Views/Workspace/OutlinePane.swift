@@ -1,16 +1,24 @@
-import MarkneatEditor
 import MarkneatKit
-import MarkneatUI
 import SwiftUI
 
 /// The outline inspector (View ▸ Show Outline, ⌥⌘I): the open file's headings, indented by level, each taking the file
-/// to its heading. It reads them again a moment after each edit, and only while it shows (`OutlineList`).
-struct OutlinePane: View {
+/// to its heading, listed in each app's own `table`, which asks for rows only as they show. It reads them again a
+/// moment after each edit, and only while it shows (`OutlineList`).
+package struct OutlinePane<Table: View>: View {
     let model: WorkspaceWindowModel
+    let table: (_ headings: [OutlineHeading], _ jump: @escaping (OutlineHeading) -> Void) -> Table
 
-    var body: some View {
+    package init(
+        model: WorkspaceWindowModel,
+        @ViewBuilder table: @escaping (_ headings: [OutlineHeading], _ jump: @escaping (OutlineHeading) -> Void) -> Table
+    ) {
+        self.model = model
+        self.table = table
+    }
+
+    package var body: some View {
         if let document = model.document, let session = document.session, session.phase == .ready {
-            OutlineList(document: document, session: session, model: model)
+            OutlineList(document: document, session: session, model: model, table: table)
                 // Each file's own: two files' generations can match, and the headings would never be read.
                 .id(ObjectIdentifier(document))
         } else if model.document?.session?.phase == .loading {
@@ -24,17 +32,18 @@ struct OutlinePane: View {
     }
 }
 
-private struct OutlineList: View {
+private struct OutlineList<Table: View>: View {
     let document: OpenDocument
     let session: DocumentSession
     let model: WorkspaceWindowModel
+    let table: ([OutlineHeading], @escaping (OutlineHeading) -> Void) -> Table
     /// Whether the outline has read since it last showed: shown afresh, it reads at once; while it shows, it lets typing
     /// pause first.
     @State private var readsWhileShowing = false
 
     var body: some View {
         let headings = document.headings
-        OutlineTable(headings: headings) { [model] heading in
+        table(headings) { [model] heading in
             Task { await model.jump(to: heading) }
         }
         .overlay {

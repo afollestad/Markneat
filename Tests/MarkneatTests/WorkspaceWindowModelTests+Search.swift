@@ -188,6 +188,23 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    @Test
+    func quickOpenSelectsTheOpenFileAgain() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.createDirectory(at: notes.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        window.select("Trips")
+
+        window.showQuickOpen()
+        window.openQuickly("Welcome.md")
+        #expect(window.selectedPath == "Welcome.md")
+        #expect(!window.showsQuickOpen)
+        await window.deactivate()
+    }
+
     /// Typing in the search field searches once typing pauses; a match opens its file with the match selected, and an
     /// empty field clears the results.
     @Test

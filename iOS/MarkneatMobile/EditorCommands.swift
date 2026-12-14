@@ -109,6 +109,23 @@ struct EditorMenus: Commands {
     @FocusedValue(\.workspaceWindow) private var window
 
     var body: some Commands {
+        CommandGroup(after: .newItem) {
+            Button(MenuCommand.quickOpen.title) { window?.showQuickOpen() }
+                .menuShortcut(.quickOpen)
+                .disabled(window?.root == nil)
+        }
+        CommandGroup(after: .textEditing) {
+            Button(MenuCommand.findInWorkspace.title) { window?.findInWorkspace() }
+                .menuShortcut(.findInWorkspace)
+                .disabled(window?.root == nil)
+        }
+        CommandGroup(after: .sidebar) {
+            Button((window?.showsOutline == true ? MenuCommand.toggleOutline.alternateTitle : nil) ?? MenuCommand.toggleOutline.title) {
+                window?.toggleOutline()
+            }
+            .menuShortcut(.toggleOutline)
+            .disabled(window == nil)
+        }
         CommandGroup(replacing: .textFormatting) {
             FormatMenuItems(window: window, route: .responderChain) {}
         }

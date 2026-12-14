@@ -34,14 +34,18 @@ package struct SidebarTagFilterButton: View {
 }
 
 /// Every tag in the workspace, each with how many notes carry it, to check or uncheck.
-struct SidebarTagPicker: View {
+package struct SidebarTagPicker: View {
     /// Past this many tags, a field narrows them down.
     static let searchableCount = 12
 
     let model: WorkspaceWindowModel
     @State private var query = ""
 
-    var body: some View {
+    package init(model: WorkspaceWindowModel) {
+        self.model = model
+    }
+
+    package var body: some View {
         let tags = model.filterTags()
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -79,8 +83,8 @@ struct SidebarTagPicker: View {
                 }
             }
         }
-        .padding(12)
-        .frame(width: 240)
+        .padding(PlatformMetrics.popoverInset)
+        .frame(width: 216 + 2 * PlatformMetrics.popoverInset)
     }
 
     @ViewBuilder private var emptyState: some View {

@@ -28,7 +28,9 @@ extension SnapshotTests {
         try await waitUntil { document.session?.phase == .ready }
         await document.refreshHeadings(waiting: false)
 
-        assertBothAppearances(OutlinePane(model: window), size: CGSize(width: 240, height: 200))
+        assertBothAppearances(
+            OutlinePane(model: window) { headings, jump in OutlineTable(headings: headings, jump: jump) },
+            size: CGSize(width: 240, height: 200))
         await window.deactivate()
     }
 

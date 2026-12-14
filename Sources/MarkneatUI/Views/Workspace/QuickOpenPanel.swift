@@ -49,7 +49,7 @@ package struct QuickOpenPanel: View {
                 }
             }
         }
-        .frame(width: 560)
+        .frame(maxWidth: 560)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
@@ -76,6 +76,33 @@ package struct QuickOpenPanel: View {
         }
         selection = min(max(selection + step, 0), results.count - 1)
         return .handled
+    }
+}
+
+/// Quick Open over the window while it shows, `top` below the window's top edge.
+package struct QuickOpenOverlay: ViewModifier {
+    let model: WorkspaceWindowModel
+    let top: CGFloat
+
+    package init(model: WorkspaceWindowModel, top: CGFloat) {
+        self.model = model
+        self.top = top
+    }
+
+    package func body(content: Content) -> some View {
+        content.overlay(alignment: .top) {
+            if model.showsQuickOpen {
+                ZStack(alignment: .top) {
+                    // A click anywhere else closes it.
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.closeQuickOpen() }
+                    QuickOpenPanel(model: model)
+                        .padding(.top, top)
+                        .padding(.horizontal, 12)
+                }
+            }
+        }
     }
 }
 

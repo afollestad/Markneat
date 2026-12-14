@@ -199,6 +199,11 @@ extension WorkspaceWindowModel {
     /// on to the pick (`discardUnsavedEdits(then:)`), whose file takes it then.
     package func openQuickly(_ path: String) {
         guard path != openFile || switchesUnderway > 0 else {
+            // A collapsed split shows the editor only for a selected note: the open one is no longer selected once the
+            // person went back to the list.
+            if selectedNote == nil {
+                selectedPath = path
+            }
             closeQuickOpen()
             return
         }
