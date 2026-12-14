@@ -1,0 +1,67 @@
+import Foundation
+import UniformTypeIdentifiers
+
+/// Images other apps hand over (a drop, the photo picker), copied into a folder of their own in the temporary folder as
+/// they're given: a provider's file goes once it has handed it over, and a drop's providers give theirs only to a load
+/// started while the drop is performed, so the copies start as this is made.
+struct ProvidedImages {
+    /// Holds one numbered folder per image, each with its copy.
+    let folder: URL
+    private let count: Int
+    private let loads = DispatchGroup()
+
+    init(_ providers: [NSItemProvider]) {
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        count = providers.count
+        for (index, provider) in providers.enumerated() {
+            let types = provider.registeredContentTypes.filter { $0.conforms(to: .image) }
+            // A type other apps show, where it has one: few Markdown renderers show HEIC.
+            guard let type = [UTType.png, .jpeg, .gif].first(where: types.contains) ?? types.first else {
+                continue
+            }
+            loads.enter()
+            Self.copy(type, of: provider, into: folder.appendingPathComponent("\(index)", isDirectory: true), then: loads)
+        }
+    }
+
+    /// Off the main actor: the provider hands its file over on a queue of its own.
+    private nonisolated static func copy(_ type: UTType, of provider: NSItemProvider, into slot: URL, then loads: DispatchGroup) {
+        let named = provider.suggestedName?.replacingOccurrences(of: "/", with: "-")
+        _ = provider.loadFileRepresentation(for: type) { url, _, _ in
+            defer { loads.leave() }
+            guard let url else {
+                return
+            }
+            let name = named.map { name in
+                let given = (name as NSString).pathExtension
+                if UTType(filenameExtension: given)?.conforms(to: type) == true {
+                    return name
+                }
+                // A photo named for its HEIC original arrives as the JPEG asked for.
+                let base = UTType(filenameExtension: given)?.conforms(to: .image) == true ? (name as NSString).deletingPathExtension : name
+                return "\(base).\(type.preferredFilenameExtension ?? url.pathExtension)"
+            } ?? url.lastPathComponent
+            try? FileManager.default.createDirectory(at: slot, withIntermediateDirectories: true)
+            try? FileManager.default.copyItem(at: url, to: slot.appendingPathComponent(name))
+        }
+    }
+
+    /// The copies, in the order they were given, once they're all made; `nil`, with the folder gone, when one couldn't
+    /// be.
+    func files() async -> [URL]? {
+        await withCheckedContinuation { continuation in
+            loads.notify(queue: .main) {
+                continuation.resume()
+            }
+        }
+        let files = (0..<count).compactMap { index in
+            let slot = folder.appendingPathComponent("\(index)", isDirectory: true)
+            return (try? FileManager.default.contentsOfDirectory(at: slot, includingPropertiesForKeys: nil))?.first
+        }
+        guard files.count == count, count > 0 else {
+            try? FileManager.default.removeItem(at: folder)
+            return nil
+        }
+        return files
+    }
+}

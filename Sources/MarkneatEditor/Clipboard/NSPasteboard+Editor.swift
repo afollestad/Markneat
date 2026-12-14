@@ -18,6 +18,10 @@ extension NSPasteboard: EditorPasteboard {
         BlockListView.images(on: self)
     }
 
+    package var holdsImages: Bool {
+        BlockListView.holdsImages(self)
+    }
+
     package func write(_ item: PasteboardItem) {
         let written = NSPasteboardItem()
         for (type, value) in item.strings {

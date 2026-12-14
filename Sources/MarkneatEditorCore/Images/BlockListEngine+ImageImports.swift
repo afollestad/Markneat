@@ -28,6 +28,14 @@ extension BlockListEngine {
         return Self.takesImages(over: target, in: document)
     }
 
+    /// Whether images dropped at `position` can go there, as `takesImages` decides for the caret.
+    package func takesImages(at position: DocumentPosition) -> Bool {
+        guard isEditable, imageDirectory != nil, let document, holdsCaret(position.index) else {
+            return false
+        }
+        return Self.takesImages(over: (position, position), in: document)
+    }
+
     /// Whether images pasted over `target` can go there: in text, a table cell's too.
     private static func takesImages(over target: (start: DocumentPosition, end: DocumentPosition), in document: MarkdownDocument) -> Bool {
         let kind = document.leaves[target.start.index].kind

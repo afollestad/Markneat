@@ -10,6 +10,8 @@ package protocol EditorPasteboard: AnyObject {
     func holds(anyOf types: [String]) -> Bool
     /// The images it holds rather than text, or `nil`.
     func images() -> [ImageImport]?
+    /// Whether `images()` finds any, read without their data: iOS asks the person before an app reads another's.
+    var holdsImages: Bool { get }
     /// Replaces what it holds with `item`.
     func write(_ item: PasteboardItem)
 }

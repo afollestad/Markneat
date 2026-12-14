@@ -1,0 +1,147 @@
+import MarkneatEditorCore
+import MarkneatKit
+import Testing
+import UIKit
+import UniformTypeIdentifiers
+
+@testable import MarkneatMobile
+
+/// Images on touch: a tap showing an image's handle, the handle's press resizing it, and images pasted or handed over.
+extension SnapshotTests {
+    @Test func aTapOnAnImageShowsItsHandleWhichResizesIt() throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("Some ![a](a.png) words\n\nNext\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        let view = editor.view
+        try Self.loadImage(in: view, folder: folder)
+        let point = try Self.imagePoint(in: view, leaf: 0, offset: 5)
+
+        view.tappedImage(at: point)
+        let target = try #require(view.canvas.imageTarget)
+        #expect(target.rect.size == CGSize(width: 120, height: 80))
+        // As the text interaction's tap sets it, after the tap showed the handle.
+        let before = Place(DocumentPosition(index: 0, offset: 5))
+        view.canvas.selectedTextRange = view.canvas.textRange(from: before, to: before)
+        #expect(view.canvas.imageTarget == target)
+
+        let handle = CGPoint(x: target.handleRect.midX, y: target.handleRect.midY)
+        view.beginImageResize(at: handle)
+        view.moveImageResize(to: CGPoint(x: handle.x + 3, y: handle.y + 3))
+        view.endImageResize(resizing: true)
+        #expect(editor.markdown == "Some ![a](a.png) words\n\nNext\n")
+        #expect((view.canvas.selectedTextRange as? PlaceRange)?.lower == DocumentPosition(index: 0, offset: 6))
+
+        view.beginImageResize(at: handle)
+        view.moveImageResize(to: CGPoint(x: handle.x + 60, y: handle.y))
+        #expect(view.canvas.imageResizePreview?.width == 180)
+        view.endImageResize(resizing: false)
+        #expect(editor.markdown == "Some ![a](a.png) words\n\nNext\n")
+        #expect(view.canvas.imageResizePreview == nil)
+
+        view.beginImageResize(at: handle)
+        view.moveImageResize(to: CGPoint(x: handle.x + 60, y: handle.y))
+        view.endImageResize(resizing: true)
+        #expect(editor.markdown.contains(#"width="180" height="120""#))
+        #expect(view.canvas.imageTarget?.rect.width == 180)
+
+        let caret = Place(DocumentPosition(index: 1, offset: 2))
+        view.canvas.selectedTextRange = view.canvas.textRange(from: caret, to: caret)
+        #expect(view.canvas.imageTarget == nil)
+    }
+
+    @Test func anImageShownRenderedShowsItsHandleBeforeItsSource() throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show(#"<img src="a.png" width="120" height="80">"# + "\n\nNext\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        let view = editor.view
+        try Self.loadImage(in: view, folder: folder)
+        let target = try #require(view.engine.mounted.values.first { $0.leaf == 0 }).view.frameInList
+        let point = CGPoint(x: target.minX + 20, y: target.minY + 20)
+
+        view.tapped(at: point)
+        #expect(view.canvas.imageTarget?.leaf == 0)
+        #expect(!view.engine.holdsCaret(0))
+
+        view.tapped(at: point)
+        #expect(view.engine.holdsCaret(0))
+        #expect(view.canvas.imageTarget == nil)
+    }
+
+    @Test func pasteTakesAClipboardHoldingOnlyAnImage() throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let editor = try Editor()
+        defer { editor.close() }
+        let pasteboard = try #require(UIPasteboard(name: UIPasteboard.Name(UUID().uuidString), create: true))
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        editor.view.pasteboard = pasteboard
+        editor.show("Text\n", caretAt: DocumentPosition(index: 0, offset: 4))
+        pasteboard.image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }
+        let paste = #selector(UIResponderStandardEditActions.paste(_:))
+        #expect(editor.view.canvas.canPerformEditAction(paste) == false)
+
+        editor.view.engine.setImageSource(directory: folder, allowsRemote: false)
+        #expect(editor.view.canvas.canPerformEditAction(paste) == true)
+        #expect(editor.view.canvas.canPerformEditAction(#selector(UIResponderStandardEditActions.pasteAndMatchStyle(_:))) == false)
+    }
+
+    @Test func imagesHandedOverAreCopiedUnderTheirNames() async throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("a.png")
+        try Self.png().write(to: file)
+        let provider = try #require(NSItemProvider(contentsOf: file))
+        provider.suggestedName = "Red square.heic"
+
+        let images = ProvidedImages([provider])
+        let files = try #require(await images.files())
+        defer { try? FileManager.default.removeItem(at: images.folder) }
+        #expect(files.map(\.lastPathComponent) == ["Red square.png"])
+        #expect(try Data(contentsOf: files[0]) == Data(contentsOf: file))
+    }
+
+    private static func imageFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private static func png() throws -> Data {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 80), format: {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return format
+        }()).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 120, height: 80))
+        }
+        return try #require(image.pngData())
+    }
+
+    /// `a.png`, 120 by 80, beside the document in `folder`, loaded as the list would.
+    private static func loadImage(in view: BlockListUIView, folder: URL) throws {
+        let store = ImageStore()
+        view.engine.imageStore = store
+        view.engine.setImageSource(directory: folder, allowsRemote: false)
+        let data = try png()
+        let url = folder.appendingPathComponent("a.png")
+        try data.write(to: url)
+        let key = ImageReference.file(url.standardizedFileURL).key
+        store.finish(key, ImageDecoder.decode(data))
+        view.engine.imageDidLoad(key: key)
+        view.engine.layOutLoadedImages()
+        view.layoutIfNeeded()
+    }
+
+    /// Inside the image on character `offset` of leaf `leaf`, in the canvas.
+    private static func imagePoint(in view: BlockListUIView, leaf: Int, offset: Int) throws -> CGPoint {
+        let block = try #require(view.engine.mounted.values.first { $0.leaf == leaf }).view
+        let before = view.engine.caretRect(in: block, at: offset)
+        let after = view.engine.caretRect(in: block, at: offset + 1)
+        return CGPoint(x: (before.minX + after.minX) / 2, y: after.maxY - 20)
+    }
+}

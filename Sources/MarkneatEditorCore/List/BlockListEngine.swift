@@ -160,7 +160,7 @@ package final class BlockListEngine {
     /// The images last set coming in (`insert(_:held:)`), which the next wait for, so images go in in the order they came.
     var imageImport: Task<Bool, Never>?
     /// The image the pointer is over, whose handle shows.
-    var imageTarget: ImageResizeTarget?
+    package internal(set) var imageTarget: ImageResizeTarget?
     /// The size a drag of its handle would give, while one is under way.
     var imageResizePreview: CGRect?
     /// The blocks a handle is dragging, once lifted (`liftBlocks(_:)`).

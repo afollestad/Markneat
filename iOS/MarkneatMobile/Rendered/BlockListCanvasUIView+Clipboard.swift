@@ -18,7 +18,7 @@ extension BlockListCanvasUIView {
         case #selector(cut(_:)):
             canAct = engine.isEditable && engine.hasCopyableSelection
         case #selector(paste(_:)), #selector(pasteAndMatchStyle(_:)):
-            canAct = engine.canPaste
+            canAct = engine.canPaste(asPlainText: action == #selector(pasteAndMatchStyle(_:)))
         case #selector(selectAll(_:)):
             canAct = engine.document.map { !$0.leaves.isEmpty } ?? false
         case #selector(select(_:)):

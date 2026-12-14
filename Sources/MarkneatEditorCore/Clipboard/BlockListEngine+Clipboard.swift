@@ -50,10 +50,16 @@ extension BlockListEngine {
         return selectedRange().map { $0.start < $0.end } ?? false
     }
 
-    /// Whether Paste can act now: the pasteboard holds what a paste reads, and there's somewhere for it to go.
-    package var canPaste: Bool {
-        isEditable && PasteboardReader.canRead(host.clipboard) && (blockSelection != nil || selectedRange() != nil)
-            && (!keyboardAtFrontMatterHeader || caretBelowFrontMatterHeader() != nil)
+    /// Whether Paste can act now: the pasteboard holds what a paste reads, and there's somewhere for it to go. Images
+    /// paste only as themselves, never as plain text.
+    package func canPaste(asPlainText: Bool) -> Bool {
+        // The header's own field takes no images; a paste there goes below it.
+        let below = keyboardAtFrontMatterHeader ? caretBelowFrontMatterHeader() : nil
+        guard isEditable, blockSelection != nil || selectedRange() != nil, !keyboardAtFrontMatterHeader || below != nil else {
+            return false
+        }
+        return PasteboardReader.canRead(host.clipboard)
+            || !asPlainText && (below.map(takesImages(at:)) ?? takesImages) && host.clipboard.holdsImages
     }
 
     package func copySelection() {

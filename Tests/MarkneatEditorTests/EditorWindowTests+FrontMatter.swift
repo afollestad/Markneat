@@ -1,6 +1,7 @@
 import AppKit
 @_spi(Benchmarks) import MarkneatEditorCore
 import MarkneatKit
+import MarkneatTestSupport
 import SwiftUI
 import Testing
 
@@ -166,6 +167,23 @@ extension EditorWindowTests {
         #expect(editing.list.canvas.validateUserInterfaceItem(paste))
         editing.list.canvas.paste(nil)
         #expect(editing.markdown.hasSuffix("---\n\nPasted words,Body text.\n"))
+    }
+
+    @Test
+    func pasteTakesAnImageOnlyClipboardAfterEscInTheYAML() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing(Self.tagged)
+        defer { editing.close() }
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setData(try Self.png(width: 4, height: 4), forType: .png)
+        editing.list.engine.editFrontMatterSource()
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        let paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
+        #expect(editing.list.canvas.validateUserInterfaceItem(paste))
     }
 
     @Test

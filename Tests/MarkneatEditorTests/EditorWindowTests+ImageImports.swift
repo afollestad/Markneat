@@ -146,6 +146,26 @@ extension EditorWindowTests {
         #expect(NSBitmapImageRep(data: saved)?.pixelsWide == 4)
     }
 
+    @Test
+    func pasteTakesAClipboardHoldingOnlyAnImageButPasteAsPlainTextDoesnt() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("markneat.test." + UUID().uuidString))
+        defer { pasteboard.releaseGlobally() }
+        let editing = Editing("Before after.\n")
+        defer { editing.close() }
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.list.pasteboard = pasteboard
+        pasteboard.clearContents()
+        pasteboard.setData(try Self.png(width: 4, height: 4), forType: .png)
+        editing.place(0, 7)
+        let view = try #require(editing.focused)
+        let paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
+        let plain = NSMenuItem(title: "Paste as Plain Text", action: #selector(NSTextView.pasteAsPlainText(_:)), keyEquivalent: "")
+        #expect(view.validateUserInterfaceItem(paste))
+        #expect(!view.validateUserInterfaceItem(plain))
+    }
+
     /// Images chosen in Insert ▸ Image's panel go in at the caret though the file was shown afresh meanwhile (a save
     /// read it back), but not into another file shown by then.
     @Test

@@ -9,22 +9,28 @@ extension BlockListEngine {
 
     /// Shows the handle for the image under `point` (in the canvas), or hides it when there's none.
     package func updateImageTarget(at point: CGPoint?) {
-        guard let point, isEditable, imageResizePreview == nil, let document else {
+        guard imageResizePreview == nil else {
             setImageTarget(nil)
             return
+        }
+        setImageTarget(point.flatMap(resizableImage(at:)))
+    }
+
+    /// The image under `point` (in the canvas) that a drag of its handle can resize, with room around it for the handle.
+    package func resizableImage(at point: CGPoint) -> ImageResizeTarget? {
+        guard isEditable, let document else {
+            return nil
         }
         for block in mounted.values where block.view.frameInList.insetBy(dx: -8, dy: -8).contains(point) {
             let kind = document.leaves[block.leaf].kind
             let resizable = Self.isInline(kind)
             ? block.view.isEditable
             : kind == .htmlBlock && showsRendered(document.leaves[block.leaf])
-            guard resizable, let target = imageTarget(in: block, at: point, document), canResize(target, kind: kind) else {
-                continue
+            if resizable, let target = imageTarget(in: block, at: point, document), canResize(target, kind: kind) {
+                return target
             }
-            setImageTarget(target)
-            return
         }
-        setImageTarget(nil)
+        return nil
     }
 
     /// Finds the image under the pointer again once blocks have moved or been shown afresh (an edit, an undo, a
@@ -275,10 +281,10 @@ extension BlockTextHosting {
 /// find it in the model again.
 package struct ImageResizeTarget: Equatable {
     package let rect: CGRect
-    let leaf: Int
+    package let leaf: Int
     let block: BlockID
     /// The image's character, in the block's view.
-    let offset: Int
+    package let offset: Int
     /// In an HTML block shown rendered, which of its images this is, counting from 0; `nil` in a paragraph or heading.
     let htmlImage: Int?
     let source: String

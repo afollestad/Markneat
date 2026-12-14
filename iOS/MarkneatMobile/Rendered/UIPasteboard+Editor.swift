@@ -16,8 +16,12 @@ extension UIPasteboard: EditorPasteboard {
     }
 
     /// An image copied with an address as its text is the address's, which pastes as the address.
+    package var holdsImages: Bool {
+        hasImages && !hasURLs
+    }
+
     package func images() -> [ImageImport]? {
-        guard hasImages, !hasURLs else {
+        guard holdsImages else {
             return nil
         }
         if let png = data(forPasteboardType: UTType.png.identifier) {

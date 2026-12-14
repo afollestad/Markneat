@@ -12,7 +12,12 @@ extension BlockListUIView {
         guard handleDrag == nil else {
             return
         }
-        engine.updateHandle(at: pointer ?? keyboardPoint)
+        engine.updateHandle(at: hoverPoint ?? keyboardPoint)
+    }
+
+    /// Where a trackpad's pointer is over the canvas, in the canvas.
+    var hoverPoint: CGPoint? {
+        hover.map { canvas.convert($0, from: nil) }
     }
 
     /// A point in the block the keyboard is in, in the canvas.
@@ -52,13 +57,20 @@ extension BlockListUIView {
         switch hover.state {
         case .began, .changed:
             self.hover = hover.location(in: nil)
+            hoveredImage = nil
         default:
             self.hover = nil
+            hoveredImage = engine.imageTarget
         }
         refreshHandle()
+        engine.updateImageTarget(at: pointer)
     }
 
     @objc func pressedHandle(_ press: UILongPressGestureRecognizer) {
+        if press.state == .began ? handleFilter.pressesImage : imageResize != nil {
+            pressedImageHandle(press)
+            return
+        }
         let point = press.location(in: nil)
         switch press.state {
         case .began:
@@ -177,6 +189,8 @@ final class HandleFilter: NSObject, UIGestureRecognizerDelegate {
 
     /// A finger's or a pencil's tap drifts further than a pointer's click, which the Mac's 3 points are for.
     private(set) var slop: CGFloat = 10
+    /// Whether the press is on an image's resize handle rather than a block's.
+    private(set) var pressesImage = false
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         hovered = touch.type != .direct
@@ -189,6 +203,24 @@ final class HandleFilter: NSObject, UIGestureRecognizerDelegate {
             return false
         }
         let point = gestureRecognizer.location(in: list.canvas)
+        // Reaching a finger's width around the handle drawn.
+        let reach = slop + 2
+        let onImageHandle = { (target: ImageResizeTarget?) in target?.handleRect.insetBy(dx: -reach, dy: -reach).contains(point) == true }
+        pressesImage = onImageHandle(list.engine.imageTarget)
+        // The hover the press ended may have let the image go already: shown again, a click on it acts as on the Mac, and
+        // a press on its handle, kept as a tap's, stays as the keyboard rises.
+        if !pressesImage, hovered, let shown = list.hoveredImage, list.engine.resizableImage(at: point) == shown {
+            if onImageHandle(shown) {
+                list.touchImage(at: point)
+                pressesImage = list.engine.imageTarget != nil
+            } else {
+                list.engine.updateImageTarget(at: point)
+            }
+        }
+        list.hoveredImage = nil
+        if pressesImage {
+            return true
+        }
         // The edge's back swipe keeps its touches, except on the handle itself (large text puts it there); a task's box its own.
         let onHandle = list.canvas.handle?.rect.contains(point) == true
         guard gestureRecognizer.location(in: nil).x >= 12 || onHandle, list.checkbox(at: point) == nil else {

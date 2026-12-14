@@ -1,5 +1,6 @@
 import MarkneatKit
 import MarkneatUI
+import PhotosUI
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -35,8 +36,29 @@ final class MobileSystem: AppSystem {
         await pick([.folder], allowsMultiple: UIApplication.shared.supportsMultipleScenes)
     }
 
+    /// From Photos, which needs no permission, or from Files, copied: the copies are the photo picker's too, in the
+    /// temporary folder, which the system empties.
     func chooseImages() async -> [URL] {
-        await pick([.image], allowsMultiple: true)
+        let choices = [
+            AlertChoice<ImageSource?>(title: "Photos", style: .default, answer: .photos),
+            AlertChoice(title: "Files", style: .default, answer: .files),
+            AlertChoice(title: "Cancel", style: .cancel, answer: nil)
+        ]
+        switch await ask("Insert Images From", detail: nil, choices, sheet: true, unanswered: .some(nil)) {
+        case .photos:
+            var configuration = PHPickerConfiguration()
+            configuration.filter = .images
+            configuration.selectionLimit = 0
+            // JPEG for HEIC, which few Markdown renderers show.
+            configuration.preferredAssetRepresentationMode = .compatible
+            return await pick(PHPickerViewController(configuration: configuration))
+        case .files:
+            let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
+            picker.allowsMultipleSelection = true
+            return await pick(picker)
+        case nil:
+            return []
+        }
     }
 
     func chooseFolderToImport(in window: PlatformWindow?) async -> URL? {
@@ -53,7 +75,7 @@ final class MobileSystem: AppSystem {
     }
 
     func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) async -> Bool {
-        var choices: [AlertChoice] = situation.saveAction.map { [AlertChoice(title: $0, style: .default, answer: true)] } ?? []
+        var choices: [AlertChoice<Bool>] = situation.saveAction.map { [AlertChoice(title: $0, style: .default, answer: true)] } ?? []
         choices.append(AlertChoice(title: "Discard Changes", style: .destructive, answer: false))
         // Unanswered, it asks again: saving would keep this version over a conflict's, and discarding loses the edits.
         return await ask("Changes to “\(fileName)” haven't been saved.", detail: situation.explanation, choices, unanswered: nil)
@@ -105,6 +127,13 @@ final class MobileSystem: AppSystem {
     }
 
     private func pick(_ types: [UTType], allowsMultiple: Bool, in window: PlatformWindow? = nil) async -> [URL] {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types)
+        picker.allowsMultipleSelection = allowsMultiple
+        return await pick(picker, in: window)
+    }
+
+    /// What `picker`, a document or photo picker, picks.
+    private func pick(_ picker: UIViewController, in window: PlatformWindow? = nil) async -> [URL] {
         if let picking {
             // A picker goes with its window's scene, without a word to its delegate.
             guard picking.picker == nil else {
@@ -113,14 +142,13 @@ final class MobileSystem: AppSystem {
             picking.cancel()
         }
         return await withCheckedContinuation { continuation in
-            let picker = UIDocumentPickerViewController(forOpeningContentTypes: types)
-            picker.allowsMultipleSelection = allowsMultiple
             let delegate = PickerDelegate { [weak self] urls in
                 self?.picking = nil
                 continuation.resume(returning: urls)
             }
             delegate.picker = picker
-            picker.delegate = delegate
+            (picker as? UIDocumentPickerViewController)?.delegate = delegate
+            (picker as? PHPickerViewController)?.delegate = delegate
             picking = delegate
             // The picker shows a moment after it's presented, so only a missing window says it never will.
             if !present(picker, in: window) {
@@ -131,7 +159,9 @@ final class MobileSystem: AppSystem {
 
     /// An alert of `choices` once a window is in front, as none is while the app is in the background; one that goes
     /// unanswered, as with its scene, answers `unanswered`, or when that's `nil` asks again in the next window in front.
-    private func ask(_ message: String, detail: String, _ choices: [AlertChoice], unanswered: Bool?) async -> Bool {
+    private func ask<Answer: Sendable>(
+        _ message: String, detail: String?, _ choices: [AlertChoice<Answer>], sheet: Bool = false, unanswered: Answer?
+    ) async -> Answer {
         while true {
             guard let window = frontWindow else {
                 for await _ in NotificationCenter.default.notifications(named: UIScene.didActivateNotification) {
@@ -141,9 +171,11 @@ final class MobileSystem: AppSystem {
             }
             // An alert goes unanswered with the sheet it showed over, and UIKit refuses one while that sheet goes.
             await transitionsEnd(in: window)
-            let answer = await withCheckedContinuation { continuation in
-                let answer = AlertAnswer(continuation)
-                let alert = UIAlertController(title: message, message: detail, preferredStyle: .alert)
+            let answer = await withCheckedContinuation { (continuation: CheckedContinuation<Answer?, Never>) in
+                let answer = AlertAnswer<Answer>(continuation)
+                // An iPad's action sheet points at a control, which no caller has.
+                let style: UIAlertController.Style = sheet && window.traitCollection.userInterfaceIdiom == .phone ? .actionSheet : .alert
+                let alert = UIAlertController(title: message, message: detail, preferredStyle: style)
                 for choice in choices {
                     alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { _ in answer.give(choice.answer) })
                 }
@@ -199,8 +231,8 @@ final class MobileSystem: AppSystem {
     }
 }
 
-private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
-    weak var picker: UIDocumentPickerViewController?
+private final class PickerDelegate: NSObject, UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
+    weak var picker: UIViewController?
     private var finish: (([URL]) -> Void)?
 
     init(finish: @escaping ([URL]) -> Void) {
@@ -214,6 +246,21 @@ private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         cancel()
+    }
+
+    /// The photo picker stays until it's dismissed, as a document picker doesn't.
+    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        picker.dismiss(animated: true)
+        guard !results.isEmpty else {
+            cancel()
+            return
+        }
+        let images = ProvidedImages(results.map(\.itemProvider))
+        Task {
+            let files = await images.files()
+            finish?(files ?? [])
+            finish = nil
+        }
     }
 
     func cancel() {
@@ -236,22 +283,27 @@ private final class OnceResume {
     }
 }
 
-private struct AlertChoice {
+private struct AlertChoice<Answer: Sendable> {
     let title: String
     let style: UIAlertAction.Style
-    let answer: Bool
+    let answer: Answer
+}
+
+private enum ImageSource {
+    case photos
+    case files
 }
 
 /// Answers an alert's question once, and `nil` when the alert goes without a tap: the alert's actions hold it, so it
 /// goes with them.
-private final class AlertAnswer {
-    private var continuation: CheckedContinuation<Bool?, Never>?
+private final class AlertAnswer<Answer: Sendable> {
+    private var continuation: CheckedContinuation<Answer?, Never>?
 
-    init(_ continuation: CheckedContinuation<Bool?, Never>) {
+    init(_ continuation: CheckedContinuation<Answer?, Never>) {
         self.continuation = continuation
     }
 
-    func give(_ answer: Bool?) {
+    func give(_ answer: Answer?) {
         continuation?.resume(returning: answer)
         continuation = nil
     }

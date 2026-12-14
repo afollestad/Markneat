@@ -8,12 +8,18 @@ final class BlockListUIView: UIScrollView {
     let engine: BlockListEngine
     let canvas = BlockListCanvasUIView()
     let pool = BlockViewPool<TextBlockUIView>()
-    private let tapFilter = TapFilter()
+    let tapFilter = TapFilter()
+    private let imageTapFilter = ImageTapFilter()
     let handleFilter = HandleFilter()
     /// Where a pointer hovers over the canvas (an iPad's trackpad), in the window, so the handle follows the blocks that
     /// scroll under it.
     var hover: CGPoint?
     var handleDrag: HandleDrag?
+    /// Where an image was last tapped, whose handle shows while there's no pointer.
+    var imageTouch: ImageTouch?
+    /// The image whose handle the hover showed as it last ended, which a press ending it may take.
+    var hoveredImage: ImageResizeTarget?
+    var imageResize: ImageResize?
     /// Where Copy and Paste go: the general pasteboard, or a test's own.
     var pasteboard = UIPasteboard.general
     /// The height shown, inside the insets, as last laid out.
@@ -44,6 +50,12 @@ final class BlockListUIView: UIScrollView {
         press.delegate = handleFilter
         addGestureRecognizer(press)
         canvas.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
+        addInteraction(UIDropInteraction(delegate: self))
+        let imageTap = UITapGestureRecognizer(target: self, action: #selector(tappedImage(_:)))
+        imageTap.cancelsTouchesInView = false
+        imageTapFilter.list = self
+        imageTap.delegate = imageTapFilter
+        addGestureRecognizer(imageTap)
         NotificationCenter.default.addObserver(self, selector: #selector(imageDidLoad(_:)), name: ImageStore.didLoad, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(applicationDidBecomeActive(_:)), name: UIApplication.didBecomeActiveNotification, object: nil
@@ -85,8 +97,16 @@ final class BlockListUIView: UIScrollView {
 
     /// Acts on the taps the text interaction leaves the list (`tapIsTheLists(at:)`), as a click there does on the Mac.
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        let point = tap.location(in: canvas)
+        tapped(at: tap.location(in: canvas))
+    }
+
+    /// A tap at `point`, in the canvas.
+    func tapped(at point: CGPoint) {
         guard engine.isEditable else {
+            return
+        }
+        if let image = engine.resizableImage(at: point), image != engine.imageTarget, !engine.holdsCaret(image.leaf) {
+            touchImage(at: point)
             return
         }
         if let box = checkbox(at: point) {
@@ -156,6 +176,7 @@ final class BlockListUIView: UIScrollView {
         controller?.onSelectionChange?()
         canvas.selectionDidChange()
         refreshHandle()
+        releaseImageTouch()
     }
 
     @objc private func imageDidLoad(_ notification: Notification) {
@@ -170,7 +191,7 @@ final class BlockListUIView: UIScrollView {
 }
 
 /// Which touches the list's tap takes: a delegate of its own, as the scroller is its pan's, which this mustn't answer for.
-private final class TapFilter: NSObject, UIGestureRecognizerDelegate {
+final class TapFilter: NSObject, UIGestureRecognizerDelegate {
     weak var list: BlockListUIView?
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -212,6 +233,7 @@ final class BlockListCanvasUIView: UIView {
     weak var list: BlockListUIView? {
         didSet {
             chromeView.list = list
+            imageOverlay.list = list
         }
     }
     /// Whether the keyboard is in the canvas for the list's own selection, not a block's text.
@@ -258,11 +280,32 @@ final class BlockListCanvasUIView: UIView {
         get { chromeView.dropIndicator }
         set { chromeView.dropIndicator = newValue }
     }
+    /// Where images a drag holds would drop.
+    var dropCaret: CGRect? {
+        get { chromeView.dropCaret }
+        set { chromeView.dropCaret = newValue }
+    }
+    var imageTarget: ImageResizeTarget? {
+        get { imageOverlay.target }
+        set {
+            imageOverlay.target = newValue
+            // Above every block, including any mounted since it last showed.
+            if newValue != nil, subviews.last !== imageOverlay {
+                bringSubviewToFront(imageOverlay)
+            }
+        }
+    }
+    var imageResizePreview: CGRect? {
+        get { imageOverlay.preview }
+        set { imageOverlay.preview = newValue }
+    }
     private let chromeView = ChromeView()
+    private let imageOverlay = ImageResizeUIOverlay()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         addSubview(chromeView)
+        addSubview(imageOverlay)
         adopt(textInteraction)
         focusEffect = nil
         KeyboardBar.follow(sizeClassOf: self)
@@ -313,6 +356,8 @@ final class BlockListCanvasUIView: UIView {
         if !chromeView.frame.contains(viewport) {
             chromeView.frame = viewport.insetBy(dx: 0, dy: -viewport.height / 2)
             chromeView.setNeedsDisplay()
+            imageOverlay.frame = chromeView.frame
+            imageOverlay.setNeedsDisplay()
         }
         if subviews.first !== chromeView {
             sendSubviewToBack(chromeView)
@@ -350,6 +395,13 @@ private final class ChromeView: UIView {
             }
         }
     }
+    var dropCaret: CGRect? {
+        didSet {
+            if dropCaret != oldValue {
+                redraw(around: [oldValue, dropCaret])
+            }
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -379,6 +431,10 @@ private final class ChromeView: UIView {
         }
         if let dropIndicator {
             CanvasPainter.drawDropIndicator(dropIndicator, accent: theme.accent)
+        }
+        if let dropCaret {
+            theme.accent.setFill()
+            UIBezierPath(rect: dropCaret).fill()
         }
     }
 

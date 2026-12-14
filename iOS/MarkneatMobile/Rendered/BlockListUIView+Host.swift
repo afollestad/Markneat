@@ -156,7 +156,10 @@ extension BlockListUIView: BlockListHost {
         }
     }
 
-    func controllerDidChange() {}
+    /// Another file's image may stand where this one's was tapped.
+    func controllerDidChange() {
+        imageTouch = nil
+    }
 
     func documentWillChange() {}
 
@@ -261,9 +264,13 @@ extension BlockListUIView: BlockListHost {
 
     func checkSpelling(of view: any BlockTextHosting) {}
 
-    func showImageTarget(_ target: ImageResizeTarget?) {}
+    func showImageTarget(_ target: ImageResizeTarget?) {
+        canvas.imageTarget = target
+    }
 
-    func showImageResizePreview(_ preview: CGRect?) {}
+    func showImageResizePreview(_ preview: CGRect?) {
+        canvas.imageResizePreview = preview
+    }
 
     func showHandle(_ handle: BlockHandle?) {
         canvas.handle = handle
@@ -278,7 +285,9 @@ extension BlockListUIView: BlockListHost {
     }
 
     var pointer: CGPoint? {
-        hover.map { canvas.convert($0, from: nil) }
+        hoverPoint ?? imageTouch.flatMap { touch in
+            engine.mounted[touch.item].map { touch.offset.applying(.init(translationX: $0.view.frameInList.minX, y: $0.view.frameInList.minY)) }
+        }
     }
 
     var displayScale: CGFloat {
