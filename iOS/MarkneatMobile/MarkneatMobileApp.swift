@@ -5,6 +5,8 @@ import UIKit
 
 @main
 struct MarkneatMobileApp: App {
+    @UIApplicationDelegateAdaptor(MobileAppDelegate.self) private var delegate
+
     var body: some Scene {
         // iOS restores each scene with its workspace.
         WindowGroup(for: WorkspaceRef.self) { $workspace in
@@ -15,6 +17,21 @@ struct MarkneatMobileApp: App {
         .commands {
             EditorMenus()
         }
+    }
+}
+
+final class MobileAppDelegate: NSObject, UIApplicationDelegate {
+    /// Sync starts with the app, not a scene: a push launches it in the background with none, and CloudKit's sync engine
+    /// takes the push only once it runs.
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        guard let services = MobileServices.shared?.services else {
+            return true
+        }
+        if services.iCloud.isAvailable {
+            application.registerForRemoteNotifications()
+        }
+        services.iCloud.start()
+        return true
     }
 }
 

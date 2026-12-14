@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 @testable import MarkneatKit
 import MarkneatTestSupport
 @testable import MarkneatUI
@@ -74,6 +75,9 @@ struct AppLifecycleTests {
         let monitor = RecordingMonitor()
         let app = TestApp(monitorFactory: { _, _ in monitor })
         defer { app.cleanUp() }
+        let syncMonitor = RecordingMonitor()
+        let sync = try await startSync(in: app, monitor: syncMonitor)
+        defer { sync.stop() }
         let window = await app.window(.internal(.notes))
         await window.open("Welcome.md")
         let document = try #require(window.document)
@@ -86,10 +90,12 @@ struct AppLifecycleTests {
         await app.services.lifecycle.enterBackground()
         #expect(try contents(of: session.url) == "# Typed\n")
         #expect(monitor.isSuspended)
+        #expect(syncMonitor.isSuspended)
         #expect(!NSFileCoordinator.filePresenters.contains { $0 === session.presenter })
         try coordinatedWrite("# Theirs\n", to: session.url)
         app.services.lifecycle.enterForeground()
         #expect(!monitor.isSuspended)
+        try await waitUntil { !syncMonitor.isSuspended }
         try await waitUntil { session.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) } == "# Theirs\n" }
         await window.deactivate()
     }
@@ -99,6 +105,9 @@ struct AppLifecycleTests {
         let monitor = RecordingMonitor()
         let app = TestApp(monitorFactory: { _, _ in monitor })
         defer { app.cleanUp() }
+        let syncMonitor = RecordingMonitor()
+        let sync = try await startSync(in: app, monitor: syncMonitor)
+        defer { sync.stop() }
         let window = await app.window(.internal(.notes))
         await window.open("Welcome.md")
         let session = try #require(window.document?.session)
@@ -113,8 +122,20 @@ struct AppLifecycleTests {
         clock.advance(by: .seconds(1))
         await leaving.value
         #expect(!monitor.isSuspended)
+        #expect(!syncMonitor.isSuspended)
         #expect(NSFileCoordinator.filePresenters.contains { $0 === session.presenter })
         await window.deactivate()
+    }
+
+    /// Starts iCloud sync over a stub, with `monitor` watching the workspaces.
+    private func startSync(in app: TestApp, monitor: RecordingMonitor) async throws -> WorkspaceSync {
+        let sync = WorkspaceSync.stubbed(for: app, monitorFactory: { _, _ in monitor })
+        app.services.iCloud = ICloudSyncModel(
+            sync: sync, settings: app.services.settings, registry: app.services.workspaces, system: app.system, profileExpiry: nil
+        )
+        app.services.iCloud.start()
+        try await waitUntil { sync.isStarted && sync.status != .syncing }
+        return sync
     }
 
     /// Opens Welcome in a window, sets up unsaved edits that won't save, and closes the window over them.
@@ -133,6 +154,7 @@ struct AppLifecycleTests {
     }
 }
 
+@Observable
 private final class RecordingMonitor: WorkspaceChangeMonitor {
     private(set) var isSuspended = false
 

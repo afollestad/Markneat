@@ -3,15 +3,21 @@ import SwiftUI
 
 /// Settings, over the window: its pages listed, each opened in turn.
 struct SettingsSheet: View {
-    /// The Mac's General page (the default app) and Updates have nothing to offer on iOS, and iCloud waits for iOS to
-    /// sync: its toggles would start sync without the push and foreground syncs that keep it current.
-    static let pages: [SettingsPage] = [.appearance, .editing]
+    /// The Mac's General page (the default app) and Updates have nothing to offer on iOS.
+    static let pages: [SettingsPage] = [.appearance, .editing, .iCloud]
 
     let model: SettingsModel
+    @State private var path: [SettingsPage]
     @Environment(\.dismiss) private var dismiss
 
+    /// Settings, already turned to `page`.
+    init(model: SettingsModel, opening page: SettingsPage? = nil) {
+        self.model = model
+        _path = State(initialValue: page.map { [$0] } ?? [])
+    }
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List(Self.pages) { page in
                 NavigationLink(value: page) {
                     Label(page.title, systemImage: page.systemImage)
@@ -45,7 +51,9 @@ struct SettingsPageScreen: View {
                     AppearanceSettingsPage(model: model)
                 case .editing:
                     EditingSettingsPage(model: model)
-                case .general, .iCloud, .updates:
+                case .iCloud:
+                    ICloudSettingsPage(model: model.iCloud)
+                case .general, .updates:
                     EmptyView()
                 }
             }

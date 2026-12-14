@@ -20,7 +20,7 @@ package struct ICloudSettingsPage: View {
                 .disabled(!model.isAvailable)
                 SettingsToggleRow(
                     "Sync settings",
-                    helpText: Self.settingsHelp,
+                    helpText: PlatformWords.syncedSettings,
                     isOn: Binding(get: { model.syncsSettings && model.isAvailable }, set: { model.setSyncsSettings($0) })
                 )
                 .disabled(!model.isAvailable)
@@ -61,9 +61,6 @@ package struct ICloudSettingsPage: View {
 
     private static let workspacesHelp = "Every iCloud workspace's notes, folders, and images, end-to-end encrypted. "
         + "Folders opened from elsewhere on your \(PlatformWords.device) stay on it."
-
-    private static let settingsHelp = "Appearance, spelling, and Show All Files. Text size, column width, and update "
-        + "checks stay with each device."
 
     static func expiryMessage(_ date: Date) -> String {
         "This copy of Markneat stops opening after \(date.formatted(date: .abbreviated, time: .omitted)), when its iCloud "

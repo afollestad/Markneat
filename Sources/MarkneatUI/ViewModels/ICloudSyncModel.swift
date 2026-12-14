@@ -154,6 +154,20 @@ package final class ICloudSyncModel {
         }
     }
 
+    /// iOS's backgrounding (`WorkspaceSync.enterBackground()`), returning once what changed here has gone.
+    package func enterBackground() async {
+        await sync?.enterBackground()
+    }
+
+    package func enterForeground() {
+        guard let sync else {
+            return
+        }
+        Task {
+            await sync.enterForeground()
+        }
+    }
+
     /// Sync Now: fetches and sends, trying again whatever failed before.
     package func syncNow() {
         guard let sync else {
@@ -164,7 +178,7 @@ package final class ICloudSyncModel {
         }
     }
 
-    /// Writes what sync keeps on this Mac, as Markneat quits.
+    /// Writes what sync keeps, before the app may end: as the Mac app quits, or as iOS's background time runs out.
     package func flush() {
         sync?.flush()
     }

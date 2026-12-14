@@ -4,7 +4,8 @@ import Observation
 @testable import MarkneatKit
 
 /// One Mac in a sync test: its own workspaces, settings, and sync state over a temporary profile, and a transport to the
-/// shared `SyncTestCloud`. FSEvents and the local-change delay are off, so `sync()` stands in for a change being noticed.
+/// shared `SyncTestCloud`. The change monitor (unless one is given) and the local-change delay are off, so `sync()` stands
+/// in for a change being noticed.
 @MainActor
 final class SyncTestMac {
     let name: String
@@ -25,15 +26,18 @@ final class SyncTestMac {
     let welcomeTemplates: [String]
     /// The login account's name (`WorkspaceSync.personName`).
     let personName: String?
+    private let monitorFactory: WorkspaceChangeMonitorFactory?
 
     init(
         cloud: SyncTestCloud,
         name: String,
         server: SyncTestServer? = nil,
         welcomeTemplates: [String] = WelcomeTemplate.versions,
-        personName: String? = nil
+        personName: String? = nil,
+        monitorFactory: WorkspaceChangeMonitorFactory? = nil
     ) {
         self.name = name
+        self.monitorFactory = monitorFactory
         self.personName = personName
         self.cloud = cloud
         self.welcomeTemplates = welcomeTemplates
@@ -57,7 +61,7 @@ final class SyncTestMac {
             trash: profile.trash,
             deviceName: name,
             personName: personName,
-            monitorFactory: nil,
+            monitorFactory: monitorFactory,
             now: { [unowned self] in cloud.now().addingTimeInterval(clockOffset) },
             sleep: { _ in throw CancellationError() },
             welcomeTemplates: welcomeTemplates,

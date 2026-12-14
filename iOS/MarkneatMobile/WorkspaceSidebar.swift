@@ -10,6 +10,7 @@ struct WorkspaceSidebar: View {
     var isSearchFocused: FocusState<Bool>.Binding
     @State private var showsRecentlyDeleted = false
     @State private var showsSettings = false
+    @State private var settingsPage: SettingsPage?
 
     var body: some View {
         Group {
@@ -38,7 +39,7 @@ struct WorkspaceSidebar: View {
             RecentlyDeletedScreen(services: model.services)
         }
         .sheet(isPresented: $showsSettings) {
-            SettingsSheet(model: model.services.settingsWindow)
+            SettingsSheet(model: model.services.settingsWindow, opening: settingsPage)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -65,6 +66,16 @@ struct WorkspaceSidebar: View {
                 }
             }
             ToolbarSpacer(.flexible, placement: .bottomBar)
+            if SidebarSyncStatus.isShown(in: model) {
+                ToolbarItem(placement: .bottomBar) {
+                    let sync = model.services.iCloud
+                    Button("iCloud Sync", systemImage: SidebarSyncStatus.symbol(for: sync)) {
+                        openSettings(.iCloud)
+                    }
+                    .help(SidebarSyncStatus.description(of: sync))
+                    .accessibilityValue(SidebarSyncStatus.description(of: sync))
+                }
+            }
             ToolbarItem(placement: .bottomBar) {
                 Menu {
                     OpenMenuItems(model: model)
@@ -73,9 +84,14 @@ struct WorkspaceSidebar: View {
                 }
             }
             ToolbarItem(placement: .bottomBar) {
-                Button("Settings", systemImage: "gearshape") { showsSettings = true }
+                Button("Settings", systemImage: "gearshape") { openSettings(nil) }
             }
         }
+    }
+
+    private func openSettings(_ page: SettingsPage?) {
+        settingsPage = page
+        showsSettings = true
     }
 }
 

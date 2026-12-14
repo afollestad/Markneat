@@ -112,13 +112,18 @@ private struct SidebarOpenMenu: View {
 
 /// Where iCloud sync stands, in an iCloud workspace's window while sync is on or wants something; a click opens
 /// Settings ▸ iCloud.
-struct SidebarSyncStatus: View {
+package struct SidebarSyncStatus: View {
     let model: WorkspaceWindowModel
     let openSettings: () -> Void
 
-    var body: some View {
+    package static func isShown(in model: WorkspaceWindowModel) -> Bool {
         let sync = model.services.iCloud
-        if model.internalID != nil, sync.isAvailable, sync.isOn || sync.needsAttention {
+        return model.internalID != nil && sync.isAvailable && (sync.isOn || sync.needsAttention)
+    }
+
+    package var body: some View {
+        let sync = model.services.iCloud
+        if Self.isShown(in: model) {
             let description = Self.description(of: sync)
             Button {
                 model.services.settingsWindow.show(.iCloud)
@@ -133,7 +138,7 @@ struct SidebarSyncStatus: View {
         }
     }
 
-    static func symbol(for sync: ICloudSyncModel) -> String {
+    package static func symbol(for sync: ICloudSyncModel) -> String {
         if sync.needsAttention {
             return "exclamationmark.icloud"
         }
@@ -144,7 +149,7 @@ struct SidebarSyncStatus: View {
         }
     }
 
-    static func description(of sync: ICloudSyncModel) -> String {
+    package static func description(of sync: ICloudSyncModel) -> String {
         if !sync.deletionsAwaitingConfirmation.isEmpty {
             return "A workspace was deleted on another device; open Settings to choose what happens here"
         }

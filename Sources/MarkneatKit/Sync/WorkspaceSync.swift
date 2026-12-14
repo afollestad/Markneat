@@ -163,8 +163,8 @@ public final class WorkspaceSync {
     /// Whether a sync runs, and whether another was asked for meanwhile, which it runs next rather than alongside.
     @ObservationIgnored var isSyncing = false
     @ObservationIgnored var syncAsked: (retryingFailures: Bool, asked: Bool) = (false, false)
-    /// Those waiting for the sync asked for meanwhile to end (`syncAndWait`).
-    @ObservationIgnored var syncWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Those waiting for the sync asked for meanwhile to end (`syncAndWait`); observed, so a test can wait for one.
+    var syncWaiters: [CheckedContinuation<Void, Never>] = []
     /// Notes being received (`receive`), each waiting for a shared fetch to put it here or its sync to end.
     @ObservationIgnored var arrivals: [UUID: (root: SyncRecordID, waiter: CheckedContinuation<Void, Never>)] = [:]
 
@@ -475,9 +475,9 @@ public final class WorkspaceSync {
         }
     }
 
-    /// Writes what sync keeps on this Mac; Markneat calls it as it quits. Changes held for unsaved edits are fetched
-    /// again next time, since they're kept only in memory, and until then their workspaces send nothing that never
-    /// synced, which may be the same items (`isClaimedByHeld`).
+    /// Writes what sync keeps on this device, before the app may end: as it quits or goes to the background. Changes
+    /// held for unsaved edits are fetched again next time, since they're kept only in memory, and until then their
+    /// workspaces send nothing that never synced, which may be the same items (`isClaimedByHeld`).
     public func flush() {
         shared?.flush()
         if !held.isEmpty {

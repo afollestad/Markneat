@@ -37,7 +37,11 @@ package final class AppLifecycle {
             await commitTyping(in: model)
         }
         await flush()
-        // Back already, while that ran.
+        // Back already, while that ran: sync's monitor, which this would suspend, stayed presenting.
+        guard isInBackground else {
+            return
+        }
+        await services.iCloud.enterBackground()
         if isInBackground {
             stopFollowingFiles()
         }
@@ -53,6 +57,7 @@ package final class AppLifecycle {
         isInBackground = false
         services.windows.models.forEach { $0.resumeWatching() }
         services.sessions.sessions.forEach { $0.resumePresenting() }
+        services.iCloud.enterForeground()
     }
 
     private func commitTyping(in model: WorkspaceWindowModel) async {

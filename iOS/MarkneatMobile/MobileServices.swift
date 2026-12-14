@@ -49,7 +49,11 @@ final class MobileServices {
         observers = [
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [services] _ in
                 Task { @MainActor in
-                    let task = BackgroundTask { services.lifecycle.stopFollowingFiles() }
+                    let task = BackgroundTask {
+                        services.lifecycle.stopFollowingFiles()
+                        // Sync may still be sending, past where it writes what it holds only in memory.
+                        services.iCloud.flush()
+                    }
                     await services.lifecycle.enterBackground()
                     task.end()
                 }

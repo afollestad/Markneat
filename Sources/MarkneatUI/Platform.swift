@@ -18,6 +18,8 @@ enum PlatformWords {
     static let checksGrammar = true
     static let unreadableFolder = "Markneat may need permission to open it. Check Privacy & Security in System Settings."
     static let workspaceWindows: String? = "Each opens in a window of its own."
+    static let syncedSettings = "Appearance, spelling, and Show All Files. Text size, column width, and update checks stay "
+        + "with each device."
 
     static func trashTitle(_ name: String) -> String {
         "Move “\(name)” to the Trash?"
@@ -43,6 +45,7 @@ enum PlatformWords {
     static let unreadableFolder = "Markneat may no longer have permission to open it, or Files can't reach where it's stored."
     /// An iOS workspace can open in place of the one shown.
     static let workspaceWindows: String? = nil
+    static let syncedSettings = "Appearance and spelling. Text size and column width stay with each device."
 
     static func trashTitle(_ name: String) -> String {
         "Delete “\(name)”?"

@@ -53,4 +53,12 @@ struct SnapshotTests {
 
         try assertMobileSnapshot(NavigationStack { SettingsPageScreen(page: .appearance, model: services.settingsWindow) })
     }
+
+    @Test func iCloudSettings() throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let services = MobileServices(profile: profile).services
+
+        try assertMobileSnapshot(NavigationStack { SettingsPageScreen(page: .iCloud, model: services.settingsWindow) })
+    }
 }

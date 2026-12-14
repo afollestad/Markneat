@@ -27,14 +27,46 @@ extension WorkspaceSync {
     /// Compares what changed here since the last time, then syncs, unless all it found were sync's own writes of another
     /// Mac's changes, which need no fetch (`needsLocalSync`).
     func syncLocalChanges() async {
+        await reconcileDirtyWorkspaces()
+        guard needsLocalSync else {
+            return
+        }
+        await syncNow()
+    }
+
+    private func reconcileDirtyWorkspaces() async {
         let dirty = dirtyWorkspaces
         dirtyWorkspaces = []
         for id in dirty.sorted(by: { $0.rawValue < $1.rawValue }) {
             await reconcile(id)
         }
-        guard needsLocalSync else {
+    }
+
+    /// The app went to the background, where iOS suspends it unasked: what changed here goes now, rather than after
+    /// `localChangeDelay` or at the next launch, and the change monitor stops presenting until `enterForeground()`.
+    /// Everything is compared, since the monitor may not yet have reported the saves just made.
+    public func enterBackground() async {
+        guard isRunning else {
             return
         }
+        monitor?.suspend()
+        scheduledSync?.cancel()
+        scheduledSync = nil
+        dirtyWorkspaces.formUnion(registry.workspaces.map(\.id))
+        await reconcileDirtyWorkspaces()
+        if needsLocalSync {
+            // A sync under way may have begun before these changes were compared.
+            await syncAndWait()
+        }
+        flush()
+    }
+
+    /// Back from the background: the monitor's rescan compares what changed meanwhile, then a sync fetches.
+    public func enterForeground() async {
+        guard isRunning else {
+            return
+        }
+        monitor?.resume()
         await syncNow()
     }
 
