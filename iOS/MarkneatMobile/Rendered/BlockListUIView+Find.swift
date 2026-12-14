@@ -21,11 +21,22 @@ final class RenderedFind: NSObject, UIFindInteractionDelegate, UITextSearching {
     private var updatesHighlights = false
     /// Whether the document had the keyboard as find began, which takes it back as find ends.
     private var hadKeyboard = false
+    /// Whether a field or text view in the list's window began editing since find began, which find's end leaves the
+    /// keyboard to: the window can look free by then (`findInteraction(_:didEnd:)`).
+    private var keyboardTaken = false
+
+    override init() {
+        super.init()
+        for name in [UITextField.textDidBeginEditingNotification, UITextView.textDidBeginEditingNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(textDidBeginEditing(_:)), name: name, object: nil)
+        }
+    }
 
     // MARK: Session
 
     func findInteraction(_ interaction: UIFindInteraction, sessionFor view: UIView) -> UIFindSession? {
         hadKeyboard = list?.listHasKeyboard == true
+        keyboardTaken = false
         list?.commitMarkedText()
         return UITextSearchingFindSession(searchableObject: self)
     }
@@ -48,8 +59,8 @@ final class RenderedFind: NSObject, UIFindInteractionDelegate, UITextSearching {
             // Once find has closed: until then the find bar's field can refuse the keyboard, and UIKit can hand the field it
             // back as it takes the bar away. A read-only note's selection shows, and copies, only while the canvas has it.
             if hadKeyboard {
-                Task { [weak list] in
-                    guard let list, list.keyboardIsFree else {
+                Task { [weak self, weak list] in
+                    guard let self, let list, !keyboardTaken, list.keyboardIsFree else {
                         return
                     }
                     if editing, let selection = list.engine.selection {
@@ -61,6 +72,12 @@ final class RenderedFind: NSObject, UIFindInteractionDelegate, UITextSearching {
             }
         }
         NotificationCenter.default.post(name: PlatformWindow.keyboardDidMoveNotification, object: list.canvas)
+    }
+
+    @objc private func textDidBeginEditing(_ notification: Notification) {
+        if let window = list?.window, (notification.object as? UIView)?.window === window {
+            keyboardTaken = true
+        }
     }
 
     /// The text changed under the matches found (a reload, an edit mid-search): searched afresh, as invalidating only empties

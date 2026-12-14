@@ -118,10 +118,6 @@ extension SnapshotTests {
         editor.show("A cat.\n\nConcat cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
         editor.view.window?.makeKey()
         editor.view.engine.isEditable = isEditable
-        // The first find bar since launch can keep the keyboard from another field.
-        editor.view.canvas.find(nil)
-        editor.view.findInteraction.dismissFindNavigator()
-        await Task.yield()
         editor.view.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 1))
         try #require(editor.view.canvas.becomeFirstResponder())
         let field = UITextField()
@@ -133,15 +129,30 @@ extension SnapshotTests {
         await editor.view.find.search?.value
         session.highlightNextResult(in: .forward)
 
-        try #require(field.becomeFirstResponder())
+        // Stands in for UIKit's find field taking the keyboard back before the canvas would, as find's end posts for the canvas.
+        let takeBack = NotificationCenter.default.addObserver(forName: nil, object: editor.view.canvas, queue: nil) { _ in
+            MainActor.assumeIsolated {
+                _ = field.resignFirstResponder()
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(takeBack) }
+        // The find bar keeps the keyboard until the keyboard has come up for it: seconds on a cold simulator.
+        let deadline = ContinuousClock.now + .seconds(30)
+        while !field.becomeFirstResponder() {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(!editor.view.findInteraction.isFindNavigatorVisible)
+        while field.isFirstResponder {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(10))
+        }
         let turn = { RunLoop.main.run(until: .now) }
         for _ in 0..<5 {
             await Task.yield()
             turn()
         }
 
-        // Not whether the field still has it: the find bar can take it back on its way out.
         #expect(!editor.view.canvas.isFirstResponder)
     }
 
