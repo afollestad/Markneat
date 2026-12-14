@@ -129,7 +129,7 @@ extension BlockListEngine {
         host.commitMarkedText()
         // A Writing Tools session under way becomes its own step first, not part of this one.
         if isEditable {
-            host.personWillEdit()
+            writingTools.personWillEdit()
         }
         guard let leafIndex = linkableLeaf(), let offset = commandRange()?.end.offset, let new = document?.newFootnote(forMarkerIn: leafIndex) else {
             host.beep()

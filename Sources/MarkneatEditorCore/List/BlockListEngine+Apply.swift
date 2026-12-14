@@ -16,7 +16,7 @@ extension BlockListEngine {
         guard let old = document else {
             return nil
         }
-        host.personWillEdit()
+        writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = host.commitHandler {
             // After the blanks a save left out of the session's document that this one's blocks show

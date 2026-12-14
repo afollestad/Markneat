@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// Writing Tools over the rendered document, driven through the coordinator's delegate as the system drives it: the
 /// context it reads, its changes across blocks (streamed, with offsets shifting as text grows), code left alone, and a

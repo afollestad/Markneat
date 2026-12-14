@@ -82,4 +82,30 @@ struct BlockListUIViewTests {
 
         #expect(view.contentOffset.y == -32)
     }
+
+    /// UIKit's layout manager has no temporary attributes: the block hides what Writing Tools animates as it draws.
+    @Test func writingToolsHidesWhatItAnimatesUntilItFinishes() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.addSubview(view)
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer("Pastries and trams.\n\nBelém and pastries.\n")))
+        view.engine.isEditable = true
+        view.layoutIfNeeded()
+        let session = view.engine.writingTools
+        let coordinator = try #require(view.canvas.interactions.compactMap { $0 as? UIWritingToolsCoordinator }.first)
+        let context = try #require(session.makeContexts(for: .fullDocument).first)
+        let block = try #require(view.engine.mounted[0]?.view.textBlock)
+        let range = NSRange(location: 0, length: 8)
+
+        session.writingToolsCoordinator(coordinator, prepareFor: .remove, for: range, in: context) {}
+        #expect(block.animationLooks.map(\.0) == [range])
+        var preview: UITargetedPreview?
+        session.writingToolsCoordinator(coordinator, requestsPreviewFor: .remove, of: range, in: context) { preview = $0 }
+        #expect((preview?.view.bounds.width ?? 0) > 0)
+        #expect(block.animationLooks.map(\.0) == [range])
+        session.writingToolsCoordinator(coordinator, finish: .remove, for: range, in: context) {}
+        #expect(block.animationLooks.isEmpty)
+        #expect(coordinator.preferredBehavior == .complete)
+    }
 }

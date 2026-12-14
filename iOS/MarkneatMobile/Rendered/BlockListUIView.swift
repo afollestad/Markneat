@@ -55,6 +55,7 @@ final class BlockListUIView: UIScrollView {
         addInteraction(UIDropInteraction(delegate: self))
         find.list = self
         addInteraction(findInteraction)
+        canvas.addInteraction(engine.writingTools.makeCoordinator())
         let imageTap = UITapGestureRecognizer(target: self, action: #selector(tappedImage(_:)))
         imageTap.cancelsTouchesInView = false
         imageTapFilter.list = self

@@ -17,6 +17,8 @@ package final class BlockListEngine {
     /// The list view showing the document, which owns this engine.
     package unowned var host: (any BlockListHost)!
     package internal(set) var theme: EditorTheme
+    /// Writing Tools over the document, which the canvas's coordinator works through.
+    package let writingTools = WritingToolsSession()
     package var document: MarkdownDocument? {
         willSet {
             host.documentWillChange()
@@ -82,7 +84,7 @@ package final class BlockListEngine {
                 host.editabilityDidChange()
                 generation += 1
                 tileBlocks()
-                host.writingToolsEditabilityDidChange()
+                writingTools.editabilityDidChange()
             }
         }
     }
@@ -196,6 +198,7 @@ package final class BlockListEngine {
         index.pointsPerEm = theme.pointsPerEm
         index.scales = TextScales(theme)
         history.engine = self
+        writingTools.engine = self
     }
 
     /// Shows `document`, keeping the place of whatever block was at the top, and the caret in the block that had it, as
@@ -205,7 +208,7 @@ package final class BlockListEngine {
     /// `wholeFileBytes` is a preview of the file's start.
     package func setDocument(_ document: MarkdownDocument?, keepingPlace: Bool = true, wholeFileBytes: Int? = nil) {
         // Writing Tools' offsets are into the text this replaces.
-        host.personWillEdit()
+        writingTools.personWillEdit()
         // At the very end (End or ⌘↓ while the rest parsed), the view goes to the whole file's end; elsewhere past the
         // start's blocks, it stays as far down.
         let viewport = host.viewport

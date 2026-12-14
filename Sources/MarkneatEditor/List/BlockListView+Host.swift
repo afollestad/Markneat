@@ -120,10 +120,6 @@ extension BlockListView: BlockListHost {
         controller?.onEdit?()
     }
 
-    package func personWillEdit() {
-        writingTools.personWillEdit()
-    }
-
     package func documentWillChange() {
         textFinder.noteClientStringWillChange()
     }

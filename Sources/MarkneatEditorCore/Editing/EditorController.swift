@@ -382,7 +382,7 @@ public final class EditorController {
         engine.commitFrontMatterValue()
         engine.finishFrontMatterEditing(discarding: false)
         // A Writing Tools session under way becomes its undo step while the history is still this controller's.
-        engine.host.personWillEdit()
+        engine.writingTools.personWillEdit()
         place = engine.topPlace()
         restTop = engine.isInRest ? engine.host.viewport.minY : nil
         placeShown = nil

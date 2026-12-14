@@ -201,4 +201,65 @@ extension EditorWindowTests {
         footnoted.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: length))
         #expect(footnoted.list.servicesText() == "See [^n] here with ![cat](cat.png) end.")
     }
+
+    /// What an animation removes hides in place, drawn as it shows for its image, and shows again as it finishes.
+    @Test
+    func anAnimationHidesItsTextUntilItFinishes() throws {
+        let editing = Editing(Self.rewriteMarkdown)
+        defer { editing.close() }
+        editing.place(0, 0)
+        let rewriter = try Rewriter(editing)
+        let (session, coordinator, context) = (rewriter.session, rewriter.coordinator, rewriter.context)
+        let range = NSRange(location: 0, length: 8)
+        let layoutManager = try #require(editing.list.engine.mounted[0]?.view.textBlock.layoutManager)
+        let color = { layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: 2, effectiveRange: nil) as? NSColor }
+
+        session.writingToolsCoordinator(coordinator, prepareFor: .remove, for: range, in: context) {}
+        #expect(color() == .clear)
+        var previews: [NSTextPreview]?
+        session.writingToolsCoordinator(coordinator, requestsPreviewFor: .remove, of: range, in: context) { previews = $0 }
+        let pixels = try #require(previews?.first?.previewImage.dataProvider?.data as Data?)
+        #expect(pixels.contains { $0 != 0 })
+        #expect(color() == .clear)
+        session.writingToolsCoordinator(coordinator, finish: .remove, for: range, in: context) {}
+        #expect(color() == nil)
+    }
+
+    /// Overlapping animations finish in any order: text shows again only once none hides it.
+    @Test
+    func overlappingAnimationsShowTextOnlyOnceBothFinish() throws {
+        let editing = Editing(Self.rewriteMarkdown)
+        defer { editing.close() }
+        editing.place(0, 0)
+        let rewriter = try Rewriter(editing)
+        let (session, coordinator, context) = (rewriter.session, rewriter.coordinator, rewriter.context)
+        let layoutManager = try #require(editing.list.engine.mounted[0]?.view.textBlock.layoutManager)
+        let color = { (index: Int) in layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: nil) as? NSColor }
+
+        session.writingToolsCoordinator(coordinator, prepareFor: .remove, for: NSRange(location: 0, length: 8), in: context) {}
+        session.writingToolsCoordinator(coordinator, prepareFor: .insert, for: NSRange(location: 4, length: 8), in: context) {}
+        session.writingToolsCoordinator(coordinator, finish: .remove, for: NSRange(location: 0, length: 8), in: context) {}
+        #expect(color(2) == nil)
+        #expect(color(6) == .clear)
+        session.writingToolsCoordinator(coordinator, finish: .insert, for: NSRange(location: 4, length: 8), in: context) {}
+        #expect(color(6) == nil)
+    }
+
+    /// A run hidden before Writing Tools shortened its text is in the old text's offsets: the next animation leaves the
+    /// text after the change showing.
+    @Test
+    func aChangeEndsTheHidingOfTheTextBeforeIt() throws {
+        let editing = Editing(Self.rewriteMarkdown)
+        defer { editing.close() }
+        editing.place(0, 0)
+        let rewriter = try Rewriter(editing)
+        let (session, coordinator, context) = (rewriter.session, rewriter.coordinator, rewriter.context)
+
+        session.writingToolsCoordinator(coordinator, prepareFor: .remove, for: NSRange(location: 0, length: 8), in: context) {}
+        #expect(rewriter.replace("One para", with: "A"))
+        session.writingToolsCoordinator(coordinator, prepareFor: .insert, for: NSRange(location: 0, length: 1), in: context) {}
+        let layoutManager = try #require(editing.list.engine.mounted[0]?.view.textBlock.layoutManager)
+        #expect(layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: 0, effectiveRange: nil) as? NSColor == .clear)
+        #expect(layoutManager.temporaryAttribute(.foregroundColor, atCharacterIndex: 3, effectiveRange: nil) == nil)
+    }
 }

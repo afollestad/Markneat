@@ -193,6 +193,52 @@ nonisolated package class AttachmentCell: NSObject, NSTextAttachmentCellProtocol
         false
     }
 }
+package typealias WritingToolsCoordinator = NSWritingToolsCoordinator
+package typealias WritingToolsPreview = [NSTextPreview]
+
+extension [NSTextPreview] {
+    static func make(_ pieces: [TextImage], scale: CGFloat, in view: NSView) -> Self? {
+        pieces.map { NSTextPreview(snapshotImage: $0.image, presentationFrame: $0.frame, candidateRects: $0.lines.map { NSValue(rect: $0) }) }
+    }
+}
+
+extension NSWritingToolsCoordinator.TextAnimation {
+    /// The text after an insertion, moving aside as it goes in.
+    var movesRest: Bool {
+        self == .translate
+    }
+
+    var dims: Bool {
+        self == .anticipateInactive
+    }
+}
+
+extension WritingToolsSession {
+    /// An image of `rect` of the canvas, as it shows.
+    @objc package func writingToolsCoordinator(
+        _ writingToolsCoordinator: NSWritingToolsCoordinator,
+        requestsPreviewFor rect: NSRect,
+        in context: NSWritingToolsCoordinator.Context,
+        completion: @escaping (NSTextPreview?) -> Void
+    ) {
+        let canvas = writingToolsCoordinator.view
+        let rect = rect.intersection(canvas?.bounds ?? .zero).integral
+        guard let canvas, !rect.isEmpty, let rep = canvas.bitmapImageRepForCachingDisplay(in: rect) else {
+            completion(nil)
+            return
+        }
+        canvas.cacheDisplay(in: rect, to: rep)
+        completion(rep.cgImage.map { NSTextPreview(snapshotImage: $0, presentationFrame: rect) })
+    }
+}
+
+/// Runs `draw` with `context` as the current graphics context, flipped as a view is; `NSApp`'s appearance is `view`'s.
+func drawing(into context: CGContext, as view: NSView?, _ draw: () -> Void) {
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+    draw()
+    NSGraphicsContext.restoreGraphicsState()
+}
 #else
 @_exported import UIKit
 
@@ -388,6 +434,50 @@ private nonisolated final class CellAttachment: NSTextAttachment, @unchecked Sen
                 cell.draw(in: CGRect(origin: .zero, size: imageBounds.size), scale: format.scale)
             }
         }
+    }
+}
+package typealias WritingToolsCoordinator = UIWritingToolsCoordinator
+package typealias WritingToolsPreview = UITargetedPreview
+
+extension NSAttributedString.Key {
+    static var writingToolsExclusion: Self {
+        .writingToolsExclusionAttributeName
+    }
+}
+
+extension UITargetedPreview {
+    /// One preview of `pieces` in `view` (the canvas), each piece's image where it shows: UIKit takes one per animation.
+    static func make(_ pieces: [TextImage], scale: CGFloat, in view: UIView) -> UITargetedPreview? {
+        let frame = pieces.reduce(CGRect.null) { $0.union($1.frame) }
+        // UIKit throws for a target outside a window.
+        guard view.window != nil, let image = drawnImage(size: frame.size, scale: scale, as: view, {
+            for piece in pieces {
+                UIImage(cgImage: piece.image).draw(in: piece.frame.offsetBy(dx: -frame.minX, dy: -frame.minY))
+            }
+        }) else {
+            return nil
+        }
+        let shown = UIImageView(image: UIImage(cgImage: image, scale: scale, orientation: .up))
+        shown.frame = CGRect(origin: .zero, size: frame.size)
+        let lines = pieces.flatMap(\.lines).map { NSValue(cgRect: $0.offsetBy(dx: -frame.minX, dy: -frame.minY)) }
+        let parameters = UIPreviewParameters(textLineRects: lines)
+        parameters.backgroundColor = .clear
+        let target = UIPreviewTarget(container: view, center: CGPoint(x: frame.midX, y: frame.midY))
+        return UITargetedPreview(view: shown, parameters: parameters, target: target)
+    }
+}
+
+extension UIWritingToolsCoordinator.TextAnimation {
+    var movesRest: Bool { false }
+    var dims: Bool { false }
+}
+
+/// Runs `draw` with `context` current, colors resolving as in `view`: outside a draw pass, the current traits needn't be its.
+func drawing(into context: CGContext, as view: UIView?, _ draw: () -> Void) {
+    (view?.traitCollection ?? .current).performAsCurrent {
+        UIGraphicsPushContext(context)
+        draw()
+        UIGraphicsPopContext()
     }
 }
 #endif

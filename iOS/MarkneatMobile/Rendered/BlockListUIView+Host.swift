@@ -150,8 +150,6 @@ extension BlockListUIView: BlockListHost {
         controller?.onEdit?()
     }
 
-    func personWillEdit() {}
-
     /// Lands any block's composition, and what one emptied left, before the document is read or shown afresh.
     func commitMarkedText() {
         for block in engine.mounted.values where block.view.hasMarkedText() {
@@ -209,8 +207,6 @@ extension BlockListUIView: BlockListHost {
         canvas.followEditability()
         refreshHandle()
     }
-
-    func writingToolsEditabilityDidChange() {}
 
     func setChrome(_ chrome: [BlockChrome]) {
         canvas.chrome = chrome

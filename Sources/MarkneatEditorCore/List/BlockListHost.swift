@@ -46,8 +46,6 @@ package protocol BlockListHost: AnyObject {
     /// Takes an edit to the document (the app's session may refuse it, returning nil), and whether it changes the file.
     var commitHandler: ((_ change: (inout MarkdownDocument) -> Void, _ changesFile: () -> Bool) -> MarkdownDocument?)? { get }
     func didEdit()
-    /// The person is about to change the text, which ends a Writing Tools session's hold on its offsets.
-    func personWillEdit()
     /// Commits an input method's composition, which isn't in the model, before the document is read or shown afresh.
     func commitMarkedText()
     /// The controller showing its file here changed.
@@ -63,7 +61,6 @@ package protocol BlockListHost: AnyObject {
     func shownSelectionDidChange()
     func blockSelectionPresenceDidChange(_ present: Bool)
     func editabilityDidChange()
-    func writingToolsEditabilityDidChange()
     /// The quote bars, list markers, and task boxes to draw beside the mounted blocks.
     func setChrome(_ chrome: [BlockChrome])
     /// The mounted blocks were framed: what's drawn or placed over them follows.
@@ -199,6 +196,8 @@ package protocol BlockTextHosting: AnyObject {
     func show(_ block: RenderedBlock, width: CGFloat, editable: Bool) -> (height: CGFloat, firstLine: CGFloat)
     func layOut(width: CGFloat) -> (height: CGFloat, firstLine: CGFloat)
     func followTextChecking(editable: Bool)
+    /// Shows `range` of the text with `look` over its own colors, or as it is (`nil`), until the text is shown afresh.
+    func setAnimationLook(_ look: AnimationLook?, in range: NSRange)
 }
 
 extension BlockListHost {

@@ -70,7 +70,7 @@ extension BlockListEngine {
         guard let old = document else {
             return nil
         }
-        host.personWillEdit()
+        writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = host.commitHandler {
             var took = false
@@ -185,7 +185,7 @@ extension BlockListEngine {
         guard let old = document else {
             return nil
         }
-        host.personWillEdit()
+        writingTools.personWillEdit()
         let new: MarkdownDocument
         var base = old
         if let commit = host.commitHandler {
@@ -217,7 +217,7 @@ extension BlockListEngine {
         guard let old = document else {
             return nil
         }
-        host.personWillEdit()
+        writingTools.personWillEdit()
         let new: MarkdownDocument
         if let commit = host.commitHandler {
             guard let committed = commit(change, { true }) else {

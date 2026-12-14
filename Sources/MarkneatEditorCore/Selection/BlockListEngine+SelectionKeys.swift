@@ -236,7 +236,7 @@ extension BlockListEngine {
     private func insertOverSelection(_ command: EditorCommand) {
         // A Writing Tools session under way becomes its own step first, not part of the key's.
         if isEditable {
-            host.personWillEdit()
+            writingTools.personWillEdit()
         }
         history.asOneStep {
             guard isEditable, replaceSelection() != nil, let view = host.keyboardView else {

@@ -19,8 +19,9 @@ public final class BlockListView: NSScrollView {
     var lastAnnouncement: String?
     /// What VoiceOver has read of the text, kept until it changes (`BlockListView.AccessibilityReads`).
     var accessibilityReads = AccessibilityReads()
-    /// Writing Tools over the document, which the canvas's coordinator works through (`WritingToolsSession`).
-    let writingTools = WritingToolsSession()
+    var writingTools: WritingToolsSession {
+        engine.writingTools
+    }
     lazy var headingsRotor = NSAccessibilityCustomRotor(rotorType: .heading, itemSearchDelegate: self)
     let findClient = MarkdownFindClient()
     let textFinder = NSTextFinder()
@@ -96,7 +97,7 @@ public final class BlockListView: NSScrollView {
                 self?.findMatchesDidChange()
             }
         }
-        setUpWritingTools()
+        canvas.writingToolsCoordinator = writingTools.makeCoordinator()
         NotificationCenter.default.addObserver(self, selector: #selector(imageDidLoad(_:)), name: ImageStore.didLoad, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(applicationDidBecomeActive(_:)), name: NSApplication.didBecomeActiveNotification, object: nil

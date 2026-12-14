@@ -40,6 +40,14 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
             }
         }
     }
+    /// Writing Tools' looks over runs of the text, which never overlap (`setAnimationLook(_:in:)`).
+    var animationLooks: [(NSRange, AnimationLook)] = [] {
+        didSet {
+            if !animationLooks.isEmpty || !oldValue.isEmpty {
+                drawing.setNeedsDisplay()
+            }
+        }
+    }
     let storage = NSTextStorage()
     let layoutManager = NSLayoutManager()
     let container = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
@@ -78,6 +86,7 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
         }
         MainActor.assumeIsolated {
             textVersion += 1
+            animationLooks = []
         }
     }
 
@@ -135,7 +144,9 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
         let origin = textOrigin
         let glyphs = layoutManager.glyphRange(forBoundingRect: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: container)
         layoutManager.drawBackground(forGlyphRange: glyphs, at: origin)
-        layoutManager.drawGlyphs(forGlyphRange: glyphs, at: origin)
+        for (run, look) in lookRuns(in: glyphs) where look != .hidden {
+            layoutManager.drawGlyphs(forGlyphRange: run, at: origin)
+        }
         BlockPainter.drawForeground(of: rendered, table: tableLook, isLastTableRow: isLastTableRow, in: bounds)
         if let marked, marked.length > 0, NSMaxRange(marked) <= storage.length {
             (storage.attribute(.foregroundColor, at: marked.location, effectiveRange: nil) as? UIColor ?? .label).setFill()
@@ -168,6 +179,7 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
         textSelection = NSRange(location: 0, length: 0)
         typing = TypingState()
         typingAttributes = [:]
+        animationLooks = []
         alpha = 1
         storage.setAttributedString(NSAttributedString())
         drawing.layer.contents = nil

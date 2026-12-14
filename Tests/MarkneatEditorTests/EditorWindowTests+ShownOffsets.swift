@@ -466,7 +466,7 @@ extension EditorWindowTests {
         let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: 9, length: 3), actualCharacterRange: nil)
         let drawn = layoutManager.boundingRect(forGlyphRange: glyphs, in: try #require(view.textContainer))
         let shown = editing.list.canvas.convert(drawn.offsetBy(dx: view.textContainerOrigin.x, dy: view.textContainerOrigin.y), from: view)
-        let rects = editing.list.writingToolsLineRects(for: NSRange(location: 8, length: 3))
+        let rects = editing.list.engine.writingToolsLineRects(for: NSRange(location: 8, length: 3))
         #expect(rects.count == 1 && abs((rects.first?.minX ?? 0) - shown.minX) < 0.5)
     }
 }

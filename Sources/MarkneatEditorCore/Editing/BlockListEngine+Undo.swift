@@ -43,7 +43,7 @@ extension BlockListEngine {
             return false
         }
         // A Writing Tools session under way becomes its step first, so this undoes it.
-        host.personWillEdit()
+        writingTools.personWillEdit()
         history.replayWillStart()
         manager.undo()
         controller.stepDidEnd()
@@ -60,7 +60,7 @@ extension BlockListEngine {
         guard !isComposing, controller.acceptsEdits?() != false else {
             return false
         }
-        host.personWillEdit()
+        writingTools.personWillEdit()
         history.replayWillStart()
         controller.undoManager.redo()
         controller.stepDidEnd()
