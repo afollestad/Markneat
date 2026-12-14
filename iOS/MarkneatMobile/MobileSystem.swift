@@ -8,11 +8,19 @@ import UniformTypeIdentifiers
 /// The system as iOS offers it: Files instead of Finder, document pickers instead of panels, and alerts and sheets
 /// presented over the window in front.
 final class MobileSystem: AppSystem {
-    /// The picker showing, which holds its delegate weakly.
-    private var picking: PickerDelegate?
     /// Waits that ended under something else shown over them, which close once it goes: dismissing one dismisses all
     /// that's over it.
     private var endedWaits: [UIViewController] = []
+    /// Where exports are written before the picker takes them.
+    static let exports = FileManager.default.temporaryDirectory.appending(path: "Exports", directoryHint: .isDirectory)
+
+    /// Whether the print panel shows, which the app has one of.
+    var isShowingPrintPanel = false
+
+    /// Clears what exports left when the app last ended mid-way; none runs yet.
+    init() {
+        try? FileManager.default.removeItem(at: Self.exports)
+    }
 
     /// Files shows the folder the first item is in; it has no way to select an item.
     func reveal(_ urls: [URL]) {
@@ -66,15 +74,6 @@ final class MobileSystem: AppSystem {
 
     func chooseFolderToImport(in window: PlatformWindow?) async -> URL? {
         await pick([.folder], allowsMultiple: false, in: window).first
-    }
-
-    /// An export goes out through the exporting picker once written, which this doesn't do, so it reads as cancelled.
-    func chooseExportFolder(for name: String, in window: PlatformWindow?) async -> URL? {
-        nil
-    }
-
-    func chooseExportDestination(suggestedName: String, type: UTType, in window: PlatformWindow?) async -> URL? {
-        nil
     }
 
     func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) async -> Bool {
@@ -191,23 +190,13 @@ final class MobileSystem: AppSystem {
     }
 
     /// What `picker`, a document or photo picker, picks.
-    private func pick(_ picker: UIViewController, in window: PlatformWindow? = nil) async -> [URL] {
-        if let picking {
-            // A picker goes with its window's scene, without a word to its delegate.
-            guard picking.picker == nil else {
-                return []
-            }
-            picking.cancel()
-        }
+    func pick(_ picker: UIViewController, in window: PlatformWindow? = nil) async -> [URL] {
+        // The picker holds its delegate weakly.
+        let delegate = PickerDelegate()
         let urls = await withCheckedContinuation { continuation in
-            let delegate = PickerDelegate { [weak self] urls in
-                self?.picking = nil
-                continuation.resume(returning: urls)
-            }
-            delegate.picker = picker
+            delegate.finish = { continuation.resume(returning: $0) }
             (picker as? UIDocumentPickerViewController)?.delegate = delegate
             (picker as? PHPickerViewController)?.delegate = delegate
-            picking = delegate
             // The photo picker takes its presenter a moment after it's presented, so only a missing window says it never
             // will.
             guard let window = live(window) else {
@@ -215,7 +204,9 @@ final class MobileSystem: AppSystem {
                 return
             }
             present(picker, in: window)
+            window.windowScene.map(delegate.endWith)
         }
+        withExtendedLifetime(delegate) {}
         if let window = live(window) {
             await transitionsEnd(in: window)
         }
@@ -294,7 +285,7 @@ final class MobileSystem: AppSystem {
     }
 
     /// `window` while its scene is there, or else the window in front: a caller may hold one past its scene.
-    private func live(_ window: UIWindow?) -> UIWindow? {
+    func live(_ window: UIWindow?) -> UIWindow? {
         guard let scene = window?.windowScene, scene.activationState != .unattached else {
             return frontWindow
         }
@@ -320,7 +311,7 @@ final class MobileSystem: AppSystem {
         return controller.presentingViewController != nil
     }
 
-    private func transitionsEnd(in window: UIWindow) async {
+    func transitionsEnd(in window: UIWindow) async {
         while let coordinator = Self.topController(in: window)?.transitionCoordinator {
             let queued = await withCheckedContinuation { continuation in
                 let resume = OnceResume(continuation)
@@ -335,7 +326,7 @@ final class MobileSystem: AppSystem {
         }
     }
 
-    private static func topController(in window: UIWindow) -> UIViewController? {
+    static func topController(in window: UIWindow) -> UIViewController? {
         var top = window.rootViewController
         while let presented = top?.presentedViewController {
             top = presented
@@ -345,16 +336,20 @@ final class MobileSystem: AppSystem {
 }
 
 private final class PickerDelegate: NSObject, UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
-    weak var picker: UIViewController?
-    private var finish: (([URL]) -> Void)?
+    var finish: (([URL]) -> Void)?
+    private var ending: (any NSObjectProtocol)?
 
-    init(finish: @escaping ([URL]) -> Void) {
-        self.finish = finish
+    /// Picks nothing once `scene` goes: its picker goes with it without a word.
+    func endWith(_ scene: UIScene) {
+        ending = NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: scene, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.cancel()
+            }
+        }
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        finish?(urls)
-        finish = nil
+        give(urls)
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
@@ -370,20 +365,24 @@ private final class PickerDelegate: NSObject, UIDocumentPickerDelegate, PHPicker
         }
         let images = ProvidedImages(results.map(\.itemProvider))
         Task {
-            let files = await images.files()
-            finish?(files ?? [])
-            finish = nil
+            give(await images.files() ?? [])
         }
     }
 
     func cancel() {
-        finish?([])
+        give([])
+    }
+
+    private func give(_ urls: [URL]) {
+        ending.map(NotificationCenter.default.removeObserver)
+        ending = nil
+        finish?(urls)
         finish = nil
     }
 }
 
 /// Resumes its continuation the first time it's called.
-private final class OnceResume {
+final class OnceResume {
     private var continuation: CheckedContinuation<Bool, Never>?
 
     init(_ continuation: CheckedContinuation<Bool, Never>) {

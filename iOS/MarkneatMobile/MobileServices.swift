@@ -20,7 +20,7 @@ final class MobileServices {
     let services: AppServices
     private var observers: [any NSObjectProtocol] = []
 
-    init(profile: AppStorageProfile, system: any AppSystem = MobileSystem(), summarizer: any DocumentSummarizer = SystemModelSummarizer()) {
+    init(profile: AppStorageProfile, system: MobileSystem = MobileSystem(), summarizer: any DocumentSummarizer = SystemModelSummarizer()) {
         let machine = SyncMachine(
             // Without the container, iOS's CloudKit reports `missingEntitlement`, where the Mac's `CKContainer` traps.
             isEntitled: true,
@@ -35,7 +35,7 @@ final class MobileServices {
             machine: machine,
             // iOS installs its profiles itself, and renews them before they lapse.
             profileExpiry: { nil },
-            printer: MobilePrinter(),
+            printer: MobilePrinter(system: system),
             editorContextMenu: EditorEditMenu.items,
             installedFonts: InstalledFonts(),
             summarizer: summarizer

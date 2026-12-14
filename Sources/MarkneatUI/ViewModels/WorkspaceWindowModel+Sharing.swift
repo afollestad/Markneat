@@ -39,6 +39,9 @@ extension WorkspaceWindowModel {
         }
         // As File's Export items: until a large note has parsed, there's nothing to export.
         var extras: [SharingExtra] = document?.session?.phase == .ready ? [.exportPDF, .exportHTML] : []
+        if PlatformWords.sharesPrint, !extras.isEmpty {
+            extras.append(.print)
+        }
         switch services.iCloud.sharingAvailability(ofNoteAt: path, in: workspace) {
         case .available:
             guard case .internal(let id) = workspace else {
@@ -78,6 +81,8 @@ extension WorkspaceWindowModel {
             Task { await exportPDF() }
         case .exportHTML:
             Task { await exportHTML() }
+        case .print:
+            Task { await printDocument() }
         }
     }
 }

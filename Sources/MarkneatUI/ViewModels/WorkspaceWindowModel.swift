@@ -155,7 +155,7 @@ package final class WorkspaceWindowModel {
     /// The print or PDF under way (`isPrinting`), from asking where a PDF goes until the print panel closes.
     var exporting: Task<Void, Never>?
     package var isPreparingShare = false
-    @ObservationIgnored var folderTransferTask: Task<Void, Never>?
+    @ObservationIgnored var folderTransferTask: Task<Bool, Never>?
     @ObservationIgnored var itemTransfer: ItemTransfer?
     /// The file operation or undo under way, which the next one waits for (`serially`).
     @ObservationIgnored var transferring: Task<Void, Never>?

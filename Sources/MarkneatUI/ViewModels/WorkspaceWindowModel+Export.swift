@@ -66,7 +66,7 @@ extension WorkspaceWindowModel {
 
     /// The theme exports and printing take their look from: Settings ▸ Appearance's, in the app's accent.
     private var exportTheme: EditorTheme {
-        EditorTheme(services.settings.settings, accent: .controlAccentColor)
+        EditorTheme(services.settings.settings, accent: PlatformColors.exportAccent)
     }
 
     /// File ▸ Export as HTML…: a page beside a folder of its images, wherever the person saves it.
@@ -76,13 +76,14 @@ extension WorkspaceWindowModel {
         }
         // The file's name as its document was read: another file may open while the person picks where it goes.
         let title = exportTitle
-        guard let url = await chooseDestination(extension: "html", type: .html) else {
-            return
-        }
-        do {
-            try await HTMLExporter.export(document, title: title, css: ExportStyle.css(for: exportTheme), imagesIn: folder, to: url)
-        } catch {
-            self.error = WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", error)
+        await services.system.exportFile(suggestedName: title + ".html", type: .html, in: services.windows.window(of: self)) { url in
+            do {
+                try await HTMLExporter.export(document, title: title, css: ExportStyle.css(for: exportTheme), imagesIn: folder, to: url)
+                return true
+            } catch {
+                self.error = WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", error)
+                return false
+            }
         }
     }
 
@@ -100,15 +101,6 @@ extension WorkspaceWindowModel {
     /// Export as PDF… are off meanwhile, as one runs at a time.
     package var isPrinting: Bool {
         exporting != nil
-    }
-
-    /// Where the person saves an export, named after the file, or `nil` when they cancel.
-    private func chooseDestination(extension pathExtension: String, type: UTType) async -> URL? {
-        await services.system.chooseExportDestination(
-            suggestedName: exportTitle + "." + pathExtension,
-            type: type,
-            in: services.windows.window(of: self)
-        )
     }
 
     /// Stops a long document's layout for print.
@@ -130,32 +122,39 @@ extension WorkspaceWindowModel {
                 return
             }
             // The file as ⌘P found it: another may open while the person picks where its PDF goes.
-            let title = exportTitle
-            let allowsRemoteImages = allowsRemoteImages
-            var pdf: URL?
-            if savingPDF {
-                guard let url = await chooseDestination(extension: "pdf", type: .pdf), !Task.isCancelled else {
-                    return
-                }
-                pdf = url
-            }
-            let layout = services.printer.layout(
-                document,
-                title: title,
-                theme: exportTheme,
-                imageDirectory: folder,
-                allowsRemoteImages: allowsRemoteImages
-            )
-            guard await prepare(layout), isActive, !Task.isCancelled else {
+            let paper = Paper(document: document, title: exportTitle, folder: folder, allowsRemoteImages: allowsRemoteImages)
+            guard savingPDF else {
+                _ = await print(paper, savingPDFTo: nil)
                 return
             }
-            let ran = await layout.run(savingPDFTo: pdf, in: services.windows.window(of: self))
-            if !ran, let pdf {
-                self.error = WorkspaceError("Couldn't Export “\(pdf.lastPathComponent)”", message: "The PDF couldn't be saved there.")
+            await services.system.exportFile(suggestedName: paper.title + ".pdf", type: .pdf, in: services.windows.window(of: self)) { url in
+                guard !Task.isCancelled else {
+                    return false
+                }
+                return await self.print(paper, savingPDFTo: url)
             }
         }
         exporting = task
         await task.value
+    }
+
+    /// Lays `paper` out, then prints it, or saves it as a PDF at `pdf`; `false` when that didn't finish.
+    private func print(_ paper: Paper, savingPDFTo pdf: URL?) async -> Bool {
+        let layout = services.printer.layout(
+            paper.document,
+            title: paper.title,
+            theme: exportTheme,
+            imageDirectory: paper.folder,
+            allowsRemoteImages: paper.allowsRemoteImages
+        )
+        guard await prepare(layout), isActive, !Task.isCancelled else {
+            return false
+        }
+        let ran = await layout.run(savingPDFTo: pdf, in: services.windows.window(of: self))
+        if !ran, let pdf {
+            error = WorkspaceError("Couldn't Export “\(pdf.lastPathComponent)”", message: "The PDF couldn't be saved there.")
+        }
+        return ran
     }
 
     /// Lays `layout` out, showing how far it has got once that takes longer than `printProgressDelay`, where the person
@@ -189,4 +188,12 @@ extension WorkspaceWindowModel {
             return false
         }
     }
+}
+
+/// What prints, as it was when printing began.
+private struct Paper {
+    let document: MarkdownDocument
+    let title: String
+    let folder: URL
+    let allowsRemoteImages: Bool
 }

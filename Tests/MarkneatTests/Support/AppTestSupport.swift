@@ -58,8 +58,10 @@ final class FakeSystem: MacSystem {
         folderToImport
     }
 
-    func chooseExportFolder(for name: String, in window: NSWindow?) async -> URL? {
-        exportFolder
+    func exportFolder(of name: String, in window: NSWindow?, write: (URL) async -> Bool) async {
+        if let exportFolder {
+            _ = await write(exportFolder)
+        }
     }
 
     /// Where an export goes, or `nil` to cancel it, how many times that was asked, and the print operations run, which
@@ -70,10 +72,12 @@ final class FakeSystem: MacSystem {
     var whileChoosingExportDestination: (@MainActor () async -> Void)?
     var printOperations: [NSPrintOperation] = []
 
-    func chooseExportDestination(suggestedName: String, type: UTType, in window: NSWindow?) async -> URL? {
+    func exportFile(suggestedName: String, type: UTType, in window: NSWindow?, write: (URL) async -> Bool) async {
         exportDestinationQuestions += 1
         await whileChoosingExportDestination?()
-        return exportDestination
+        if let exportDestination {
+            _ = await write(exportDestination)
+        }
     }
 
     func run(_ operation: NSPrintOperation, in window: NSWindow?) async -> Bool {

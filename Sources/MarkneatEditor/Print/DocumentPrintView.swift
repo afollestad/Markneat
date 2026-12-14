@@ -2,33 +2,15 @@ import AppKit
 import MarkneatEditorCore
 import MarkneatKit
 
-/// A document laid out on paper, for File ▸ Print… and Export as PDF…: the rendered view's blocks less its front matter
-/// (`MarkdownDocument.removingFrontMatter()`), its footnotes numbered and gathered after them
-/// (`MarkdownDocument.gatheringFootnotes()`), at the page's width, in the light appearance whatever the Mac's, broken
-/// into pages between blocks (`PrintPagination`), each page headed with the document's title and footed with its number
-/// of the total.
-///
-/// It lays out through a `BlockListView` in print layout, which it holds but doesn't show. For each page, AppKit asks
-/// `rectForPage(_:)` before drawing it, and the list is framed over that page's stretch of the layout and scrolled to
-/// it, so it mounts that page's blocks alone, which `PageRenderer` draws: a long document costs what a page does, apart
-/// from measuring every block first (`prepare(progress:)`).
+/// A document laid out on paper (`PaperLayout`) for File ▸ Print… and Export as PDF…, in the light appearance whatever
+/// the Mac's, each page headed with the document's title and footed with its number of the total. For each page, AppKit
+/// asks `rectForPage(_:)` before drawing it, which mounts that page's blocks.
 public final class DocumentPrintView: NSView {
-    /// Body text on paper, as a share of the text size on screen: a screen's 15 points prints at about 11.
-    static let paperScale: CGFloat = 0.75
-
     public let title: String
     let list: BlockListView
+    let paper: PaperLayout
     /// What prints; `nil` in a view that's only drawn.
     private let printInfo: NSPrintInfo?
-    /// The page the layout and its pages are cut for: Page Setup's, until the print panel changes the paper.
-    private var laidOutPage: NSSize
-    private var isPrepared = false
-    /// The images the pages draw, held so the store's cache can't let go of them before they do.
-    private var images: [DecodedImage] = []
-    /// The rule above the footnotes, which a page keeps with the first of them.
-    let notesRule: BlockID?
-    /// Each page's stretch of the layout, top to bottom.
-    private(set) var pages: [Range<CGFloat>] = []
     /// The stretch of the layout the list is mounted over (`rectForPage(_:)`).
     private var mountedPage: NSRect?
 
@@ -72,32 +54,22 @@ public final class DocumentPrintView: NSView {
     ) {
         self.title = title
         self.printInfo = printInfo
-        list = BlockListView(theme: EditorTheme(
-            textSize: (theme.textSize * Self.paperScale).rounded(),
-            accent: theme.accent,
-            bodyFont: theme.bodyFontChoice,
-            headingFont: theme.headingFontChoice,
-            codeFont: theme.codeFontChoice,
-            lineSpacing: theme.lineSpacing,
-            columnWidth: nil
-        ))
-        laidOutPage = page
-        let gathered = document.removingFrontMatter().gatheringFootnotes()
-        notesRule = gathered.rule
-        super.init(frame: NSRect(origin: .zero, size: page))
-        appearance = NSAppearance(named: .aqua)
-        list.appearance = appearance
-        list.engine.isPrintLayout = true
+        let list = BlockListView(theme: PaperLayout.theme(theme))
+        list.appearance = NSAppearance(named: .aqua)
         list.hasVerticalScroller = false
         list.drawsBackground = false
         list.frame = NSRect(origin: .zero, size: page)
-        // Before the list takes the document, whose first blocks it shows, and loads the images of, at once.
-        if let images {
-            list.engine.imageStore = images
-        }
-        list.engine.setImageSource(directory: imageDirectory, allowsRemote: allowsRemoteImages, renderingAgain: false)
-        list.engine.printLeading = BlockListEngine.markerOverhang(in: gathered.document, theme: list.theme)
-        list.setDocument(gathered.document, keepingPlace: false)
+        self.list = list
+        paper = PaperLayout(
+            document,
+            engine: list.engine,
+            imageDirectory: imageDirectory,
+            allowsRemoteImages: allowsRemoteImages,
+            images: images,
+            page: page
+        )
+        super.init(frame: NSRect(origin: .zero, size: page))
+        appearance = list.appearance
     }
 
     @available(*, unavailable)
@@ -117,29 +89,26 @@ public final class DocumentPrintView: NSView {
         )
     }
 
+    /// Each page's stretch of the layout, top to bottom.
+    var pages: [Range<CGFloat>] {
+        paper.pages
+    }
+
     /// Measures every block and loads every image, then breaks the layout into pages. Reports the share done, for a long
     /// document's progress; throws `CancellationError` when its task is cancelled.
     public func prepare(progress: (Double) -> Void = { _ in }) async throws {
-        (pages, images) = try await list.engine.layOutPages(height: laidOutPage.height, keepingWithNext: notesRule, progress: progress)
-        setFrameSize(NSSize(width: frame.width, height: pages.last?.upperBound ?? frame.height))
-        isPrepared = true
-        progress(1)
+        try await paper.prepare(progress: progress)
+        setFrameSize(NSSize(width: frame.width, height: paper.height))
     }
 
-    /// Lays the document out again for `info`'s page, when it isn't the one the pages were cut for: the print panel can
-    /// change the operation's paper (a printer chosen there that lacks it, or paper controls should the panel show them;
-    /// Markneat's asks for none, `NSPrintPanel.Options`, leaving them to Page Setup), and AppKit asks for the pages again
-    /// at once, so this lays out on the main actor.
+    /// Lays the document out again for `info`'s page: a printer chosen in the panel may lack the paper (Markneat's panel
+    /// asks for no paper controls, `NSPrintPanel.Options`, leaving them to Page Setup).
     private func layOutAgain(for info: NSPrintInfo) {
         let page = Self.pageSize(of: info)
-        guard isPrepared, page != laidOutPage else {
-            return
+        let list = list
+        if paper.layOutAgain(for: page, framing: { list.frame = NSRect(origin: .zero, size: $0) }) {
+            setFrameSize(NSSize(width: page.width, height: paper.height))
         }
-        let widthChanged = page.width != laidOutPage.width
-        laidOutPage = page
-        list.frame = NSRect(origin: .zero, size: page)
-        pages = list.engine.layOutPagesNow(height: page.height, keepingWithNext: notesRule, remeasuring: widthChanged)
-        setFrameSize(NSSize(width: page.width, height: pages.last?.upperBound ?? page.height))
     }
 
     /// An operation printing this view, with the print panel; or, given `pdf`, saving it there as a PDF without one.
@@ -159,21 +128,18 @@ public final class DocumentPrintView: NSView {
         if let info = NSPrintOperation.current?.printInfo {
             layOutAgain(for: info)
         }
-        range.pointee = NSRange(location: 1, length: max(pages.count, 1))
+        range.pointee = NSRange(location: 1, length: paper.pageCount)
         return true
     }
 
     /// Mounts page `page`'s blocks, then hands AppKit its stretch of the layout to draw.
     public override func rectForPage(_ page: Int) -> NSRect {
-        guard page >= 1, page <= pages.count else {
-            // A document with nothing to print (no blocks, or front matter alone) still prints its one page headed and
-            // footed, which a page of no height would draw without.
-            return page == 1 && pages.isEmpty ? NSRect(origin: .zero, size: laidOutPage) : NSRect(x: 0, y: 0, width: bounds.width, height: 0)
+        let rect = paper.stretch(ofPage: page)
+        guard rect.height > 0 else {
+            return rect
         }
-        let stretch = pages[page - 1]
-        let rect = NSRect(x: 0, y: stretch.lowerBound, width: bounds.width, height: stretch.upperBound - stretch.lowerBound)
         list.frame = rect
-        list.contentView.scroll(to: NSPoint(x: 0, y: stretch.lowerBound))
+        list.contentView.scroll(to: NSPoint(x: 0, y: rect.minY))
         list.reflectScrolledClipView(list.contentView)
         list.layoutSubtreeIfNeeded()
         mountedPage = rect
@@ -195,7 +161,7 @@ public final class DocumentPrintView: NSView {
     }
 
     public override var pageFooter: NSAttributedString {
-        Self.margin("Page \(NSPrintOperation.current?.currentPage ?? 1) of \(max(pages.count, 1))")
+        Self.margin("Page \(NSPrintOperation.current?.currentPage ?? 1) of \(paper.pageCount)")
     }
 
     /// A header's or footer's line: small, gray, centered.

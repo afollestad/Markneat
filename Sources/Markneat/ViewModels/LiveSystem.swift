@@ -45,7 +45,7 @@ final class LiveSystem: MacSystem {
         return await Self.choose(with: panel, in: window)
     }
 
-    func chooseExportFolder(for name: String, in window: NSWindow?) async -> URL? {
+    func exportFolder(of name: String, in window: NSWindow?, write: (URL) async -> Bool) async {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -53,7 +53,9 @@ final class LiveSystem: MacSystem {
         panel.allowsMultipleSelection = false
         panel.prompt = "Export"
         panel.message = "Choose where to put a copy of “\(name)”. It goes in a folder of its own, named after the workspace."
-        return await Self.choose(with: panel, in: window)
+        if let parent = await Self.choose(with: panel, in: window) {
+            _ = await write(parent)
+        }
     }
 
     private static func choose(with panel: NSOpenPanel, in window: NSWindow?) async -> URL? {
@@ -61,14 +63,16 @@ final class LiveSystem: MacSystem {
         return response == .OK ? panel.url : nil
     }
 
-    func chooseExportDestination(suggestedName: String, type: UTType, in window: NSWindow?) async -> URL? {
+    func exportFile(suggestedName: String, type: UTType, in window: NSWindow?, write: (URL) async -> Bool) async {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
         panel.nameFieldStringValue = suggestedName
         panel.canCreateDirectories = true
         panel.prompt = "Export"
         let response = if let window { await panel.beginSheetModal(for: window) } else { await panel.begin() }
-        return response == .OK ? panel.url : nil
+        if response == .OK, let url = panel.url {
+            _ = await write(url)
+        }
     }
 
     func run(_ operation: NSPrintOperation, in window: NSWindow?) async -> Bool {

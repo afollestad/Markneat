@@ -8,13 +8,14 @@ import UIKit
 struct SharingSheetTests {
     @Test func aPickedExtraIsHeardOnceTheSheetCloses() {
         var chosen: [SharingExtra] = []
-        let (activities, completion) = SharingSheet.offering([.unavailable("Offline."), .exportPDF, .exportHTML]) { chosen.append($0) }
+        let extras: [SharingExtra] = [.unavailable("Offline."), .exportPDF, .exportHTML, .print]
+        let (activities, completion) = SharingSheet.offering(extras) { chosen.append($0) }
 
-        #expect(activities.map(\.activityTitle) == ["Share with People…"])
-        activities[0].perform()
+        #expect(activities.map(\.activityTitle) == ["Share with People…", "Export as PDF…", "Export as HTML…", "Print…"])
+        activities[2].perform()
         #expect(chosen.isEmpty)
-        completion(activities[0].activityType, true, nil, nil)
-        #expect(chosen == [.unavailable("Offline.")])
+        completion(activities[2].activityType, true, nil, nil)
+        #expect(chosen == [.exportHTML])
     }
 
     @Test func closingUnpickedChoosesNothing() {

@@ -266,8 +266,7 @@ extension WorkspaceWindowModelTests {
 
         app.system.exportFolder = outside.url
         await window.exportWorkspace()
-        #expect(window.folderTransfer?.direction == .exporting)
-        try await waitUntil { window.folderTransfer == nil }
+        #expect(window.folderTransfer == nil)
         #expect(try contents(of: outside.url.appendingPathComponent("Notes/Welcome.md")) == WelcomeTemplate.markdown)
         await window.deactivate()
     }
@@ -284,8 +283,6 @@ extension WorkspaceWindowModelTests {
 
         app.system.exportFolder = outside.url
         await window.exportWorkspace()
-        #expect(window.folderTransfer != nil)
-        try await waitUntil { window.folderTransfer == nil }
         #expect(window.error == nil)
         #expect(try FileManager.default.contentsOfDirectory(atPath: outside.url.path) == ["Work-Life"])
         await window.deactivate()
@@ -321,12 +318,23 @@ extension WorkspaceWindowModelTests {
         window.error = nil
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: notes.path)
 
-        await window.exportWorkspace()
+        // Held mid-copy, reading this note, until the window has begun closing.
+        try Data("# Held\n".utf8).write(to: notes.appendingPathComponent("Held.md"))
+        let hold = HeldReads(of: notes.appendingPathComponent("Held.md"))
+        defer { hold.stop() }
+        let export = Task { await window.exportWorkspace() }
+        try await waitUntil { hold.state.holding == 1 }
         #expect(window.folderTransfer != nil)
-        await window.deactivate()
+        let closing = Task { await window.deactivate() }
+        // Not observable; set as closing begins, just before the copy is cancelled.
+        while window.isActive {
+            await Task.yield()
+        }
+        hold.letGo()
+        await closing.value
+        await export.value
         #expect(window.folderTransfer == nil)
-        let left = try FileManager.default.contentsOfDirectory(atPath: outside.url.path)
-        #expect(left.isEmpty || left == ["Notes"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: outside.url.path).isEmpty)
     }
 
     /// The open file's edits are saved before it moves; ones that really won't save keep it where it is.

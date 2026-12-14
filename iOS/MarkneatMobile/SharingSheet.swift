@@ -14,6 +14,8 @@ enum SharingSheet {
         let configuration = UIActivityItemsConfiguration(itemProviders: [item])
         configuration.applicationActivitiesProvider = { activities }
         let sheet = UIActivityViewController(activityItemsConfiguration: configuration)
+        // It prints the Markdown; the extras' Print… prints the note as it reads.
+        sheet.excludedActivityTypes = [.print]
         sheet.completionWithItemsHandler = completion
         if let popover = sheet.popoverPresentationController {
             if let view = anchor?.view, let rect = anchor?.rect {
@@ -37,12 +39,10 @@ enum SharingSheet {
     static func offering(
         _ extras: [SharingExtra], chose: @escaping (SharingExtra) -> Void
     ) -> ([ExtraActivity], UIActivityViewController.CompletionWithItemsHandler) {
-        // Exports read as cancelled until `MobileSystem.chooseExportDestination` hands one to the exporting picker.
-        let offered = extras.filter(\.isOfferedOnIOS)
-        let activities = offered.map { ExtraActivity(title: $0.title, symbol: $0.symbol) }
+        let activities = extras.map { ExtraActivity(title: $0.title, symbol: $0.symbol) }
         return (activities, { _, _, _, _ in
             if let picked = activities.firstIndex(where: \.wasPicked) {
-                chose(offered[picked])
+                chose(extras[picked])
             }
         })
     }
@@ -129,14 +129,5 @@ nonisolated final class ExtraActivity: UIActivity {
     override func perform() {
         wasPicked = true
         activityDidFinish(true)
-    }
-}
-
-private extension SharingExtra {
-    var isOfferedOnIOS: Bool {
-        if case .unavailable = self {
-            return true
-        }
-        return false
     }
 }

@@ -16,6 +16,7 @@ enum PlatformWords {
     static let showsAppFolders = true
     static let opensICloudSettings = true
     static let checksGrammar = true
+    static let sharesPrint = false
     static let unreadableFolder = "Markneat may need permission to open it. Check Privacy & Security in System Settings."
     static let workspaceWindows: String? = "Each opens in a window of its own."
     static let syncedSettings = "Appearance, spelling, and Show All Files. Text size, column width, and update checks stay "
@@ -42,6 +43,9 @@ enum PlatformWords {
     static let opensICloudSettings = false
     /// UIKit's text views check spelling only.
     static let checksGrammar = false
+    /// Print… among the share sheet's actions, in place of the system's, which prints the Markdown: an iPhone has no
+    /// menu bar.
+    static let sharesPrint = true
     static let unreadableFolder = "Markneat may no longer have permission to open it, or Files can't reach where it's stored."
     /// An iOS workspace can open in place of the one shown.
     static let workspaceWindows: String? = nil
@@ -67,6 +71,16 @@ enum PlatformMetrics {
     static let popoverInset: CGFloat = 20
     /// UIKit reads `arrowEdge` as the popover's own edge, not its button's.
     static let popoverAboveEdge = Edge.bottom
+    #endif
+}
+
+enum PlatformColors {
+    #if os(macOS)
+    /// The accent exports and printing take: the person's, as the Mac lets them choose one.
+    static var exportAccent: PlatformColor { .controlAccentColor }
+    #else
+    /// The app's own: `tintColor` resolved without a view is the system blue.
+    static var exportAccent: PlatformColor { UIColor(named: "AccentColor") ?? .tintColor }
     #endif
 }
 

@@ -14,12 +14,15 @@ package protocol AppSystem: AnyObject {
     func chooseItemsToOpen() async -> [URL]
     /// The image files the person picks to insert, or none when they cancel.
     func chooseImages() async -> [URL]
-    /// The folder the person picks to import into a new iCloud workspace, or `nil` when they cancel.
+    /// The folder the person picks to import into a new iCloud workspace, or `nil` when they cancel; reading it takes
+    /// its security-scoped access.
     func chooseFolderToImport(in window: PlatformWindow?) async -> URL?
-    /// The folder the person picks to export the workspace `name` into, or `nil` when they cancel.
-    func chooseExportFolder(for name: String, in window: PlatformWindow?) async -> URL?
-    /// Where the person saves an export, starting from `suggestedName`, or `nil` when they cancel.
-    func chooseExportDestination(suggestedName: String, type: UTType, in window: PlatformWindow?) async -> URL?
+    /// Exports the workspace `name` into a folder wherever the person picks, which `write` is given to write its copy in,
+    /// saying whether it did: the Mac asks where first, iOS once it's written.
+    func exportFolder(of name: String, in window: PlatformWindow?, write: (URL) async -> Bool) async
+    /// Exports a file of `type`, which `write` writes at the URL it's given, named `suggestedName` or what the person
+    /// renames it to, as `exportFolder` does.
+    func exportFile(suggestedName: String, type: UTType, in window: PlatformWindow?, write: (URL) async -> Bool) async
     /// Asks what to do with edits to `fileName` that couldn't be saved as its window closed: `true` does what
     /// `situation` allows to save them (try again, keep this version, restore the file), `false` discards them.
     func askAboutOrphanedEdits(fileName: String, situation: UnsavedEditsSituation) async -> Bool

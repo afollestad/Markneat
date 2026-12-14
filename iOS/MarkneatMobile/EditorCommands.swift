@@ -114,6 +114,12 @@ struct EditorMenus: Commands {
                 .menuShortcut(.quickOpen)
                 .disabled(window?.root == nil)
         }
+        CommandGroup(replacing: .printItem) {
+            // As the share sheet's Print…, once the whole note has parsed.
+            Button(MenuCommand.printDocument.title) { Task { await window?.printDocument() } }
+                .menuShortcut(.printDocument)
+                .disabled(window?.document?.session?.phase != .ready || window?.isPrinting == true)
+        }
         CommandGroup(after: .textEditing) {
             Button(MenuCommand.findInWorkspace.title) { window?.findInWorkspace() }
                 .menuShortcut(.findInWorkspace)

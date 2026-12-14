@@ -83,28 +83,31 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Copies this iCloud workspace, as it's saved now, into a folder named after it wherever the person picks: after
-    /// its own folder, whose name the registry made safe, since a workspace's name may hold `/` or start with `.`.
+    /// Copies this iCloud workspace, as it's saved now, out to a folder wherever the person picks, named after its own
+    /// folder, whose name the registry made safe, since a workspace's name may hold `/` or start with `.`.
     package func exportWorkspace() async {
         guard folderTransfer == nil, internalID != nil, let root else {
             return
         }
         let name = self.name
-        guard let parent = await services.system.chooseExportFolder(for: name, in: hostWindow), folderTransfer == nil else {
-            return
+        await services.system.exportFolder(of: name, in: hostWindow) { parent in
+            // Asked again once the panel closes: an import may have started meanwhile, from the File menu.
+            guard folderTransfer == nil else {
+                return false
+            }
+            await saveOpenFile()
+            // A copy of what's on disk would leave out edits that won't save, without a word.
+            if let session = document?.session, session.hasUnsavedChanges {
+                error = WorkspaceError(
+                    "Couldn't Export “\(name)”",
+                    message: "Edits to “\(session.url.lastPathComponent)” couldn't be saved, and the export would leave them out. "
+                        + "Save them, then export again."
+                )
+                return false
+            }
+            let destination = FileNames.unique(stem: root.lastPathComponent, pathExtension: "", in: parent)
+            return await run(FolderTransferProgress(direction: .exporting, name: name), from: root, to: destination) {}.value
         }
-        await saveOpenFile()
-        // A copy of what's on disk would leave out edits that won't save, without a word.
-        if let session = document?.session, session.hasUnsavedChanges {
-            error = WorkspaceError(
-                "Couldn't Export “\(name)”",
-                message: "Edits to “\(session.url.lastPathComponent)” couldn't be saved, and the export would leave them out. "
-                    + "Save them, then export again."
-            )
-            return
-        }
-        let destination = FileNames.unique(stem: root.lastPathComponent, pathExtension: "", in: parent)
-        run(FolderTransferProgress(direction: .exporting, name: name), from: root, to: destination) {}
     }
 
     /// Stops the import, export, or sidebar move or copy the sheet shows; what it copied so far is removed
@@ -197,14 +200,27 @@ extension WorkspaceWindowModel {
             return
         }
         task.cancel()
-        await task.value
+        _ = await task.value
     }
 
-    /// Copies `source` to `destination`, which mustn't exist yet, showing `progress`; on success runs `finish`.
-    private func run(_ progress: FolderTransferProgress, from source: URL, to destination: URL, finish: @escaping @MainActor () -> Void) {
+    /// Copies `source` to `destination`, which mustn't exist yet, showing `progress`; on success runs `finish`. The task
+    /// tells whether the copy finished.
+    @discardableResult
+    private func run(
+        _ progress: FolderTransferProgress,
+        from source: URL,
+        to destination: URL,
+        finish: @escaping @MainActor () -> Void
+    ) -> Task<Bool, Never> {
         folderTransfer = progress
         let throttle = ProgressThrottle()
-        folderTransferTask = Task { [weak self] in
+        let task = Task { [weak self] in
+            let scoped = source.startAccessingSecurityScopedResource()
+            defer {
+                if scoped {
+                    source.stopAccessingSecurityScopedResource()
+                }
+            }
             do {
                 let inventory = try await FolderCopier.inventory(of: source)
                 try await FolderCopier.copy(inventory, from: source, into: destination) { fraction in
@@ -218,15 +234,20 @@ extension WorkspaceWindowModel {
                     }
                 }
                 self?.folderTransfer = nil
+                self?.folderTransferTask = nil
                 finish()
+                return true
             } catch {
                 self?.folderTransfer = nil
                 if !(error is CancellationError) {
                     let verb = progress.direction == .importing ? "Import" : "Export"
                     self?.error = WorkspaceError("Couldn't \(verb) “\(progress.name)”", error)
                 }
+                self?.folderTransferTask = nil
+                return false
             }
-            self?.folderTransferTask = nil
         }
+        folderTransferTask = task
+        return task
     }
 }

@@ -6,12 +6,14 @@ package enum SharingExtra: Hashable {
     case unavailable(String)
     case exportPDF
     case exportHTML
+    case print
 
     package var title: String {
         switch self {
         case .unavailable: "Share with People…"
         case .exportPDF: "Export as PDF…"
         case .exportHTML: "Export as HTML…"
+        case .print: "Print…"
         }
     }
 
@@ -20,6 +22,7 @@ package enum SharingExtra: Hashable {
         case .unavailable: "person.2"
         case .exportPDF: "doc.richtext"
         case .exportHTML: "globe"
+        case .print: "printer"
         }
     }
 }
