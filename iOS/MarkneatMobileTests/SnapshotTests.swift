@@ -12,7 +12,8 @@ struct SnapshotTests {
     @Test func workspaceFiles() async throws {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }
-        let services = MobileServices(profile: profile).services
+        // The on-device model makes the rows wait on the machine: on CI runners they never settled within the wait below.
+        let services = MobileServices(profile: profile, summarizer: UnavailableSummarizer()).services
         let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Projects/Garden"), withIntermediateDirectories: true)
         for file in ["Ideas.md", "Reading List.md", "Projects/Garden/Plan.md"] {

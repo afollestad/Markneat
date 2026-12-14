@@ -20,7 +20,7 @@ final class MobileServices {
     let services: AppServices
     private var observers: [any NSObjectProtocol] = []
 
-    init(profile: AppStorageProfile, system: any AppSystem = MobileSystem()) {
+    init(profile: AppStorageProfile, system: any AppSystem = MobileSystem(), summarizer: any DocumentSummarizer = SystemModelSummarizer()) {
         let machine = SyncMachine(
             // Without the container, iOS's CloudKit reports `missingEntitlement`, where the Mac's `CKContainer` traps.
             isEntitled: true,
@@ -37,7 +37,8 @@ final class MobileServices {
             profileExpiry: { nil },
             printer: MobilePrinter(),
             editorContextMenu: EditorEditMenu.items,
-            installedFonts: InstalledFonts()
+            installedFonts: InstalledFonts(),
+            summarizer: summarizer
         )
         // Before any window can delete (`RecentlyDeletedTrash.purgeExpired()`).
         profile.recentlyDeleted.purgeExpired()
