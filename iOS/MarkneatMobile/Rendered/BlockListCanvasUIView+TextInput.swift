@@ -36,11 +36,11 @@ extension BlockListCanvasUIView: UITextInput {
             holdsSelection = true
         }
         // The text interaction shows its caret only for the keyboard its own touches gave; the list's tap gives it too.
-        selectionDisplay?.isActivated = true
-        selectionDisplay?.setNeedsSelectionUpdate()
+        followSelectionDisplay()
         // A hardware keyboard's focus would stay where it was (the sidebar's list), which takes Return and Tab.
         UIFocusSystem.focusSystem(for: self)?.requestFocusUpdate(to: self)
         NotificationCenter.default.post(name: PlatformWindow.keyboardDidMoveNotification, object: self)
+        list?.refreshHandle()
         return true
     }
 
@@ -56,8 +56,9 @@ extension BlockListCanvasUIView: UITextInput {
             return false
         }
         holdsSelection = false
-        selectionDisplay?.isActivated = false
+        followSelectionDisplay()
         NotificationCenter.default.post(name: PlatformWindow.keyboardDidMoveNotification, object: self)
+        list?.refreshHandle()
         return true
     }
 
@@ -72,6 +73,7 @@ extension BlockListCanvasUIView: UITextInput {
         if !isFirstResponder {
             _ = becomeFirstResponder()
         }
+        followSelectionDisplay()
         textDidChangeUnderInput()
     }
 
@@ -84,6 +86,7 @@ extension BlockListCanvasUIView: UITextInput {
         if !isFirstResponder {
             _ = becomeFirstResponder()
         }
+        followSelectionDisplay()
         textDidChangeUnderInput()
     }
 

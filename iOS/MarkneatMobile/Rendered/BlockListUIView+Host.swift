@@ -5,7 +5,7 @@ import SwiftUI
 import UIKit
 
 /// What `BlockListEngine` asks of the scroller, canvas, pool, and window it shows in. The canvas has the keyboard for
-/// every block (`BlockListCanvasUIView+TextInput.swift`); nothing over the blocks is dragged.
+/// every block (`BlockListCanvasUIView+TextInput.swift`).
 extension BlockListUIView: BlockListHost {
     var viewport: CGRect {
         bounds
@@ -114,6 +114,9 @@ extension BlockListUIView: BlockListHost {
         // otherwise still count as its view (`BlockListEngine.isPinned`), keeping a sideways host over the header it hides as.
         engine.keyboardBlock = view
         engine.concealSource(keepingStill: view)
+        // Before the list's selection goes, or the text interaction's display, finding no range, would switch off under a
+        // drag of its handles, and back on without them.
+        canvas.holdsSelection = false
         engine.selection = nil
         engine.blockSelection = nil
         engine.frontMatterHeader?.returnTo = nil
@@ -166,6 +169,7 @@ extension BlockListUIView: BlockListHost {
         if canvas.isFirstResponder, engine.selection == nil, canvas.holdsNothing {
             _ = canvas.resignFirstResponder()
         }
+        refreshHandle()
     }
 
     func updateSelectionOverlay() {
@@ -174,6 +178,7 @@ extension BlockListUIView: BlockListHost {
         } else {
             canvas.blocksHighlight = nil
         }
+        canvas.followSelectionDisplay()
     }
 
     func shownSelectionDidChange() {
@@ -190,6 +195,7 @@ extension BlockListUIView: BlockListHost {
             _ = canvas.resignFirstResponder()
         }
         canvas.followEditability()
+        refreshHandle()
     }
 
     func writingToolsEditabilityDidChange() {}
@@ -202,6 +208,9 @@ extension BlockListUIView: BlockListHost {
         if engine.blockSelection != nil || canvas.blocksHighlight != nil {
             updateSelectionOverlay()
         }
+        fadeDragged()
+        // The blocks moved under the handle (a scroll, an edit): it follows the block its place is in now.
+        refreshHandle()
     }
 
     /// Pooled for a view in a host, as a row without the caret is, `view` would take the engine's caret with it.
@@ -256,14 +265,20 @@ extension BlockListUIView: BlockListHost {
 
     func showImageResizePreview(_ preview: CGRect?) {}
 
-    func showHandle(_ handle: BlockHandle?) {}
+    func showHandle(_ handle: BlockHandle?) {
+        canvas.handle = handle
+    }
 
-    func showDragged(_ unit: MoveUnit?) {}
+    func showDragged(_ unit: MoveUnit?) {
+        fadeDragged()
+    }
 
-    func showDropIndicator(_ rect: CGRect?) {}
+    func showDropIndicator(_ rect: CGRect?) {
+        canvas.dropIndicator = rect
+    }
 
     var pointer: CGPoint? {
-        nil
+        hover.map { canvas.convert($0, from: nil) }
     }
 
     var displayScale: CGFloat {

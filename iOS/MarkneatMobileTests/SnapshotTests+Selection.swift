@@ -97,6 +97,7 @@ extension SnapshotTests {
 
         #expect(editor.view.engine.keyboardAtFrontMatterHeader)
         #expect(editor.view.canvas.selectedTextRange == nil)
+        #expect(editor.view.canvas.selectionDisplay?.isActivated == false)
     }
 
     @Test func positionsStepOverTheBreakBetweenBlocks() throws {

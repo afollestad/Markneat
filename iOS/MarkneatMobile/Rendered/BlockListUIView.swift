@@ -9,6 +9,11 @@ final class BlockListUIView: UIScrollView {
     let canvas = BlockListCanvasUIView()
     let pool = BlockViewPool<TextBlockUIView>()
     private let tapFilter = TapFilter()
+    let handleFilter = HandleFilter()
+    /// Where a pointer hovers over the canvas (an iPad's trackpad), in the window, so the handle follows the blocks that
+    /// scroll under it.
+    var hover: CGPoint?
+    var handleDrag: HandleDrag?
     /// Where Copy and Paste go: the general pasteboard, or a test's own.
     var pasteboard = UIPasteboard.general
     /// The height shown, inside the insets, as last laid out.
@@ -31,6 +36,14 @@ final class BlockListUIView: UIScrollView {
         tap.delegate = tapFilter
 
         addGestureRecognizer(tap)
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(pressedHandle(_:)))
+        press.minimumPressDuration = 0
+        // However far the finger has gone once it begins: the default 10 points turned down quick drags.
+        press.allowableMovement = .greatestFiniteMagnitude
+        handleFilter.list = self
+        press.delegate = handleFilter
+        addGestureRecognizer(press)
+        canvas.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
         NotificationCenter.default.addObserver(self, selector: #selector(imageDidLoad(_:)), name: ImageStore.didLoad, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(applicationDidBecomeActive(_:)), name: UIApplication.didBecomeActiveNotification, object: nil
@@ -128,7 +141,7 @@ final class BlockListUIView: UIScrollView {
     }
 
     /// The task box under `point`, with a finger's slack around it.
-    private func checkbox(at point: CGPoint) -> (leaf: Int, depth: Int)? {
+    func checkbox(at point: CGPoint) -> (leaf: Int, depth: Int)? {
         for item in canvas.chrome {
             if case let .checkbox(rect, _, leaf, depth) = item, rect.insetBy(dx: -8, dy: -8).contains(point) {
                 return (leaf, depth)
@@ -142,6 +155,7 @@ final class BlockListUIView: UIScrollView {
         engine.overlaysFollowSelection()
         controller?.onSelectionChange?()
         canvas.selectionDidChange()
+        refreshHandle()
     }
 
     @objc private func imageDidLoad(_ notification: Notification) {
@@ -234,6 +248,16 @@ final class BlockListCanvasUIView: UIView {
         get { chromeView.blocksHighlight }
         set { chromeView.blocksHighlight = newValue }
     }
+    /// The handle beside a block (`BlockListEngine+Moves.swift`).
+    var handle: BlockHandle? {
+        get { chromeView.handle }
+        set { chromeView.handle = newValue }
+    }
+    /// The line where the blocks a handle drags would drop.
+    var dropIndicator: CGRect? {
+        get { chromeView.dropIndicator }
+        set { chromeView.dropIndicator = newValue }
+    }
     private let chromeView = ChromeView()
 
     override init(frame: CGRect) {
@@ -261,10 +285,20 @@ final class BlockListCanvasUIView: UIView {
         // Kept through the swap (a lock lifting over a selection), the keyboard needs the new display shown, and its
         // keyboard and bar, which a read-only note had none of.
         if isFirstResponder {
-            selectionDisplay?.isActivated = true
-            selectionDisplay?.setNeedsSelectionUpdate()
+            followSelectionDisplay()
             reloadInputViews()
         }
+    }
+
+    /// Shows the text interaction's caret and selection while the canvas has the keyboard and a range to show: given none,
+    /// it leaves the caret it last drew.
+    func followSelectionDisplay() {
+        let shows = isFirstResponder && selectedTextRange != nil
+        // Set again unchanged, it drops the handles a drag holds, leaving the range unshown.
+        if let selectionDisplay, selectionDisplay.isActivated != shows {
+            selectionDisplay.isActivated = shows
+        }
+        selectionDisplay?.setNeedsSelectionUpdate()
     }
 
     private func adopt(_ interaction: UITextInteraction) {
@@ -302,6 +336,20 @@ private final class ChromeView: UIView {
             }
         }
     }
+    var handle: BlockHandle? {
+        didSet {
+            if handle != oldValue {
+                redraw(around: [oldValue?.rect, handle?.rect])
+            }
+        }
+    }
+    var dropIndicator: CGRect? {
+        didSet {
+            if dropIndicator != oldValue {
+                redraw(around: [oldValue, dropIndicator])
+            }
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -326,5 +374,18 @@ private final class ChromeView: UIView {
             CanvasPainter.drawHighlight(.blocks(blocksHighlight), isActive: true, blockRadius: (theme.pointsPerEm * 0.4).rounded(), in: dirty)
         }
         CanvasPainter.draw(chrome, in: dirty, markerFont: theme.bodyFont, accent: theme.accent)
+        if let handle, handle.rect.intersects(dirty) {
+            CanvasPainter.drawHandle(handle.rect, isHot: handle.isHot)
+        }
+        if let dropIndicator {
+            CanvasPainter.drawDropIndicator(dropIndicator, accent: theme.accent)
+        }
+    }
+
+    /// Redraws only around `rects`, in the canvas's coordinates: the drop indicator's ring reaches past its line's start.
+    private func redraw(around rects: [CGRect?]) {
+        for rect in rects.compactMap(\.self) {
+            setNeedsDisplay(rect.offsetBy(dx: -frame.minX, dy: -frame.minY).insetBy(dx: -8, dy: -8))
+        }
     }
 }

@@ -62,8 +62,10 @@ extension SnapshotTests {
         )
         canvas.perform(.extend(.character(forward: false)))
         #expect(canvas.isFirstResponder)
+        #expect(canvas.selectionDisplay?.isActivated == false)
         canvas.perform(.extend(.character(forward: false)))
         #expect(canvas.selectedTextRange.flatMap(canvas.text(in:)) == "O")
+        #expect(canvas.selectionDisplay?.isActivated == true)
         canvas.perform(.moveDown)
         #expect(!canvas.isFirstResponder)
 
