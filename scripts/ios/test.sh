@@ -24,6 +24,20 @@ done
 generate_ios_project
 iphone=$(ios_simulator iphone test)
 ipad=$(ios_simulator ipad test)
+# One at a time, fully up before xcodebuild launches the runner: CI lost the runner ("Lost pending connection to the test
+# runner before launch") when xcodebuild booted both fresh simulators at once.
+mkdir -p "$logs_dir"
+boot_log="$logs_dir/ios-boot.log"
+: >"$boot_log"
+for udid in "$iphone" "$ipad"; do
+  # Written before booting: `bootstatus` buffers its own lines, which a killed step never writes.
+  echo "Booting $udid" >>"$boot_log"
+  xcrun simctl bootstatus "$udid" -b >>"$boot_log" 2>&1 || {
+    echo "error: simulator $udid didn't boot:" >&2
+    cat "$boot_log" >&2
+    exit 1
+  }
+done
 
 # xcodebuild hands `TEST_RUNNER_`-prefixed variables to the test process without the prefix.
 export TEST_RUNNER_SNAPSHOT_ARTIFACTS="${SNAPSHOT_ARTIFACTS:-$repo_root/.build/ios-snapshot-failures}"
