@@ -441,12 +441,12 @@ extension BlockListCanvasUIView: UITextInput {
     }
 
     /// The document's text across blocks, as find reads it, for ranges outside the edited block's.
-    private var documentText: DocumentText? {
+    var documentText: DocumentText? {
         list.flatMap { list in list.engine.document.map { DocumentText($0, cache: list.engine.selectionTextCache) } }
     }
 
     /// `place`, an offset in what its block shows, in `text`.
-    private func offset(of place: DocumentPosition, in text: DocumentText) -> Int {
+    func offset(of place: DocumentPosition, in text: DocumentText) -> Int {
         guard let engine = list?.engine, place.index < text.document.leaves.count else {
             return text.length
         }

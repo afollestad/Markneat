@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatEditorCore
 import MarkneatKit
 
 /// VoiceOver's Headings rotor, over every heading in the document, not only those on screen.
@@ -14,7 +15,7 @@ extension BlockListView: NSAccessibilityCustomRotorItemSearchDelegate {
         let forward = searchParameters.searchDirection == .next
         let from = searchStart(after: searchParameters.currentItem, forward: forward, in: text)
         let filter = searchParameters.filterString
-        guard let found = Self.heading(after: from, forward: forward, in: document, matching: filter) else {
+        guard let found = BlockListEngine.heading(after: from, forward: forward, in: document, matching: filter) else {
             return nil
         }
         let result = NSAccessibilityCustomRotor.ItemResult(targetElement: canvas)
@@ -43,28 +44,5 @@ extension BlockListView: NSAccessibilityCustomRotorItemSearchDelegate {
             return range.location == start ? leafIndex - 1 : leafIndex
         }
         return range.location > start ? leafIndex + 1 : leafIndex
-    }
-
-    /// The first heading past leaf `from`, going `forward` or back, whose text holds `filter` (any, when it's empty),
-    /// read a run of leaves at a time.
-    static func heading(after from: Int, forward: Bool, in document: MarkdownDocument, matching filter: String) -> Int? {
-        let count = document.leaves.count
-        let chunk = 512
-        var next = forward ? from + 1 : from - 1
-        while forward ? next < count : next >= 0 {
-            let range = forward ? next..<min(next + chunk, count) : max(next - chunk + 1, 0)..<(next + 1)
-            let leaves = document.leaves.elements(in: range)
-            for offset in forward ? Array(leaves.indices) : leaves.indices.reversed() {
-                guard case .heading = leaves[offset].kind else {
-                    continue
-                }
-                let index = range.lowerBound + offset
-                if filter.isEmpty || DocumentText(document).text(ofLeaf: index).localizedCaseInsensitiveContains(filter) {
-                    return index
-                }
-            }
-            next = forward ? range.upperBound : range.lowerBound - 1
-        }
-        return nil
     }
 }

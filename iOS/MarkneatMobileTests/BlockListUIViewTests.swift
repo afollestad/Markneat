@@ -108,4 +108,43 @@ struct BlockListUIViewTests {
         #expect(block.animationLooks.isEmpty)
         #expect(coordinator.preferredBehavior == .complete)
     }
+
+    @Test func voiceOverReadsLinesAndHeadings() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let source = (0..<200).map { $0.isMultiple(of: 50) ? "## Part \($0 / 50)" : "Paragraph \($0)." }.joined(separator: "\n\n")
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer(source)))
+        view.layoutIfNeeded()
+        let canvas = view.canvas
+
+        #expect(view.accessibilityElements?.first as? UIView === canvas)
+        #expect(canvas.accessibilityContent(forLineNumber: 1) == "Paragraph 1.")
+        let heading = try #require(canvas.accessibilityAttributedContent(forLineNumber: 0))
+        #expect(heading.attribute(.accessibilityTextHeadingLevel, at: 0, effectiveRange: nil) as? Int == 2)
+        let geometry = view.engine.columnGeometry()
+        let middle = (view.engine.blockTop(ofLeaf: 3, geometry) + view.engine.blockBottom(ofLeaf: 3, geometry)) / 2
+        #expect(canvas.accessibilityLineNumber(for: CGPoint(x: geometry.leading + 10, y: middle)) == 3)
+
+        let rotor = try #require(canvas.accessibilityCustomRotors?.first)
+        let predicate = UIAccessibilityCustomRotorSearchPredicate()
+        predicate.searchDirection = .next
+        predicate.currentItem = UIAccessibilityCustomRotorItemResult(targetElement: canvas, targetRange: nil)
+        var found: [String] = []
+        while let item = rotor.itemSearchBlock(predicate), let range = item.targetRange {
+            found.append(canvas.text(in: range) ?? "")
+            predicate.currentItem = item
+        }
+        #expect(found == ["Part 0", "Part 1", "Part 2", "Part 3"])
+        #expect(canvas.accessibilityPageContent()?.contains("Part 3") == true)
+        predicate.searchDirection = .previous
+        let back = try #require(rotor.itemSearchBlock(predicate)?.targetRange)
+        #expect(canvas.text(in: back) == "Part 2")
+
+        view.engine.scroll(toLeaf: 101)
+        view.layoutIfNeeded()
+        predicate.searchDirection = .next
+        predicate.currentItem = UIAccessibilityCustomRotorItemResult(targetElement: canvas, targetRange: nil)
+        let fromScreen = try #require(rotor.itemSearchBlock(predicate)?.targetRange)
+        #expect(canvas.text(in: fromScreen) == "Part 3")
+    }
 }

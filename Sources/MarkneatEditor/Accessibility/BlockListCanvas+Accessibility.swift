@@ -164,7 +164,7 @@ extension BlockListCanvas {
     }
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
-        list?.accessibilityActions()
+        list?.engine.caretActions().map { NSAccessibilityCustomAction(name: $0.name, handler: $0.perform) }
     }
 }
 

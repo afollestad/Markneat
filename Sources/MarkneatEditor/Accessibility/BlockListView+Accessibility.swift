@@ -362,40 +362,4 @@ extension BlockListView {
         accessibilityReads.elements[key] = element
         return element
     }
-
-    // MARK: - Actions
-
-    /// What VoiceOver's Actions menu offers at the caret: checking its task item, and its table's row and column
-    /// commands.
-    func accessibilityActions() -> [NSAccessibilityCustomAction] {
-        guard isEditable, let document = engine.document, let caret = engine.caretPosition() ?? engine.selection?.focus,
-              caret.index < document.leaves.count else {
-            return []
-        }
-        var actions: [NSAccessibilityCustomAction] = []
-        let leaf = document.leaves[caret.index]
-        if let depth = leaf.containers.frames.lastIndex(where: { $0.listItem?.task != nil }),
-           let checked = leaf.containers.frames[depth].listItem?.task {
-            actions.append(NSAccessibilityCustomAction(name: checked ? "Uncheck" : "Check") { [weak self] in
-                guard let self, engine.toggleTask(atLeaf: caret.index, depth: depth) else {
-                    return false
-                }
-                // The box isn't in the text, so its change is told, not read: once the Actions menu has closed, as VoiceOver
-                // speaks over what's said while it's open.
-                DispatchQueue.main.async { [weak self] in
-                    self?.announce(checked ? "Unchecked" : "Checked")
-                }
-                return true
-            })
-        }
-        if BlockListEngine.isTableRow(leaf.kind) {
-            for command in TableCommand.allCases where engine.canApplyTableCommand(command) {
-                actions.append(NSAccessibilityCustomAction(name: command.title) { [weak self] in
-                    self?.engine.applyTableCommand(command)
-                    return true
-                })
-            }
-        }
-        return actions
-    }
 }
