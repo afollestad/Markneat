@@ -1,7 +1,7 @@
 import MarkneatEditorCore
 import MarkneatKit
 
-/// A share link the person opened, as macOS hands it over (`AppDelegate`).
+/// A share link the person opened.
 package struct ShareInvitation {
     let note: SharedNoteLink
     /// Accepts the share for the signed-in account.
@@ -14,6 +14,16 @@ package struct ShareInvitation {
 }
 
 extension ICloudSyncModel {
+    /// The invitation in a share link the person opened; `nil` for a link to anything but a note, or without iCloud.
+    package func invitation(for metadata: CloudKitShareMetadata) -> ShareInvitation? {
+        guard let shareService, let note = shareService.note(in: metadata) else {
+            return nil
+        }
+        return ShareInvitation(note: note) {
+            try await shareService.accept(metadata)
+        }
+    }
+
     /// Asks which workspace the note `invitation` shares goes in, starting at `suggested`, turning workspace sync on when
     /// the person agrees, then accepts it. Where the note is once the sync that follows brings it. The person's own, or
     /// one with its place already, as when they open its link again, isn't asked about.

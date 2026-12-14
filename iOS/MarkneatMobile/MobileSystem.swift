@@ -10,6 +10,9 @@ import UniformTypeIdentifiers
 final class MobileSystem: AppSystem {
     /// The picker showing, which holds its delegate weakly.
     private var picking: PickerDelegate?
+    /// Waits that ended under something else shown over them, which close once it goes: dismissing one dismisses all
+    /// that's over it.
+    private var endedWaits: [UIViewController] = []
 
     /// Files shows the folder the first item is in; it has no way to select an item.
     func reveal(_ urls: [URL]) {
@@ -96,13 +99,13 @@ final class MobileSystem: AppSystem {
         anchor: SharingAnchor?,
         chose: @escaping (SharingExtra) -> Void
     ) {
-        guard let window = window ?? frontWindow else {
+        guard let window = live(window) else {
             return
         }
         present(SharingSheet.make(item, extras: extras, in: window, anchor: anchor, chose: chose), in: window)
     }
 
-    /// Received notes wait in the inbox until the app asks where they go.
+    /// In the window in front, as `ask` does.
     func chooseWorkspace(
         forSharedNote title: String?,
         among workspaces: [InternalWorkspace],
@@ -110,20 +113,75 @@ final class MobileSystem: AppSystem {
         turningOnSync: Bool,
         in window: PlatformWindow?
     ) async -> WorkspaceID? {
-        nil
+        let question = SharedNoteWorkspaceQuestion(title: title, turningOnSync: turningOnSync)
+        // The caller may suggest a workspace it doesn't offer, as the Mac's pop-up then starts at the first.
+        let chosen = workspaces.contains { $0.id == suggested } ? suggested : workspaces.first?.id ?? suggested
+        return await ask(unanswered: nil) { _, answer in
+            let sheet = UIHostingController(rootView: SharedNoteWorkspaceSheet(
+                question: question, workspaces: workspaces, chosen: chosen
+            ) { answer.give($0) })
+            // Answered only by its buttons: one that goes with its scene asks again.
+            sheet.isModalInPresentation = true
+            sheet.modalPresentationStyle = .formSheet
+            sheet.sheetPresentationController?.detents = [.medium(), .large()]
+            return sheet
+        }
     }
 
     func showNotice(_ message: String, detail: String) {
-        let alert = UIAlertController(title: message, message: detail, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
-        present(alert, in: nil)
+        Task {
+            await ask(message, detail: detail, [AlertChoice(title: "OK", style: .default, answer: ())], unanswered: ())
+        }
     }
 
     func showWait(_ message: String, in window: PlatformWindow?, cancel: @escaping () -> Void) -> () -> Void {
         let sheet = UIHostingController(rootView: WaitSheet(message: message, cancel: cancel))
         sheet.isModalInPresentation = true
-        present(sheet, in: window)
-        return { [weak sheet] in sheet?.dismiss(animated: true) }
+        sheet.modalPresentationStyle = .formSheet
+        sheet.preferredContentSize = sheet.sizeThatFits(in: CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude))
+        let height = sheet.preferredContentSize.height
+        sheet.sheetPresentationController?.detents = [.custom { _ in height }]
+        let showing = Task {
+            guard let window = live(window) else {
+                return
+            }
+            // UIKit refuses a presentation while another one comes or goes.
+            await transitionsEnd(in: window)
+            if !Task.isCancelled {
+                present(sheet, in: window)
+            }
+        }
+        return { [weak self] in
+            showing.cancel()
+            self?.endedWaits.append(sheet)
+            self?.closeEndedWaits()
+        }
+    }
+
+    private func closeEndedWaits() {
+        for sheet in endedWaits {
+            // Through its presenter, whose view is in the window before the sheet's is.
+            let scene = sheet.presentingViewController?.viewIfLoaded?.window?.windowScene
+            guard let scene, scene.activationState != .unattached else {
+                // Never shown, or gone with its scene.
+                endedWaits.removeAll { $0 === sheet }
+                continue
+            }
+            guard sheet.presentedViewController == nil else {
+                // `show` and `pick` try again once what's over it goes.
+                continue
+            }
+            if sheet.transitionCoordinator != nil, let window = sheet.viewIfLoaded?.window {
+                Task {
+                    await transitionsEnd(in: window)
+                    closeEndedWaits()
+                }
+                continue
+            }
+            endedWaits.removeAll { $0 === sheet }
+            // A wait over another one lets that one close.
+            sheet.dismiss(animated: true) { [weak self] in self?.closeEndedWaits() }
+        }
     }
 
     private func pick(_ types: [UTType], allowsMultiple: Bool, in window: PlatformWindow? = nil) async -> [URL] {
@@ -141,7 +199,7 @@ final class MobileSystem: AppSystem {
             }
             picking.cancel()
         }
-        return await withCheckedContinuation { continuation in
+        let urls = await withCheckedContinuation { continuation in
             let delegate = PickerDelegate { [weak self] urls in
                 self?.picking = nil
                 continuation.resume(returning: urls)
@@ -150,43 +208,97 @@ final class MobileSystem: AppSystem {
             (picker as? UIDocumentPickerViewController)?.delegate = delegate
             (picker as? PHPickerViewController)?.delegate = delegate
             picking = delegate
-            // The picker shows a moment after it's presented, so only a missing window says it never will.
-            if !present(picker, in: window) {
+            // The photo picker takes its presenter a moment after it's presented, so only a missing window says it never
+            // will.
+            guard let window = live(window) else {
                 delegate.cancel()
+                return
+            }
+            present(picker, in: window)
+        }
+        if let window = live(window) {
+            await transitionsEnd(in: window)
+        }
+        closeEndedWaits()
+        return urls
+    }
+
+    /// An alert of `choices`.
+    @discardableResult
+    private func ask<Answer: Sendable>(
+        _ message: String, detail: String?, _ choices: [AlertChoice<Answer>], sheet: Bool = false, unanswered: Answer?
+    ) async -> Answer {
+        await ask(unanswered: unanswered) { window, answer in
+            // An iPad's action sheet points at a control, which no caller has.
+            let style: UIAlertController.Style = sheet && window.traitCollection.userInterfaceIdiom == .phone ? .actionSheet : .alert
+            let alert = UIAlertController(title: message, message: detail, preferredStyle: style)
+            for choice in choices {
+                alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { _ in answer.give(choice.answer) })
+            }
+            return alert
+        }
+    }
+
+    /// What `question` makes, as `show` shows it; one that goes unanswered answers `unanswered`, or when that's `nil` asks
+    /// again: in the next window in front if UIKit refused it.
+    private func ask<Answer: Sendable>(
+        unanswered: Answer?, _ question: (UIWindow, OnceAnswer<Answer>) -> UIViewController
+    ) async -> Answer {
+        while true {
+            let (shown, answer) = await show(question)
+            if let answer = answer ?? unanswered {
+                return answer
+            }
+            if !shown {
+                await nextActivation()
             }
         }
     }
 
-    /// An alert of `choices` once a window is in front, as none is while the app is in the background; one that goes
-    /// unanswered, as with its scene, answers `unanswered`, or when that's `nil` asks again in the next window in front.
-    private func ask<Answer: Sendable>(
-        _ message: String, detail: String?, _ choices: [AlertChoice<Answer>], sheet: Bool = false, unanswered: Answer?
-    ) async -> Answer {
-        while true {
-            guard let window = frontWindow else {
-                for await _ in NotificationCenter.default.notifications(named: UIScene.didActivateNotification) {
-                    break
-                }
-                continue
-            }
-            // An alert goes unanswered with the sheet it showed over, and UIKit refuses one while that sheet goes.
-            await transitionsEnd(in: window)
-            let answer = await withCheckedContinuation { (continuation: CheckedContinuation<Answer?, Never>) in
-                let answer = AlertAnswer<Answer>(continuation)
-                // An iPad's action sheet points at a control, which no caller has.
-                let style: UIAlertController.Style = sheet && window.traitCollection.userInterfaceIdiom == .phone ? .actionSheet : .alert
-                let alert = UIAlertController(title: message, message: detail, preferredStyle: style)
-                for choice in choices {
-                    alert.addAction(UIAlertAction(title: choice.title, style: choice.style) { _ in answer.give(choice.answer) })
-                }
-                if !present(alert, in: window) {
-                    answer.give(nil)
-                }
-            }
-            if let answer = answer ?? unanswered {
-                return answer
+    /// Shows what `question` makes over the window in front once one is, as none is while the app is in the background,
+    /// and waits for the answer it gives: `nil` once it goes unanswered, as with its scene, or when UIKit refuses it.
+    private func show<Answer: Sendable>(
+        _ question: (UIWindow, OnceAnswer<Answer>) -> UIViewController
+    ) async -> (shown: Bool, answer: Answer?) {
+        let window = await windowInFront()
+        // A question goes unanswered with the sheet it showed over, and UIKit refuses one while that sheet goes.
+        await transitionsEnd(in: window)
+        var shown = true
+        let answer = await withCheckedContinuation { (continuation: CheckedContinuation<Answer?, Never>) in
+            let answer = OnceAnswer<Answer>(continuation)
+            if present(question(window, answer), in: window) {
+                window.windowScene.map(answer.endWith)
+            } else {
+                shown = false
+                answer.give(nil)
             }
         }
+        await transitionsEnd(in: window)
+        closeEndedWaits()
+        return (shown, answer)
+    }
+
+    private func windowInFront() async -> UIWindow {
+        while true {
+            if let window = frontWindow {
+                return window
+            }
+            await nextActivation()
+        }
+    }
+
+    private func nextActivation() async {
+        for await _ in NotificationCenter.default.notifications(named: UIScene.didActivateNotification) {
+            break
+        }
+    }
+
+    /// `window` while its scene is there, or else the window in front: a caller may hold one past its scene.
+    private func live(_ window: UIWindow?) -> UIWindow? {
+        guard let scene = window?.windowScene, scene.activationState != .unattached else {
+            return frontWindow
+        }
+        return window
     }
 
     private var frontWindow: UIWindow? {
@@ -197,14 +309,15 @@ final class MobileSystem: AppSystem {
         return windows.first(where: \.isKeyWindow) ?? windows.first
     }
 
-    /// Presents over whatever `window`, or the window in front, already shows.
+    /// Presents over whatever `window`, or the window in front, already shows; `false` when UIKit refuses to, which it
+    /// says only in the log.
     @discardableResult
     private func present(_ controller: UIViewController, in window: PlatformWindow?) -> Bool {
-        guard let top = (window ?? frontWindow).flatMap(Self.topController(in:)) else {
+        guard let top = live(window).flatMap(Self.topController(in:)) else {
             return false
         }
         top.present(controller, animated: true)
-        return true
+        return controller.presentingViewController != nil
     }
 
     private func transitionsEnd(in window: UIWindow) async {
@@ -294,10 +407,10 @@ private enum ImageSource {
     case files
 }
 
-/// Answers an alert's question once, and `nil` when the alert goes without a tap: the alert's actions hold it, so it
-/// goes with them.
-private final class AlertAnswer<Answer: Sendable> {
+/// Answers a question once, and `nil` when what asks it goes unanswered: what asks holds it, so it goes with that.
+private final class OnceAnswer<Answer: Sendable> {
     private var continuation: CheckedContinuation<Answer?, Never>?
+    private var ending: (any NSObjectProtocol)?
 
     init(_ continuation: CheckedContinuation<Answer?, Never>) {
         self.continuation = continuation
@@ -306,6 +419,17 @@ private final class AlertAnswer<Answer: Sendable> {
     func give(_ answer: Answer?) {
         continuation?.resume(returning: answer)
         continuation = nil
+        ending.map(NotificationCenter.default.removeObserver)
+        ending = nil
+    }
+
+    /// Answers `nil` once `scene` goes too: a caller may hold its window, and so what asks, past it.
+    func endWith(_ scene: UIScene) {
+        ending = NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: scene, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.give(nil)
+            }
+        }
     }
 
     isolated deinit {

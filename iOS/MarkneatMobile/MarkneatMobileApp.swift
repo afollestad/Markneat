@@ -1,3 +1,4 @@
+import CloudKit
 import MarkneatKit
 import MarkneatUI
 import SwiftUI
@@ -32,6 +33,39 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate {
         }
         services.iCloud.start()
         return true
+    }
+
+    func application(
+        _ application: UIApplication,
+        configurationForConnecting session: UISceneSession,
+        options: UIScene.ConnectionOptions
+    ) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+        configuration.delegateClass = MobileSceneDelegate.self
+        return configuration
+    }
+}
+
+/// Takes the share links the person opens; iOS hands one over only to an app whose Info.plist sets `CKSharingSupported`.
+final class MobileSceneDelegate: NSObject, UIWindowSceneDelegate {
+    /// A link that launches the app, or opens a scene for itself, comes with the scene.
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        if let metadata = options.cloudKitShareMetadata {
+            receive(metadata)
+        }
+    }
+
+    func windowScene(_ windowScene: UIWindowScene, userDidAcceptCloudKitShareWith metadata: CKShare.Metadata) {
+        receive(metadata)
+    }
+
+    private func receive(_ metadata: CKShare.Metadata) {
+        guard let services = MobileServices.shared?.services, let invitation = services.iCloud.invitation(for: metadata) else {
+            return
+        }
+        Task {
+            await services.router.receive(invitation)
+        }
     }
 }
 

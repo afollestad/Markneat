@@ -11,11 +11,11 @@ extension LiveSystem {
         turningOnSync: Bool,
         in window: NSWindow?
     ) async -> WorkspaceID? {
+        let question = SharedNoteWorkspaceQuestion(title: title, turningOnSync: turningOnSync)
         let alert = NSAlert()
-        alert.messageText = title.map { "Where should “\($0)” go?" } ?? "Where should the shared note go?"
-        alert.informativeText = "Choose the iCloud workspace to keep it in."
-            + (turningOnSync ? " This turns on iCloud sync for your workspaces, which brings the note here and keeps it up to date." : "")
-        alert.addButton(withTitle: turningOnSync ? "Turn On Sync and Open" : "Open")
+        alert.messageText = question.message
+        alert.informativeText = question.detail
+        alert.addButton(withTitle: question.confirm)
         alert.addButton(withTitle: "Cancel")
         let popUp = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 240, height: 26), pullsDown: false)
         // Through the menu: `addItem(withTitle:)` drops an item named as one before it, as two workspaces may be.

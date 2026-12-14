@@ -175,7 +175,7 @@ The records themselves show in the [CloudKit Console](https://icloud.developer.a
 
 ### Trying sharing
 
-Sharing needs a second Apple Account, signed in to iCloud on another Mac with macOS 26 or later; a Managed Apple Account may be kept from iCloud for apps. Add that Mac's Provisioning UDID to the development profile (steps 3 and 4 above), rebuild, copy `.build/app/debug/Markneat.app` to it, and clear the copy's quarantine (`xattr -dr com.apple.quarantine <app>`). There, `open -n <app> --args -SyncDevice 2` opens a second copy as the account's second Mac. Share links reach Markneat only from Messages or Mail: `open` hands one to Safari.
+Sharing needs a second Apple Account, signed in to iCloud on another Mac with macOS 26 or later; a Managed Apple Account may be kept from iCloud for apps. Add that Mac's Provisioning UDID to the development profile (steps 3 and 4 above), rebuild, copy `.build/app/debug/Markneat.app` to it, and clear the copy's quarantine (`xattr -dr com.apple.quarantine <app>`). There, `open -n <app> --args -SyncDevice 2` opens a second copy as the account's second Mac. Share links reach Markneat only from Messages or Mail: `open` hands one to Safari. An iPhone or iPad signed in to the second account and running the debug build (`./scripts/ios/run.sh --device`) can take the recipient's side too; there, also open a link while the app isn't running.
 
 Tests share through a fake cloud (`Tests/MarkneatKitTests/Sync/Support/SyncTestSharedTransport.swift`), so try the cases it can only assume on real iCloud, with the sync log streaming on both Macs:
 

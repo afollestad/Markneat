@@ -61,4 +61,14 @@ struct SnapshotTests {
 
         try assertMobileSnapshot(NavigationStack { SettingsPageScreen(page: .iCloud, model: services.settingsWindow) })
     }
+
+    @Test func sharedNoteWorkspaceSheet() throws {
+        let workspaces = [
+            InternalWorkspace(id: .notes, name: "Notes", folderName: "Notes"),
+            InternalWorkspace(id: WorkspaceID(rawValue: "work"), name: "Work", folderName: "Work")
+        ]
+        let question = SharedNoteWorkspaceQuestion(title: "Trip Plans", turningOnSync: true)
+
+        try assertMobileSnapshot(SharedNoteWorkspaceSheet(question: question, workspaces: workspaces, chosen: .notes) { _ in })
+    }
 }
