@@ -274,8 +274,10 @@ final class BlockListCanvasUIView: UIView {
             accent.resolvedColor(with: traits).withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.35 : 0.2)
         }
     }
+    /// `.tintColor` resolves to the tint of the view it draws in, which UIKit sets to these colors: it would recurse.
     private var accent: UIColor {
-        list?.engine.theme.accent ?? .tintColor
+        guard let accent = list?.engine.theme.accent, accent != .tintColor else { return tintColor }
+        return accent
     }
     /// Non-nil while the input system calls in, whose own changes it isn't told of: whether something else changed
     /// the text it reads meanwhile (Markdown converting, a block reshown in place), which it's told of after.

@@ -133,6 +133,22 @@ struct BlockListUIViewTests {
         #expect(display.cursorView.tintColor.resolvedColor(with: traits) == UIColor.systemGreen.resolvedColor(with: traits))
     }
 
+    @Test func aTintAccentResolvesInTheHighlightItTints() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.addSubview(view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let highlight = UIView()
+        view.canvas.addSubview(highlight)
+        highlight.tintColor = view.canvas.selectionHighlightColor
+
+        let traits = highlight.traitCollection
+        let alpha = traits.userInterfaceStyle == .dark ? 0.35 : 0.2
+        #expect(highlight.tintColor.resolvedColor(with: traits) == view.tintColor.withAlphaComponent(alpha).resolvedColor(with: traits))
+    }
+
     @Test func voiceOverReadsLinesAndHeadings() throws {
         let view = BlockListUIView(theme: EditorTheme(textSize: 15))
         view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
