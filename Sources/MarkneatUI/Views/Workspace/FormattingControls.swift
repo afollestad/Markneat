@@ -1,3 +1,4 @@
+import MarkneatKit
 import SwiftUI
 
 extension FocusedValues {
@@ -168,6 +169,31 @@ package struct InsertMenuItems: View {
             EditorCommandButtons(window: window, commands: MenuCommand.insertCommands.filter { $0 != .link && $0 != .insertImage }, route: route)
         }
         .disabled(window?.takesEditorCommands != true)
+    }
+}
+
+/// A Table menu's items, sent to the rendered view with the keyboard; `isValid` turns off those it wouldn't act on.
+package struct TableMenuItems: View {
+    let send: @MainActor (TableCommand) -> Void
+    let isValid: @MainActor (TableCommand) -> Bool
+
+    package init(send: @escaping @MainActor (TableCommand) -> Void, isValid: @escaping @MainActor (TableCommand) -> Bool = { _ in true }) {
+        self.send = send
+        self.isValid = isValid
+    }
+
+    package var body: some View {
+        ForEach(TableCommand.menuGroups.indices, id: \.self) { group in
+            if group > 0 {
+                Divider()
+            }
+            ForEach(TableCommand.menuGroups[group], id: \.self) { command in
+                Button(command.title) {
+                    send(command)
+                }
+                .disabled(!isValid(command))
+            }
+        }
     }
 }
 

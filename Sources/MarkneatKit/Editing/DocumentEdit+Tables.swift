@@ -13,6 +13,14 @@ public enum TableCommand: Int, Sendable, CaseIterable {
     case alignCenter
     case alignRight
 
+    /// Every Table menu's commands, in groups: rows, columns, alignment, and the table. None has a shortcut.
+    public static let menuGroups: [[TableCommand]] = [
+        [.addRowAbove, .addRowBelow, .deleteRow],
+        [.addColumnBefore, .addColumnAfter, .deleteColumn],
+        [.alignLeft, .alignCenter, .alignRight],
+        [.deleteTable]
+    ]
+
     public var title: String {
         switch self {
         case .addRowAbove: "Add Row Above"

@@ -291,17 +291,7 @@ private struct TableCommands: View {
     var body: some View {
         let validatingIn = menus.isTracking ? window?.hostWindow : nil
         Menu("Table") {
-            ForEach(EditorContextMenu.tableCommands.indices, id: \.self) { group in
-                if group > 0 {
-                    Divider()
-                }
-                ForEach(EditorContextMenu.tableCommands[group], id: \.self) { command in
-                    Button(command.title) {
-                        command.sendToEditor()
-                    }
-                    .disabled(validatingIn.map { !command.isValid(in: $0) } ?? false)
-                }
-            }
+            TableMenuItems { $0.sendToEditor() } isValid: { command in validatingIn.map { command.isValid(in: $0) } ?? true }
         }
         .disabled(window?.takesRenderedCommands != true)
     }

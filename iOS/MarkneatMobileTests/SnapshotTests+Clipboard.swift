@@ -77,6 +77,32 @@ extension SnapshotTests {
         #expect(!canvas.isFirstResponder)
     }
 
+    @Test func theEditMenuHasTableAfterFormatInATableRowOnly() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.controller.contextMenuItems = EditorEditMenu.items
+        editor.show("| A | B |\n| --- | --- |\n| 1 | 2 |\n\nAfter.\n", caretAt: DocumentPosition(index: 2, offset: 0))
+        let canvas = editor.view.canvas
+        let range = try #require(canvas.textRange(
+            from: Place(DocumentPosition(index: 2, offset: 0)), to: Place(DocumentPosition(index: 2, offset: 1))
+        ))
+        func titles() -> [String] {
+            canvas.editMenu(for: range, suggestedActions: [])?.children.map(\.title) ?? []
+        }
+        #expect(titles() == ["Format", "Table"])
+
+        // Across rows, the canvas holds the selection, as the Mac's canvas menu has no Table.
+        canvas.selectedTextRange = canvas.textRange(
+            from: Place(DocumentPosition(index: 0, offset: 0)), to: Place(DocumentPosition(index: 2, offset: 1))
+        )
+        #expect(titles() == ["Format"])
+        editor.view.engine.placeCaret(at: DocumentPosition(index: 3, offset: 0))
+        #expect(titles() == ["Format"])
+        editor.view.engine.placeCaret(at: DocumentPosition(index: 2, offset: 0))
+        editor.view.engine.isEditable = false
+        #expect(titles().isEmpty)
+    }
+
     @Test func aNoteLockedMidEditSelectsThroughTheListAndShowsItOnceUnlocked() throws {
         let editor = try Editor()
         defer { editor.close() }

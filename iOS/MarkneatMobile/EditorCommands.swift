@@ -11,6 +11,29 @@ import UIKit
     func runEditorCommand(_ sender: UICommand)
 }
 
+/// What takes the Table commands: the rendered view with the keyboard, apart from `EditorCommandTarget` so source mode
+/// never takes them.
+@objc protocol TableCommandTarget {
+    /// The command whose `rawValue` is the sender's `propertyList`.
+    func runTableCommand(_ sender: UICommand)
+}
+
+extension TableCommand {
+    /// Sends the command down the responder chain: it does nothing outside a table.
+    @MainActor
+    func sendToEditor() {
+        UIApplication.shared.sendAction(#selector(TableCommandTarget.runTableCommand(_:)), to: nil, from: editorCommand, for: nil)
+    }
+
+    var editorCommand: UICommand {
+        UICommand(title: title, action: #selector(TableCommandTarget.runTableCommand(_:)), propertyList: rawValue)
+    }
+
+    static func of(_ sender: Any?) -> TableCommand? {
+        ((sender as? UICommand)?.propertyList as? Int).flatMap(TableCommand.init(rawValue:))
+    }
+}
+
 extension MenuCommand {
     /// Sends the command down the responder chain, as its key does: it does nothing where nothing can act on it.
     @MainActor
@@ -63,6 +86,13 @@ enum EditorEditMenu {
         let insert = UIMenu(title: "Insert", children: MenuCommand.insertCommands.filter { $0 != .link }.map(\.editorCommand))
         let inline = UIMenu(options: .displayInline, children: MenuCommand.inlineCommands.map(\.editorCommand))
         return [UIMenu(title: "Format", children: [inline, blockStyle, insert])]
+    }
+
+    /// A table row's Table menu, after Format, as the Mac's context menu puts it after Insert.
+    static func tableMenu() -> UIMenu {
+        UIMenu(title: "Table", children: TableCommand.menuGroups.map { group in
+            UIMenu(options: .displayInline, children: group.map(\.editorCommand))
+        })
     }
 
     /// `suggested`, the system's own items, with `items` after its edit commands.
@@ -146,10 +176,25 @@ struct EditorMenus: Commands {
             ViewToggleMenuItems(window: window)
         }
         CommandGroup(replacing: .textFormatting) {
-            FormatMenuItems(window: window, route: .responderChain) {}
+            FormatMenuItems(window: window, route: .responderChain) {
+                TableMenu(window: window)
+            }
         }
         CommandMenu("Insert") {
             InsertMenuItems(window: window, route: .responderChain)
         }
+    }
+}
+
+/// Its own view, so the caret entering or leaving a table redraws only this menu.
+private struct TableMenu: View {
+    let window: WorkspaceWindowModel?
+
+    var body: some View {
+        Menu("Table") {
+            TableMenuItems { $0.sendToEditor() }
+        }
+        // Off outside a table as a whole: these menus can't ask the editor about each item as they open.
+        .disabled(window?.takesRenderedCommands != true || window?.document?.selectionIsInTable != true)
     }
 }

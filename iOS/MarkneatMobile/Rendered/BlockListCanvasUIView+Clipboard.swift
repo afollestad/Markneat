@@ -57,7 +57,11 @@ extension BlockListCanvasUIView {
 
     /// The Format and Insert items after the system's own edit commands, while the document takes them.
     func editMenu(for textRange: UITextRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-        let items = isEditable ? list?.controller?.contextMenuItems?() ?? [] : []
+        var items = isEditable ? list?.controller?.contextMenuItems?() ?? [] : []
+        // A table row's own, as on the Mac: none for a selection across blocks, which the canvas holds.
+        if editedBlock?.tableLook != nil {
+            items.append(EditorEditMenu.tableMenu())
+        }
         return EditorEditMenu.menu(suggestedActions, adding: items)
     }
 

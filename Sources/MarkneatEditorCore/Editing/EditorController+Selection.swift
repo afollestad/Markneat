@@ -69,6 +69,16 @@ extension EditorController {
         }
         return DocumentOutline.wordCount(of: document, from: range.start, to: range.end, cache: engine.selectionTextCache)
     }
+
+    /// Whether the table commands (`BlockListEngine.applyTableCommand(_:)`) would act on a table: where they start
+    /// is in a table's row, in a view that edits.
+    public func selectionIsInTable() -> Bool {
+        guard let engine, engine.isEditable, let start = engine.commandRange()?.start, let document = engine.document,
+              document.leaves.indices.contains(start.index), case .tableRow = document.leaves[start.index].kind else {
+            return false
+        }
+        return true
+    }
 }
 
 /// A range to select once the view shows the document (`EditorController.select(from:to:in:)`), in `document` when that

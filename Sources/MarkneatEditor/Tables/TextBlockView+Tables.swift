@@ -15,15 +15,11 @@ extension TextBlockView {
         return NSRange(location: range.location, length: range.length - 1)
     }
 
-    /// A table row's Table ▸ submenu: Format ▸ Table's commands (`TableCommand`), which have no shortcuts.
+    /// A table row's Table ▸ submenu: Format ▸ Table's commands (`TableCommand`).
     static func tableMenuItem() -> NSMenuItem {
         let item = NSMenuItem(title: "Table", action: nil, keyEquivalent: "")
         let submenu = NSMenu(title: "Table")
-        let groups: [[TableCommand]] = [
-            [.addRowAbove, .addRowBelow, .deleteRow], [.addColumnBefore, .addColumnAfter, .deleteColumn], [.alignLeft, .alignCenter, .alignRight],
-            [.deleteTable]
-        ]
-        for (index, group) in groups.enumerated() {
+        for (index, group) in TableCommand.menuGroups.enumerated() {
             if index > 0 {
                 submenu.addItem(.separator())
             }

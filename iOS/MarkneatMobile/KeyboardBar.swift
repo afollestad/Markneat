@@ -1,3 +1,4 @@
+import MarkneatKit
 import MarkneatUI
 import SwiftUI
 import UIKit
@@ -53,11 +54,26 @@ private struct KeyboardBarContent: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
-        HStack(spacing: 20) {
+        // Tighter where the larger text sizes, with Table showing, overflow a narrow iPhone at the usual spacing.
+        ViewThatFits(in: .horizontal) {
+            row(spacing: 20)
+            row(spacing: 12)
+        }
+        .labelStyle(.iconOnly)
+        // Kept to a size its row fits a narrow iPhone at, and its 44pt height, as a navigation bar caps its items.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func row(spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
             Group {
                 StyleMenu(model: model, route: .responderChain)
                 InlineFormatButtons(route: .responderChain)
                 InsertMenu(model: model, route: .responderChain)
+                if model.takesRenderedCommands, model.document?.selectionIsInTable == true {
+                    KeyboardTableMenu()
+                }
             }
             .disabled(!model.takesFormatting)
             Spacer()
@@ -69,10 +85,19 @@ private struct KeyboardBarContent: View {
             .help("Hide Keyboard")
             .accessibilityLabel("Hide Keyboard")
         }
-        .labelStyle(.iconOnly)
-        // Kept to a size its row fits a narrow iPhone at, and its 44pt height, as a navigation bar caps its items.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.horizontal, 20)
-        .frame(maxHeight: .infinity)
+        .padding(.horizontal, spacing)
+    }
+}
+
+private struct KeyboardTableMenu: View {
+    var body: some View {
+        Menu {
+            TableMenuItems { $0.sendToEditor() }
+        } label: {
+            Label("Table", systemImage: "tablecells")
+        }
+        .menuOrder(.fixed)
+        .help("Table")
+        .accessibilityLabel("Table")
     }
 }

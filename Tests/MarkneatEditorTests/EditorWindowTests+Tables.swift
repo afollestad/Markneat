@@ -288,6 +288,24 @@ extension EditorWindowTests {
         #expect(!editing.list.engine.canApplyTableCommand(.addRowBelow))
     }
 
+    @Test
+    func theSelectionIsInATableInItsRowsOfAnEditableView() {
+        let editing = Editing(Self.tableMarkdown)
+        defer { editing.close() }
+        editing.place(1, 0)
+        #expect(editing.controller.selectionIsInTable())
+        editing.place(3, 2)
+        #expect(editing.controller.selectionIsInTable())
+        editing.place(0, 0)
+        #expect(!editing.controller.selectionIsInTable())
+        // Blocks selected from a row: the commands start at their first.
+        editing.list.engine.selectBlocks(BlockSelection(anchor: 3, focus: 5))
+        #expect(editing.controller.selectionIsInTable())
+        editing.place(3, 2)
+        editing.list.isEditable = false
+        #expect(!editing.controller.selectionIsInTable())
+    }
+
     /// Insert ▸ Table makes an empty table after the caret's block, the caret in its header; `| a | b |` and Return
     /// makes one from the row typed.
     @Test

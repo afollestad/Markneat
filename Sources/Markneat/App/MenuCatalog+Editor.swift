@@ -168,14 +168,6 @@ extension MenuCommand {
 
 /// The Format and Insert items leading both editors' context menus, with the menu bar's titles and key equivalents.
 enum EditorContextMenu {
-    /// Format ▸ Table's commands, in groups: rows, columns, the table, and alignment. None has a shortcut.
-    static let tableCommands: [[TableCommand]] = [
-        [.addRowAbove, .addRowBelow, .deleteRow],
-        [.addColumnBefore, .addColumnAfter, .deleteColumn],
-        [.alignLeft, .alignCenter, .alignRight],
-        [.deleteTable]
-    ]
-
     @MainActor
     static func items() -> [NSMenuItem] {
         let blockStyle = NSMenuItem(title: "Block Style", action: nil, keyEquivalent: "")

@@ -5,7 +5,7 @@ import UIKit
 
 /// Keys into `BlockListEngine`'s (`BlockListEngine+Keys.swift`), which takes those that cross a block's edges; the rest
 /// act in the block, as a text view's own keys do.
-extension BlockListCanvasUIView: EditorCommandTarget {
+extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
     /// None while composing, so the input method keeps its own keys (candidates, segments, Esc to cancel); and none while
     /// an input on the canvas has the keyboard (the front matter header's), the canvas only in its responder chain.
     override var keyCommands: [UIKeyCommand]? {
@@ -13,6 +13,12 @@ extension BlockListCanvasUIView: EditorCommandTarget {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(runTableCommand(_:)) {
+            guard isFirstResponder, let engine = list?.engine, let command = TableCommand.of(sender) else {
+                return false
+            }
+            return engine.canApplyTableCommand(command)
+        }
         guard action == #selector(runEditorCommand(_:)) else {
             return canPerformEditAction(action) ?? canPerformFindAction(action) ?? super.canPerformAction(action, withSender: sender)
         }
@@ -31,6 +37,13 @@ extension BlockListCanvasUIView: EditorCommandTarget {
         } else if let format = command.formatCommand {
             engine.run(format)
         }
+    }
+
+    func runTableCommand(_ sender: UICommand) {
+        guard let command = TableCommand.of(sender) else {
+            return
+        }
+        list?.engine.applyTableCommand(command)
     }
 
     /// None over a read-only note.

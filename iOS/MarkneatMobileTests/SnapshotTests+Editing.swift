@@ -337,6 +337,38 @@ extension SnapshotTests {
         }
     }
 
+    @Test func tableCommandsReachTheCanvasInATableButNotAHeaderInputOverIt() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let source = "---\ntitle: Old\n---\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nAfter.\n"
+        let added = "---\ntitle: Old\n---\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n|  |  |\n\nAfter.\n"
+        editor.show(source, caretAt: DocumentPosition(index: 3, offset: 0))
+        editor.view.window?.makeKey()
+        let canvas = editor.view.canvas
+        func validates(_ command: TableCommand) -> Bool {
+            canvas.canPerformAction(#selector(TableCommandTarget.runTableCommand(_:)), withSender: command.editorCommand)
+        }
+        // The edit menu leaves out what wouldn't act: a body row's, in the header.
+        editor.view.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        #expect(validates(.addRowBelow) && !validates(.deleteRow))
+        editor.view.engine.placeCaret(at: DocumentPosition(index: 3, offset: 0))
+
+        TableCommand.addRowBelow.sendToEditor()
+        #expect(editor.markdown == added)
+        editor.view.engine.placeCaret(at: DocumentPosition(index: 5, offset: 0))
+        TableCommand.deleteTable.sendToEditor()
+        #expect(editor.markdown == added)
+
+        editor.view.engine.placeCaret(at: DocumentPosition(index: 3, offset: 0))
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        let input = try #require(header.inputs().first)
+        #expect(header.giveKeyboard(to: input))
+        #expect(!validates(.deleteTable))
+        TableCommand.deleteTable.sendToEditor()
+        #expect(editor.markdown == added)
+        #expect(header.editingInput == input)
+    }
+
     @Test func theCaretStaysInViewAsTheKeyboardShortensTheList() throws {
         let editor = try Editor()
         defer { editor.close() }
