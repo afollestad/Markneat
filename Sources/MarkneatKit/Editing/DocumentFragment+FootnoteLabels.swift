@@ -41,7 +41,7 @@ extension DocumentFragment {
             }
             let content = self.document.content(at: index)
             let relabelled: LeafContent = if leaf.isDefinition, case .text(let text) = content {
-                .text(Self.relabelingFootnotes(in: text, renamed))
+                .text(MarkdownDocument.relabelingFootnotes(in: text, renamed))
             } else {
                 content.relabelingFootnotes { renamed[ReferenceTable.footnoteKey(for: $0)] }
             }
@@ -74,18 +74,5 @@ extension DocumentFragment {
             suffix += 1
         }
         return "\(base)-\(suffix)"
-    }
-
-    /// `text`, a definition leaf's, with every `[^label]` whose key `renamed` holds written with its new label: the
-    /// definitions' own openings and the notes they name. One in code, or escaped, is renamed too, where at worst it
-    /// names the note its text meant.
-    private static func relabelingFootnotes(in text: String, _ renamed: [String: String]) -> String {
-        var units = Array(text.utf16)
-        for (range, label) in InlineContent.footnoteTexts(in: units).reversed() {
-            if let new = renamed[ReferenceTable.footnoteKey(for: label)] {
-                units.replaceSubrange((range.lowerBound + 2)..<(range.upperBound - 1), with: Array(new.utf16))
-            }
-        }
-        return String(decoding: units, as: UTF16.self)
     }
 }

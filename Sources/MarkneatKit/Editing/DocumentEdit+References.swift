@@ -107,6 +107,21 @@ extension MarkdownDocument {
         return read
     }
 
+    /// The definitions the leaves hold now, footnote labels and links' alike, whatever `references` holds.
+    func readDefinitions() -> ReferenceTable {
+        definitionLeaves(readingFootnotes: true).table
+    }
+
+    /// The labels, as written, of the links a reference definition leaf defines; none for any other leaf.
+    func linkLabels(of leaf: Leaf) -> [String] {
+        guard leaf.kind == .raw(.referenceDefinition) else {
+            return []
+        }
+        return CMarkReferences.leadingDefinitions(in: definitionText(of: leaf)[...])
+            .filter { $0.definition != nil && !$0.label.hasPrefix("^") }
+            .map(\.label)
+    }
+
     /// Marks edited each definition leaf of `candidates` left unfinished that names a label of `labels`, which just came
     /// to be defined or stopped being: saved as the paragraph of its text the file read, it's clean, and the file now
     /// reads a link there or none, which the next save, comparing it again, reads back as the file has it. Links' labels
@@ -413,7 +428,9 @@ private extension InlineContent {
         }
         return content
     }
+}
 
+extension InlineContent {
     /// The label a reference link or image at `span` resolves through. An image records none, so it's read from the
     /// source it keeps (`![alt][label]`, `![alt][]`, `![alt]`); one inside another run keeps only that run's, and is
     /// left as it shows.

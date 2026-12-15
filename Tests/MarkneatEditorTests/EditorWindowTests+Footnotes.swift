@@ -132,13 +132,13 @@ extension EditorWindowTests {
         #expect(try #require(editing.list.engine.segmented[id]).segment(0).hasPrefix("[^1] word"))
     }
 
-    /// Two paragraphs shown in segments, whose markers go back to text as Replace relabels their note, giving each
-    /// more segments: the one scrolled into stays at the top of the view, at the segment it was at, its segments on
+    /// Two paragraphs shown in segments, whose markers go back to text as Replace relabels their note to one already
+    /// taken, giving each more segments: the one scrolled into stays at the top of the view, at the segment it was at, its segments on
     /// screen showing the text.
     @Test
     func longParagraphsGrowingSegmentsKeepTheirPlace() throws {
         let long = String(repeating: "w[^1] ", count: BlockRenderer.paragraphSegmentThreshold / 6 + 100)
-        let editing = Editing(long + "\n\n" + long + "\n\n[^1]: A note.\n")
+        let editing = Editing(long + "\n\n" + long + "\n\n[^1]: A note.\n\n[^2]: Taken.\n")
         defer { editing.close() }
         let ids = editing.document.leaves.elements(in: 0..<2).map(\.id)
         let counts = try ids.map { try #require(editing.list.engine.segmented[$0]).segmentCount }
@@ -150,7 +150,7 @@ extension EditorWindowTests {
         #expect(client.shouldReplaceCharacters(inRanges: [NSValue(range: match)], with: ["2"]))
         client.replaceCharacters(in: match, with: "2")
         client.didReplaceCharacters()
-        #expect(editing.document.references.definesFootnote("2"))
+        #expect(!editing.document.references.definesFootnote("1"))
         #expect(try ids.map { try #require(editing.list.engine.segmented[$0]).segmentCount } != counts)
         let after = try #require(editing.list.engine.topPlace())
         #expect(after.leaf == 1 && after.segment == 1)
@@ -158,21 +158,23 @@ extension EditorWindowTests {
         #expect(!shown.isEmpty && shown.allSatisfy { $0.contains("w[^1] ") && !$0.contains("\u{FFFC}") })
     }
 
-    /// Replace relabelling a note leaves the caret after the same text in a block whose marker goes back to text, where
-    /// the next key lands after it, not inside it.
+    /// Replace relabelling notes where their markers can't follow (to a label taken, or two into one) leaves the caret
+    /// after the same text in a block whose marker goes back to text, where the next key lands after it, not inside it.
     @Test(arguments: [
-        ("See [^1] here.\n\n[^1]: A note.\n", "See [^1] here.", "See [^1]x here."),
+        ("See [^1] here.\n\n[^1]: A note.\n\n[^2]: Taken.\n", [1], "See [^1] here.", "See [^1]x here."),
         // Another reference becoming a marker as this one goes: the block's length stays the same.
-        ("See [^1] and [^2].\n\n[^1]: A note.\n", "See [^1] and \u{FFFC}.", "See [^1]x and \u{FFFC}.")
+        ("See [^1] and [^2].\n\n[^1]: A note.\n\n[^3]: Another.\n", [1, 2], "See [^1] and \u{FFFC}.", "See [^1]x and \u{FFFC}.")
     ])
-    func aReplaceRelabellingANoteKeepsTheCaretAfterTheMarker(_ markdown: String, relabelled: String, typed: String) {
+    func aReplaceRelabellingANoteKeepsTheCaretAfterTheMarker(_ markdown: String, definitions: [Int], relabelled: String, typed: String) {
         let editing = Editing(markdown)
         defer { editing.close() }
         editing.place(0, 5)
         let client = editing.list.findClient
-        let match = NSRange(location: DocumentText(editing.document).start(ofLeaf: 1) + 2, length: 1)
-        #expect(client.shouldReplaceCharacters(inRanges: [NSValue(range: match)], with: ["2"]))
-        client.replaceCharacters(in: match, with: "2")
+        let matches = definitions.map { NSRange(location: DocumentText(editing.document).start(ofLeaf: $0) + 2, length: 1) }
+        #expect(client.shouldReplaceCharacters(inRanges: matches.map { NSValue(range: $0) }, with: matches.map { _ in "2" }))
+        for match in matches {
+            client.replaceCharacters(in: match, with: "2")
+        }
         client.didReplaceCharacters()
         #expect(editing.text(0) == relabelled)
         #expect(editing.caret == DocumentPosition(index: 0, offset: 8))
@@ -180,11 +182,11 @@ extension EditorWindowTests {
         #expect(editing.text(0) == typed)
     }
 
-    /// Replace All editing the caret's block as well as relabelling the note its marker names leaves the caret after the
-    /// same text: past the replacement and the marker gone back to text both.
+    /// Replace All editing the caret's block as well as relabelling the note its marker names to one already taken
+    /// leaves the caret after the same text: past the replacement and the marker gone back to text both.
     @Test
     func aReplaceAllEditingTheCaretsBlockKeepsItAfterTheSameText() {
-        let editing = Editing("See [^1] here 1.\n\n[^1]: A note.\n")
+        let editing = Editing("See [^1] here 1.\n\n[^1]: A note.\n\n[^2]: Taken.\n")
         defer { editing.close() }
         #expect(editing.text(0) == "See \u{FFFC} here 1.")
         editing.place(0, 13)
