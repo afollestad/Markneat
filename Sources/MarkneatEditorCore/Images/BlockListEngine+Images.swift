@@ -18,6 +18,31 @@ extension BlockListEngine {
         }
     }
 
+    /// Whether images whose files went still show (`GoneImageSwitch`).
+    package var showsGoneImages: Bool {
+        get {
+            goneImages.isOn
+        }
+        set {
+            guard newValue != goneImages.isOn else {
+                return
+            }
+            goneImages.isOn = newValue
+            for block in mounted.values {
+                guard let storage = block.view.blockStorage else {
+                    continue
+                }
+                storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+                    if let key = (AttachmentCell.of(value as? NSTextAttachment) as? ImageCell)?.key,
+                       imageStore.image(for: key) == nil, imageStore.goneImage(for: key) != nil {
+                        loadedImages.insert(key)
+                    }
+                }
+            }
+            layOutLoadedImages()
+        }
+    }
+
     private func renderImagesAgain() {
         guard document != nil else {
             return

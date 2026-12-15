@@ -14,6 +14,8 @@ package struct RenderedEditorInputs {
     package let imageDirectory: URL?
     /// Whether the person let this document load images from the web.
     package let allowsRemoteImages: Bool
+    /// `BlockListEngine.showsGoneImages`.
+    package let showsGoneImages: Bool
     /// Whether blocks of prose check spelling, and grammar, as the person types.
     package let checksSpelling: Bool
     package let checksGrammar: Bool
@@ -29,6 +31,7 @@ package struct RenderedEditorInputs {
         isEditable: Bool = false,
         imageDirectory: URL? = nil,
         allowsRemoteImages: Bool = false,
+        showsGoneImages: Bool = false,
         checksSpelling: Bool = false,
         checksGrammar: Bool = false,
         rereadGeneration: Int? = nil,
@@ -41,6 +44,7 @@ package struct RenderedEditorInputs {
         self.isEditable = isEditable
         self.imageDirectory = imageDirectory
         self.allowsRemoteImages = allowsRemoteImages
+        self.showsGoneImages = showsGoneImages
         self.checksSpelling = checksSpelling
         self.checksGrammar = checksGrammar
         self.rereadGeneration = rereadGeneration
@@ -61,6 +65,7 @@ package final class RenderedEditorBinding {
 
     package func make(_ engine: BlockListEngine, showing inputs: RenderedEditorInputs) {
         engine.isEditable = inputs.isEditable
+        engine.showsGoneImages = inputs.showsGoneImages
         engine.setImageSource(directory: inputs.imageDirectory, allowsRemote: inputs.allowsRemoteImages)
         engine.setDocument(inputs.document, wholeFileBytes: inputs.wholeFileBytes)
         generation = inputs.generation
@@ -71,6 +76,7 @@ package final class RenderedEditorBinding {
 
     package func update(_ engine: BlockListEngine, showing inputs: RenderedEditorInputs) {
         engine.setTheme(inputs.theme)
+        engine.showsGoneImages = inputs.showsGoneImages
         let controller = inputs.controller
         // Another controller is another file, whose generations count from the start again: a match means nothing.
         if self.controller !== controller {

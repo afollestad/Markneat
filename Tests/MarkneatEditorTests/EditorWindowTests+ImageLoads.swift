@@ -4,6 +4,7 @@ import MarkneatKit
 import MarkneatTestSupport
 import Observation
 import PDFKit
+import SwiftUI
 import Testing
 
 @_spi(Benchmarks) @testable import MarkneatEditor
@@ -45,6 +46,61 @@ extension EditorWindowTests {
         try FileManager.default.removeItem(at: file)
         try await comeBack { store.entry(for: key)?.failed == true }
         #expect(store.image(for: key) == nil)
+    }
+
+    /// It shows them from when the deletion is known, here after the file was checked (as the app coming back to
+    /// the front does), without rendering its blocks again, and in a view made then (as switching modes makes one).
+    @Test
+    func aDeletedFilesViewShowsImagesWhoseFilesWent() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appendingPathComponent("a.png")
+        try Self.png(width: 120, height: 80).write(to: file)
+        let key = ImageReference.file(file.standardizedFileURL).key
+        let model = DeletedFile(folder: folder.url)
+        let loads = ImageLoads(.shared)
+        let window = NSWindow(
+            contentRect: CGRect(x: -3000, y: -3000, width: 520, height: 400), styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        func show() throws -> BlockListView {
+            window.contentView = NSHostingView(rootView: DeletedFileView(model: model))
+            settle()
+            let content = try #require(window.contentView)
+            return try #require(Self.listView(in: content))
+        }
+        func settle() {
+            for _ in 0..<2 {
+                window.layoutIfNeeded()
+                window.contentView?.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+            }
+        }
+        var list = try show()
+        try await waitUntil { loads.count > 0 && ImageStore.shared.image(for: key) != nil }
+        let cell = try #require(Self.imageCell(in: list))
+        #expect(cell.shownImage != nil)
+
+        try FileManager.default.removeItem(at: file)
+        let before = loads.count
+        list.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+        try await waitUntil { loads.count > before && ImageStore.shared.entry(for: key)?.failed == true }
+        #expect(cell.shownImage == nil)
+
+        // Drawn last as a placeholder, which only the switch's redraw replaces short of a scroll.
+        let layouts = list.statistics.layouts
+        list.engine.showsGoneImages = true
+        #expect(list.statistics.layouts > layouts)
+        model.isDeleted = true
+        settle()
+        #expect(Self.imageCell(in: list) === cell)
+        #expect(cell.shownImage != nil)
+        list = try show()
+        #expect(Self.imageCell(in: list)?.shownImage != nil)
+        model.isDeleted = false
+        settle()
+        #expect(Self.imageCell(in: list)?.shownImage == nil)
     }
 
     /// A web image whose server couldn't be reached (offline) is tried again when its block is shown afresh, once the
@@ -286,5 +342,51 @@ private final class RemoteReads {
 
     func add(_ name: String, _ result: ImageDecoder.RemoteRead) {
         data[name] = result
+    }
+}
+
+extension EditorWindowTests {
+    fileprivate static func imageCell(in list: BlockListView) -> ImageCell? {
+        for block in list.engine.mounted.values {
+            guard let storage = block.view.blockStorage else {
+                continue
+            }
+            var found: ImageCell?
+            storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, stop in
+                found = AttachmentCell.of(value as? NSTextAttachment) as? ImageCell
+                stop.pointee = ObjCBool(found != nil)
+            }
+            if let found {
+                return found
+            }
+        }
+        return nil
+    }
+}
+
+@MainActor
+@Observable
+private final class DeletedFile {
+    let folder: URL
+    var isDeleted = false
+    let controller = EditorController()
+
+    init(folder: URL) {
+        self.folder = folder
+    }
+}
+
+private struct DeletedFileView: View {
+    let model: DeletedFile
+
+    var body: some View {
+        MarkdownEditorView(RenderedEditorInputs(
+            document: MarkdownParser.parse(SourceBuffer("![a](a.png)\n")),
+            generation: 1,
+            theme: EditorTheme(textSize: 14, accent: EditorWindowTests.accent),
+            imageDirectory: model.folder,
+            showsGoneImages: model.isDeleted,
+            controller: model.controller
+        ))
     }
 }

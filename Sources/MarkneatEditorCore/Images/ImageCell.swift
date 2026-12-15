@@ -1,4 +1,5 @@
 import MarkneatKit
+import Synchronization
 
 /// What the renderer needs to show images: where they're kept, the document's folder relative sources resolve in, and
 /// whether the person has let this document load images from the web.
@@ -6,15 +7,32 @@ nonisolated package struct ImageContext: Sendable, Equatable {
     package let store: ImageStore
     package let directory: URL?
     package let allowsRemote: Bool
+    package let goneImages: GoneImageSwitch?
 
-    package init(store: ImageStore, directory: URL?, allowsRemote: Bool) {
+    package init(store: ImageStore, directory: URL?, allowsRemote: Bool, goneImages: GoneImageSwitch? = nil) {
         self.store = store
         self.directory = directory
         self.allowsRemote = allowsRemote
+        self.goneImages = goneImages
     }
 
     package static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.store === rhs.store && lhs.directory == rhs.directory && lhs.allowsRemote == rhs.allowsRemote
+            && lhs.goneImages === rhs.goneImages
+    }
+}
+
+/// Whether a view shows images whose files went since they loaded (`ImageStore.goneImage(for:)`), as a deleted note's
+/// does: its images likely went with it. Its cells read it as they draw, so turning it on or off redraws them rather than
+/// rendering every block anew: another app's replacing save turns it on and off.
+nonisolated package final class GoneImageSwitch: Sendable {
+    private let value = Atomic(false)
+
+    package init() {}
+
+    package var isOn: Bool {
+        get { value.load(ordering: .relaxed) }
+        set { value.store(newValue, ordering: .relaxed) }
     }
 }
 
@@ -32,6 +50,7 @@ nonisolated package final class ImageCell: AttachmentCell, @unchecked Sendable {
     /// A web image this document may not load yet.
     package let isBlocked: Bool
     private let store: ImageStore
+    private let goneImages: GoneImageSwitch?
     private let font: PlatformFont
 
     package init(spec: ImageSpec, context: ImageContext?, font: PlatformFont) {
@@ -41,6 +60,7 @@ nonisolated package final class ImageCell: AttachmentCell, @unchecked Sendable {
         key = reference?.key
         isBlocked = reference?.isRemote == true && context?.allowsRemote != true
         store = context?.store ?? .shared
+        goneImages = context?.goneImages
         self.font = font
     }
 
@@ -114,11 +134,19 @@ nonisolated package final class ImageCell: AttachmentCell, @unchecked Sendable {
             let fit = ImageFit(width: spec.width, height: spec.height, available: .greatestFiniteMagnitude, scale: scale)
             store.load(reference, key: key, fit: fit)
         }
-        if !isBlocked, let key, let image = store.image(for: key) {
+        if let image = shownImage {
             image.drawUpright(in: cellFrame)
             return
         }
         drawPlaceholder(in: cellFrame)
+    }
+
+    /// The image drawn, if any: none draws a placeholder.
+    package var shownImage: PlatformImage? {
+        guard !isBlocked, let key else {
+            return nil
+        }
+        return store.image(for: key) ?? (goneImages?.isOn == true ? store.goneImage(for: key) : nil)
     }
 
     // MARK: Placeholder

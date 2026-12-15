@@ -140,6 +140,12 @@ nonisolated public final class ImageStore: Sendable {
         images.image(for: key)
     }
 
+    /// The image `key`'s file showed before it was deleted or broken, while kept, for a view that shows those
+    /// (`GoneImageSwitch`).
+    package func goneImage(for key: String) -> PlatformImage? {
+        images.goneImage(for: key)
+    }
+
     /// Starts loading `reference`, unless it's loading, failed, or loaded and still cached at least as large as it shows:
     /// `side` pixels on its longest side, or as `fit` comes to for its size, or its own, with neither. `afresh` is a block
     /// showing it being shown anew (mounted), which lets an image the cache let go of load again, checks a file's image
@@ -399,8 +405,9 @@ nonisolated public final class ImageStore: Sendable {
                 entry.failedAt = elapsed()
                 entry.isRetriable = retriable
                 if changed {
-                    // Deleted or broken since it loaded: it shows as missing, not as it was.
-                    images.remove(key)
+                    // Deleted or broken since it loaded: it shows as missing, not as it was, but where gone images show
+                    // (`goneImage(for:)`).
+                    images.retire(key)
                 }
             }
             entries[key] = entry
@@ -422,37 +429,6 @@ nonisolated package struct DecodedImage: @unchecked Sendable {
     package var pixels: Int?
 }
 
-/// Decoded images by key, which macOS may empty under memory pressure; an image the cache let go of that something else
-/// still holds (a print laying out every image of a document at once) is still found, by a weak reference.
-/// `@unchecked`: `NSCache` is thread-safe, and the weak table is read and written under its lock.
-private nonisolated final class DecodedImages: @unchecked Sendable {
-    private let cache: NSCache<NSString, ImageBox> = {
-        let cache = NSCache<NSString, ImageBox>()
-        cache.totalCostLimit = 256 * 1_024 * 1_024
-        return cache
-    }()
-    private let held = Mutex(NSMapTable<NSString, PlatformImage>(keyOptions: .copyIn, valueOptions: .weakMemory))
-
-    func image(for key: String) -> PlatformImage? {
-        cache.object(forKey: key as NSString)?.image ?? held.withLock { $0.object(forKey: key as NSString) }
-    }
-
-    func insert(_ decoded: DecodedImage, for key: String) {
-        // An object costing more than the limit is let go of as soon as it's put in.
-        cache.setObject(ImageBox(image: decoded.image), forKey: key as NSString, cost: min(decoded.bytes, cache.totalCostLimit / 4))
-        held.withLock { $0.setObject(decoded.image, forKey: key as NSString) }
-    }
-
-    func remove(_ key: String) {
-        cache.removeObject(forKey: key as NSString)
-        held.withLock { $0.removeObject(forKey: key as NSString) }
-    }
-
-    func evict(_ key: String) {
-        cache.removeObject(forKey: key as NSString)
-    }
-}
-
 /// One wait, on a load or a stat, resumed once: by its end or by the waiting task's cancellation, whichever comes first.
 private nonisolated final class Waiter<Value: Sendable>: Sendable {
     private let continuation = Mutex<CheckedContinuation<Value, Never>?>(nil)
@@ -466,13 +442,5 @@ private nonisolated final class Waiter<Value: Sendable>: Sendable {
             continuation?.resume(returning: value)
             continuation = nil
         }
-    }
-}
-
-private nonisolated final class ImageBox {
-    let image: PlatformImage
-
-    init(image: PlatformImage) {
-        self.image = image
     }
 }

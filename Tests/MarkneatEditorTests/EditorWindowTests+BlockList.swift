@@ -433,7 +433,7 @@ extension EditorWindowTests {
         #expect(window.firstResponder === field.currentEditor() || window.firstResponder === field)
     }
 
-    private static func listView(in view: NSView) -> BlockListView? {
+    static func listView(in view: NSView) -> BlockListView? {
         (view as? BlockListView) ?? view.subviews.lazy.compactMap(listView(in:)).first
     }
 

@@ -3,7 +3,7 @@ import MarkneatKit
 /// What blocks of each kind take and show.
 extension BlockListEngine {
     package var imageContext: ImageContext {
-        ImageContext(store: imageStore, directory: imageDirectory, allowsRemote: allowsRemoteImages)
+        ImageContext(store: imageStore, directory: imageDirectory, allowsRemote: allowsRemoteImages, goneImages: goneImages)
     }
 
     /// Whether `kind` takes typing: inline text, text blocks, and a table's header and body rows (in their cells) do;

@@ -60,6 +60,7 @@ private struct SessionRenderedPane<Editor: View>: View {
             isEditable: session.isEditable,
             imageDirectory: session.url.deletingLastPathComponent(),
             allowsRemoteImages: allowsRemoteImages,
+            showsGoneImages: session.isDeleted,
             checksSpelling: checksSpelling,
             checksGrammar: checksGrammar,
             rereadGeneration: session.rereadGeneration,
