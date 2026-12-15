@@ -10,6 +10,26 @@ public protocol FileTrashing: Sendable {
     /// (`FileOperations.putBack(_:to:)`); `nil` when the Trash didn't say.
     @discardableResult
     func trash(_ url: URL) throws -> URL?
+
+    /// Moves `note` to the Trash with `companions`, images below its folder that only it shows; `nil` when the Trash
+    /// didn't say where the note went. A companion that won't go stays.
+    func trash(_ note: URL, with companions: [URL]) throws -> TrashedItem?
+}
+
+extension FileTrashing {
+    /// Each file on its own, leaving the folders they empty: Finder's Put Back refuses an item whose folder is gone.
+    public func trash(_ note: URL, with companions: [URL]) throws -> TrashedItem? {
+        guard let trashed = try trash(note) else {
+            return nil
+        }
+        var went: [String: TrashedItem] = [:]
+        for (companion, path) in FileOperations.paths(of: companions, besides: note) {
+            if let url = try? trash(companion) {
+                went[path] = TrashedItem(url: url, identity: FileIdentity(of: url))
+            }
+        }
+        return TrashedItem(url: trashed, identity: FileIdentity(of: trashed), companions: went)
+    }
 }
 
 public struct SystemTrash: FileTrashing {

@@ -278,7 +278,7 @@ struct DocumentSessionTests {
         defer { folder.cleanUp() }
         let (session, url) = try await open(Self.original, in: folder, clock: ManualClock())
 
-        try FileOperations(trash: DirectoryTrash(directory: folder.url.appendingPathComponent("Bin"))).moveToTrash(url)
+        try FileOperations(trash: DirectoryTrash(directory: folder.url.appendingPathComponent("Bin"))).moveToTrash(url, root: nil, unsaved: [])
         try await waitUntil { session.isDeleted }
         session.edit { $0.setBody("Unsaved") }
         await session.flush()

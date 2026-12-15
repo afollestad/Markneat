@@ -130,7 +130,7 @@ extension FileTransferTests {
         defer { workspace.cleanUp() }
         let note = try workspace.write("# Trip\n", to: "Notes/Trip.md")
         let operations = FileOperations(trash: trash(in: workspace))
-        let trashed = try #require(try operations.moveToTrash(note))
+        let trashed = try #require(try operations.moveToTrash(note, root: nil, unsaved: []))
         #expect(!FileManager.default.fileExists(atPath: note.path))
 
         try workspace.write("# New\n", to: "Notes/Trip.md")
@@ -148,7 +148,7 @@ extension FileTransferTests {
         defer { workspace.cleanUp() }
         let note = try workspace.write("# Trip\n", to: "Notes/Trip.md")
         let operations = FileOperations(trash: trash(in: workspace))
-        let trashed = try #require(try operations.moveToTrash(note))
+        let trashed = try #require(try operations.moveToTrash(note, root: nil, unsaved: []))
         try FileManager.default.removeItem(at: trashed.url)
         try Data("# Other\n".utf8).write(to: trashed.url)
 
@@ -165,7 +165,7 @@ extension FileTransferTests {
         let link = workspace.url.appendingPathComponent("Notes/Link.md")
         try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "Real.md")
         let operations = FileOperations(trash: trash(in: workspace))
-        let trashed = try #require(try operations.moveToTrash(link))
+        let trashed = try #require(try operations.moveToTrash(link, root: nil, unsaved: []))
 
         try operations.putBack(trashed, to: link)
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == "Real.md")

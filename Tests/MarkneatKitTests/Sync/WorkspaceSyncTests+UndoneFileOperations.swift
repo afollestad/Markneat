@@ -14,7 +14,7 @@ extension WorkspaceSyncTests {
         let note = try macA.write("# Trip\n", "Trip.md")
         await syncBoth()
         let operations = FileOperations(trash: macA.profile.trash)
-        let trashed = try #require(try operations.moveToTrash(note))
+        let trashed = try #require(try operations.moveToTrash(note, root: nil, unsaved: []))
         if deletionWentOut {
             await syncBoth()
             #expect(macB.files()["Trip.md"] == nil)

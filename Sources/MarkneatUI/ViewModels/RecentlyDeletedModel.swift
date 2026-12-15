@@ -55,7 +55,7 @@ package final class RecentlyDeletedModel {
         defer { withExtendedLifetime(access) {} }
         let url: URL
         do {
-            url = try await WorkspaceWindowModel.offMain { [trash] in try trash.restore(item) }
+            url = try await WorkspaceWindowModel.offMain { [trash] in try trash.restore(item) }.url
         } catch FileUndoError.gone(let folder) {
             // Outside Markneat's own folder, a folder no window or recent holds the scope of is out of reach, not gone. As
             // recorded, its path is spelled as that folder's is; a canonical one keeps a gone path's symlinks.

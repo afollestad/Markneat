@@ -90,6 +90,31 @@ extension AssetAwareMover {
         return Set(remaining.values.map(\.url))
     }
 
+    /// The images only the note at `note` shows, which go to the Trash with it. As a move's, not those it also names
+    /// another way (`shown`): one put back in a taken place is numbered, and only links from its folder follow.
+    public static func ownImages(of note: URL, in root: URL, unsaved: [URL]) -> [URL] {
+        var info = stat()
+        guard MarkdownFileTypes.isMarkdown(note), lstat(note.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              let (document, contents) = TravellingDocument.read(note, landing: note) else {
+            return []
+        }
+        let images = ownable(document.shownSources, in: document.originDirectory)
+        let named = shown(Array(images), in: String(utf8: contents.bytes), at: document.originDirectory, root: root, isMoving: true)
+        return unshared(images.subtracting(named), besides: note, in: root, unsaved: unsaved).sorted { $0.path < $1.path }
+    }
+
+    /// Of the files a note in `folder` shows (`sources`), those it may own: ordinary files of a shown type
+    /// (`isCopyableShownFile`), not links, inside `folder` past every link.
+    static func ownable(_ sources: Set<String>, in folder: URL) -> Set<URL> {
+        Set(sources.compactMap { source -> URL? in
+            guard let image = localFile(source, in: folder), isCopyableShownFile(image), isReallyInside(image, folder) else {
+                return nil
+            }
+            var info = stat()
+            return lstat(image.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG ? image : nil
+        })
+    }
+
     /// `images` by the file each is, one spelled two ways once.
     private static func sought(_ images: Set<URL>) -> [FileNode: Sought] {
         var sought: [FileNode: Sought] = [:]

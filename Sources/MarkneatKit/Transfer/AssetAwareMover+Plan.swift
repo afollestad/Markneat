@@ -461,12 +461,12 @@ struct TransferPlan {
         }
     }
 
-    /// The images `document` shows from its own folder that a move takes along rather than copying: ordinary files,
-    /// not links, that nothing else in the workspace may use (`AssetAwareMover.unshared`), and that the note itself shows
-    /// only through links from its folder, which its rewrite follows (`AssetAwareMover.shown`), not by a path from the
-    /// root, an absolute one, or a name elsewhere (front matter, a wiki embed); and those it names so. None owned for a
-    /// copy, or for a move while a note in the workspace isn't on disk (`Request.unsavedNotes`); neither without the
-    /// workspace's folder to look through.
+    /// The images `document` shows from its own folder that a move takes along rather than copying: those it may own
+    /// (`AssetAwareMover.ownable`), that nothing else in the workspace may use (`AssetAwareMover.unshared`), and that
+    /// the note itself shows only through links from its folder, which its rewrite follows (`AssetAwareMover.shown`),
+    /// not by a path from the root, an absolute one, or a name elsewhere (front matter, a wiki embed); and those it
+    /// names so. None owned for a copy, or for a move while a note in the workspace isn't on disk
+    /// (`Request.unsavedNotes`); neither without the workspace's folder to look through.
     private func ownedImages(
         of document: TravellingDocument,
         reading contents: TravellingDocument.Contents
@@ -474,15 +474,8 @@ struct TransferPlan {
         guard let root = request.root else {
             return ([], [])
         }
-        let images = Set(document.shownSources.compactMap { source -> URL? in
-            guard let image = AssetAwareMover.localFile(source, in: document.originDirectory), AssetAwareMover.isCopyableShownFile(image),
-                  AssetAwareMover.isReallyInside(image, document.originDirectory),
-                  !AssetAwareMover.isReallyInside(image, document.landingDirectory) else {
-                return nil
-            }
-            var info = stat()
-            return lstat(image.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG ? image : nil
-        })
+        let images = AssetAwareMover.ownable(document.shownSources, in: document.originDirectory)
+            .filter { !AssetAwareMover.isReallyInside($0, document.landingDirectory) }
         let ownNamed = Set(AssetAwareMover.shown(
             Array(images), in: String(utf8: contents.bytes), at: document.originDirectory, root: root, isMoving: true
         ))

@@ -19,7 +19,7 @@ struct RecentlyDeletedTrashTests {
         #expect(item.original.path == note.path)
 
         try folder.write("two", to: "Own/Note.md")
-        let restored = try trash.restore(item)
+        let restored = try trash.restore(item).url
         #expect(restored.lastPathComponent == "Note 2.md")
         #expect(try contents(of: restored) == "one")
         #expect(trash.items().isEmpty)
@@ -33,7 +33,7 @@ struct RecentlyDeletedTrashTests {
         try trash.trash(try folder.write("one", to: "Own/Plans/Note.md"))
         try FileManager.default.moveItem(at: folder.url.appendingPathComponent("Own/Plans"), to: folder.url.appendingPathComponent("Own/Ideas"))
 
-        let restored = try trash.restore(try #require(trash.items().first))
+        let restored = try trash.restore(try #require(trash.items().first)).url
         #expect(WorkspacePaths.relativePath(of: restored, in: folder.url) == "Own/Ideas/Note.md")
     }
 
@@ -68,7 +68,7 @@ struct RecentlyDeletedTrashTests {
             ownRoot: folder.url.appendingPathComponent("Moved"),
             provider: RefusingTrash()
         )
-        let restored = try moved.restore(try #require(moved.items().first))
+        let restored = try moved.restore(try #require(moved.items().first)).url
         #expect(restored.path == folder.url.appendingPathComponent("Moved/Trip/Note.md").path)
     }
 
@@ -79,7 +79,7 @@ struct RecentlyDeletedTrashTests {
         let files = FileOperations(trash: recentlyDeleted(in: folder, provider: RefusingTrash()))
         let note = try folder.write("one", to: "Own/Note.md")
 
-        let trashed = try #require(try files.moveToTrash(note))
+        let trashed = try #require(try files.moveToTrash(note, root: nil, unsaved: []))
         try files.putBack(trashed, to: note)
         #expect(try contents(of: note) == "one")
         #expect(recentlyDeleted(in: folder, provider: RefusingTrash()).items().isEmpty)
@@ -135,5 +135,75 @@ struct RecentlyDeletedTrashTests {
 private struct RefusingTrash: FileTrashing {
     func trash(_ url: URL) throws -> URL? {
         throw CocoaError(.featureUnsupported)
+    }
+}
+
+extension RecentlyDeletedTrashTests {
+    @Test
+    func aNoteWaitsAsOneItemWithItsImagesAndRestoresWithThem() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: RefusingTrash())
+        let note = try folder.write("![](assets/deep/own.png)", to: "Own/Trip/plan.md")
+        let own = try folder.write("own", to: "Own/Trip/assets/deep/own.png")
+
+        try FileOperations(trash: trash).moveToTrash(note, root: folder.url.appendingPathComponent("Own"), unsaved: [])
+        let item = try #require(trash.items().first)
+        #expect(trash.items().count == 1)
+        #expect(item.name == "plan.md")
+        #expect(FileManager.default.fileExists(atPath: item.url.deletingLastPathComponent().appendingPathComponent("assets/deep/own.png").path))
+        #expect(!FileManager.default.fileExists(atPath: note.deletingLastPathComponent().appendingPathComponent("assets").path))
+
+        let restored = try trash.restore(item)
+        #expect(restored.url.path == note.path)
+        #expect(restored.companions.map(\.path) == [own.path])
+        #expect(try contents(of: own) == "own")
+        #expect(trash.items().isEmpty)
+    }
+
+    @Test
+    func aNotePutBackWithItsImagesNoLongerLists() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: RefusingTrash())
+        let files = FileOperations(trash: trash)
+        let note = try folder.write("![](assets/own.png)", to: "Own/Note.md")
+        try folder.write("own", to: "Own/assets/own.png")
+
+        let trashed = try #require(try files.moveToTrash(note, root: folder.url.appendingPathComponent("Own"), unsaved: []))
+        try files.putBack(trashed, to: note)
+        // Its emptied `assets` folder stays: the lookup by name mustn't take it for the item.
+        #expect(trash.items().isEmpty)
+    }
+
+    @Test
+    func aNoteOutsideItsOwnRootGoesToTheProviderWithItsImages() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let provider = DirectoryTrash(directory: folder.url.appendingPathComponent("Provider"))
+        let files = FileOperations(trash: recentlyDeleted(in: folder, provider: provider))
+        let note = try folder.write("![](assets/own.png)", to: "Picked/Note.md")
+        let own = try folder.write("own", to: "Picked/assets/own.png")
+
+        let trashed = try #require(try files.moveToTrash(note, root: folder.url.appendingPathComponent("Picked"), unsaved: []))
+        #expect(trashed.url.path.hasPrefix(provider.directory.path))
+        #expect(!FileManager.default.fileExists(atPath: own.path))
+        #expect(try files.putBack(trashed, to: note).companions.map(\.path) == [own.path])
+    }
+
+    @Test
+    func anItemFromBeforeCompanionsStillLists() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: RefusingTrash())
+        try trash.trash(try folder.write("one", to: "Own/Note.md"))
+        let record = try #require(try FileManager.default.contentsOfDirectory(at: trash.directory, includingPropertiesForKeys: nil)
+            .first { $0.pathExtension == "json" })
+        var object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: record)) as? [String: Any])
+        object["name"] = nil
+        object["companions"] = nil
+        try JSONSerialization.data(withJSONObject: object).write(to: record)
+
+        #expect(trash.items().map(\.name) == ["Note.md"])
     }
 }

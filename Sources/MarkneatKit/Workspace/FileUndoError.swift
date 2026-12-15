@@ -1,6 +1,6 @@
 import Foundation
 
-/// Why undoing a file operation was refused before touching anything: it never writes over what changed since.
+/// Why undoing a file operation was refused: it never writes over what changed since.
 public enum FileUndoError: Error, Equatable, Sendable, LocalizedError {
     /// What the operation left is gone: moved, renamed, or deleted since, here or on another Mac.
     case gone(URL)

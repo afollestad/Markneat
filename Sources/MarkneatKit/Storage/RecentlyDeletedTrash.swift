@@ -13,6 +13,8 @@ public struct RecentlyDeletedTrash: FileTrashing {
         /// Where it was deleted from, where Restore puts it back: in the folder it was in, wherever that is now.
         public let original: URL
         public let deletedAt: Date
+        /// The images that went with a note, by their paths from its folder, which they wait beside.
+        let companions: [String]
 
         public var name: String { url.lastPathComponent }
     }
@@ -33,28 +35,47 @@ public struct RecentlyDeletedTrash: FileTrashing {
 
     @discardableResult
     public func trash(_ url: URL) throws -> URL? {
-        let relative = WorkspacePaths.relativePath(of: url, in: ownRoot)
+        try trash(url, with: []).map(\.url)
+    }
+
+    /// One item, whose companions wait beside it as they were beside the note, so its images still show there; the
+    /// folders they empty go, as Restore makes them again.
+    public func trash(_ note: URL, with companions: [URL]) throws -> TrashedItem? {
+        let relative = WorkspacePaths.relativePath(of: note, in: ownRoot)
         if relative == nil {
             do {
-                return try provider.trash(url)
+                return try provider.trash(note, with: companions)
             } catch {
                 // The provider has no Trash (`FileManager.trashItem` refused), so the item waits here instead.
             }
         }
         let id = UUID()
         let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
-        let destination = folder.appendingPathComponent(url.lastPathComponent)
+        let destination = folder.appendingPathComponent(note.lastPathComponent)
+        let companions = FileOperations.paths(of: companions, besides: note)
         // The record goes first, so an item here always has one.
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do {
-            let parent = try? url.deletingLastPathComponent().bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
-            try record(id).save(Record(original: relative ?? url.path, isInOwnRoot: relative != nil, deletedAt: now(), parent: parent))
-            try CoordinatedFiles.delete(url) { try FileManager.default.moveItem(at: $0, to: destination) }
+            let parent = try? note.deletingLastPathComponent().bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+            try record(id).save(Record(
+                original: relative ?? note.path, isInOwnRoot: relative != nil, deletedAt: now(), parent: parent,
+                name: note.lastPathComponent, companions: companions.map(\.path)
+            ))
+            try CoordinatedFiles.delete(note) { try FileManager.default.moveItem(at: $0, to: destination) }
         } catch {
             forget(id)
             throw error
         }
-        return destination
+        var went: [String: TrashedItem] = [:]
+        for (companion, path) in companions {
+            let waiting = folder.appendingPathComponent(path)
+            try? FileManager.default.createDirectory(at: waiting.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if (try? CoordinatedFiles.delete(companion) { try FileManager.default.moveItem(at: $0, to: waiting) }) != nil {
+                went[path] = TrashedItem(url: waiting, identity: FileIdentity(of: waiting))
+            }
+        }
+        FileOperations.removeEmptiedFolders(of: companions.map(\.url), below: note.deletingLastPathComponent())
+        return TrashedItem(url: destination, identity: FileIdentity(of: destination), companions: went)
     }
 
     /// What waits here, most recently deleted first; an item put back (`FileOperations.putBack`) is no longer listed.
@@ -69,18 +90,22 @@ public struct RecentlyDeletedTrash: FileTrashing {
         .sorted { $0.deletedAt > $1.deletedAt }
     }
 
-    /// Puts `item` back where it was deleted from, numbered when its name is taken there, and returns where it went.
-    /// Throws `FileUndoError.gone` when the folder it was in is gone too, which must be restored first.
+    /// Puts `item` back where it was deleted from, numbered when its name is taken there, with its images
+    /// (`FileOperations.putBack(_:beside:numbering:)`). Throws `FileUndoError.gone` when the folder it was in is gone
+    /// too, which must be restored first.
     @discardableResult
-    public func restore(_ item: Item) throws -> URL {
+    public func restore(_ item: Item) throws -> RestoredItem {
         let parent = item.original.deletingLastPathComponent()
         guard FileNames.exists(parent) else {
             throw FileUndoError.gone(parent)
         }
         let destination = try FileOperations.destination(for: item.url, in: parent)
         try CoordinatedFiles.move(item.url, to: destination)
+        let folder = item.url.deletingLastPathComponent()
+        let companions = item.companions.map { ($0, TrashedItem(url: folder.appendingPathComponent($0), identity: nil)) }
+        let restored = FileOperations.putBack(Dictionary(companions) { first, _ in first }, beside: destination)
         forget(item.id)
-        return destination
+        return restored
     }
 
     public func delete(_ item: Item) {
@@ -101,7 +126,8 @@ public struct RecentlyDeletedTrash: FileTrashing {
     private func item(_ id: UUID) -> Item? {
         let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
         guard let record = record(id).load(),
-              let name = try? FileManager.default.contentsOfDirectory(atPath: folder.path).first else {
+              let name = record.name ?? (try? FileManager.default.contentsOfDirectory(atPath: folder.path).first),
+              FileNames.exists(folder.appendingPathComponent(name)) else {
             return nil
         }
         return Item(
@@ -111,7 +137,8 @@ public struct RecentlyDeletedTrash: FileTrashing {
                 record.isInOwnRoot ? WorkspacePaths.url(of: record.original, in: ownRoot) : URL(fileURLWithPath: record.original),
                 parent: record.parent
             ),
-            deletedAt: record.deletedAt
+            deletedAt: record.deletedAt,
+            companions: record.companions ?? []
         )
     }
 
@@ -146,5 +173,9 @@ public struct RecentlyDeletedTrash: FileTrashing {
         let deletedAt: Date
         /// The bookmark of the folder it was in, which finds it after a rename or move, where its path alone is gone.
         let parent: Data?
+        /// The item's name in its folder, which its companions share; `nil` in a record from before them, whose item is
+        /// all the folder holds.
+        var name: String?
+        var companions: [String]?
     }
 }

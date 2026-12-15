@@ -263,7 +263,7 @@ extension WorkspaceWindowModel {
         let files = services.files
         let marks = services.workspaceState.marks(within: path, in: workspace)
         let realPath = FileTreeLister.realPath(of: url)
-        let trashed = try await Self.offMain { try files.moveToTrash(url) }
+        let trashed = try await Self.offMain { try files.moveToTrash(url, root: nil, unsaved: []) }
         services.summaries.itemTrashed(at: realPath)
         forgetItem(path)
         await load(WorkspacePaths.parent(of: path))
@@ -278,7 +278,7 @@ extension WorkspaceWindowModel {
     private func putBack(_ trashed: TrashedItem, at path: String, marks: ItemMarks, answer: StopSharingAnswer?) async throws -> FileUndoStep {
         let url = try place(of: path)
         let files = services.files
-        try await Self.offMain { try files.putBack(trashed, to: url) }
+        _ = try await Self.offMain { try files.putBack(trashed, to: url) }
         if let answer {
             services.iCloud.keepAskingToStopSharing(answer)
         }

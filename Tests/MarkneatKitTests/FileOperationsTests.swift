@@ -70,7 +70,7 @@ struct FileOperationsTests {
         let trash = folder.url.appendingPathComponent(".trash", isDirectory: true)
         let note = try folder.write("x", to: "Note.md")
 
-        try FileOperations(trash: DirectoryTrash(directory: trash)).moveToTrash(note)
+        try FileOperations(trash: DirectoryTrash(directory: trash)).moveToTrash(note, root: nil, unsaved: [])
         #expect(!FileManager.default.fileExists(atPath: note.path))
         #expect(try FileManager.default.contentsOfDirectory(atPath: trash.path).count == 1)
     }

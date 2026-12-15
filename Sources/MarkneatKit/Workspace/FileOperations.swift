@@ -71,9 +71,10 @@ public struct FileOperations: Sendable {
     }
 
     /// Moves `url` to the Trash and returns what's there now, for putting it back; `nil` when the Trash didn't say where.
+    /// A note in the workspace at `root` takes the images only it shows along (`AssetAwareMover.ownImages`).
     @discardableResult
-    public func moveToTrash(_ url: URL) throws -> TrashedItem? {
-        try trash.trash(url).map { TrashedItem(url: $0, identity: FileIdentity(of: $0)) }
+    public func moveToTrash(_ url: URL, root: URL?, unsaved: [URL]) throws -> TrashedItem? {
+        try trash.trash(url, with: root.map { AssetAwareMover.ownImages(of: url, in: $0, unsaved: unsaved) } ?? [])
     }
 
     /// Undoes a move or copy (`AssetAwareMover.undo(_:trash:)`), whose image copies go to this Trash; returns the notes
@@ -83,10 +84,12 @@ public struct FileOperations: Sendable {
         try AssetAwareMover.undo(transfer, trash: trash, rewrites: rewrites)
     }
 
-    /// Puts `trashed`, an item `moveToTrash(_:)` sent to the Trash, back at `original`, as undoing the move does; only
-    /// when that very item is still there (not another put where it was once the Trash was emptied) and nothing has
-    /// taken its place since.
-    public func putBack(_ trashed: TrashedItem, to original: URL) throws {
+    /// Puts `trashed`, an item `moveToTrash(_:root:unsaved:)` sent to the Trash, back at `original`, as undoing the move
+    /// does; only when that very item is still there (not another put where it was once the Trash was emptied) and
+    /// nothing has taken its place since. Its images follow (`putBack(_:beside:numbering:)`), those whose places are
+    /// free even when its own is taken.
+    @discardableResult
+    public func putBack(_ trashed: TrashedItem, to original: URL) throws -> RestoredItem {
         guard FileNames.exists(trashed.url), trashed.identity?.isSame(as: FileIdentity(of: trashed.url)) != false else {
             throw FileUndoError.gone(original)
         }
@@ -94,9 +97,13 @@ public struct FileOperations: Sendable {
             throw FileUndoError.gone(original.deletingLastPathComponent())
         }
         guard !FileNames.isTaken(original, excluding: trashed.url) else {
+            // Sync brings a trashed note back when another device's edit to it wins over the deletion, while its images'
+            // deletions stick. Not numbered: the note there isn't this one to rewrite.
+            _ = Self.putBack(trashed.companions, beside: original, numbering: false)
             throw FileUndoError.placeTaken(original)
         }
         try CoordinatedFiles.move(trashed.url, to: original)
+        return Self.putBack(trashed.companions, beside: original)
     }
 
     /// Moves `url` into `folder`, numbering its name when `folder` already has one like it, and returns where it went.
@@ -131,10 +138,18 @@ public struct FileOperations: Sendable {
     }
 }
 
-/// An item `FileOperations.moveToTrash(_:)` sent to the Trash: where it is there, and which file it is.
+/// An item `FileOperations.moveToTrash(_:root:unsaved:)` sent to the Trash: where it is there, and which file it is.
 public struct TrashedItem: Sendable, Equatable {
     public let url: URL
     let identity: FileIdentity?
+    /// The images that went with a note, by their paths from its folder.
+    let companions: [String: TrashedItem]
+
+    init(url: URL, identity: FileIdentity?, companions: [String: TrashedItem] = [:]) {
+        self.url = url
+        self.identity = identity
+        self.companions = companions
+    }
 }
 
 /// Which file something is, unfollowed, across moves on its volume and saves that replace it: its volume's UUID (which,
