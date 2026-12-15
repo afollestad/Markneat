@@ -240,16 +240,20 @@ extension SnapshotTests {
         #expect(abs(name.midY - value.midY) < 1)
     }
 
-    @Test func theHeaderLaysOutAtTheHeightItMeasuredAsANewFieldOpens() throws {
+    @Test func theHeaderKeepsItsPlaceAndMeasuredHeightAsANewFieldOpens() throws {
         let editor = try Editor()
         defer { editor.close() }
         editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 0))
         let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        let titleInput = try #require(header.inputs().first)
+        let title = try #require(header.field(for: titleInput))
+        let top = title.convert(title.bounds, to: header).minY
 
         editor.view.engine.beginAddingFrontMatterField()
         editor.view.layoutIfNeeded()
 
         #expect(header.bounds.height == header.height(fittingWidth: header.bounds.width))
+        #expect(title.convert(title.bounds, to: header).minY == top)
     }
 
     @Test func aTagAddedByReturnLeavesItsPillNarrowAndUndoesAsTheNotesStep() throws {

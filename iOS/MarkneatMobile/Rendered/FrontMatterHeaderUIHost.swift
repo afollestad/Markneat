@@ -7,6 +7,8 @@ final class FrontMatterHeaderUIHost: UIView, FrontMatterHeaderHosting {
     private let controller: UIHostingController<FrontMatterHeader<FrontMatterTextField>>
     private let actions: FrontMatterHeaderActions
     private(set) var content = FrontMatterHeaderContent()
+    /// The width last measured at and the header's height there, before the slot rounds it up.
+    private var fitted: (width: CGFloat, height: CGFloat)?
 
     init(actions: FrontMatterHeaderActions) {
         self.actions = actions
@@ -15,7 +17,6 @@ final class FrontMatterHeaderUIHost: UIView, FrontMatterHeaderHosting {
         controller.sizingOptions = []
         controller.view.backgroundColor = .clear
         super.init(frame: .zero)
-        controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(controller.view)
     }
 
@@ -43,7 +44,18 @@ final class FrontMatterHeaderUIHost: UIView, FrontMatterHeaderHosting {
     }
 
     func height(fittingWidth width: CGFloat) -> CGFloat {
-        controller.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height.rounded(.up)
+        let height = controller.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        fitted = (width, height)
+        setNeedsLayout()
+        return height.rounded(.up)
+    }
+
+    /// Lays the header out at its own height from the top: filling the slot, SwiftUI centers it in the rounding's slack,
+    /// which differs with the content, so the fields above an opening row would move.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let height = fitted.flatMap { abs($0.width - bounds.width) <= 0.25 ? $0.height : nil } ?? bounds.height
+        controller.view.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
     }
 
     func inputs() -> [FrontMatterInput] {
