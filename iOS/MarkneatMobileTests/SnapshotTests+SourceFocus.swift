@@ -32,8 +32,7 @@ extension SnapshotTests {
         #expect(window.keyboardTakesTyping)
     }
 
-    /// A window shown, never made key: holding the keyboard, a key window on an iPad with a hardware keyboard leaves
-    /// its shortcuts bar standing after it hides, and the next screen snapshotted makes room for it.
+    /// A window shown, never made key (`iOS/AGENTS.md`).
     private func shownWindow() throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)

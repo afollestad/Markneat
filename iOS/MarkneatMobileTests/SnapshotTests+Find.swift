@@ -68,7 +68,6 @@ extension SnapshotTests {
         let editor = try Editor()
         defer { editor.close() }
         editor.show("---\ntitle: Old\n---\n\nA cat.\n", caretAt: DocumentPosition(index: 1, offset: 0))
-        editor.view.window?.makeKey()
         let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
         try #require(header.giveKeyboard(to: header.inputs()[0]))
         let interaction = editor.view.findInteraction
@@ -89,7 +88,6 @@ extension SnapshotTests {
         let editor = try Editor()
         defer { editor.close() }
         editor.show("A cat.\n\nConcat cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
-        editor.view.window?.makeKey()
         editor.view.engine.isEditable = false
         editor.view.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 1))
         try #require(editor.view.canvas.becomeFirstResponder())
@@ -116,7 +114,6 @@ extension SnapshotTests {
         let editor = try Editor()
         defer { editor.close() }
         editor.show("A cat.\n\nConcat cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
-        editor.view.window?.makeKey()
         editor.view.engine.isEditable = isEditable
         editor.view.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 1))
         try #require(editor.view.canvas.becomeFirstResponder())
