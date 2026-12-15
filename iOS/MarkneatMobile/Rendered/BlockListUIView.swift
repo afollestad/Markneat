@@ -250,6 +250,8 @@ final class BlockListCanvasUIView: UIView {
     var holdsSelection = false
     /// The forward Delete presses the canvas took as they began (`BlockListCanvasUIView+Keys.swift`).
     var forwardDeletes: Set<UIPress> = []
+    /// What UIKit's forward Delete selected, in the edited block's text (`caretMovedByHand(to:)`).
+    var forwardDeleteSelection: NSRange?
     weak var inputDelegate: (any UITextInputDelegate)?
     lazy var tokenizer: any UITextInputTokenizer = BlockTokenizer(canvas: self)
     var markedTextStyle: [NSAttributedString.Key: Any]?

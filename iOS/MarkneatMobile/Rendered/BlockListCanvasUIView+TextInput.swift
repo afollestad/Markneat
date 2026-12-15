@@ -163,7 +163,7 @@ extension BlockListCanvasUIView: UITextInput {
                 let shorter = String(text.dropLast())
                 block.setMarked(shorter, selected: NSRange(location: (shorter as NSString).length, length: 0))
             } else {
-                perform(.deleteBackward)
+                perform(deleteBackwardCommand())
             }
         }
     }
@@ -230,7 +230,7 @@ extension BlockListCanvasUIView: UITextInput {
                 }
                 return
             }
-            list.engine.caretMovedByHand()
+            caretMovedByHand(to: newValue)
             takingInput {
                 if let block = editedBlock, let range = local(newValue) {
                     block.selectText(range)
@@ -422,7 +422,7 @@ extension BlockListCanvasUIView: UITextInput {
     }
 
     /// The leaf of the block the keyboard types into.
-    private var editedLeaf: Int? {
+    var editedLeaf: Int? {
         guard let block = editedBlock, let engine = list?.engine, let item = engine.item(of: block) else {
             return nil
         }

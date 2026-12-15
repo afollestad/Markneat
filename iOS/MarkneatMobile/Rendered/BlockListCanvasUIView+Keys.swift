@@ -63,9 +63,10 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         perform(command)
     }
 
-    /// Forward Delete, by its key code: `UIKeyCommand.inputDelete` is Backspace, which `deleteBackward()` takes.
+    /// Forward Delete, by its key code: `UIKeyCommand.inputDelete` is Backspace, which `deleteBackward()` takes, and no
+    /// key command matches forward Delete, which UIKit's text input takes first.
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let taken = editedBlock?.hasMarkedText() == true ? [] : presses.filter { press in
+        let taken = !takesForwardDelete ? [] : presses.filter { press in
             press.key.map { $0.keyCode == .keyboardDeleteForward && $0.modifierFlags.isDisjoint(with: [.command, .control, .alternate]) } == true
         }
         forwardDeletes.formUnion(taken)
@@ -91,6 +92,49 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         if !rest.isEmpty {
             super.pressesCancelled(rest, with: event)
         }
+    }
+
+    /// Whether forward Delete goes to the engine. UIKit's own, which repeats while the key is held, selects forward from
+    /// the caret and calls `deleteBackward()`, and stops at a block's end. Never while composing, the input method keeping
+    /// its keys.
+    var takesForwardDelete: Bool {
+        guard let block = editedBlock else {
+            return true
+        }
+        guard !block.hasMarkedText() else {
+            return false
+        }
+        let selection = block.textSelection
+        return selection.length == 0
+            && BlockListEngine.modelOffset(selection.location, in: block) >= BlockListEngine.modelOffset(block.storage.length, in: block)
+    }
+
+    /// The engine's `caretMovedByHand()`, but UIKit's forward Delete's selection stays in the typing run, noted for
+    /// `deleteBackwardCommand()`.
+    func caretMovedByHand(to range: UITextRange) {
+        forwardDeleteSelection = nil
+        guard let block = editedBlock, let leaf = editedLeaf, block.textSelection.length == 0 else {
+            list?.engine.caretMovedByHand()
+            return
+        }
+        let start = Place.of(range.start), end = Place.of(range.end), caret = block.textSelection.location
+        guard start.index == leaf, end.index == leaf, start.offset == caret, end.offset > caret,
+              end.offset <= block.location(caret, movedBy: .character(forward: true)) else {
+            list?.engine.caretMovedByHand()
+            return
+        }
+        forwardDeleteSelection = NSRange(location: caret, length: end.offset - caret)
+    }
+
+    /// `.deleteForward` from the caret UIKit's forward Delete started at, in place of deleting what it selected, which
+    /// could split an emoji and which undo would select again.
+    func deleteBackwardCommand() -> EditorCommand {
+        guard let range = forwardDeleteSelection, let block = editedBlock, block.textSelection == range else {
+            return .deleteBackward
+        }
+        forwardDeleteSelection = nil
+        block.placeCaret(atLocation: range.location)
+        return .deleteForward
     }
 
     /// `presses` without those `pressesBegan` took, which it forgets.
@@ -247,7 +291,7 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         return keys + [
             EditorKey("\r", .shift, .lineBreak), EditorKey("\r", .alternate, .newlineIgnoringFieldEditor),
             EditorKey("\t", none, .tab), EditorKey("\t", .shift, .backtab),
-            EditorKey(UIKeyCommand.inputEscape, none, .cancel),
+            EditorKey(UIKeyCommand.inputEscape, none, .cancel), EditorKey("d", .control, .deleteForward),
             EditorKey(UIKeyCommand.inputPageUp, none, .pageUp), EditorKey(UIKeyCommand.inputPageDown, none, .pageDown),
             EditorKey(UIKeyCommand.inputHome, none, .moveToDocumentStart), EditorKey(UIKeyCommand.inputEnd, none, .moveToDocumentEnd)
         ]
