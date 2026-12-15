@@ -62,6 +62,14 @@ package struct WorkspaceError: Identifiable, Equatable {
         lhs.id == rhs.id
     }
 
+    /// For `restored`, put back with images that came back numbered and links to them it couldn't rewrite
+    /// (`RestoredItem.isRewritten`).
+    static func imagesRenamed(in restored: URL) -> WorkspaceError {
+        WorkspaceError("Some Links Weren't Updated", message: "Some of “\(restored.lastPathComponent)”'s images came back under new "
+            + "names, as other files had taken their places, and Markneat couldn't update its links to them safely, as when a note "
+            + "is locked or too large.")
+    }
+
     private static func describe(_ error: any Error) -> String {
         switch error {
         case FileOperationError.emptyName:

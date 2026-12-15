@@ -30,6 +30,24 @@ extension WorkspaceSyncTests {
         #expect(cloud.files(in: .notes).filter { $0.key.hasPrefix("Trip") }.count == 1)
     }
 
+    @Test
+    func aNotesImagesLeaveAndComeBackWithItEverywhere() async throws {
+        let note = try macA.write("![p](assets/p.png)\n", "Trip.md")
+        try macA.write("p", "assets/p.png")
+        await syncBoth()
+        let operations = FileOperations(trash: macA.profile.trash)
+        let trashed = try #require(try operations.moveToTrash(note, root: macA.folder(), unsaved: []))
+        await syncBoth()
+        #expect(macB.files()["assets/p.png"] == nil)
+
+        try operations.putBack(trashed, to: note)
+        await syncBoth()
+        await syncBoth()
+
+        #expect(macB.files()["assets/p.png"] == "p")
+        #expect(macA.files() == macB.files())
+    }
+
     /// A move undone lands back at its path on the other Mac too, its note as it was.
     @Test
     func anUndoneMoveLandsBackEverywhere() async throws {

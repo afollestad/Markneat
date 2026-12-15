@@ -260,13 +260,16 @@ extension WorkspaceWindowModel {
                 return nil
             }
         }
+        let unsaved = await saveOpenNotes(beforeMoving: url)
         let files = services.files
+        let root = root
         let marks = services.workspaceState.marks(within: path, in: workspace)
         let realPath = FileTreeLister.realPath(of: url)
-        let trashed = try await Self.offMain { try files.moveToTrash(url, root: nil, unsaved: []) }
+        // Finding a note's own images reads the workspace's notes (`onFileQueue`).
+        let trashed = try await Self.onFileQueue { try files.moveToTrash(url, root: root, unsaved: unsaved) }
         services.summaries.itemTrashed(at: realPath)
         forgetItem(path)
-        await load(WorkspacePaths.parent(of: path))
+        await reloadFolders(of: trashed.map { Array($0.companions.keys) } ?? [], beside: path)
         return trashed.map { trashed in
             FileUndoStep(PlatformWords.trashAction) { model in
                 try await model.putBack(trashed, at: path, marks: marks, answer: answer)
@@ -278,12 +281,16 @@ extension WorkspaceWindowModel {
     private func putBack(_ trashed: TrashedItem, at path: String, marks: ItemMarks, answer: StopSharingAnswer?) async throws -> FileUndoStep {
         let url = try place(of: path)
         let files = services.files
-        _ = try await Self.offMain { try files.putBack(trashed, to: url) }
+        let restored = try await Self.offMain { try files.putBack(trashed, to: url) }
+        if !restored.isRewritten {
+            error = .imagesRenamed(in: url)
+        }
         if let answer {
             services.iCloud.keepAskingToStopSharing(answer)
         }
         services.summaries.itemPutBack(at: FileTreeLister.realPath(of: url))
         await cameBack(path, marks: marks)
+        await reloadFolders(of: Array(trashed.companions.keys), beside: path)
         let identity = FileIdentity(of: url)
         return FileUndoStep(PlatformWords.trashAction) { model in
             let sharing = model.services.iCloud
@@ -303,6 +310,16 @@ extension WorkspaceWindowModel {
                 await sharing.trashed(answering: again)
             }
             return step
+        }
+    }
+
+    /// Lists again each folder down to the note at `path` and its `companions`, by their paths from its folder, which
+    /// went or came back with it: the sidebar lets go of those they emptied, and shows those made for them. Paths, not
+    /// URLs, which `itemPath(of:)` resolves out of a folder linked in.
+    func reloadFolders(of companions: [String], beside path: String) async {
+        let paths = [path] + companions.map { Self.join(WorkspacePaths.parent(of: path), $0) }
+        for folder in [""] + Set(paths.flatMap(WorkspacePaths.ancestors(of:))).sorted() {
+            await load(folder)
         }
     }
 

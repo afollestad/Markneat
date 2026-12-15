@@ -192,6 +192,21 @@ extension RecentlyDeletedTrashTests {
     }
 
     @Test
+    func aFolderAnotherItemWaitsToGoBackIntoStaysWhenANoteEmptiesIt() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: RefusingTrash())
+        let old = try folder.write("old", to: "Own/Trip/assets/old.md")
+        try trash.trash(old)
+        let note = try folder.write("![](assets/own.png)", to: "Own/Trip/plan.md")
+        try folder.write("own", to: "Own/Trip/assets/own.png")
+
+        try FileOperations(trash: trash).moveToTrash(note, root: folder.url.appendingPathComponent("Own"), unsaved: [])
+        try trash.restore(try #require(trash.items().first { $0.name == "old.md" }))
+        #expect(try contents(of: old) == "old")
+    }
+
+    @Test
     func anItemFromBeforeCompanionsStillLists() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

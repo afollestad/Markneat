@@ -53,9 +53,9 @@ package final class RecentlyDeletedModel {
             }
         }
         defer { withExtendedLifetime(access) {} }
-        let url: URL
+        let restored: RestoredItem
         do {
-            url = try await WorkspaceWindowModel.offMain { [trash] in try trash.restore(item) }.url
+            restored = try await WorkspaceWindowModel.offMain { [trash] in try trash.restore(item) }
         } catch FileUndoError.gone(let folder) {
             // Outside Markneat's own folder, a folder no window or recent holds the scope of is out of reach, not gone. As
             // recorded, its path is spelled as that folder's is; a canonical one keeps a gone path's symlinks.
@@ -69,10 +69,15 @@ package final class RecentlyDeletedModel {
             self.error = WorkspaceError("Couldn't Restore “\(item.name)”", error)
             return
         }
+        let url = restored.url
+        if !restored.isRewritten {
+            error = .imagesRenamed(in: url)
+        }
         services.summaries.itemPutBack(at: FileTreeLister.realPath(of: url))
         let (workspace, path) = services.router.destination(for: url)
         if let path, let window = services.windows.model(for: workspace) {
             await window.cameBack(path, marks: .nothing)
+            await window.reloadFolders(of: item.companions, beside: path)
         }
     }
 

@@ -143,7 +143,7 @@ public struct TrashedItem: Sendable, Equatable {
     public let url: URL
     let identity: FileIdentity?
     /// The images that went with a note, by their paths from its folder.
-    let companions: [String: TrashedItem]
+    public let companions: [String: TrashedItem]
 
     init(url: URL, identity: FileIdentity?, companions: [String: TrashedItem] = [:]) {
         self.url = url

@@ -14,7 +14,7 @@ public struct RecentlyDeletedTrash: FileTrashing {
         public let original: URL
         public let deletedAt: Date
         /// The images that went with a note, by their paths from its folder, which they wait beside.
-        let companions: [String]
+        public let companions: [String]
 
         public var name: String { url.lastPathComponent }
     }
@@ -39,7 +39,7 @@ public struct RecentlyDeletedTrash: FileTrashing {
     }
 
     /// One item, whose companions wait beside it as they were beside the note, so its images still show there; the
-    /// folders they empty go, as Restore makes them again.
+    /// folders they empty go, as Restore makes them again, but one another item waits to go back into.
     public func trash(_ note: URL, with companions: [URL]) throws -> TrashedItem? {
         let relative = WorkspacePaths.relativePath(of: note, in: ownRoot)
         if relative == nil {
@@ -74,7 +74,8 @@ public struct RecentlyDeletedTrash: FileTrashing {
                 went[path] = TrashedItem(url: waiting, identity: FileIdentity(of: waiting))
             }
         }
-        FileOperations.removeEmptiedFolders(of: companions.map(\.url), below: note.deletingLastPathComponent())
+        let awaited = companions.isEmpty ? [] : Set(items().map { $0.original.deletingLastPathComponent().canonicalFilePath })
+        FileOperations.removeEmptiedFolders(of: companions.map(\.url), below: note.deletingLastPathComponent(), keeping: awaited)
         return TrashedItem(url: destination, identity: FileIdentity(of: destination), companions: went)
     }
 

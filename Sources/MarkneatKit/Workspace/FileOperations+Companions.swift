@@ -11,8 +11,9 @@ extension FileOperations {
         }
     }
 
-    /// Removes the folders below `folder` that `companions`, gone, leave empty, innermost first.
-    static func removeEmptiedFolders(of companions: [URL], below folder: URL) {
+    /// Removes the folders below `folder` that `companions`, gone, leave empty, innermost first, but those in `kept`
+    /// (canonical paths).
+    static func removeEmptiedFolders(of companions: [URL], below folder: URL, keeping kept: Set<String> = []) {
         let top = folder.standardizedFileURL.path
         var folders: Set<String> = []
         for companion in companions {
@@ -23,7 +24,11 @@ extension FileOperations {
             }
         }
         for path in folders.sorted(by: { $0.count > $1.count }) {
-            CoordinatedFiles.removeIfEmpty(URL(fileURLWithPath: path, isDirectory: true))
+            let folder = URL(fileURLWithPath: path, isDirectory: true)
+            guard !kept.contains(folder.canonicalFilePath) else {
+                continue
+            }
+            CoordinatedFiles.removeIfEmpty(folder)
         }
     }
 

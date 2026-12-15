@@ -28,6 +28,57 @@ struct RecentlyDeletedModelTests {
     }
 
     @Test
+    func restoringANoteBringsItsImagesBackIntoItsWindow() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, app: app)
+        app.services.settings.update { $0.showsAllFiles = true }
+        let root = try #require(app.services.root(of: .internal(.notes)))
+        let note = root.appendingPathComponent("Trip.md")
+        try Data("![p](assets/p.png)".utf8).write(to: note)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("assets"), withIntermediateDirectories: true)
+        try Data("p".utf8).write(to: root.appendingPathComponent("assets/p.png"))
+        try Data("o".utf8).write(to: root.appendingPathComponent("assets/other.png"))
+        let window = await app.window(.internal(.notes))
+        await window.reveal(folder: "assets")
+        try FileOperations(trash: trash).moveToTrash(note, root: root, unsaved: [])
+        await window.load("assets")
+        #expect(window.children(of: "assets").map(\.name) == ["other.png"])
+        let model = RecentlyDeletedModel(services: app.services, trash: trash)
+        model.load()
+
+        await model.restore(try #require(model.items.first))
+        #expect(window.children(of: "assets").map(\.name) == ["other.png", "p.png"])
+        await window.deactivate()
+    }
+
+    @Test
+    func restoringANoteThatCantLinkANumberedImageSaysSo() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, app: app)
+        let root = try #require(app.services.root(of: .internal(.notes)))
+        let note = root.appendingPathComponent("Trip.md")
+        try Data("![p](assets/p.png)".utf8).write(to: note)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("assets"), withIntermediateDirectories: true)
+        try Data("p".utf8).write(to: root.appendingPathComponent("assets/p.png"))
+        let trashed = try #require(try FileOperations(trash: trash).moveToTrash(note, root: root, unsaved: []))
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: trashed.url.path)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("assets"), withIntermediateDirectories: true)
+        try Data("new".utf8).write(to: root.appendingPathComponent("assets/p.png"))
+        let model = RecentlyDeletedModel(services: app.services, trash: trash)
+        model.load()
+
+        await model.restore(try #require(model.items.first))
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("assets/p-2.png").path))
+        #expect(model.error?.title == "Some Links Weren't Updated")
+    }
+
+    @Test
     func anItemWhoseFolderIsGoneSaysSo() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

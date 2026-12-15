@@ -243,11 +243,11 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Saves the workspace's open notes before a note moves: it takes along the images no other note shows
-    /// (`AssetAwareMover.unshared`), so what's typed in the others counts. Returns the notes whose edits still aren't on
-    /// disk, anywhere (in conflict, whose file went, or out of the save's reach, as through a folder linked in): one the
-    /// workspace reaches may show any image, so none moves.
-    private func saveOpenNotes(beforeMoving item: URL, copying: Bool) async -> [URL] {
+    /// Saves the workspace's open notes before a note moves or goes to the Trash: it takes along the images no other note
+    /// shows (`AssetAwareMover.unshared`), so what's typed in the others counts. Returns the notes whose edits still aren't
+    /// on disk, anywhere (in conflict, whose file went, or out of the save's reach, as through a folder linked in): one the
+    /// workspace reaches may show any image, so none goes.
+    func saveOpenNotes(beforeMoving item: URL, copying: Bool = false) async -> [URL] {
         guard !copying, MarkdownFileTypes.isMarkdown(item), root != nil else {
             return []
         }
