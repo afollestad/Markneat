@@ -109,6 +109,30 @@ struct BlockListUIViewTests {
         #expect(coordinator.preferredBehavior == .complete)
     }
 
+    /// Only the caret: UIKit re-tints the handles and highlight a run-loop turn after a range shows.
+    @Test func theCaretTakesTheAccent() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15, accent: .systemGreen))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.addSubview(view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer("One two\n")))
+        view.engine.isEditable = true
+        view.canvas.followEditability()
+        view.layoutIfNeeded()
+        let canvas = view.canvas
+        _ = canvas.becomeFirstResponder()
+        defer { _ = canvas.resignFirstResponder() }
+        let display = try #require(canvas.selectionDisplay)
+
+        canvas.selectedTextRange = canvas.textRange(from: canvas.beginningOfDocument, to: canvas.beginningOfDocument)
+        display.layoutManagedSubviews()
+
+        let traits = canvas.traitCollection
+        #expect(display.cursorView.tintColor.resolvedColor(with: traits) == UIColor.systemGreen.resolvedColor(with: traits))
+    }
+
     @Test func voiceOverReadsLinesAndHeadings() throws {
         let view = BlockListUIView(theme: EditorTheme(textSize: 15))
         view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)

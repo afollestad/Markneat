@@ -259,6 +259,24 @@ final class BlockListCanvasUIView: UIView {
     var smartInsertDeleteType = UITextSmartInsertDeleteType.no
     /// Predictions show as marked text, which would pass for a composition, as on the Mac (`TextBlockView`).
     var inlinePredictionType = UITextInlinePredictionType.no
+    /// UIKit's undocumented traits for the caret, handles and highlight, which otherwise ignore the tint for the system
+    /// blue. Its public way, swapping in our own views, crashes its magnifier, which expects its own handle class.
+    @objc var insertionPointColor: UIColor {
+        accent
+    }
+    @objc var selectionBarColor: UIColor {
+        accent
+    }
+    /// As strong as UIKit's own over each appearance.
+    @objc var selectionHighlightColor: UIColor {
+        let accent = accent
+        return UIColor { traits in
+            accent.resolvedColor(with: traits).withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.35 : 0.2)
+        }
+    }
+    private var accent: UIColor {
+        list?.engine.theme.accent ?? .tintColor
+    }
     /// Non-nil while the input system calls in, whose own changes it isn't told of: whether something else changed
     /// the text it reads meanwhile (Markdown converting, a block reshown in place), which it's told of after.
     var changedUnderInput: Bool?
