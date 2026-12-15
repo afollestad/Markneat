@@ -138,8 +138,9 @@ extension BlockListUIView: BlockListHost {
         return findInteraction.isFindNavigatorVisible ? .findBar : nil
     }
 
+    /// The canvas comes back only where `listSelectionDidChange()` would keep it; the list in its place takes no keyboard.
     func keyboardReturn(for view: PlatformView) -> PlatformView {
-        view
+        view === canvas && engine.selection == nil && canvas.holdsNothing ? self : view
     }
 
     var commitHandler: ((_ change: (inout MarkdownDocument) -> Void, _ changesFile: () -> Bool) -> MarkdownDocument?)? {

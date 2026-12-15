@@ -133,6 +133,46 @@ struct BlockListUIViewTests {
         #expect(display.cursorView.tintColor.resolvedColor(with: traits) == UIColor.systemGreen.resolvedColor(with: traits))
     }
 
+    @Test func aReadOnlyCanvasHoldingNothingTakesNoKeyboardBack() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.addSubview(view)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer("One two\n")))
+        view.layoutIfNeeded()
+
+        let target = view.keyboardReturn(for: view.canvas)
+        _ = target.becomeFirstResponder()
+        defer { _ = target.resignFirstResponder() }
+
+        #expect(target === view)
+        #expect(!view.canvas.isFirstResponder)
+        #expect(!view.isFirstResponder)
+    }
+
+    @Test func aReadOnlyCanvasWithABlockSelectionTakesTheKeyboardBack() {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer("One two\n")))
+        view.layoutIfNeeded()
+        view.engine.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+
+        #expect(view.keyboardReturn(for: view.canvas) === view.canvas)
+    }
+
+    @Test func aReadOnlyCanvasKeepingAnEmptySelectionTakesTheKeyboardBack() {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer("One two\n")))
+        view.layoutIfNeeded()
+        let place = DocumentPosition(index: 0, offset: 3)
+        view.engine.selection = DocumentSelection(anchor: place, focus: place)
+
+        #expect(view.keyboardReturn(for: view.canvas) === view.canvas)
+    }
+
     @Test func aTintAccentResolvesInTheHighlightItTints() throws {
         let view = BlockListUIView(theme: EditorTheme(textSize: 15))
         view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
