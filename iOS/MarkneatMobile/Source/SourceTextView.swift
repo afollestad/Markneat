@@ -193,7 +193,10 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
         self.text = text
         highlighter?.seed(text)
         selectedRange = NSRange(location: 0, length: 0)
-        scrollRangeToVisible(selectedRange)
+        // Not `scrollRangeToVisible`: SwiftUI loads the text before sizing the view, where that scrolls the first lines
+        // away for good. Laid out first, or the old offset comes back as the new text's layout catches up.
+        layoutIfNeeded()
+        contentOffset = CGPoint(x: -adjustedContentInset.left, y: -adjustedContentInset.top)
         undoManager?.removeAllActions()
     }
 

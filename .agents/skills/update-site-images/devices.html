@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- The README's picture of the three apps: the Mac window, with the iPad and
+     iPhone in front of its lower right corner, on a transparent page. Render it
+     with mac.png, ipad.png and iphone.png beside it, as SKILL.md says. -->
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <style>
+        html,
+        body {
+            margin: 0;
+            background: transparent;
+        }
+
+        /* The margin leaves room for the shadows, which the screenshot would
+           otherwise cut off at its edges. */
+        .stage {
+            position: relative;
+            width: 1640px;
+            height: 1060px;
+            margin: 40px 60px 80px;
+        }
+
+        img {
+            position: absolute;
+            display: block;
+            filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .25)) drop-shadow(0 20px 32px rgba(0, 0, 0, .3));
+        }
+
+        /* A light rim keeps the dark captures' black edges apart from a dark
+           page; the dark pass renders with --force-dark-mode. */
+        @media (prefers-color-scheme: dark) {
+            img {
+                filter: drop-shadow(0 0 1px rgba(255, 255, 255, .45)) drop-shadow(0 20px 32px rgba(0, 0, 0, .5));
+            }
+        }
+
+        .mac {
+            top: 0;
+            left: 0;
+            width: 1400px;
+        }
+
+        .ipad {
+            right: 190px;
+            bottom: 0;
+            height: 760px;
+        }
+
+        .iphone {
+            right: 0;
+            bottom: 0;
+            height: 600px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="stage">
+        <img class="mac" src="mac.png" alt="">
+        <img class="ipad" src="ipad.png" alt="">
+        <img class="iphone" src="iphone.png" alt="">
+    </div>
+</body>
+
+</html>

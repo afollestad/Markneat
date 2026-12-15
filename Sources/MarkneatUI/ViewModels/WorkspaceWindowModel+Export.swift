@@ -66,7 +66,7 @@ extension WorkspaceWindowModel {
 
     /// The theme exports and printing take their look from: Settings ▸ Appearance's, in the app's accent.
     private var exportTheme: EditorTheme {
-        EditorTheme(services.settings.settings, accent: PlatformColors.exportAccent)
+        EditorTheme(services.settings.settings, accent: PlatformColors.accent)
     }
 
     /// File ▸ Export as HTML…: a page beside a folder of its images, wherever the person saves it.

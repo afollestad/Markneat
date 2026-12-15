@@ -87,14 +87,14 @@ Debug builds of both apps have a demo mode for the website's screenshots: a live
 | `source` | `Travel/Kyoto.md` in source mode: front matter, headings, emphasis, links, an image, inline code, lists, tasks, a quote, a table, and a code block |
 
 - `./scripts/desktop/run.sh --demo [scene]` opens a scene to look around in, following your system's appearance.
-- `./scripts/desktop/screenshots.sh` captures every scene, or those named, in light and dark, as `.build/screenshots/<scene>-<light|dark>.png`: the window alone at 2×, with transparent corners and no shadow. Each capture brings the demo to the front with its editor holding the keyboard (so the toolbar draws enabled) but no caret, ignores the pointer and keyboard, and waits for the window to stop changing. It needs a Retina display, a screen larger than the window, and Screen Recording access for your terminal. Set the system accent color to Multicolor, or controls show yours instead of Markneat's crimson. The run turns off "Allow wallpaper tinting in windows" (System Settings ▸ Appearance), so the sidebar never takes on your wallpaper's color, and restores it as it ends.
+- `./scripts/desktop/screenshots.sh` captures every scene, or those named, in light and dark, as `.build/screenshots/<scene>-<light|dark>.png`: the window alone at 2×, with transparent corners and no shadow. Each capture brings the demo to the front, with its editor holding the keyboard but no caret, and waits for the window to settle. It needs a Retina display, a screen larger than the window, Screen Recording access for your terminal, and the system accent color set to Multicolor. The run turns off "Allow wallpaper tinting in windows" (System Settings ▸ Appearance) until it ends.
 
 - `./scripts/ios/run.sh --demo [scene] [iphone|ipad|duo]` opens a scene on a simulator, following its appearance.
 - `./scripts/ios/screenshots.sh` builds the debug app and captures every scene, or those named, on the tests' iPhone and iPad simulators, or the one named, in light and dark, as `.build/screenshots/ios/<scene>-<iphone|ipad>-<light|dark>.png`: the screen at full resolution with transparent corners, and the status bar at 9:41 with full signal and battery. A simulator it boots, it shuts down again.
 
 To add a scene, add a case to `DemoScene` (`Sources/MarkneatUI/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `scripts/desktop/screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
 
-The website, [markneat.af.codes](https://markneat.af.codes), is this repository's `gh-pages` branch, which shares no history with `main`. Edit it in a worktree beside this checkout (`git worktree add ../Markneat-site gh-pages`); `.agents/skills/update-site-images/SKILL.md` says how these captures become its images. Pushing the branch publishes the site.
+The website, [markneat.af.codes](https://markneat.af.codes), is this repository's `gh-pages` branch, which shares no history with `main`. Edit it in a worktree beside this checkout (`git worktree add ../Markneat-site gh-pages`); `.agents/skills/update-site-images/SKILL.md` says how these captures become its images, and the README's picture of the three apps. Pushing the branch publishes the site.
 
 ## Benchmarks
 
@@ -130,7 +130,7 @@ Memory counts what the process has allocated and not freed: its footprint, also 
 
 ## Debug builds
 
-Debug builds are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. They check GitHub for updates but never download or install one. `./scripts/desktop/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
+Debug builds of both apps are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. On the Mac they check GitHub for updates but never download or install one, and `./scripts/desktop/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
 
 ## Quick Look
 
@@ -150,7 +150,7 @@ Two app extensions inside the app (`Contents/PlugIns`) show Markdown files in Fi
 iCloud workspaces and settings sync through CloudKit, in the private database of the container `iCloud.com.afollestad.markneat`, with every field end-to-end encrypted. A shared note stays in its owner's private database, and reaches the people it's shared with through their shared database. CloudKit needs an entitlement only a provisioning profile grants, so set these up once in the [Apple Developer portal](https://developer.apple.com/account/resources):
 
 1. Under Identifiers, register the iCloud container `iCloud.com.afollestad.markneat`.
-2. Register the App IDs `com.afollestad.markneat` and `com.afollestad.markneat.debug`. On each, enable iCloud (CloudKit, assigned to that container) and Push Notifications.
+2. Register the App IDs `com.afollestad.markneat` and `com.afollestad.markneat.debug`. On each, enable iCloud (CloudKit, assigned to that container) and Push Notifications, and for the iOS app App Groups, with `group.com.afollestad.markneat` and `group.com.afollestad.markneat.debug` registered under Identifiers.
 3. Under Devices, add this Mac (its Provisioning UDID is in System Information ▸ Hardware).
 4. Make a macOS App Development profile for `com.afollestad.markneat.debug` with your Apple Development certificate and this Mac, and download it into `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (or point `DEBUG_PROVISIONING_PROFILE` at it).
 5. For releases, make a Developer ID profile for `com.afollestad.markneat` with your Developer ID certificate; `./scripts/desktop/build.sh --release` with `CODESIGN_IDENTITY` set requires it as `PROVISIONING_PROFILE`, at least 30 days from expiring, and the release workflow takes it from a secret ([RELEASING.md](RELEASING.md#provisioning-profile)).

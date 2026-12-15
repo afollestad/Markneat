@@ -80,11 +80,12 @@ enum PlatformMetrics {
 
 enum PlatformColors {
     #if os(macOS)
-    /// The accent exports and printing take: the person's, as the Mac lets them choose one.
-    static var exportAccent: PlatformColor { .controlAccentColor }
+    /// Markneat's crimson, which the bundle names through `NSAccentColorName`, unless the person chose another in System
+    /// Settings, which then wins.
+    static var accent: PlatformColor { .controlAccentColor }
     #else
-    /// The app's own: `tintColor` resolved without a view is the system blue.
-    static var exportAccent: PlatformColor { UIColor(named: "AccentColor") ?? .tintColor }
+    /// Markneat's crimson: `tintColor` resolves to the system blue without a view, and SwiftUI draws it pale.
+    static var accent: PlatformColor { UIColor(named: "AccentColor") ?? .tintColor }
     #endif
 }
 

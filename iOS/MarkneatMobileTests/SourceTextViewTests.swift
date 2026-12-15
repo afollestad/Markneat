@@ -50,6 +50,27 @@ struct SourceTextViewTests {
         #expect(view.undoManager?.canUndo == false)
     }
 
+    @Test func loadBeforeSizingShowsTheTop() {
+        view.frame = .zero
+        controller.load(String(repeating: "Line\n", count: 200))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        view.layoutIfNeeded()
+        #expect(view.contentOffset.y == -view.adjustedContentInset.top)
+    }
+
+    /// Coloring the front matter at the old offset is what brings it back, and only once the file has been reloaded.
+    @Test func reloadWhileScrolledShowsTheTop() {
+        let text = "---\ntitle: X\n---\n" + String(repeating: "Line\n", count: 400)
+        controller.load(text)
+        view.layoutIfNeeded()
+        controller.load(text)
+        view.layoutIfNeeded()
+        view.contentOffset.y = 2000
+        view.layoutIfNeeded()
+        controller.load(text)
+        #expect(view.contentOffset.y == -view.adjustedContentInset.top)
+    }
+
     @Test func compositionIsAChangeOnlyOnceItLands() {
         var changes = 0
         var composing: [Bool] = []

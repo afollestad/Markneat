@@ -1,13 +1,13 @@
 ---
 name: update-site-images
-description: Regenerate markneat.af.codes' images on the `gh-pages` branch (window screenshots, sidebar crops, export renders, icons, link preview) from `main`'s demo mode, and publish them. Use when asked to re-shoot, refresh, or update the site's screenshots or images.
+description: Regenerate markneat.af.codes' images on the `gh-pages` branch (Mac and iOS screenshots, sidebar crops, export renders, icons, link preview) and the README's picture of the three apps from `main`'s demo mode, and publish them. Use when asked to re-shoot, refresh, or update the site's or README's screenshots or images.
 ---
 
 # Update the site's images
 
 The site is the orphan `gh-pages` branch. Its `AGENTS.md` (Images, Link preview) owns what each image must match: sizes, alt text, names other sites load, and when the link preview needs re-rendering. This skill holds the steps.
 
-Capture with `main` clean, since `screenshots.sh -b` builds the working tree. Edit the site in a gh-pages worktree, so `main`'s checkout stays put: reuse the one `git worktree list` shows, such as `DEVELOPMENT.md`'s `../Markneat-site`, or add one in the scratch folder (`git worktree add <scratch>/markneat-site gh-pages`).
+Capture with `main` clean, since both `screenshots.sh` scripts build the working tree. Edit the site in a gh-pages worktree, so `main`'s checkout stays put: reuse the one `git worktree list` shows, such as `DEVELOPMENT.md`'s `../Markneat-site`, or add one in the scratch folder (`git worktree add <scratch>/markneat-site gh-pages`).
 
 Commands marked "on `main`" run in `main`'s checkout, and the captures stay in its `.build/screenshots/`; every other command runs in the worktree. Keep in-between files in the scratch folder: the worktree publishes whatever it commits, and won't be removed while it holds untracked files.
 
@@ -26,6 +26,28 @@ Before capturing or exporting, check that the system accent is Multicolor (`defa
    ```sh
    cwebp -quiet -lossless -z 9 -alpha_q 100 -crop 0 0 900 860 <showcase-srgb>.png -o images/sidebar-<theme>.webp
    ```
+
+## iOS screenshots
+
+1. Tell the user before capturing: the script relaunches the "Markneat" demo copy on the test iPhone and iPad simulators and overrides their status bars until it ends. On `main`, `./scripts/ios/screenshots.sh showcase source editing` writes sRGB PNGs with transparent corners to `.build/screenshots/ios/<scene>-<iphone|ipad>-<theme>.png`: 1206x2622 for the iPhone, 1668x2420 for the iPad.
+2. Downscale each to the width gh-pages' `AGENTS.md` (Images) gives for its device, keeping the aspect ratio (`sips --resampleWidth <width>`), and encode it with the window screenshots' `cwebp` line into `images/ios/<scene>-<iphone|ipad>-<theme>.webp`.
+3. Crop each theme's sidebar from the full-size iPad `showcase` capture, scaled to the Mac crop's size:
+   ```sh
+   cwebp -quiet -lossless -z 9 -alpha_q 100 -crop 0 0 1260 1204 -resize 900 860 <showcase-ipad>.png -o images/ios/sidebar-<theme>.webp
+   ```
+
+## README picture
+
+`main`'s `docs/images/devices-{light,dark}.webp` show the Mac, iPad and iPhone `showcase` captures together, laid out by `devices.html` beside this file. For each theme, copy that file into a scratch folder with the full-size sRGB Mac capture as `mac.png` and the iOS captures as `ipad.png` and `iphone.png`, render it, and encode it on `main`:
+
+```sh
+"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new <scheme> --force-device-scale-factor=1 \
+  --hide-scrollbars --default-background-color=00000000 --user-data-dir=<scratch>/profile --window-size=1760,1180 \
+  --virtual-time-budget=3000 --screenshot=<scratch>/devices.png "file://<scratch>/devices.html"
+cwebp -quiet -lossless -z 9 -alpha_q 100 <scratch>/devices.png -o docs/images/devices-<theme>.webp
+```
+
+`<scheme>` is `--blink-settings=preferredColorScheme=1` for light and `--force-dark-mode` for dark.
 
 ## Exports
 
@@ -49,8 +71,8 @@ When gh-pages' `AGENTS.md` (Link preview) calls for it, run `og-image/render.sh`
 
 ## Check and ship
 
-1. View every new image, and check its size with `webpinfo` (WebP) or `file` (PNG). An image whose visible part didn't change, such as a sidebar crop or the link preview, may encode byte for byte the same and drop out of the diff.
-2. Update the alt text in `index.html` wherever an image's content changed.
-3. Preview the page as gh-pages' `AGENTS.md` describes, in light and dark. The hero comparison's `source` and `showcase` captures must still line up when dragged.
-4. Run `/self-review-diff`, commit on `gh-pages`, and push; `git worktree remove` the worktree only if you added it.
+1. View every new image, and check its size with `webpinfo` (WebP) or `file` (PNG); the README picture is 1760x1180. An image whose visible part didn't change, such as a sidebar crop or the link preview, may encode byte for byte the same and drop out of the diff.
+2. Update the alt text in `index.html`, and on `main` the README picture's in `README.md`, wherever an image's content changed.
+3. Preview the page as gh-pages' `AGENTS.md` describes, in light and dark, in both modes (`#mac` and `#ios` in the address). The iPhone comparison shows only to a phone, such as the iPhone simulator's Safari (`xcrun simctl openurl <udid> <url>`). Each comparison's `source` and `showcase` captures must still line up when dragged.
+4. Run `/self-review-diff`, commit on `gh-pages`, and push, then the same for the README picture on `main`; `git worktree remove` the worktree only if you added it.
 5. If the dark app icon changed, follow gh-pages' `AGENTS.md` (Images) on af.codes' link preview once the push is live.
