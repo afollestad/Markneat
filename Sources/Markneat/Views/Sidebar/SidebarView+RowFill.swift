@@ -15,7 +15,7 @@ extension View {
     }
 }
 
-/// A faint line down a row for each folder it's inside, under the center of that folder's pill.
+/// A faint line down a row for each folder it's inside, under the center of that folder's icon.
 private struct SidebarIndentGuides: View {
     /// The list's own vertical row inset, so rows keep their height.
     static let rowInset: CGFloat = 4
@@ -26,7 +26,7 @@ private struct SidebarIndentGuides: View {
         if depth > 0 {
             Canvas { context, size in
                 for level in 0..<depth {
-                    let center = SidebarRowMetrics.indent(atDepth: level) + SidebarRowMetrics.pillWidth / 2
+                    let center = SidebarRowMetrics.indent(atDepth: level) + SidebarRowMetrics.iconWidth / 2
                     context.fill(Path(CGRect(x: center - 0.5, y: 0, width: 1, height: size.height)), with: .color(Color(nsColor: .separatorColor)))
                 }
             }

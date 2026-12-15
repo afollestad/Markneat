@@ -2,7 +2,7 @@ import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI
 
-/// A file row's pill, name, summary, tasks, and tags, which each sidebar wraps in its own taps, drags, and menus.
+/// A file row's icon, name, summary, tasks, and tags, which each sidebar wraps in its own taps, drags, and menus.
 package struct SidebarFileRowContent<Name: View>: View {
     let node: FileTreeNode
     let summary: FileSummary?
@@ -11,6 +11,8 @@ package struct SidebarFileRowContent<Name: View>: View {
     /// Shown dimmed after the name, in a list of notes from all over the workspace; `nil` in the tree.
     let folder: String?
     @ViewBuilder let name: Name
+
+    @ScaledMetric(relativeTo: .body) private var iconWidth = SidebarRowMetrics.iconWidth
 
     package init(
         node: FileTreeNode,
@@ -30,16 +32,15 @@ package struct SidebarFileRowContent<Name: View>: View {
 
     package var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            // The pill centers on the name alone, in line with the folder toggles, never across both lines.
-            HStack(spacing: SidebarRowMetrics.pillSpacing) {
+            // The icon centers on the name alone, in line with the folder toggles, never across both lines.
+            HStack(spacing: SidebarRowMetrics.iconSpacing) {
                 if let mark {
-                    SidebarSharedPill(mark: mark)
+                    SidebarSharedIcon(mark: mark)
                 } else {
-                    SidebarPill(tint: node.kind == .markdown ? .primary : .secondary) {
-                        Image(systemName: node.kind == .markdown ? "text.alignleft" : "doc")
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(BadgeTint(color: Color.primary.opacity(node.kind == .markdown ? 0.7 : 0.4)))
-                    }
+                    SidebarRowIcon(
+                        node.kind == .markdown ? "doc.text" : "doc",
+                        tint: Color.primary.opacity(node.kind == .markdown ? 0.7 : 0.4)
+                    )
                     .accessibilityHidden(true)
                 }
                 name
@@ -56,30 +57,30 @@ package struct SidebarFileRowContent<Name: View>: View {
             }
             if let summary {
                 SidebarRowSummary(summary: summary)
-                    .padding(.leading, SidebarRowMetrics.pillWidth + SidebarRowMetrics.pillSpacing)
+                    .padding(.leading, iconWidth + SidebarRowMetrics.iconSpacing)
                 SidebarRowTasks(summary: summary)
-                    .padding(.leading, SidebarRowMetrics.pillWidth + SidebarRowMetrics.pillSpacing)
+                    .padding(.leading, iconWidth + SidebarRowMetrics.iconSpacing)
             }
             if let tags {
                 SidebarRowTags(tags: tags)
                     .padding(.top, SidebarRowTags.gapAbove)
-                    .padding(.leading, SidebarRowMetrics.pillWidth + SidebarRowMetrics.pillSpacing)
+                    .padding(.leading, iconWidth + SidebarRowMetrics.iconSpacing)
             }
         }
     }
 }
 
-private struct SidebarSharedPill: View {
+private struct SidebarSharedIcon: View {
     let mark: SharedMark
     @Environment(\.appAccent) private var accent
 
     var body: some View {
-        let tint = isDetached ? Color.secondary : Color(platform: accent)
-        SidebarPill(tint: tint) {
-            Image(systemName: isDetached ? "person.2.slash.fill" : "person.2.fill")
-                .font(.system(size: 7, weight: .semibold))
-                .foregroundStyle(BadgeTint(color: tint))
-        }
+        // Small, as two people run wider than a folder at the same size.
+        SidebarRowIcon(
+            isDetached ? "person.2.slash.fill" : "person.2.fill",
+            tint: isDetached ? .secondary : Color(platform: accent),
+            scale: .small
+        )
         .help(mark.label)
         .accessibilityElement()
         .accessibilityLabel(mark.label)

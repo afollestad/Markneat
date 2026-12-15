@@ -66,11 +66,15 @@ enum PlatformMetrics {
     static let popoverInset: CGFloat = 12
     /// The `arrowEdge` that opens a popover above its button.
     static let popoverAboveEdge = Edge.top
+    /// As wide as a folder symbol at the largest sidebar size's text.
+    static let sidebarIconWidth: CGFloat = 20
     #else
     /// Clear of a glass popover's wider corners.
     static let popoverInset: CGFloat = 20
     /// UIKit reads `arrowEdge` as the popover's own edge, not its button's.
     static let popoverAboveEdge = Edge.bottom
+    /// As wide as a folder symbol at the list's body text.
+    static let sidebarIconWidth: CGFloat = 24
     #endif
 }
 

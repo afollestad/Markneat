@@ -168,13 +168,13 @@ private struct FolderRow: View, Equatable {
     }
 
     var body: some View {
-        HStack(spacing: SidebarRowMetrics.pillSpacing) {
+        HStack(spacing: SidebarRowMetrics.iconSpacing) {
             SidebarFolderToggle(isExpanded: isExpanded, toggle: toggle)
                 .disabled(!node.isExpandable)
             RowName(node: node, model: model)
             Spacer(minLength: SidebarRowMetrics.trailingGap)
         }
-        .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
+        .sidebarIndent(atDepth: depth)
         .contentShape(Rectangle())
         .onTapGesture {
             // A tap in the folder's own rename field reaches the row too.
@@ -219,7 +219,7 @@ private struct FileRow: View, Equatable {
         SidebarFileRowContent(node: node, summary: summary, tags: tags, mark: model.sharedMark(for: node), folder: folder) {
             RowName(node: node, model: model)
         }
-        .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
+        .sidebarIndent(atDepth: depth)
         .modifier(OpenNoteText(isOpen: model.selectedNote == node.relativePath))
         .tag(node.relativePath)
         .selectionDisabled(node.kind != .markdown)

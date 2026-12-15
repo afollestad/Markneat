@@ -1,9 +1,9 @@
 import MarkneatEditorCore
 import SwiftUI
 
-/// The shared sizes surfaces are built from, so a field, a pill, and a banner read as one family.
+/// The shared sizes surfaces are built from, so a field and a banner read as one family.
 package enum AppMetrics {
-    /// Pills, icon tiles, and the rename field's box.
+    /// The rename field's box.
     package static let badgeCornerRadius: CGFloat = 4
     /// Banners and other free-standing containers.
     package static let containerCornerRadius: CGFloat = 8

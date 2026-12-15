@@ -38,9 +38,11 @@ func assertMobileSnapshot<V: View>(
             traits.accessibilityContrast = .normal
         }
     )
+    // Drawn in the key window, since an offscreen render leaves out the glass bars and their contents. A tenth of the
+    // shared pixel allowance: a full screen's 1% let a changed sentence pass.
     assertSnapshot(
         of: UIHostingController(rootView: view().snapshotEnvironment(colorScheme).appAccent(SnapshotAccent.color)),
-        as: .image(on: config, precision: defaultPixelPrecision, perceptualPrecision: defaultPerceptualPrecision),
+        as: .image(on: config, drawHierarchyInKeyWindow: true, precision: 0.999, perceptualPrecision: defaultPerceptualPrecision),
         named: [device, named].compactMap(\.self).joined(separator: "-"),
         record: snapshotRecordMode,
         fileID: fileID,

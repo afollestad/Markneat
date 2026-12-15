@@ -4,8 +4,8 @@ import MarkneatUI
 import SwiftUI
 
 /// A file, or a folder followed by its children while it's open. A folder is a row of its own rather than a
-/// `DisclosureGroup`, whose caret the outline draws ahead of the folder's pill, out of line with the pills of the files
-/// beside it. So rows indent themselves by `depth`, the pill opens and closes the folder, and → and ← stand in for the
+/// `DisclosureGroup`, whose caret the outline draws ahead of the folder's icon, out of line with the icons of the files
+/// beside it. So rows indent themselves by `depth`, the icon opens and closes the folder, and → and ← stand in for the
 /// outline's (`SidebarRowName`).
 struct SidebarNodeRow: View, Equatable {
     let node: FileTreeNode
@@ -49,7 +49,7 @@ private struct SidebarFolderRow: View, Equatable {
     }
 
     var body: some View {
-        HStack(spacing: SidebarRowMetrics.pillSpacing) {
+        HStack(spacing: SidebarRowMetrics.iconSpacing) {
             SidebarFolderToggle(isExpanded: isExpanded) {
                 model.setExpanded(!model.isExpanded(node.relativePath), folder: node.relativePath)
             }
@@ -57,7 +57,7 @@ private struct SidebarFolderRow: View, Equatable {
             SidebarRowName(node: node, model: model)
             Spacer(minLength: SidebarRowMetrics.trailingGap)
         }
-        .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
+        .sidebarIndent(atDepth: depth)
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .help(node.isCycle ? "This folder leads back to a folder above it" : node.name)
@@ -90,7 +90,7 @@ struct SidebarFileRow: View, Equatable {
         SidebarFileRowContent(node: node, summary: summary, tags: tags, mark: mark, folder: folder) {
             SidebarRowName(node: node, model: model)
         }
-        .padding(.leading, SidebarRowMetrics.indent(atDepth: depth))
+        .sidebarIndent(atDepth: depth)
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .contextMenu {
