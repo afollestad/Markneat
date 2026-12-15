@@ -46,13 +46,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         followSummaryHolds()
-        #if DEBUG
-        if let demo = DemoMode.current {
-            // A demo shows the appearance it was launched for, whatever Settings say.
-            demo.applyAppearance()
-            return
-        }
-        #endif
         followThemeSetting()
     }
 

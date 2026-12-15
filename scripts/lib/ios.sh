@@ -83,3 +83,30 @@ print(next((d["udid"] for d in devices if d["name"] == sys.argv[2] and d["isAvai
   fi
   echo "$udid"
 }
+
+# The debug app the scripts build for the simulator.
+ios_simulator_app="$ios_derived_data/Build/Products/Debug-iphonesimulator/$ios_scheme.app"
+
+# Installs a copy of `ios_simulator_app` on simulator `$1` as "Markneat", under `demo_bundle_id` (scripts/lib/demo.sh,
+# sourced too), replacing the last one with its saved windows, so a demo leaves the dev build running and its state
+# alone, and an iPad's status bar names the app as people see it. The copy claims no document types, so Files never
+# offers it to open a real file, which a demo would edit, and no share links, which would reach it without a scene.
+# Re-identifying breaks the signature, so it's signed again ad hoc, which a simulator accepts.
+install_ios_demo_app() {
+  local udid=$1 copy="$repo_root/.build/demo/ios/$ios_scheme.app"
+  rm -rf "$copy"
+  mkdir -p "$(dirname "$copy")" "$logs_dir"
+  ditto "$ios_simulator_app" "$copy"
+  /usr/libexec/PlistBuddy \
+    -c "Set :CFBundleIdentifier $demo_bundle_id" \
+    -c "Set :CFBundleDisplayName Markneat" \
+    -c "Delete :CFBundleDocumentTypes" \
+    -c "Delete :CKSharingSupported" \
+    "$copy/Info.plist"
+  if ! codesign --force --sign - "$copy" 2>"$logs_dir/ios-demo-codesign.log"; then
+    cat "$logs_dir/ios-demo-codesign.log" >&2
+    return 1
+  fi
+  xcrun simctl uninstall "$udid" "$demo_bundle_id" >/dev/null 2>&1 || true
+  xcrun simctl install "$udid" "$copy"
+}

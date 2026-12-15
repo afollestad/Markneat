@@ -94,6 +94,14 @@ private struct WorkspaceScene: View {
         .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {
                 attachOpener()
+                #if DEBUG
+                if DemoLaunch.current != nil {
+                    // `scripts/ios/screenshots.sh` waits for this, or it could capture the home screen a fresh install
+                    // still shows.
+                    let marker = services.profile.applicationSupportDirectory.appendingPathComponent("shown")
+                    FileManager.default.createFile(atPath: marker.path, contents: nil)
+                }
+                #endif
             }
         }
     }

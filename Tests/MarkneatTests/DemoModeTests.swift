@@ -8,8 +8,8 @@ import Testing
 
 @testable import Markneat
 
-/// Demo mode runs only from `scripts/desktop/run.sh --demo` and `scripts/desktop/screenshots.sh`, so these keep its
-/// seeding, and the scripts' side of it, from breaking unnoticed.
+/// Demo mode runs only from each app's `run.sh --demo` and `screenshots.sh`, so these keep its seeding, and the scripts'
+/// side of it, from breaking unnoticed.
 @MainActor
 struct DemoModeTests {
     /// Launch restores the seeded workspace, which opens the scene's file with its folders open in the sidebar.
@@ -53,16 +53,18 @@ struct DemoModeTests {
         }
     }
 
-    /// A demo starts without the default-app question, which would cover the window, or spelling marks under place names.
+    /// A demo starts without the default-app question, which would cover the window, or spelling marks under place names,
+    /// and in the theme it was launched with.
     @Test
     func demoServicesStartQuietly() throws {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }
-        let demo = try #require(DemoMode(arguments: ["Markneat", "-DemoScene", DemoScene.source.rawValue]))
+        let launch = try #require(DemoLaunch(arguments: ["Markneat", "-DemoScene", DemoScene.source.rawValue, "-DemoTheme", "dark"]))
 
-        let services = demo.makeServices(profile: profile, system: FakeSystem()).services
+        let services = DemoMode(launch: launch).makeServices(profile: profile, system: FakeSystem()).services
         #expect(profile.preferences.bool(forKey: DefaultAppPrompt.askedKey))
         #expect(!services.settings.settings.checksSpelling)
+        #expect(services.settings.settings.theme == .dark)
         #expect(services.workspaceState.state(for: .internal(.notes)).selectedFile == DemoScene.source.shownFile)
     }
 
@@ -70,20 +72,20 @@ struct DemoModeTests {
     @Test
     func readsTheScriptsArguments() throws {
         let app = "/Applications/Markneat Demo.app/Contents/MacOS/Markneat"
-        #expect(DemoMode(arguments: [app]) == nil)
+        #expect(DemoLaunch(arguments: [app]) == nil)
 
-        let following = try #require(DemoMode(arguments: [app, "-DemoScene", "source", "-ApplePersistenceIgnoreState", "YES"]))
+        let following = try #require(DemoLaunch(arguments: [app, "-DemoScene", "source", "-ApplePersistenceIgnoreState", "YES"]))
         #expect(following.scene == .source)
         #expect(following.theme == nil)
         #expect(!following.isLocked)
 
-        let locked = try #require(DemoMode(arguments: [app, "-DemoScene", "source", "-DemoTheme", "dark", "-DemoLocked", "YES"]))
-        #expect(locked.theme == .darkAqua)
+        let locked = try #require(DemoLaunch(arguments: [app, "-DemoScene", "source", "-DemoTheme", "dark", "-DemoLocked", "YES"]))
+        #expect(locked.theme == .dark)
         #expect(locked.isLocked)
     }
 
-    /// `run.sh --demo` and `screenshots.sh` check scene names against `scripts/lib/demo.sh`, launch the copy it names,
-    /// and check each capture's size against it.
+    /// Each app's `run.sh --demo` and `screenshots.sh` check scene names against `scripts/lib/demo.sh` and launch the
+    /// copy it names; the Mac's `screenshots.sh` checks each capture's size against it.
     @Test
     func theScriptsAgreeWithTheApp() throws {
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -95,7 +97,7 @@ struct DemoModeTests {
 
         let scenes = try value(of: "demo_scenes").trimmingCharacters(in: CharacterSet(charactersIn: "()")).split(separator: " ").map(String.init)
         #expect(scenes == DemoScene.allCases.map(\.rawValue))
-        #expect(try value(of: "demo_bundle_id") == DemoMode.bundleIdentifier)
+        #expect(try value(of: "demo_bundle_id") == DemoLaunch.bundleIdentifier)
         #expect(try value(of: "demo_window_size") == "\(Int(DemoMode.windowSize.width))x\(Int(DemoMode.windowSize.height))")
     }
 }

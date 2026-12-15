@@ -35,11 +35,12 @@ Always launch through `./scripts/desktop/run.sh` rather than `swift run`: only t
 | Command | Does |
 |---|---|
 | `./scripts/ios/build.sh` | Builds the app for the iOS Simulator; any warning fails the build |
-| `./scripts/ios/run.sh [iphone\|ipad\|duo \| --device [name]]` | Builds the debug app and launches it on a simulator (the iPhone by default), or on a paired iPhone or iPad |
+| `./scripts/ios/run.sh [--demo [scene]] [iphone\|ipad\|duo \| --device [name]]` | Builds the debug app and launches it on a simulator (the iPhone by default), or on a paired iPhone or iPad; `--demo` opens a demo scene instead, on a simulator |
 | `./scripts/ios/test.sh [filter ...]` | Runs the iOS tests on one iPhone and one iPad simulator; any warning, runtime issue, or skipped test fails the run, and so does a run with no tests |
 | `./scripts/ios/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the iPhone and iPad snapshot baselines |
+| `./scripts/ios/screenshots.sh [-o <dir>] [iphone\|ipad ...] [scene ...]` | Captures each demo scene on the iPhone and iPad simulators in light and dark, for the website |
 
-Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests and snapshots, on the iOS version their baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it). Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts first.
+Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests, snapshots, and screenshots, on the iOS version their baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it). Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts first.
 
 ## Layout
 
@@ -76,7 +77,7 @@ MARKNEAT_FUZZ_SEEDS=200 ./scripts/desktop/test.sh DocumentEditFuzzTests
 
 ## Demo mode and screenshots
 
-Debug builds have a demo mode for the website's screenshots: a lived-in Notes workspace with one file open, at a fixed 1280×800 window. It runs as "Markneat Demo", a copy of the debug app with its own bundle ID (`com.afollestad.markneat.shots`), over throwaway storage that every demo launch wipes. So it runs beside "Markneat Dev" and never reads or changes your settings, or your workspaces unless you open one in it with File ▸ Open.
+Debug builds of both apps have a demo mode for the website's screenshots: a lived-in Notes workspace with one file open. It runs as a copy of the debug app with its own bundle ID (`com.afollestad.markneat.shots`), over throwaway storage that every demo launch wipes, so it runs beside the dev build and never reads or changes your settings, or your workspaces unless you open one in it. On the Mac the copy is "Markneat Demo", at a fixed 1280×800 window; on iOS it's "Markneat", installed afresh on the simulator for each `run.sh --demo` and `screenshots.sh` run.
 
 | Scene | Shows |
 |---|---|
@@ -88,7 +89,10 @@ Debug builds have a demo mode for the website's screenshots: a lived-in Notes wo
 - `./scripts/desktop/run.sh --demo [scene]` opens a scene to look around in, following your system's appearance.
 - `./scripts/desktop/screenshots.sh` captures every scene, or those named, in light and dark, as `.build/screenshots/<scene>-<light|dark>.png`: the window alone at 2×, with transparent corners and no shadow. Each capture brings the demo to the front with its editor holding the keyboard (so the toolbar draws enabled) but no caret, ignores the pointer and keyboard, and waits for the window to stop changing. It needs a Retina display, a screen larger than the window, and Screen Recording access for your terminal. Set the system accent color to Multicolor, or controls show yours instead of Markneat's crimson. The run turns off "Allow wallpaper tinting in windows" (System Settings ▸ Appearance), so the sidebar never takes on your wallpaper's color, and restores it as it ends.
 
-To add a scene, add a case to `DemoScene` (`Sources/MarkneatUI/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
+- `./scripts/ios/run.sh --demo [scene] [iphone|ipad|duo]` opens a scene on a simulator, following its appearance.
+- `./scripts/ios/screenshots.sh` builds the debug app and captures every scene, or those named, on the tests' iPhone and iPad simulators, or the one named, in light and dark, as `.build/screenshots/ios/<scene>-<iphone|ipad>-<light|dark>.png`: the screen at full resolution with transparent corners, and the status bar at 9:41 with full signal and battery. A simulator it boots, it shuts down again.
+
+To add a scene, add a case to `DemoScene` (`Sources/MarkneatUI/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `scripts/desktop/screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
 
 The website, [markneat.af.codes](https://markneat.af.codes), is this repository's `gh-pages` branch, which shares no history with `main`. Edit it in a worktree beside this checkout (`git worktree add ../Markneat-site gh-pages`); `.agents/skills/update-site-images/SKILL.md` says how these captures become its images. Pushing the branch publishes the site.
 

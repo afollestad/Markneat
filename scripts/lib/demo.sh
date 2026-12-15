@@ -1,15 +1,14 @@
-# Demo launches for scripts/desktop/run.sh --demo and scripts/desktop/screenshots.sh; source it after common.sh, don't
-# execute it.
+# Demo launches for each app's run.sh --demo and screenshots.sh; source it after common.sh, don't execute it.
 
-# Every `DemoScene` (Sources/MarkneatUI/Demo/DemoSeed.swift), in the order screenshots.sh captures them; the first is
-# `run.sh --demo`'s default. `DemoModeTests` checks that the two lists match.
+# Every `DemoScene` (Sources/MarkneatUI/Demo/DemoSeed.swift), in the order the screenshots.sh scripts capture them; the
+# first is `run.sh --demo`'s default. `DemoModeTests` checks that the two lists match.
 demo_scenes=(showcase editing tables source)
 
-# A copy of the debug app under its own bundle identifier (`DemoMode.bundleIdentifier`), so a demo keeps its window
-# frame and preferences out of the dev build's, and runs beside it.
+# Both apps' demo copy's bundle identifier (`DemoLaunch.bundleIdentifier`), so a demo keeps its state out of the dev
+# build's, and runs beside it.
 demo_bundle_id=com.afollestad.markneat.shots
-# `DemoMode.windowSize`, in points. screenshots.sh checks every capture against it, so a debug build too old for demo
-# mode, which opens an ordinary window, never passes for a scene.
+# `DemoMode.windowSize`, in points. scripts/desktop/screenshots.sh checks every capture against it, so a debug build
+# too old for demo mode, which opens an ordinary window, never passes for a scene.
 demo_window_size=1280x800
 demo_app="$repo_root/.build/demo/$app_name.app"
 # `AppStorageProfile.demo()`'s folder, under the app's temporary directory, which is the per-user one even when the

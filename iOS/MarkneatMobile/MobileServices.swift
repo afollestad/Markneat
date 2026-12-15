@@ -10,6 +10,17 @@ final class MobileServices {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
             return nil
         }
+        #if DEBUG
+        if let demo = DemoLaunch.current {
+            let mobile = MobileServices(profile: .demo(), summarizer: UnavailableSummarizer())
+            demo.prepare(mobile.services)
+            return mobile
+        }
+        // Opened any other way, the demo copy would run as an ordinary app over an App Group it has no claim to.
+        if Bundle.main.bundleIdentifier == DemoLaunch.bundleIdentifier {
+            fatalError("The Markneat demo runs only through scripts/ios/run.sh --demo and scripts/ios/screenshots.sh, which name a scene.")
+        }
+        #endif
         let group = "group." + (Bundle.main.bundleIdentifier ?? "")
         guard let profile = AppStorageProfile.appGroup(group) else {
             fatalError("The build isn't entitled to \(group); check iOS/MarkneatMobile's entitlements.")
