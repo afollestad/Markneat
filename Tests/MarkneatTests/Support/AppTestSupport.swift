@@ -234,7 +234,8 @@ struct TestApp {
         updates: AppUpdateManager? = nil,
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
         summarizer: any DocumentSummarizer = UnavailableSummarizer(),
-        monitorFactory: @escaping WorkspaceChangeMonitorFactory = { _, _ in nil }
+        monitorFactory: @escaping WorkspaceChangeMonitorFactory = { _, _ in nil },
+        companionApp: CompanionApp? = nil
     ) {
         mac = MacServices(
             profile: profile,
@@ -245,7 +246,8 @@ struct TestApp {
             updates: updates,
             updateHelper: updateHelper,
             fontChanges: fontChanges,
-            summarizer: summarizer
+            summarizer: summarizer,
+            companionApp: companionApp
         )
         services.router.attach { [opened] workspace in opened.workspaces.append(workspace) }
     }

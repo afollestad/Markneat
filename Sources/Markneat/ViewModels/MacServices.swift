@@ -45,7 +45,8 @@ final class MacServices {
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
         fontChanges: NotificationCenter = .default,
         summarizer: any DocumentSummarizer = SystemModelSummarizer(),
-        deviceNameSuffix: String = ""
+        deviceNameSuffix: String = "",
+        companionApp: CompanionApp? = MacServices.companionApp
     ) {
         self.system = system
         printer = MacPrinter(system: system)
@@ -64,6 +65,7 @@ final class MacServices {
             printer: printer,
             editorContextMenu: EditorContextMenu.items,
             installedFonts: InstalledFonts(center: fontChanges),
+            companionApp: companionApp,
             clock: clock,
             tagClock: tagClock,
             storage: storage,
@@ -71,6 +73,19 @@ final class MacServices {
         )
         self.updateHelper = updateHelper
         updateManager = updates ?? .make(for: profile, helper: updateHelper)
+    }
+
+    /// The iOS app's App Store listing; Settings offers the app once this is set.
+    private static let iOSAppStoreURL: URL? = nil
+
+    static let companionApp = iOSAppStoreURL.map { url in
+        CompanionApp(
+            name: "Markneat for iPhone and iPad",
+            pitch: "Your iCloud workspaces, on the go.",
+            actionTitle: "View in the App Store",
+            url: url,
+            pageDescription: "Which app opens Markdown files, and Markneat for iPhone and iPad."
+        )
     }
 
     /// Saves everything, then asks before quitting over edits that wouldn't save. Returns whether to quit, once an

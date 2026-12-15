@@ -21,7 +21,7 @@ struct PrintProgressSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 320)
+        .fittedSheet(width: 320)
         // Only Cancel ends it: an iPhone sheet otherwise swipes away, cancelling unasked or hiding work that goes on.
         .interactiveDismissDisabled()
     }
@@ -49,7 +49,7 @@ struct ImageImportSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 320)
+        .fittedSheet(width: 320)
         .interactiveDismissDisabled()
     }
 }
@@ -77,7 +77,7 @@ struct FolderTransferSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 320)
+        .fittedSheet(width: 320)
         .interactiveDismissDisabled()
     }
 

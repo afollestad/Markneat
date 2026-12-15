@@ -61,7 +61,7 @@ struct SettingsDetail: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
-                Text(model.page.description)
+                Text(model.description(of: model.page))
                     .foregroundStyle(.secondary)
                 switch model.page {
                 case .appearance:
@@ -69,7 +69,7 @@ struct SettingsDetail: View {
                 case .editing:
                     EditingSettingsPage(model: model)
                 case .general:
-                    GeneralSettingsPage(model: mac.defaultApp)
+                    GeneralSettingsPage(model: mac.defaultApp, settings: model)
                 case .iCloud:
                     ICloudSettingsPage(model: model.iCloud)
                 case .updates:

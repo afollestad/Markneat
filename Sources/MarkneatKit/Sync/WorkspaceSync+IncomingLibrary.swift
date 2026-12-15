@@ -78,7 +78,7 @@ extension WorkspaceSync {
             return
         }
         settings.apply(remote: remote)
-        store.setBase(.settings, SyncBaseStore.Base(digest: SyncDigest.of(record.payload)).agreeing(with: record))
+        store.setBase(.settings, SyncBaseStore.Base(digest: SyncPayloads.settingsDigest(of: record.payload)).agreeing(with: record))
         // Fields edited here more recently go back out; settings matching the server's clear what was queued.
         reconcileSettings()
     }

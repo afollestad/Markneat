@@ -4,8 +4,9 @@ import Foundation
 /// The fields each record type carries as its payload, and the schema version they're written at.
 ///
 /// Field names are permanent: another Mac running an older Markneat reads them. Bump `schemaVersion` whenever a payload
-/// gains or renames a key, or a synced setting gains a value, so an older Mac holds the zone or the settings back
-/// (`SyncBaseStore.State.deferred`) instead of writing it back without the field, or with the value's default.
+/// gains or renames a key, other than a per-Mac setting's, or a synced setting gains a value, so an older Mac holds the
+/// zone or the settings back (`SyncBaseStore.State.deferred`) instead of writing it back without the field, or with the
+/// value's default.
 enum SyncPayloads {
     /// Bump it past `sharedSchemaVersion`, and `SyncBaseStore.version` with it: a Mac that reads shares takes 3.
     static let schemaVersion = 2
@@ -87,6 +88,12 @@ enum SyncPayloads {
     /// so changing one sends nothing.
     static func settings(_ settings: AppSettings) -> Data {
         encode(settings.sharedOnly())
+    }
+
+    /// A settings record's digest, as this build would write what it says: digesting the bytes as sent would count a
+    /// per-Mac key one version writes and another lacks as a change, and two such Macs would send settings back and forth.
+    static func settingsDigest(of payload: Data) -> String {
+        SyncDigest.of(decode(AppSettings.self, from: payload).map(settings) ?? payload)
     }
 }
 

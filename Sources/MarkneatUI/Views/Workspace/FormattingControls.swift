@@ -171,6 +171,27 @@ package struct InsertMenuItems: View {
     }
 }
 
+package struct ViewToggleMenuItems: View {
+    let window: WorkspaceWindowModel?
+
+    package init(window: WorkspaceWindowModel?) {
+        self.window = window
+    }
+
+    package var body: some View {
+        Button((window?.showsSource == true ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title) {
+            Task { await window?.toggleSource() }
+        }
+        .menuShortcut(.toggleSource)
+        .disabled(window?.document == nil)
+        Button((window?.showsOutline == true ? MenuCommand.toggleOutline.alternateTitle : nil) ?? MenuCommand.toggleOutline.title) {
+            window?.toggleOutline()
+        }
+        .menuShortcut(.toggleOutline)
+        .disabled(window == nil)
+    }
+}
+
 private struct EditorCommandButtons: View {
     let window: WorkspaceWindowModel?
     let commands: [MenuCommand]

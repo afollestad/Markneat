@@ -25,6 +25,8 @@ package final class AppServices {
     package let summaries: DocumentSummaries
     package let windows = WindowDirectory()
     let installedFonts: InstalledFonts
+    /// The other platform's app, which Settings ▸ General offers; `nil` while it has nowhere to send people.
+    let companionApp: CompanionApp?
     #if DEBUG
     /// What a demo launch's windows do for its captures, `nil` for an ordinary launch.
     package var demo: DemoWindows?
@@ -71,6 +73,7 @@ package final class AppServices {
         printer: any DocumentPrinter,
         editorContextMenu: @escaping () -> [PlatformMenuItem],
         installedFonts: InstalledFonts,
+        companionApp: CompanionApp?,
         clock: any Clock<Duration> = ContinuousClock(),
         tagClock: any Clock<Duration> = ContinuousClock(),
         storage: any DocumentStorage = FileSystemDocumentStorage(),
@@ -80,6 +83,7 @@ package final class AppServices {
         self.machine = machine
         self.profileExpiry = profileExpiry
         self.installedFonts = installedFonts
+        self.companionApp = companionApp
         self.system = system
         self.printer = printer
         self.editorContextMenu = editorContextMenu
@@ -127,6 +131,25 @@ package final class AppServices {
         case .folder(let location):
             location.url.lastPathComponent
         }
+    }
+}
+
+/// The other platform's Markneat, as Settings ▸ General offers it.
+package struct CompanionApp {
+    /// The row's heading, as in “Markneat for Mac”.
+    let name: String
+    let pitch: String
+    let actionTitle: String
+    let url: URL
+    /// Settings ▸ General's description while the row shows.
+    let pageDescription: String
+
+    package init(name: String, pitch: String, actionTitle: String, url: URL, pageDescription: String) {
+        self.name = name
+        self.pitch = pitch
+        self.actionTitle = actionTitle
+        self.url = url
+        self.pageDescription = pageDescription
     }
 }
 

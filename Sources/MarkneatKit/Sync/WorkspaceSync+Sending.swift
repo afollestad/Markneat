@@ -195,7 +195,9 @@ extension WorkspaceSync {
             return .init(path: SyncPayloads.decode(SyncPayloads.Folder.self, from: record.payload)?.path)
         case .workspace:
             return .init(name: SyncPayloads.decode(SyncPayloads.Workspace.self, from: record.payload)?.name)
-        case .settings, .placement:
+        case .settings:
+            return .init(digest: SyncPayloads.settingsDigest(of: record.payload))
+        case .placement:
             return .init(digest: SyncDigest.of(record.payload))
         case .tombstone:
             return .init()

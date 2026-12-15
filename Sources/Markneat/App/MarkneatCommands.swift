@@ -59,16 +59,7 @@ struct MarkneatCommands: Commands {
         }
         SidebarCommands()
         CommandGroup(after: .sidebar) {
-            Button((window?.showsSource == true ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title) {
-                Task { await window?.toggleSource() }
-            }
-            .menuShortcut(.toggleSource)
-            .disabled(window?.document == nil)
-            Button((window?.showsOutline == true ? MenuCommand.toggleOutline.alternateTitle : nil) ?? MenuCommand.toggleOutline.title) {
-                window?.toggleOutline()
-            }
-            .menuShortcut(.toggleOutline)
-            .disabled(window == nil)
+            ViewToggleMenuItems(window: window)
             Divider()
             Button(MenuCommand.zoomIn.title) { services.settings.zoomIn() }
                 .menuShortcut(.zoomIn)

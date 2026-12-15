@@ -38,6 +38,16 @@ final class MobileServices {
             printer: MobilePrinter(system: system),
             editorContextMenu: EditorEditMenu.items,
             installedFonts: InstalledFonts(),
+            // `#mac` shows the site's Mac page on an iPhone or iPad, which would otherwise get the iOS one.
+            companionApp: URL(string: "https://markneat.af.codes/#mac").map { url in
+                CompanionApp(
+                    name: "Markneat for Mac",
+                    pitch: "Your iCloud workspaces on the Mac, with a full keyboard and every window you need.",
+                    actionTitle: "Learn More",
+                    url: url,
+                    pageDescription: "Markneat on the Mac."
+                )
+            },
             summarizer: summarizer
         )
         // Before any window can delete (`RecentlyDeletedTrash.purgeExpired()`).

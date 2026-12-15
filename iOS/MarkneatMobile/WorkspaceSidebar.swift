@@ -6,11 +6,10 @@ import SwiftUI
 /// The workspace's folders and files, in the Mac sidebar's rows.
 struct WorkspaceSidebar: View {
     @Bindable var model: WorkspaceWindowModel
+    let settings: SettingsPresenter
     @Binding var isSearchPresented: Bool
     var isSearchFocused: FocusState<Bool>.Binding
     @State private var showsRecentlyDeleted = false
-    @State private var showsSettings = false
-    @State private var settingsPage: SettingsPage?
 
     var body: some View {
         Group {
@@ -37,9 +36,6 @@ struct WorkspaceSidebar: View {
         .toolbarTitleDisplayMode(.inlineLarge)
         .sheet(isPresented: $showsRecentlyDeleted) {
             RecentlyDeletedScreen(services: model.services)
-        }
-        .sheet(isPresented: $showsSettings) {
-            SettingsSheet(model: model.services.settingsWindow, opening: settingsPage)
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
@@ -70,7 +66,7 @@ struct WorkspaceSidebar: View {
                 ToolbarItem(placement: .bottomBar) {
                     let sync = model.services.iCloud
                     Button("iCloud Sync", systemImage: SidebarSyncStatus.symbol(for: sync)) {
-                        openSettings(.iCloud)
+                        settings.open(.iCloud)
                     }
                     .help(SidebarSyncStatus.description(of: sync))
                     .accessibilityValue(SidebarSyncStatus.description(of: sync))
@@ -84,14 +80,9 @@ struct WorkspaceSidebar: View {
                 }
             }
             ToolbarItem(placement: .bottomBar) {
-                Button("Settings", systemImage: "gearshape") { openSettings(nil) }
+                Button("Settings", systemImage: "gearshape") { settings.open() }
             }
         }
-    }
-
-    private func openSettings(_ page: SettingsPage?) {
-        settingsPage = page
-        showsSettings = true
     }
 }
 

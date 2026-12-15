@@ -201,7 +201,9 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 | `Updates/` | A downloaded update waiting to install (`Staged/`, `staged-update.json`), and the install helper's scripts and logs |
 | `Sync/` | Per iCloud account, in a folder named by a digest of it: what each item last synced as, a file per zone (`Zones/`), text files' agreed contents for merging (`Bases/`), and the copy of the workspaces taken before its first sync (`Backup/`); which account synced last (`account`); and files on their way in or out (`Staging/`) |
 
-Settings live in the bundle ID's preferences domain. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten, except `summaries.json`, which is deleted: the model writes it all again.
+The iOS app keeps the same files in its App Group's container (`group.com.afollestad.markneat`, or `.debug` for the debug build), under `Library/Application Support/`, with deleted items waiting in `Recently Deleted/` and no `Updates/`.
+
+Settings live in the bundle ID's preferences domain, or on iOS the App Group's. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten, except `summaries.json`, which is deleted: the model writes it all again.
 
 ## CI
 

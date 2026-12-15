@@ -25,16 +25,31 @@ package final class SettingsModel {
     @ObservationIgnored package let fonts: InstalledFonts
     private var currentPage = SettingsPage.appearance
     @ObservationIgnored private let store: SettingsStore
+    @ObservationIgnored private let offeredCompanionApp: CompanionApp?
 
     /// `iCloud` stands in for the app's iCloud sync, for a test.
     init(services: AppServices, iCloud: ICloudSyncModel? = nil) {
         store = services.settings
         self.iCloud = iCloud ?? services.iCloud
         fonts = services.installedFonts
+        offeredCompanionApp = services.companionApp
     }
 
     package var settings: AppSettings {
         store.settings
+    }
+
+    /// The other platform's app, unless there's none to offer or this device hid its row.
+    package var companionApp: CompanionApp? {
+        store.settings.hidesCompanionApp ? nil : offeredCompanionApp
+    }
+
+    func hideCompanionApp() {
+        store.update { $0.hidesCompanionApp = true }
+    }
+
+    package func description(of page: SettingsPage) -> String {
+        page == .general ? companionApp?.pageDescription ?? page.description : page.description
     }
 
     package func update(_ transform: (inout AppSettings) -> Void) {
@@ -100,10 +115,12 @@ package enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
-    package var description: String {
+    /// Read through `SettingsModel.description(of:)`, which knows whether General offers the companion app.
+    var description: String {
         switch self {
         case .appearance: "How documents look: the theme, fonts, text size, spacing, and column width."
         case .editing: PlatformWords.checksGrammar ? "Spelling and grammar checks as you type." : "Spelling checks as you type."
+        // Without a companion app to offer, only the Mac has this page.
         case .general: "Which app opens Markdown files."
         case .iCloud: "Your iCloud workspaces and settings on every device you sign in to."
         case .updates: "New versions of Markneat, downloaded and verified before they install."

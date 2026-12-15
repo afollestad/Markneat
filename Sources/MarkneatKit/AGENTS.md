@@ -5,7 +5,7 @@
 - **Never import `FoundationModels` here:** the Quick Look extensions link Kit. The model runs in the app, behind `DocumentSummarizer` (`Sources/MarkneatUI/ViewModels/SystemModelSummarizer.swift`).
 - Inject the file system, clock, and other machine state that tests must not touch (`Tests/AGENTS.md`).
 - Run the edit benchmark after changing edits, find, or saving here (`Sources/MarkneatEditor/AGENTS.md`).
-- **Bump `SyncPayloads.schemaVersion` (`Sync/SyncPayloads.swift`) when a synced setting gains a field or a value** (a new `AppSettings` property, a new `AppTheme` case): an older Mac would write the settings back without it.
+- **Bump `SyncPayloads.schemaVersion` (`Sync/SyncPayloads.swift`) when a synced setting gains a field or a value** (a new `AppSettings` property whose `SettingsField` isn't `isPerMac`, a new `AppTheme` case): an older Mac would write the settings back without it.
 
 ## Parsing
 
@@ -32,4 +32,4 @@
 - **Move and copy items people pick through `Transfer/AssetAwareMover.swift`**, never `FileOperations.move(_:into:)` or `copy(_:into:)` alone, which carry no images and rewrite no links; a note another person shares moves only through `WorkspaceSync.moveSharedNote`, whose share carries its media.
 - **Make, move, and delete workspace items only through `Storage/CoordinatedFiles.swift`;** otherwise an open `DocumentSession` and sync learn of the change only after the fact, and other apps' file presenters never do, nor, on iOS, Markneat's own workspace monitor.
 - **Read many of a workspace's files on a dispatch queue, never in tasks, and skip evicted ones** (`Search/WorkspaceSearcher.swift`): reads stuck on a slow volume hold every Swift shared thread, and reading a file a cloud provider evicted downloads it.
-- **Keep the Welcome note (`Workspace/WelcomeTemplate.swift`) to a few essentials:** update it when a change alters what it describes, never to list a new feature; menus and the README cover those.
+- **Keep the Welcome note (`Workspace/WelcomeTemplate.swift`) to a few essentials:** update it when a change alters what it describes, never to list a new feature. Name only shortcuts both `Sources/Markneat/App/MarkneatCommands.swift` and `iOS/MarkneatMobile/EditorCommands.swift` bind.

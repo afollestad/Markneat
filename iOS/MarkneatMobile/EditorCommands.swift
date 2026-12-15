@@ -1,4 +1,5 @@
 import MarkneatEditorCore
+import MarkneatKit
 import MarkneatUI
 import SwiftUI
 import UIKit
@@ -107,9 +108,25 @@ extension MenuShortcut {
 
 struct EditorMenus: Commands {
     @FocusedValue(\.workspaceWindow) private var window
+    @FocusedValue(\.settingsPresenter) private var settings
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
+        CommandGroup(replacing: .appSettings) {
+            Button(MenuCommand.settings.title) { settings?.open() }
+                .menuShortcut(.settings)
+                .disabled(settings == nil)
+        }
+        // As the Mac's: SwiftUI's New Window there would take ⌘N too.
+        CommandGroup(replacing: .newItem) {
+            // In the sidebar's + menu's folder (`WorkspaceSidebar`).
+            Button(MenuCommand.newFile.title) {
+                Task { await window?.newFile(in: window?.selectedNote.map(WorkspacePaths.parent(of:)) ?? "") }
+            }
+            .menuShortcut(.newFile)
+            .disabled(window?.root == nil)
+            Button(MenuCommand.open.title) { Task { await window?.chooseAndOpen() } }
+                .menuShortcut(.open)
+                .disabled(window == nil)
             Button(MenuCommand.quickOpen.title) { window?.showQuickOpen() }
                 .menuShortcut(.quickOpen)
                 .disabled(window?.root == nil)
@@ -126,11 +143,7 @@ struct EditorMenus: Commands {
                 .disabled(window?.root == nil)
         }
         CommandGroup(after: .sidebar) {
-            Button((window?.showsOutline == true ? MenuCommand.toggleOutline.alternateTitle : nil) ?? MenuCommand.toggleOutline.title) {
-                window?.toggleOutline()
-            }
-            .menuShortcut(.toggleOutline)
-            .disabled(window == nil)
+            ViewToggleMenuItems(window: window)
         }
         CommandGroup(replacing: .textFormatting) {
             FormatMenuItems(window: window, route: .responderChain) {}

@@ -21,6 +21,22 @@ extension WorkspaceSyncTests {
         #expect(macB.settings.settings.textSize == AppSettings.defaultTextSize)
     }
 
+    /// As a Mac on a version without one of this version's per-Mac fields writes them.
+    @Test
+    func settingsLackingAPerMacKeyAreNotSentBack() async throws {
+        macA.settings.update { $0.theme = .dark }
+        await syncBoth()
+        let sent = try #require(cloud.record(.settings)?.payload)
+        var fields = try #require(try JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        #expect(fields.removeValue(forKey: "hidesCompanionApp") != nil)
+        let older = try JSONSerialization.data(withJSONObject: fields)
+        cloud.restamp(.settings) { $0.payload = older }
+        await syncBoth()
+        await syncBoth()
+
+        #expect(cloud.record(.settings)?.payload == older)
+    }
+
     @Test
     func eachSettingKeepsItsLatestEdit() async {
         await syncBoth()

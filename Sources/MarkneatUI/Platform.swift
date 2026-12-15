@@ -157,8 +157,8 @@ extension View {
         menuStyle(.borderlessButton)
     }
 
-    func fittedSheet() -> some View {
-        frame(width: 360)
+    func fittedSheet(width: CGFloat = 360) -> some View {
+        frame(width: width)
     }
 
     /// A window is never short enough to need its room.
@@ -290,7 +290,7 @@ extension View {
     }
 
     /// A sheet as tall as its content: an iPhone otherwise shows a short form floating mid-screen in a full-height one.
-    func fittedSheet() -> some View {
+    func fittedSheet(width _: CGFloat = 360) -> some View {
         modifier(FittedSheet())
     }
 

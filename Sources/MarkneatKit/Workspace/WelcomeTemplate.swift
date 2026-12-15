@@ -16,22 +16,22 @@ enum WelcomeTemplate {
     static let markdown = """
     # Welcome to Markneat
 
-    Markneat is a Markdown editor for the Mac. Your files stay plain Markdown: anything you don't change is saved \
-    exactly as it was written, and every change saves on its own.
+    Markneat is a Markdown editor for the Mac, iPhone, and iPad. Your files stay plain Markdown: anything you don't \
+    change is saved exactly as it was written, and every change saves on its own.
 
-    This note lives in **Notes**, an iCloud workspace Markneat keeps for you and syncs to your other Macs. Make more \
-    from the menu under the sidebar, or open any folder of Markdown files with ⌘O.
+    This note lives in **Notes**, an iCloud workspace Markneat keeps for you and syncs to your other devices. Make more \
+    from the menu under the sidebar, or open any folder of Markdown files with Open (⌘O).
 
     ## Getting around
 
-    - ⌘N makes a new file, named after its first line as you write it
+    - New File (⌘N) names a file after its first line as you write it
     - Type Markdown like `# `, `- `, or `**bold**` and it formats as you go; `/` on an empty line opens a menu of blocks
-    - ⌘/ switches between the rendered view and the Markdown source
+    - Show Source (⌘/) switches between the rendered view and the Markdown source
     - Drag a block by the handle beside it to move it
-    - ⌘K adds a link, and ⌘-click opens one
-    - ⇧⌘O opens a file by name, and ⇧⌘F searches every file in the workspace
-    - Drag notes in the sidebar to move them; their images and links follow
-    - ⌘, opens Settings, for themes, fonts, and iCloud sync
+    - Link (⌘K) adds a link, or changes the one you're in
+    - Search in the sidebar looks through every file in the workspace, and with a keyboard, ⇧⌘O opens one by name
+    - Notes you move in the sidebar keep their images and links
+    - Settings (⌘,) has themes, fonts, and iCloud sync
 
     ## Markdown at a glance
 

@@ -16,6 +16,8 @@ struct WorkspaceScreen: View {
     @FocusState private var isSearchFocused: Bool
     /// Find in Workspace's own trip back to the list, whose search field takes the keyboard.
     @State private var isGoingToSearch = false
+    /// Not the sidebar's: a hidden sidebar leaves the window, taking ⌘,'s presenter and sheet with it.
+    @State private var settings = SettingsPresenter()
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     init(workspace: WorkspaceRef, services: AppServices) {
@@ -29,11 +31,14 @@ struct WorkspaceScreen: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
-            WorkspaceSidebar(model: model, isSearchPresented: $isSearchPresented, isSearchFocused: $isSearchFocused)
+            WorkspaceSidebar(model: model, settings: settings, isSearchPresented: $isSearchPresented, isSearchFocused: $isSearchFocused)
         } detail: {
             DocumentDetail(model: model)
         }
         .modifier(WorkspacePresentations(model: model))
+        .sheet(isPresented: $settings.isShown) {
+            SettingsSheet(model: model.services.settingsWindow, opening: settings.page)
+        }
         .modifier(QuickOpenOverlay(model: model, top: 8))
         .onChange(of: model.wantsSearchFocus, initial: true) { showSearch() }
         .onChange(of: model.selectedNote, initial: true) { _, note in
@@ -59,6 +64,7 @@ struct WorkspaceScreen: View {
             isGoingToSearch = false
         }
         .focusedSceneValue(\.workspaceWindow, model)
+        .focusedSceneValue(\.settingsPresenter, settings)
         .background {
             WindowReader { [model] window in model.attach(window) }
         }

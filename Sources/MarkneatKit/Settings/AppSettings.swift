@@ -15,13 +15,15 @@ public enum SettingsField: String, CaseIterable, Sendable {
     case checksForUpdatesAutomatically
     case syncsWorkspaces
     case syncsSettings
+    case hidesCompanionApp
 
     /// Fields that describe this Mac rather than the person, which settings sync never sends or applies. Text size and
     /// column width suit a screen: a laptop and a large display rarely want the same ones. Whether to check for updates
-    /// is each Mac's own call, as a managed Mac may update another way, and so is what this Mac syncs.
+    /// is each Mac's own call, as a managed Mac may update another way, and so is what this Mac syncs. The companion app
+    /// each device offers is the other platform's.
     public var isPerMac: Bool {
         switch self {
-        case .textSize, .columnWidth, .checksForUpdatesAutomatically, .syncsWorkspaces, .syncsSettings: true
+        case .textSize, .columnWidth, .checksForUpdatesAutomatically, .syncsWorkspaces, .syncsSettings, .hidesCompanionApp: true
         default: false
         }
     }
@@ -61,6 +63,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
     public var syncsWorkspaces = true
     /// Whether this Mac syncs these settings' shared fields with the person's other Macs.
     public var syncsSettings = true
+    /// Whether Settings ▸ General hides its row offering the other platform's app.
+    public var hidesCompanionApp = false
     public internal(set) var editedAt: [SettingsField: Date] = [:]
 
     public init() {}
@@ -83,6 +87,7 @@ public struct AppSettings: Hashable, Sendable, Codable {
             ?? defaults.checksForUpdatesAutomatically
         syncsWorkspaces = (try? container.decodeIfPresent(Bool.self, forKey: .syncsWorkspaces)) ?? defaults.syncsWorkspaces
         syncsSettings = (try? container.decodeIfPresent(Bool.self, forKey: .syncsSettings)) ?? defaults.syncsSettings
+        hidesCompanionApp = (try? container.decodeIfPresent(Bool.self, forKey: .hidesCompanionApp)) ?? defaults.hidesCompanionApp
         let stamps = (try? container.decodeIfPresent([String: Date].self, forKey: .editedAt)) ?? [:]
         // A field a newer version added is dropped rather than failing the rest.
         editedAt = Dictionary(uniqueKeysWithValues: stamps.compactMap { key, date in SettingsField(rawValue: key).map { ($0, date) } })
@@ -103,6 +108,7 @@ public struct AppSettings: Hashable, Sendable, Codable {
         try container.encode(checksForUpdatesAutomatically, forKey: .checksForUpdatesAutomatically)
         try container.encode(syncsWorkspaces, forKey: .syncsWorkspaces)
         try container.encode(syncsSettings, forKey: .syncsSettings)
+        try container.encode(hidesCompanionApp, forKey: .hidesCompanionApp)
         try container.encode(Dictionary(uniqueKeysWithValues: editedAt.map { ($0.key.rawValue, $0.value) }), forKey: .editedAt)
     }
 
@@ -150,6 +156,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
                 syncsWorkspaces != other.syncsWorkspaces
             case .syncsSettings:
                 syncsSettings != other.syncsSettings
+            case .hidesCompanionApp:
+                hidesCompanionApp != other.hidesCompanionApp
             }
         }
     }
@@ -182,6 +190,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
             syncsWorkspaces = other.syncsWorkspaces
         case .syncsSettings:
             syncsSettings = other.syncsSettings
+        case .hidesCompanionApp:
+            hidesCompanionApp = other.hidesCompanionApp
         }
     }
 
@@ -218,6 +228,7 @@ public struct AppSettings: Hashable, Sendable, Codable {
         case checksForUpdatesAutomatically
         case syncsWorkspaces
         case syncsSettings
+        case hidesCompanionApp
         case editedAt
     }
 }
