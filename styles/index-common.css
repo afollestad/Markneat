@@ -82,6 +82,16 @@ button:focus-visible {
     outline-offset: 2px;
 }
 
+/* Platform modes ---------------------------------------------------------- */
+
+/* Without scripts/platform-mode.js's classes, the Mac copy shows. */
+.mode-ios .mac-only,
+html:not(.mode-ios) .ios-only,
+.device-phone .lead-ipad,
+html:not(.device-phone) .lead-iphone {
+    display: none;
+}
+
 .container {
     max-width: 68rem;
     margin: 0 auto;
@@ -436,8 +446,11 @@ button:focus-visible {
 }
 
 /* scripts/platform-gate.js flags non-Mac visitors on <html>; the download is
-   macOS-only, so the button becomes a faded, inert label there. */
-.download-label-unavailable {
+   macOS-only, so the button becomes a faded, inert label there. The App Store
+   button is one too while it has no listing. */
+.download-label-unavailable,
+#app-store-link[href] .app-store-soon,
+#app-store-link:not([href]) .app-store-ready {
     display: none;
 }
 
@@ -449,11 +462,29 @@ button:focus-visible {
     display: block;
 }
 
-.not-macos .btn-primary {
+.not-macos #release-link,
+#app-store-link:not([href]) {
     opacity: .45;
     box-shadow: none;
     cursor: default;
     pointer-events: none;
+}
+
+/* Hidden until scripts/platform-mode.js can act on a choice. */
+.platform-switch {
+    display: none;
+    margin-top: 1.25rem;
+    font-size: .95rem;
+}
+
+.mode-mac .platform-switch,
+.mode-ios .platform-switch {
+    display: block;
+}
+
+.platform-switch a {
+    color: var(--accent-text);
+    text-underline-offset: .2em;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -478,6 +509,36 @@ button:focus-visible {
     filter: drop-shadow(0 1px 2px var(--window-rim-shadow)) drop-shadow(0 1.25rem 2rem var(--media-shadow));
 }
 
+/* Screen captures of iPhone and iPad, with transparent rounded corners like
+   the window's. Their sizes repeat in .compare-iphone's and .compare-ipad's
+   aspect-ratio and each <img>'s width and height. */
+.device-shot {
+    width: 100%;
+    filter: drop-shadow(0 1px 2px var(--window-rim-shadow)) drop-shadow(0 1.25rem 2rem var(--media-shadow));
+}
+
+/* Side by side at one height: each grows by its capture's width over its
+   height. */
+.device-pair {
+    display: flex;
+    align-items: flex-end;
+    gap: clamp(1rem, 4vw, 2.5rem);
+    max-width: 46rem;
+    margin: 3rem auto 0;
+}
+
+.device-ipad {
+    flex: .6894 1 0;
+}
+
+.device-iphone {
+    flex: .46 1 0;
+}
+
+.device-phone .device-iphone {
+    order: -1;
+}
+
 .hero-media {
     margin-top: 4rem;
 }
@@ -492,6 +553,15 @@ button:focus-visible {
 .compare {
     max-width: 60rem;
     margin: 0 auto;
+}
+
+/* 30rem and 20rem hold the iPad and iPhone captures at 2x or more. */
+.compare-ipad {
+    max-width: 30rem;
+}
+
+.compare-iphone {
+    max-width: 20rem;
 }
 
 .compare-pane + .compare-pane {
@@ -524,6 +594,14 @@ button:focus-visible {
     user-select: none;
 }
 
+.has-compare .compare-ipad {
+    aspect-ratio: 1112 / 1613;
+}
+
+.has-compare .compare-iphone {
+    aspect-ratio: 804 / 1748;
+}
+
 /* The pointer lands on .compare itself, so a drag never picks up an image. */
 .has-compare .compare-pane {
     position: absolute;
@@ -535,6 +613,12 @@ button:focus-visible {
 /* On the picture, not the figure, whose caption hangs outside its box. */
 .has-compare .compare-source picture {
     clip-path: inset(0 calc(100% - var(--split)) 0 0);
+}
+
+/* The rendered view beneath casts the one shadow both share: the clip would
+   cut the source's into a hard-edged wedge at rounded corners. */
+.has-compare .compare-source img {
+    filter: none;
 }
 
 .has-compare .compare figcaption {

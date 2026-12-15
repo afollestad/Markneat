@@ -1,16 +1,21 @@
-/* The hero's comparison of the Markdown source and the rendered view. This
-   runs synchronously in <head> so the two captures share one box on the first
-   frame instead of stacking first and collapsing; styles/index-common.css
-   lays the stacked version out when this never runs. */
+/* The hero's comparisons of the Markdown source and the rendered view, one
+   per device. This runs synchronously in <head> so the two captures share one
+   box on the first frame instead of stacking first and collapsing;
+   styles/index-common.css lays the stacked version out when this never
+   runs. */
 (function () {
     // Drives the overlaid layout in styles/index-common.css.
     document.documentElement.classList.add('has-compare');
 
     document.addEventListener('DOMContentLoaded', function () {
-        var stage = document.getElementById('compare');
-        var range = document.getElementById('compare-range');
-        if (!stage || !range) return;
+        var stages = document.querySelectorAll('.compare');
+        for (var i = 0; i < stages.length; i++) {
+            var range = stages[i].querySelector('.compare-range');
+            if (range) attach(stages[i], range);
+        }
+    });
 
+    function attach(stage, range) {
         var min = Number(range.min);
         var max = Number(range.max);
 
@@ -87,5 +92,5 @@
         stage.addEventListener('lostpointercapture', end);
 
         render();
-    });
+    }
 })();
