@@ -113,24 +113,33 @@ private struct FileList: View {
     @Environment(\.appAccent) private var accent
 
     var body: some View {
-        // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
-        List(selection: Binding(get: { model.selectedNote }, set: { model.select($0) })) {
-            if model.tagFilters.isEmpty {
-                FolderContents(folder: "", depth: 0, model: model)
-            } else {
-                ForEach(model.filteredFiles()) { node in
-                    FileRow(node: node, depth: 0, folder: WorkspacePaths.parent(of: node.relativePath), model: model)
+        ScrollViewReader { proxy in
+            // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
+            List(selection: Binding(get: { model.selectedNote }, set: { model.select($0) })) {
+                if model.tagFilters.isEmpty {
+                    FolderContents(folder: "", depth: 0, model: model)
+                } else {
+                    ForEach(model.filteredFiles()) { node in
+                        FileRow(node: node, depth: 0, folder: WorkspacePaths.parent(of: node.relativePath), model: model)
+                    }
                 }
             }
-        }
-        .listStyle(.sidebar)
-        // The open note's fill, and the keyboard's focus ring around it: opaque, so the two meet without a seam.
-        .tint(Color(accent).mix(with: Color(.systemBackground), by: 0.75))
-        .overlay {
-            if model.tagFilters.isEmpty {
-                SidebarEmptyStates(model: model)
-            } else {
-                SidebarFilteredEmptyStates(model: model)
+            .listStyle(.sidebar)
+            // The files and each set of notes the tag filters list share a list, which would keep the offset of the one before.
+            .onChange(of: model.tagFilterKeys) {
+                let first = model.tagFilters.isEmpty ? model.children(of: "").first : model.filteredFiles().first
+                if let first {
+                    proxy.scrollTo(first.id, anchor: .top)
+                }
+            }
+            // The open note's fill, and the keyboard's focus ring around it: opaque, so the two meet without a seam.
+            .tint(Color(accent).mix(with: Color(.systemBackground), by: 0.75))
+            .overlay {
+                if model.tagFilters.isEmpty {
+                    SidebarEmptyStates(model: model)
+                } else {
+                    SidebarFilteredEmptyStates(model: model)
+                }
             }
         }
     }
