@@ -184,6 +184,7 @@ private struct FolderRow: View, Equatable {
             Spacer(minLength: SidebarRowMetrics.trailingGap)
         }
         .sidebarIndent(atDepth: depth)
+        .listRowInsets(.leading, iconInset)
         .contentShape(Rectangle())
         .onTapGesture {
             // A tap in the folder's own rename field reaches the row too.
@@ -229,6 +230,7 @@ private struct FileRow: View, Equatable {
             RowName(node: node, model: model)
         }
         .sidebarIndent(atDepth: depth)
+        .listRowInsets(.leading, iconInset)
         .modifier(OpenNoteText(isOpen: model.selectedNote == node.relativePath))
         .tag(node.relativePath)
         .selectionDisabled(node.kind != .markdown)
@@ -383,6 +385,10 @@ private struct StemLayout: Layout {
         suffix.place(at: CGPoint(x: bounds.minX + fieldWidth, y: bounds.midY), anchor: .leading, proposal: .unspecified)
     }
 }
+
+/// Starts a row's icon under the search field's magnifying glass: the list's cells, and the open note's fill, already
+/// start at the field's edge.
+private let iconInset: CGFloat = 11
 
 extension View {
     /// Delete isn't `.destructive`: that role animates the row away before the question it asks is answered.
