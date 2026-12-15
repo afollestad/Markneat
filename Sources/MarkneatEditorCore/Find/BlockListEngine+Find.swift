@@ -51,7 +51,10 @@ extension BlockListEngine {
         revealSource(ofLeaf: first.index, forFind: true)
         // Mounted first, so the match is selected in its block, which keeps the keyboard in text, where the view shows
         // it: a space or two along from the model's text, when it shows spaces a save dropped.
-        _ = revealedView(ofLeaf: first.index)
+        let item = foundItem(at: first.offset, inLeaf: first.index)
+        if mounted[item] == nil {
+            reveal(item)
+        }
         let start = shownPosition(ofModel: first)
         // Empty in the block (a match from its end on, past the break after it), it's empty where it shows: a range's end
         // maps before spaces the view shows past the text, its start after them.
@@ -60,7 +63,7 @@ extension BlockListEngine {
         // The block that showed its source for another match shows rendered again, now that any keyboard it had has left
         // it: while the find bar keeps the keyboard, no block takes it to say so. The match's block stays where it shows,
         // which the host scrolls to only when it's out of sight.
-        concealSource(unlessShowing: first.index, keepingStill: mounted[index.firstItem(ofLeaf: first.index)]?.view)
+        concealSource(unlessShowing: first.index, keepingStill: mounted[item]?.view)
     }
 
     /// Selects from `start` to `end` (where they show): in the block while the document has the keyboard, or as the
@@ -81,12 +84,53 @@ extension BlockListEngine {
         guard let document, let (leafIndex, start) = DocumentText(document).leaf(containing: range.location) else {
             return
         }
-        let item = index.firstItem(ofLeaf: leafIndex)
-        reveal(item)
-        if holdsCaret(leafIndex), let view = mounted[item]?.view {
-            view.scrollListToShow(localFoundRange(range, from: start, ofLeaf: leafIndex, in: view))
+        let item = foundItem(at: range.location - start, inLeaf: leafIndex)
+        // Scrolled the least distance where its view is mounted: revealing a block taller than the view would scroll to
+        // its top, past a match already in sight.
+        if let view = mounted[item]?.view, let local = shownFoundRange(range, from: start, item: item, ofLeaf: leafIndex, in: view) {
+            view.scrollListToShow(local)
+        } else {
+            reveal(item)
+            if let view = mounted[item]?.view, let local = shownFoundRange(range, from: start, item: item, ofLeaf: leafIndex, in: view) {
+                view.scrollListToShow(local)
+            }
         }
         host.updateSelectionOverlay()
+    }
+
+    /// `range` of find's string as a range of the text `view` shows of item `item`, leaf `leafIndex`'s, whose text starts
+    /// at `start`; `nil` where the block shows other than its text (rendered), so it's shown whole.
+    private func shownFoundRange(_ range: NSRange, from start: Int, item: Int, ofLeaf leafIndex: Int, in view: any BlockTextHosting) -> NSRange? {
+        if holdsCaret(leafIndex) {
+            return localFoundRange(range, from: start, ofLeaf: leafIndex, in: view)
+        }
+        guard let document, segmented[document.leaves[leafIndex].id] != nil else {
+            return nil
+        }
+        // A segment shows its text as the model holds it, from where the segment starts.
+        let length = (view.string as NSString).length
+        let location = min(max(range.location - start - segmentStart(ofItem: item, inLeaf: leafIndex), 0), length)
+        return NSRange(location: location, length: min(range.length, length - location))
+    }
+
+    /// The item showing `offset` of leaf `leafIndex`'s text: the segment holding it, where the leaf shows in segments.
+    private func foundItem(at offset: Int, inLeaf leafIndex: Int) -> Int {
+        let first = index.firstItem(ofLeaf: leafIndex)
+        guard let document, let segments = segmented[document.leaves[leafIndex].id] else {
+            return first
+        }
+        // Halved: a 100 MB block shows in thousands of segments.
+        var low = 0
+        var high = segments.segmentCount - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if segments.utf16Offset(ofSegment: middle) <= offset {
+                low = middle
+            } else {
+                high = middle - 1
+            }
+        }
+        return first + low
     }
 
     // MARK: - Showing matches
