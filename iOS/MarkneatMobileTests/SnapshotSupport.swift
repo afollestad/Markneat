@@ -40,9 +40,22 @@ func assertMobileSnapshot<V: View>(
     )
     // Drawn in the key window, since an offscreen render leaves out the glass bars and their contents. A tenth of the
     // shared pixel allowance: a full screen's 1% let a changed sentence pass.
+    let rendered = Snapshotting<UIViewController, UIImage>.image(
+        on: config,
+        drawHierarchyInKeyWindow: true,
+        precision: 0.999,
+        perceptualPrecision: defaultPerceptualPrecision
+    )
+    // Compared as its PNG stores it: the render is extended sRGB and the PNG Display P3, and SnapshotTesting's perceptual
+    // comparison skips color management, so any near miss counts every saturated pixel as a miss.
+    let stored = Snapshotting<UIViewController, UIImage>(pathExtension: rendered.pathExtension, diffing: rendered.diffing) { controller in
+        rendered.snapshot(controller).map { image in
+            image.pngData().flatMap { UIImage(data: $0, scale: image.scale) } ?? image
+        }
+    }
     assertSnapshot(
         of: UIHostingController(rootView: view().snapshotEnvironment(colorScheme).appAccent(SnapshotAccent.color)),
-        as: .image(on: config, drawHierarchyInKeyWindow: true, precision: 0.999, perceptualPrecision: defaultPerceptualPrecision),
+        as: stored,
         named: [device, named].compactMap(\.self).joined(separator: "-"),
         record: snapshotRecordMode,
         fileID: fileID,

@@ -38,7 +38,13 @@ struct SnapshotTests {
         let services = MobileServices(profile: profile).services
         let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Old Projects"), withIntermediateDirectories: true)
-        let trash = services.profile.recentlyDeleted
+        // Deleted hours ago, so the rows read the same however long the render takes.
+        let trash = RecentlyDeletedTrash(
+            directory: profile.recentlyDeleted.directory,
+            ownRoot: profile.applicationSupportDirectory,
+            provider: SystemTrash(),
+            now: { Date(timeIntervalSinceNow: -3 * 60 * 60) }
+        )
         try trash.trash(root.appendingPathComponent("Old Projects"))
         try trash.trash(root.appendingPathComponent("Welcome.md"))
         let model = RecentlyDeletedModel(services: services, trash: trash)
