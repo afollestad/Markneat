@@ -225,4 +225,24 @@ extension SnapshotTests {
 
         #expect(editor.view.canvas.findHighlights.found.count { $0.height > editor.view.bounds.height } == 1)
     }
+
+    @Test func aLongBlocksMatchesShowOnTheirLinesInSight() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let code = (0..<2_000).map { $0 < 1_500 ? "line \($0)" : "zq \($0)" }.joined(separator: "\n")
+        editor.show("Intro.\n\n```\n\(code)\n```\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let find = editor.view.find
+        let session = UITextSearchingFindSession(searchableObject: find)
+        session.performSearch(query: "zq", options: nil)
+        await find.search?.value
+        session.highlightNextResult(in: .backward)
+
+        find.updateHighlights()
+
+        let highlights = editor.view.canvas.findHighlights
+        let line = editor.view.engine.theme.pointsPerEm * 3
+        let shown = editor.view.bounds.insetBy(dx: 0, dy: -line)
+        #expect(highlights.current.count == 1 && !highlights.found.isEmpty)
+        #expect((highlights.current + highlights.found).allSatisfy { $0.height < line && $0.intersects(shown) })
+    }
 }

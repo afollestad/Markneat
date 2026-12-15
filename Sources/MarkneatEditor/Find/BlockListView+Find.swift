@@ -50,34 +50,41 @@ extension BlockListView {
 
     // MARK: - Showing matches
 
-    /// The view showing the text at `offset`, and the range of the text it shows: the block's own text view, or the
-    /// canvas for a block that shows other text than find searches (a table's source, a split block's segments).
+    /// The view showing the text at `offset`, and the range of the text it shows: the block's own text view (a long
+    /// block's segment's), or the canvas for a block that shows other text than find searches (a table's source).
     func findContentView(at offset: Int) -> (NSView, NSRange) {
         guard let document = engine.document, let (leafIndex, start) = DocumentText(document).leaf(containing: offset) else {
             return (canvas, NSRange(location: 0, length: findClient.stringLength()))
         }
+        let item = engine.foundItem(at: offset - start, inLeaf: leafIndex)
+        if engine.segmented[document.leaves[leafIndex].id] != nil, let view = engine.mounted[item]?.view.textBlock {
+            let from = engine.segmentStart(ofItem: item, inLeaf: leafIndex)
+            return (view, NSRange(location: start + from, length: engine.segmentStart(ofItem: item + 1, inLeaf: leafIndex) - from))
+        }
         let range = NSRange(location: start, length: engine.length(ofLeaf: leafIndex) + 1)
-        if engine.holdsCaret(leafIndex), let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock {
+        if engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock {
             return (view, range)
         }
         return (canvas, range)
     }
 
     /// Where `range` shows, in its content view (`findContentView(at:)`): the text's lines in a block's view, or the
-    /// whole block in the canvas.
+    /// whole block (a long block's segment) in the canvas.
     func findRects(for range: NSRange) -> [NSValue]? {
         guard let document = engine.document, let (leafIndex, start) = DocumentText(document).leaf(containing: range.location) else {
             return nil
         }
-        let item = engine.index.firstItem(ofLeaf: leafIndex)
-        guard engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock, let layoutManager = view.layoutManager,
-              let container = view.textContainer else {
+        let item = engine.foundItem(at: range.location - start, inLeaf: leafIndex)
+        guard let view = engine.mounted[item]?.view.textBlock, let layoutManager = view.layoutManager, let container = view.textContainer,
+              let local = engine.shownFoundRange(range, from: start, item: item, ofLeaf: leafIndex, in: view) else {
+            if let rects = engine.segmentFoundRects(range, from: start, ofLeaf: leafIndex) {
+                return rects.map { NSValue(rect: $0) }
+            }
             let geometry = engine.columnGeometry()
             let top = engine.blockTop(ofLeaf: leafIndex, geometry)
             let height = engine.blockBottom(ofLeaf: leafIndex, geometry) - top
             return [NSValue(rect: NSRect(x: geometry.leading, y: top, width: geometry.width, height: height))]
         }
-        let local = engine.localFoundRange(range, from: start, ofLeaf: leafIndex, in: view)
         let glyphs = layoutManager.glyphRange(forCharacterRange: local, actualCharacterRange: nil)
         var rects: [NSValue] = []
         layoutManager.enumerateEnclosingRects(
@@ -134,7 +141,10 @@ extension BlockListView {
             return
         }
         let leafIndex = engine.index.leaf(ofItem: item)
-        let local = engine.localFoundRange(range, from: DocumentText(document).start(ofLeaf: leafIndex), ofLeaf: leafIndex, in: view)
+        let start = DocumentText(document).start(ofLeaf: leafIndex)
+        guard let local = engine.shownFoundRange(range, from: start, item: item, ofLeaf: leafIndex, in: view) else {
+            return
+        }
         if view.isDrawingFindIndicator {
             layoutManager.addTemporaryAttribute(.foregroundColor, value: NSColor.black, forCharacterRange: local)
         }

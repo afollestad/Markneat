@@ -200,9 +200,8 @@ final class RenderedFind: NSObject, UIFindInteractionDelegate, UITextSearching {
         }
     }
 
-    /// Hands the canvas the rects of the decorated matches on screen, from where the blocks are now: in a block that holds
-    /// a caret, only those on the lines that show, as a one-letter search in a long code block matches thousands of times;
-    /// a block that holds none is outlined once.
+    /// Hands the canvas the rects of the decorated matches on the lines that show, from where the blocks are now, as a
+    /// one-letter search in a long code block matches thousands of times; a rendered block is outlined once.
     func updateHighlights() {
         guard let list else {
             return
@@ -222,6 +221,14 @@ final class RenderedFind: NSObject, UIFindInteractionDelegate, UITextSearching {
         var matches = BlockListEngine.matches(sorted ?? [], within: Self.lines(showingIn: visible, of: blocks, text, engine))
         while let range = matches.popFirst() {
             guard let first = text.position(at: range.location), let last = text.position(at: NSMaxRange(range)) else {
+                continue
+            }
+            if let rects = engine.segmentFoundRects(range, from: text.start(ofLeaf: first.index), ofLeaf: first.index) {
+                if range == highlighted {
+                    highlights.current += rects
+                } else {
+                    highlights.found += rects
+                }
                 continue
             }
             guard engine.holdsCaret(first.index) else {
@@ -252,11 +259,13 @@ final class RenderedFind: NSObject, UIFindInteractionDelegate, UITextSearching {
         return CGRect(x: geometry.leading, y: top, width: geometry.width, height: engine.blockBottom(ofLeaf: leaf, geometry) - top)
     }
 
-    /// `blocks` narrowed to the lines in `visible` where they hold a caret: another block's place is its start or end, by
-    /// which half the point is in.
+    /// `blocks` narrowed to the lines in `visible` where they hold a caret or show in segments; another block counts whole.
     private static func lines(showingIn visible: CGRect, of blocks: NSRange, _ text: DocumentText, _ engine: BlockListEngine) -> NSRange {
         let geometry = engine.columnGeometry()
         func offset(at point: CGPoint) -> Int? {
+            if let offset = engine.segmentFindOffset(at: point, text) {
+                return offset
+            }
             guard let place = engine.position(at: point), engine.holdsCaret(place.index) else {
                 return nil
             }

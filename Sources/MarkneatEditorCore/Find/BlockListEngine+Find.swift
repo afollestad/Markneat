@@ -100,7 +100,7 @@ extension BlockListEngine {
 
     /// `range` of find's string as a range of the text `view` shows of item `item`, leaf `leafIndex`'s, whose text starts
     /// at `start`; `nil` where the block shows other than its text (rendered), so it's shown whole.
-    private func shownFoundRange(_ range: NSRange, from start: Int, item: Int, ofLeaf leafIndex: Int, in view: any BlockTextHosting) -> NSRange? {
+    package func shownFoundRange(_ range: NSRange, from start: Int, item: Int, ofLeaf leafIndex: Int, in view: any BlockTextHosting) -> NSRange? {
         if holdsCaret(leafIndex) {
             return localFoundRange(range, from: start, ofLeaf: leafIndex, in: view)
         }
@@ -114,7 +114,7 @@ extension BlockListEngine {
     }
 
     /// The item showing `offset` of leaf `leafIndex`'s text: the segment holding it, where the leaf shows in segments.
-    private func foundItem(at offset: Int, inLeaf leafIndex: Int) -> Int {
+    package func foundItem(at offset: Int, inLeaf leafIndex: Int) -> Int {
         let first = index.firstItem(ofLeaf: leafIndex)
         guard let document, let segments = segmented[document.leaves[leafIndex].id] else {
             return first
@@ -131,6 +131,42 @@ extension BlockListEngine {
             }
         }
         return first + low
+    }
+
+    /// Where `range` of find's string shows in a long block's segment, in the canvas: its lines, or the whole segment
+    /// while it isn't mounted; `nil` for a leaf shown whole.
+    package func segmentFoundRects(_ range: NSRange, from start: Int, ofLeaf leafIndex: Int) -> [CGRect]? {
+        guard let document, segmented[document.leaves[leafIndex].id] != nil else {
+            return nil
+        }
+        let item = foundItem(at: range.location - start, inLeaf: leafIndex)
+        let geometry = columnGeometry()
+        guard let view = mounted[item]?.view, let local = shownFoundRange(range, from: start, item: item, ofLeaf: leafIndex, in: view) else {
+            let top = geometry.top + CGFloat(index.y(ofItem: item) + index.gap(ofItem: item))
+            let bottom = geometry.top + CGFloat(index.y(ofItem: item) + index.height(ofItem: item))
+            return [CGRect(x: geometry.leading, y: top, width: geometry.width, height: bottom - top)]
+        }
+        return SelectionOverlay.textRects(
+            from: caretLine(at: local.location, in: view),
+            to: caretLine(at: NSMaxRange(local), in: view),
+            leading: geometry.leading,
+            trailing: geometry.leading + geometry.width
+        )
+    }
+
+    /// The offset of find's string `text` at `point` in the canvas, in a long block's mounted segment; `nil` elsewhere.
+    package func segmentFindOffset(at point: CGPoint, _ text: DocumentText) -> Int? {
+        let offsetY = Double(point.y - columnGeometry().top)
+        guard let document, offsetY >= 0, offsetY < index.totalHeight else {
+            return nil
+        }
+        let item = index.item(at: offsetY)
+        let leafIndex = index.leaf(ofItem: item)
+        guard segmented[document.leaves[leafIndex].id] != nil, let view = mounted[item]?.view else {
+            return nil
+        }
+        let location = view.insertionIndex(at: view.viewPoint(fromCanvas: point))
+        return text.start(ofLeaf: leafIndex) + segmentStart(ofItem: item, inLeaf: leafIndex) + location
     }
 
     // MARK: - Showing matches

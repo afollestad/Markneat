@@ -152,10 +152,14 @@ extension BlockListEngine {
         guard let view = mounted[index.firstItem(ofLeaf: position.index)]?.view else {
             return position.offset == 0 ? CaretLine(caretX: leading, top: top, bottom: top) : CaretLine(caretX: trailing, top: bottom, bottom: bottom)
         }
-        let location = BlockListEngine.viewLocation(position.offset, in: view)
-        let line = view.canvasRect(fromView: lineRect(at: location, in: view))
         // Ending at a block's start selects nothing on its first line, however far in its text starts.
-        var caretX = isEnd && position.offset == 0 ? leading : caretRect(in: view, at: location).minX
+        return caretLine(at: BlockListEngine.viewLocation(position.offset, in: view), in: view, caretX: isEnd && position.offset == 0 ? leading : nil)
+    }
+
+    /// The line at `location` of `view`'s text, in the canvas, with the caret there or at `caretX`.
+    package func caretLine(at location: Int, in view: any BlockTextHosting, caretX: CGFloat? = nil) -> CaretLine {
+        let line = view.canvasRect(fromView: lineRect(at: location, in: view))
+        var caretX = caretX ?? caretRect(in: view, at: location).minX
         if let frame = view.sidewaysHostFrame {
             // In code scrolled sideways, where the caret would be past the block's edge is as far as it shows.
             caretX = min(max(caretX, frame.minX), frame.maxX)
