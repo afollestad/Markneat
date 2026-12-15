@@ -187,6 +187,30 @@ final class FrontMatterLineField: UITextField, UITextFieldDelegate, FrontMatterI
         set { text = newValue }
     }
 
+    /// Until it first lays out text, an empty field sizes by UIKit's default font, not its own: the header, measured
+    /// then, came out taller than it lays out. Sized instead as a field in its font holding text.
+    override var intrinsicContentSize: CGSize {
+        var size = super.intrinsicContentSize
+        if let font {
+            size.height = Self.height(holding: font)
+        }
+        return size
+    }
+
+    private static var heights: [UIFont: CGFloat] = [:]
+
+    private static func height(holding font: UIFont) -> CGFloat {
+        if let height = heights[font] {
+            return height
+        }
+        let sample = UITextField()
+        sample.font = font
+        sample.text = "X"
+        let height = sample.intrinsicContentSize.height
+        heights[font] = height
+        return height
+    }
+
     override func target(forAction action: Selector, withSender sender: Any?) -> Any? {
         target(forStep: action) { super.target(forAction: action, withSender: sender) }
     }
