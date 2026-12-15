@@ -12,4 +12,10 @@ public enum MarkdownFileTypes {
     public static func isMarkdown(_ url: URL) -> Bool {
         extensions.contains(url.pathExtension.lowercased())
     }
+
+    /// Whether `url` is a Markdown file, following a symlink to what it names: a broken link, or one to a folder, isn't.
+    public static func isMarkdownFile(at url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return isMarkdown(url) && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && !isDirectory.boolValue
+    }
 }

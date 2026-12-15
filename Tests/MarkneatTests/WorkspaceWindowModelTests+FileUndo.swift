@@ -91,6 +91,7 @@ extension WorkspaceWindowModelTests {
         #expect(try contents(of: welcome) == original)
         #expect(notes.allowsRemoteImages("Welcome.md", in: .internal(.notes)))
         #expect(window.selectedPath == "Welcome.md")
+        #expect(window.openFile == "Welcome.md")
 
         await settle(window) { manager.redo() }
         #expect(!FileManager.default.fileExists(atPath: welcome.path))
@@ -396,10 +397,13 @@ extension WorkspaceWindowModelTests {
         let window = await app.window(.internal(.notes))
         let manager = undoable(window)
         await asOneEvent(manager) { await window.newFile() }
-        let document = try #require(window.document)
-        try await waitUntil { document.isTextLoaded }
+        let untitled = try #require(window.openFile)
         await asOneEvent(manager) { await window.moveToTrash("Trips/Kyoto.md") }
         await settle(window) { manager.undo() }
+        // The undo opened the note it put back.
+        await window.open(untitled)
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
 
         document.editor.load("# Kyoto\n")
         document.editor.onTextChange?()

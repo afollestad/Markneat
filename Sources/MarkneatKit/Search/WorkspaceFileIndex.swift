@@ -117,7 +117,7 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
             return .unlisted
         }
         if values.isSymbolicLink == true {
-            return Self.isMarkdownFile(at: url) ? .file : .unlisted
+            return MarkdownFileTypes.isMarkdownFile(at: url) ? .file : .unlisted
         }
         if values.isDirectory == true {
             return values.isPackage == true ? .unlisted : .folder
@@ -180,18 +180,11 @@ public struct WorkspaceFileIndex: Sendable, Equatable {
                 }
                 continue
             }
-            if values?.isSymbolicLink == true ? isMarkdownFile(at: url) : MarkdownFileTypes.isMarkdown(url) {
+            if values?.isSymbolicLink == true ? MarkdownFileTypes.isMarkdownFile(at: url) : MarkdownFileTypes.isMarkdown(url) {
                 found.append(path())
             }
         }
         return (found, folders)
-    }
-
-    /// Whether `url` is a Markdown file, following a symlink to what it names: a broken link, or one to a folder, isn't.
-    private static func isMarkdownFile(at url: URL) -> Bool {
-        var isDirectory: ObjCBool = false
-        return MarkdownFileTypes.isMarkdown(url) && FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
-            && !isDirectory.boolValue
     }
 
     private static func sorted(_ files: [String]) -> [String] {

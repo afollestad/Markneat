@@ -477,7 +477,8 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// `path` came back into this workspace: what this Mac remembered of it comes back too, and the sidebar shows it.
+    /// `path` came back into this workspace: what this Mac remembered of it comes back too, and the sidebar selects it,
+    /// opening a note as a click would; selected alone, the iPhone would show its detail with nothing open.
     func cameBack(_ path: String, marks: ItemMarks) async {
         services.workspaceState.restore(marks, in: workspace)
         // A file index that never heard it go lists it still, and won't tell the tag index it's back.
@@ -487,5 +488,8 @@ extension WorkspaceWindowModel {
         await reveal(folder: WorkspacePaths.parent(of: path))
         selectedPath = path
         await loadTree()
+        if let url = try? place(of: path), MarkdownFileTypes.isMarkdownFile(at: url) {
+            await open(path)
+        }
     }
 }

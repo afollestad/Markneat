@@ -24,6 +24,30 @@ struct RecentlyDeletedModelTests {
         #expect(model.items.isEmpty)
         #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("Welcome.md").path))
         #expect(window.selectedPath == "Welcome.md")
+        #expect(window.openFile == "Welcome.md")
+        await window.deactivate()
+    }
+
+    @Test
+    func restoringAFolderSelectsItAndLeavesTheOpenNote() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, app: app)
+        let root = try #require(app.services.root(of: .internal(.notes)))
+        let projects = root.appendingPathComponent("Projects.md")
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        try Data().write(to: projects.appendingPathComponent("Plan.md"))
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        try trash.trash(projects)
+        let model = RecentlyDeletedModel(services: app.services, trash: trash)
+        model.load()
+
+        await model.restore(try #require(model.items.first))
+        #expect(window.selectedPath == "Projects.md")
+        #expect(window.openFile == "Welcome.md")
         await window.deactivate()
     }
 
