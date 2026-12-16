@@ -389,6 +389,10 @@ extension BlockListCanvasUIView: UITextInput {
             let rect = list.engine.caretRect(in: block, at: location, upstream: Place.isUpstream(position))
             return CGRect(x: rect.minX, y: rect.minY, width: 2, height: rect.height)
         }
+        if Place.isUpstream(position), let view = list.engine.mounted[list.engine.item(holding: place, upstream: true)]?.view {
+            let rect = list.engine.caretRect(in: view, at: list.engine.viewLocation(place.offset, in: view), upstream: true)
+            return CGRect(x: rect.minX, y: rect.minY, width: 2, height: rect.height)
+        }
         let line = list.engine.caretLine(at: place, isEnd: false, list.engine.columnGeometry())
         return CGRect(x: line.caretX, y: line.top, width: 2, height: line.bottom - line.top)
     }

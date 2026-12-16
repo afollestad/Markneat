@@ -89,6 +89,28 @@ extension SnapshotTests {
         #expect(editor.view.canvas.canPerformEditAction(#selector(UIResponderStandardEditActions.pasteAndMatchStyle(_:))) == false)
     }
 
+    @Test(arguments: [true, false]) func anImagesDropCaretPastAWrappedLinesEndShowsOnThatLine(caretInDroppedBlock: Bool) throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let editor = try Editor()
+        defer { editor.close() }
+        let words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa"
+        editor.show("\(words) \(words)\n\nEnd\n", caretAt: DocumentPosition(index: caretInDroppedBlock ? 0 : 1, offset: 0))
+        let view = editor.view
+        view.engine.setImageSource(directory: folder, allowsRemote: false)
+        let block = try #require(view.engine.mounted[view.engine.item(holding: DocumentPosition(index: 0, offset: 0))]?.view.textBlock)
+        var lineOne = NSRange()
+        block.layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: &lineOne)
+        let lineOneY = view.canvas.caretRect(for: Place(DocumentPosition(index: 0, offset: 0))).midY
+        let geometry = view.engine.columnGeometry()
+
+        let place = try #require(view.dropPlace(at: CGPoint(x: geometry.leading + geometry.width - 2, y: lineOneY)))
+        #expect(place.position == DocumentPosition(index: 0, offset: NSMaxRange(lineOne)))
+        #expect(abs(view.canvas.caretRect(for: place).midY - lineOneY) < 1)
+        view.placeDropCaret(at: place)
+        #expect(abs(view.canvas.caretRect(for: try #require(view.canvas.selectedTextRange).end).midY - lineOneY) < 1)
+    }
+
     @Test func imagesHandedOverAreCopiedUnderTheirNames() async throws {
         let folder = try Self.imageFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

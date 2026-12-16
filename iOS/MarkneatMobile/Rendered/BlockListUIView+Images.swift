@@ -111,8 +111,8 @@ extension BlockListUIView: UIDropInteractionDelegate {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
-        let place = dropPlace(session)
-        canvas.dropCaret = place.map { canvas.caretRect(for: Place($0)) }
+        let place = dropPlace(at: session.location(in: canvas))
+        canvas.dropCaret = place.map(canvas.caretRect(for:))
         return UIDropProposal(operation: place == nil ? .forbidden : .copy)
     }
 
@@ -124,15 +124,13 @@ extension BlockListUIView: UIDropInteractionDelegate {
         canvas.dropCaret = nil
     }
 
-    /// The images go in where the caret is once they're copied (`BlockListEngine.insert(_:held:)`): the drop puts it there.
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
         canvas.dropCaret = nil
-        guard let position = dropPlace(session) else {
+        guard let place = dropPlace(at: session.location(in: canvas)) else {
             return
         }
         let images = ProvidedImages(session.items.map(\.itemProvider))
-        engine.caretMovedByHand()
-        engine.placeCaretOrTakeKeyboard(at: engine.commitMarkedText(carrying: position).position)
+        placeDropCaret(at: place)
         let controller = engine.controller
         Task { [weak self] in
             let files = await images.files()
@@ -145,13 +143,22 @@ extension BlockListUIView: UIDropInteractionDelegate {
         }
     }
 
-    /// Where a drop would put the images, if they can go there.
-    private func dropPlace(_ session: any UIDropSession) -> DocumentPosition? {
-        let point = session.location(in: canvas)
+    /// The images go in where the caret is once they're copied (`BlockListEngine.insert(_:held:)`): the drop puts it there.
+    func placeDropCaret(at place: Place) {
+        engine.caretMovedByHand()
+        engine.placeCaretOrTakeKeyboard(at: engine.commitMarkedText(carrying: place.position).position)
+        // Placed by offset alone, a caret at a wrapped line's start shows on the next one.
+        if place.isUpstream, let block = canvas.editedBlock {
+            block.selectText(block.textSelection, upstream: true)
+        }
+    }
+
+    /// Where a drop at `point`, in the canvas, would put the images, if they can go there.
+    func dropPlace(at point: CGPoint) -> Place? {
         guard point.y <= engine.contentBottom, let position = engine.position(at: point), engine.takesImages(at: position) else {
             return nil
         }
-        return position
+        return Place(position, upstream: engine.isUpstream(at: point, for: position))
     }
 }
 
