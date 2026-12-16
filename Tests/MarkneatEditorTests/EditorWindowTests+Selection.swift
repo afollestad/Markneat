@@ -63,9 +63,10 @@ extension EditorWindowTests {
         #expect(editing.list.engine.selection == crossed)
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveWordRightAndModifySelection(_:)))
         #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: 6))
-        editing.list.canvas.doCommand(by: #selector(NSResponder.moveToBeginningOfDocumentAndModifySelection(_:)))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveUpAndModifySelection(_:)))
         #expect(editing.list.engine.selection == nil)
-        #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 10))
+        #expect(editing.focused.map { NSMaxRange($0.selectedRange()) } == 10)
+        #expect(editing.focused.map { $0.selectedRange().length > 0 } == true)
         #expect(editing.focused?.anchorLocation == 10)
     }
 

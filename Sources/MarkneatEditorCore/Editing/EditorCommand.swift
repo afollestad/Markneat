@@ -61,11 +61,11 @@ package enum SelectionMove: Hashable {
     case page(forward: Bool)
     case document(forward: Bool)
 
-    /// Whether a selection's focus this carries past its anchor leaves the anchor where the focus was, as AppKit's
-    /// moves by word or to a line's or paragraph's edge do: they grow a selection rather than turn it around.
+    /// Whether a selection's focus this carries past its anchor leaves the anchor where the focus was, as AppKit's same
+    /// move does: it grows the selection rather than turning it around.
     package var growsPastAnchor: Bool {
         switch self {
-        case .word, .lineEdge, .paragraphEdge, .paragraph: true
+        case .word, .lineEdge, .paragraphEdge, .paragraph, .document: true
         default: false
         }
     }

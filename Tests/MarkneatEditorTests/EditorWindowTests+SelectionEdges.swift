@@ -6,8 +6,43 @@ import Testing
 @testable import MarkneatEditorCore
 
 /// A selection across blocks at its edges: where it starts against a block it shows nothing of, a drag from below a
-/// divider, ⌘↑ and ⌘↓, and a paste over selected blocks.
+/// divider, ⌘↑ and ⌘↓ with and without Shift, and a paste over selected blocks.
 extension EditorWindowTests {
+    /// Each keeps what the key before it selected.
+    @Test
+    func commandShiftArrowsGrowASelectionPastItsAnchor() throws {
+        let editing = Editing("Alpha one.\n\nBravo two.\n\nCharlie three.\n")
+        defer { editing.close() }
+        let engine = editing.list.engine
+        editing.place(1, 5)
+        editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
+        let upward = try #require(engine.selection)
+        #expect(upward.anchor == DocumentPosition(index: 1, offset: 5))
+        #expect(upward.focus.index == 0)
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveToEndOfDocumentAndModifySelection(_:)))
+        #expect(engine.selection == DocumentSelection(anchor: upward.focus, focus: DocumentPosition(index: 2, offset: 14)))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveToBeginningOfDocumentAndModifySelection(_:)))
+        #expect(engine.selection == DocumentSelection(anchor: DocumentPosition(index: 2, offset: 14), focus: DocumentPosition(index: 0, offset: 0)))
+    }
+
+    /// The block's text view takes the grown selection back.
+    @Test
+    func commandShiftDownGrowsASelectionWithinABlockPastItsAnchor() throws {
+        let editing = Editing("```\nalpha\nbravo\ncharlie\n```\n")
+        defer { editing.close() }
+        editing.place(0, 8)
+        editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
+        let view = try #require(editing.focused)
+        let upward = view.selectedRange()
+        try #require(upward.length > 0 && NSMaxRange(upward) == 8)
+        editing.press(#selector(NSResponder.moveToEndOfDocumentAndModifySelection(_:)))
+        let end = (view.string as NSString).length
+        #expect(editing.list.engine.selection == nil)
+        #expect(editing.focused === view)
+        #expect(view.selectedRange() == NSRange(location: upward.location, length: end - upward.location))
+        #expect(view.anchorLocation == upward.location)
+    }
+
     /// ⌘↓ or ⌘↑ with a selection across blocks leaves it, the caret going to the document's edge, as from a caret in a
     /// block, rather than only scrolling with the selection kept for the next key.
     @Test(arguments: [false, true])
