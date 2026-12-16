@@ -1,3 +1,4 @@
+import MarkneatEditorCore
 import MarkneatKit
 import UIKit
 
@@ -37,7 +38,13 @@ final class BlockTokenizer: NSObject, UITextInputTokenizer {
         guard let block = block(at: position) else {
             return false
         }
-        return block.tokenizer.isPosition(block.local(position), atBoundary: granularity, inDirection: direction)
+        let local = block.local(position)
+        // The system's tokenizer ends a line after its break, so a tap past a line's end, before the break, would snap
+        // to the next line's first word.
+        if granularity == .line, direction == .storage(.forward), block.text.breaksLine(at: Offset.of(local)) {
+            return true
+        }
+        return block.tokenizer.isPosition(local, atBoundary: granularity, inDirection: direction)
     }
 
     func isPosition(
@@ -58,7 +65,7 @@ final class BlockTokenizer: NSObject, UITextInputTokenizer {
         }
         if let block = canvas.editedBlock, canvas.editedLocation(of: place) != nil {
             let base = engine.segmentBase(of: block)
-            return Block(text: BlockText(block.storage.string as NSString)) {
+            return Block(text: BlockText(block.storage.string as NSString, breaks: TypedText.lineBreaks)) {
                 $0.offset - base
             } place: {
                 DocumentPosition(index: place.index, offset: base + $0)
@@ -68,8 +75,13 @@ final class BlockTokenizer: NSObject, UITextInputTokenizer {
             return nil
         }
         let start = text.start(ofLeaf: place.index)
-        let string = text.string(in: start..<start + text.document.leaves[place.index].summary.displayLength)
-        return Block(text: BlockText(string as NSString)) {
+        let leaf = text.document.leaves[place.index]
+        let string = text.string(in: start..<start + leaf.summary.displayLength)
+        // A row's cells end there in a separator, not the break that ends each in its view.
+        let breaks = BlockListEngine.isTableRow(leaf.kind)
+            ? TypedText.lineBreaks.union(CharacterSet(charactersIn: PlainTextProjection.cellSeparator))
+            : TypedText.lineBreaks
+        return Block(text: BlockText(string as NSString, breaks: breaks)) {
             engine.modelPosition(ofShown: $0).offset
         } place: {
             engine.shownPosition(ofModel: DocumentPosition(index: place.index, offset: $0))
@@ -106,9 +118,11 @@ private struct Block {
 /// Just enough of a text input for the system's tokenizer to read one string: no layout, selection, or editing.
 private final class BlockText: UIResponder, UITextInput {
     private let string: NSString
+    private let breaks: CharacterSet
 
-    init(_ string: NSString) {
+    init(_ string: NSString, breaks: CharacterSet) {
         self.string = string
+        self.breaks = breaks
         super.init()
     }
 
@@ -119,6 +133,11 @@ private final class BlockText: UIResponder, UITextInput {
 
     var length: Int {
         string.length
+    }
+
+    /// Whether one of `breaks` is at `offset`.
+    func breaksLine(at offset: Int) -> Bool {
+        offset < length && Unicode.Scalar(string.character(at: offset)).map(breaks.contains) == true
     }
 
     // MARK: Text and positions

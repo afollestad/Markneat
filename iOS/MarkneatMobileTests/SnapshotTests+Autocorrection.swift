@@ -6,7 +6,8 @@ import UIKit
 
 @testable import MarkneatMobile
 
-/// An autocorrection UIKit accepts as the selection moves, and the tokenizer that underlines it, kept to one block.
+/// An autocorrection UIKit accepts as the selection moves, and the tokenizer that underlines it and snaps a tap's caret,
+/// kept to one block.
 extension SnapshotTests {
     @Test func selectAllSelectsTheCorrectedNote() throws {
         let editor = try Editor()
@@ -107,6 +108,39 @@ extension SnapshotTests {
         #expect(staysInBlock)
     }
 
+    @Test(arguments: [true, false]) func aCodeLinesEndEndsALine(inEditedBlock: Bool) throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("```\nfoo\n    bar\n```\n\nEnd\n", caretAt: DocumentPosition(index: inEditedBlock ? 0 : 1, offset: 0))
+
+        #expect(editor.isLineEnd(DocumentPosition(index: 0, offset: 3)))
+        #expect(!editor.isLineEnd(DocumentPosition(index: 0, offset: 1)))
+    }
+
+    @Test(arguments: [true, false]) func aParagraphsHardBreakEndsALine(inEditedBlock: Bool) throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\\\nTwo\n\nEnd\n", caretAt: DocumentPosition(index: inEditedBlock ? 0 : 1, offset: 0))
+
+        #expect(editor.isLineEnd(DocumentPosition(index: 0, offset: 3)))
+    }
+
+    @Test(arguments: [true, false]) func aCellsEndEndsALine(inEditedRow: Bool) throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("| A | B |\n| --- | --- |\n| foo | bar |\n\nEnd\n", caretAt: DocumentPosition(index: inEditedRow ? 2 : 3, offset: 0))
+
+        #expect(editor.isLineEnd(DocumentPosition(index: 2, offset: 3)))
+    }
+
+    @Test func aTabInCodeEndsNoLine() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("```\nfoo\tbar\n```\n\nEnd\n", caretAt: DocumentPosition(index: 1, offset: 0))
+
+        #expect(!editor.isLineEnd(DocumentPosition(index: 0, offset: 3)))
+    }
+
     @Test func aWordOutsideTheEditedBlockIsItsLeafs() throws {
         let editor = try Editor()
         defer { editor.close() }
@@ -119,6 +153,13 @@ extension SnapshotTests {
 
         #expect(Place.of(word.start) == DocumentPosition(index: 1, offset: 4))
         #expect(Place.of(word.end) == DocumentPosition(index: 1, offset: 9))
+    }
+}
+
+private extension Editor {
+    /// As UIKit asks before snapping a tapped caret to the next word.
+    func isLineEnd(_ position: DocumentPosition) -> Bool {
+        view.canvas.tokenizer.isPosition(Place(position), atBoundary: .line, inDirection: .storage(.forward))
     }
 }
 
