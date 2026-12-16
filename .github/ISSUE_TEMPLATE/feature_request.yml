@@ -1,5 +1,7 @@
 name: Feature request
 description: Suggest a new feature or improvement for Markneat.
+type: Feature
+labels: [Triage]
 body:
   - type: markdown
     attributes:
