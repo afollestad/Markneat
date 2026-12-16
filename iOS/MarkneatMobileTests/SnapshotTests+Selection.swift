@@ -127,3 +127,43 @@ extension SnapshotTests {
         #expect(word.map { Place.of($0.end) } == DocumentPosition(index: 0, offset: 13))
     }
 }
+
+/// Selecting in a block too long to show whole: within one of its segments, and across them.
+extension SnapshotTests {
+    @Test(arguments: [false, true])
+    func aRangeSetAcrossSegmentsIsTheListsAndOneWithinASegmentIsItsViews(paragraph: Bool) throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let source = paragraph
+            ? (0..<60_000).map { "w\($0)" }.joined(separator: " ") + "\n"
+            : "```\n" + (0..<2_000).map { "line \($0)" }.joined(separator: "\n") + "\n```\n"
+        editor.show(source, caretAt: DocumentPosition(index: 0, offset: 0))
+        let engine = editor.view.engine
+        let canvas = editor.view.canvas
+        let segments = try #require(engine.document.flatMap { engine.segmented[$0.leaves[0].id] })
+        let text = PlainTextProjection.text(of: try #require(engine.document).content(at: 0)) as NSString
+        func select(_ from: Int, _ until: Int) throws -> UITextRange {
+            let range = try #require(canvas.textRange(
+                from: Place(DocumentPosition(index: 0, offset: from)), to: Place(DocumentPosition(index: 0, offset: until))
+            ))
+            canvas.selectedTextRange = range
+            return range
+        }
+
+        let within = segments.utf16Offset(ofSegment: 2)
+        _ = try select(within + 2, within + 9)
+        #expect(engine.selection == nil)
+        let selected = try #require(canvas.selectedTextRange)
+        #expect(Place.of(selected.start).offset == within + 2 && Place.of(selected.end).offset == within + 9)
+
+        let from = segments.utf16Offset(ofSegment: 1) + 5, until = segments.utf16Offset(ofSegment: 3) + 5
+        let range = try select(from, until)
+        #expect(engine.selection != nil)
+        #expect(canvas.text(in: range) == text.substring(with: NSRange(location: from, length: until - from)))
+        #expect(!canvas.selectionRects(for: range).isEmpty)
+        canvas.insertText("X")
+        let expected = text.replacingCharacters(in: NSRange(location: from, length: until - from), with: "X")
+        let leaf = try #require(engine.document).content(at: 0)
+        #expect(PlainTextProjection.text(of: leaf) == expected)
+    }
+}

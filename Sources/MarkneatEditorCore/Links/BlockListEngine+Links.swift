@@ -19,6 +19,8 @@ extension BlockListEngine {
         /// What was selected in the block as the card opened (the click's caret, or ⌘K's selection), which Cancel puts
         /// back.
         let selected: Range<Int>
+        /// Whether `selected` was made leftward, which it's put back as.
+        let selectedBackward: Bool
         /// Whether one of its fields has had the keyboard (⌘K, or a click into one): it holds what's typed there then,
         /// wherever the keyboard goes next (`isLinkCardPassive`).
         var tookKeyboard = false
@@ -140,6 +142,7 @@ extension BlockListEngine {
     }
 
     private func showLinkCard(leaf leafIndex: Int, range: Range<Int>, existing: LinkSpec?, selected: Range<Int>, takingKeyboard: Bool) {
+        let backward = !selected.isEmpty && selectionIsBackward()
         closeLinkCard()
         guard let document, let shown = shownInlineText(of: leafIndex, covering: range) else {
             return
@@ -174,7 +177,8 @@ extension BlockListEngine {
             existing: existing,
             text: content.text,
             textStart: shown.start,
-            selected: selected
+            selected: selected,
+            selectedBackward: backward
         )
         // Placed before a field takes the keyboard, which iOS's scroller scrolls to show; as one that will, so a link
         // out of view keeps it.
@@ -262,8 +266,9 @@ extension BlockListEngine {
                 // Scrolled into view, as `BlockListEngine.placeCaret` puts a caret: a card with the keyboard stays while its link scrolls away.
                 reveal(index.firstItem(ofLeaf: card.leaf))
                 select(
-                    anchor: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound),
-                    focus: DocumentPosition(index: card.leaf, offset: card.selected.upperBound)
+                    from: DocumentPosition(index: card.leaf, offset: card.selected.lowerBound),
+                    to: DocumentPosition(index: card.leaf, offset: card.selected.upperBound),
+                    backward: card.selectedBackward
                 )
                 if let view = mounted[index.firstItem(ofLeaf: card.leaf)]?.view {
                     view.scrollListToShow(view.textSelection)

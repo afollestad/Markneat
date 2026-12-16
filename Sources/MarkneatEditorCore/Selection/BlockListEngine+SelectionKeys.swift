@@ -6,7 +6,8 @@ extension BlockListEngine {
     // MARK: - Extending
 
     /// A Shift-move in `view`, whose own text view extends its selection while it stays inside: one that would leave
-    /// the block makes it the list's selection, from the same anchor. Returns whether the list took it.
+    /// the block makes it the list's selection, from the same anchor, and the list also moves one the view would
+    /// move the wrong end of (`anchorIsUnknownToView`). Returns whether the list took it.
     package func extendSelection(_ move: SelectionMove, in view: any BlockTextHosting, item: Int) -> Bool {
         let range = view.textSelection
         let anchorLocation = view.anchorLocation
@@ -14,8 +15,12 @@ extension BlockListEngine {
         // A table row's text ends before its last cell's break, where the caret can't go.
         let textLength = (view.string as NSString).length
         let length = view.tableLook == nil ? textLength : modelOffset(textLength, in: view)
-        let onLastLine = isOnLastLine(view, at: focusLocation)
-        let onFirstLine = isOnFirstLine(view, at: focusLocation)
+        let leafIndex = index.leaf(ofItem: item)
+        let anchor = DocumentPosition(index: leafIndex, offset: modelOffset(anchorLocation, in: view))
+        let focus = DocumentPosition(index: leafIndex, offset: modelOffset(focusLocation, in: view))
+        let upstream = showsUpstream(focus, in: view)
+        let onLastLine = isOnLastLine(view, at: focusLocation, upstream: upstream)
+        let onFirstLine = isOnFirstLine(view, at: focusLocation, upstream: upstream)
         let leaves: Bool = switch move {
         case .character(let forward), .word(let forward), .paragraph(let forward):
             forward ? focusLocation >= length : focusLocation == 0
@@ -26,20 +31,26 @@ extension BlockListEngine {
         case .page, .document:
             true
         }
-        guard leaves else {
+        // To a line's or paragraph's edge, AppKit moves the end the arrow points at anyway. Not for ⇧⌥↑/↓, which keep
+        // its anchor, but `.paragraph` stands for both, and the list's move stops at a paragraph's edge.
+        let fromAnchor: Bool = switch move {
+        case .character, .word, .line:
+            // A table row's cells: the list moves across them whole.
+            view.anchorIsUnknownToView && view.tableLook == nil && range.length > 0
+        default:
+            false
+        }
+        guard leaves || fromAnchor else {
             return false
         }
-        let leafIndex = index.leaf(ofItem: item)
-        let anchor = DocumentPosition(index: leafIndex, offset: modelOffset(anchorLocation, in: view))
-        let focus = DocumentPosition(index: leafIndex, offset: modelOffset(focusLocation, in: view))
         if case .line = move, stickyX == nil {
-            stickyX = caretX(in: view, at: focusLocation)
+            stickyX = caretX(in: view, at: focusLocation, upstream: upstream)
         }
         moveFocus(of: DocumentSelection(anchor: anchor, focus: focus), by: move)
         return true
     }
 
-    /// Moves the list's selection's focus by `move`, keeping its anchor.
+    /// Moves a selection's focus by `move`, keeping its anchor.
     package func moveFocus(of selection: DocumentSelection, by move: SelectionMove) {
         switch move {
         case .line, .page:
@@ -47,23 +58,24 @@ extension BlockListEngine {
         default:
             stickyX = nil
         }
-        let focus = movedFocus(from: selection.focus, by: move)
-        select(anchor: selection.anchor, focus: focus)
-        reveal(item(holding: focus))
+        let (focus, upstream) = movedFocus(from: selection.focus, by: move)
+        select(anchor: selection.anchor, focus: focus, upstream: upstream)
+        revealLine(at: focus, isEnd: focus > selection.anchor)
         host.updateSelectionOverlay()
     }
 
     /// Where `focus` goes by `move`: within its block as its text view would move a caret, and on into the next or
-    /// previous block at its edge. A block that can't hold a caret is crossed in one step, taking it whole.
-    package func movedFocus(from focus: DocumentPosition, by move: SelectionMove) -> DocumentPosition {
+    /// previous block at its edge. A block that can't hold a caret is crossed in one step, taking it whole. And whether
+    /// it shows at a wrapped line's end (`movedVertically`).
+    private func movedFocus(from focus: DocumentPosition, by move: SelectionMove) -> (position: DocumentPosition, upstream: Bool) {
         guard let document = document, !document.leaves.isEmpty else {
-            return focus
+            return (focus, false)
         }
         let lastLeaf = document.leaves.count - 1
         switch move {
         case .document(let forward):
             let last = lastShownLeaf(in: document)
-            return forward ? DocumentPosition(index: last, offset: revealedEnd(ofLeaf: last)) : DocumentPosition(index: 0, offset: 0)
+            return (forward ? DocumentPosition(index: last, offset: revealedEnd(ofLeaf: last)) : DocumentPosition(index: 0, offset: 0), false)
         case .page(let forward):
             let geometry = columnGeometry()
             let line = caretLine(at: focus, isEnd: false, geometry)
@@ -71,14 +83,14 @@ extension BlockListEngine {
             stickyX = column
             let distance = max(host.viewport.height - theme.pointsPerEm * 1.5, theme.pointsPerEm)
             guard let landed = position(at: CGPoint(x: column, y: forward ? line.bottom + distance : line.top - distance)) else {
-                return focus
+                return (focus, false)
             }
             // At the end of a block that isn't mounted, the model's end: its view, once it is, can show more (spaces a
             // save dropped), which a selection ending there takes in.
             if landed.offset > 0, holdsSelectionEnd(landed.index), mounted[item(holding: landed)] == nil {
-                return DocumentPosition(index: landed.index, offset: revealedEnd(ofLeaf: landed.index))
+                return (DocumentPosition(index: landed.index, offset: revealedEnd(ofLeaf: landed.index)), false)
             }
-            return landed
+            return (landed, false)
         case .line(let forward):
             return movedVertically(from: focus, forward: forward)
         case .character(let forward), .word(let forward), .paragraph(let forward), .lineEdge(let forward):
@@ -88,61 +100,72 @@ extension BlockListEngine {
                 let location = viewLocation(focus.offset, in: view)
                 let atEdge = forward ? location >= (view.string as NSString).length : location == 0
                 if !atEdge || move == .lineEdge(forward: forward) {
-                    return DocumentPosition(index: focus.index, offset: modelOffset(view.location(location, movedBy: move), in: view))
+                    return (DocumentPosition(index: focus.index, offset: modelOffset(view.location(location, movedBy: move), in: view)), false)
                 }
                 if let (_, crossed) = segmentEdge(of: view, forward: forward, at: location) {
-                    return DocumentPosition(index: focus.index, offset: forward ? crossed.upperBound : crossed.lowerBound)
+                    return (DocumentPosition(index: focus.index, offset: forward ? crossed.upperBound : crossed.lowerBound), false)
                 }
             } else if forward ? focus.offset < focusLength : focus.offset > 0 {
-                return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
+                return (DocumentPosition(index: focus.index, offset: forward ? focusLength : 0), false)
             }
             if case .lineEdge = move {
-                return focus
+                return (focus, false)
             }
             let next = stepOverDelimiter(focus.index + (forward ? 1 : -1), forward: forward)
             guard next >= 0, next <= lastLeaf else {
-                return focus
+                return (focus, false)
             }
             // Into a text block, its start (or end): the break between the two is what's crossed. Into one that can't
             // hold a caret, past it: it's taken whole.
             if holdsSelectionEnd(next) {
-                return DocumentPosition(index: next, offset: forward ? 0 : revealedEnd(ofLeaf: next))
+                return (DocumentPosition(index: next, offset: forward ? 0 : revealedEnd(ofLeaf: next)), false)
             }
-            return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
+            return (DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0), false)
         }
     }
 
-    /// `focus` a line up or down, at the column the moves started at (`stickyX`), into the next block at its edge.
-    private func movedVertically(from focus: DocumentPosition, forward: Bool) -> DocumentPosition {
+    /// `focus` a line up or down, at the column the moves started at (`stickyX`), into the next block at its edge; and
+    /// whether it lands at the end of a wrapped line, past which the column was, rather than the next line's start.
+    private func movedVertically(from focus: DocumentPosition, forward: Bool) -> (position: DocumentPosition, upstream: Bool) {
         guard let document = document else {
-            return focus
+            return (focus, false)
         }
         let geometry = columnGeometry()
-        let column = stickyX ?? caretLine(at: focus, isEnd: false, geometry).caretX
+        // Where a paragraph's segments meet, the list's selection shows its end in the one it covers there.
+        let coversBefore = selection.map { $0.focus > $0.anchor }
+        var column = stickyX ?? caretLine(at: focus, isEnd: coversBefore ?? false, geometry).caretX
+        if stickyX == nil, let view = mounted[item(holding: focus, upstream: true)]?.view, showsUpstream(focus, in: view) {
+            column = caretX(in: view, at: viewLocation(focus.offset, in: view), upstream: true)
+        }
         stickyX = column
         let focusLength = length(ofLeaf: focus.index)
-        if holdsSelectionEnd(focus.index), let view = revealedView(holding: focus, upstream: forward) {
+        if holdsSelectionEnd(focus.index),
+           let view = keyboardView(holding: focus) ?? revealedView(holding: focus, upstream: coversBefore ?? forward) {
             let location = viewLocation(focus.offset, in: view)
-            if !(forward ? isOnLastLine(view, at: location) : isOnFirstLine(view, at: location)) {
-                let line = lineRect(at: location, in: view)
+            let upstream = showsUpstream(focus, in: view)
+            if !(forward ? isOnLastLine(view, at: location, upstream: upstream) : isOnFirstLine(view, at: location, upstream: upstream)) {
+                let line = lineRect(at: lineLocation(location, in: view, upstream: upstream), in: view)
                 let point = CGPoint(x: view.viewPoint(fromCanvas: CGPoint(x: column, y: 0)).x, y: forward ? line.maxY + 1 : line.minY - 1)
-                return DocumentPosition(index: focus.index, offset: modelOffset(view.insertionIndex(at: point), in: view))
+                let landed = view.insertionIndex(at: point)
+                let upstream = Self.isUpstream(landed, aimedAtY: point.y, in: view)
+                return (DocumentPosition(index: focus.index, offset: modelOffset(landed, in: view)), upstream)
             }
             if let item = item(of: view), let next = segmentItem(beside: item, forward: forward), let view = revealedView(ofItem: next) {
                 let landed = nearLineInsertion(in: view, column: column, forward: forward)
-                return DocumentPosition(index: focus.index, offset: modelOffset(landed, in: view))
+                return (DocumentPosition(index: focus.index, offset: modelOffset(landed, in: view)), false)
             }
         } else if !holdsSelectionEnd(focus.index), forward ? focus.offset < focusLength : focus.offset > 0 {
-            return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
+            return (DocumentPosition(index: focus.index, offset: forward ? focusLength : 0), false)
         }
         let next = stepOverDelimiter(focus.index + (forward ? 1 : -1), forward: forward)
         guard next >= 0, next < document.leaves.count else {
-            return DocumentPosition(index: focus.index, offset: forward ? shownLength(ofLeaf: focus.index) : 0)
+            return (DocumentPosition(index: focus.index, offset: forward ? shownLength(ofLeaf: focus.index) : 0), false)
         }
         if holdsSelectionEnd(next), let view = revealedView(ofLeaf: next, end: !forward) {
-            return DocumentPosition(index: next, offset: modelOffset(nearLineInsertion(in: view, column: column, forward: forward), in: view))
+            let landed = nearLineInsertion(in: view, column: column, forward: forward)
+            return (DocumentPosition(index: next, offset: modelOffset(landed, in: view)), false)
         }
-        return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
+        return (DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0), false)
     }
 
     /// Where a line move into `view` lands, at `column`: on its first line, or its last coming up.
@@ -201,6 +224,16 @@ extension BlockListEngine {
     /// The view showing `position` (`item(holding:upstream:)`), mounted and scrolled into view if it wasn't.
     package func revealedView(holding position: DocumentPosition, upstream: Bool = false) -> (any BlockTextHosting)? {
         revealedView(ofItem: item(holding: position, upstream: upstream))
+    }
+
+    /// The view with the keyboard, where it shows `position`: where a paragraph's segments meet, the one whose own
+    /// selection ends there, which the other would move from a line it isn't on.
+    private func keyboardView(holding position: DocumentPosition) -> (any BlockTextHosting)? {
+        guard let view = host.keyboardView, let item = item(of: view), index.leaf(ofItem: item) == position.index else {
+            return nil
+        }
+        let base = segmentBase(of: view)
+        return (base...base + (view.string as NSString).length).contains(position.offset) ? view : nil
     }
 
     /// Item `item`'s view, mounted and scrolled into view if it wasn't.

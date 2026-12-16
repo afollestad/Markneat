@@ -90,6 +90,9 @@ package final class BlockListEngine {
     }
     /// Where vertical caret moves aim, across blocks of different lengths, until the caret moves any other way.
     package var stickyX: CGFloat?
+    /// The focus of the last selection `select` made, where it shows at a wrapped line's end: a selection's start, or an
+    /// end the list holds, has no affinity of its own to say so (`showsUpstream`).
+    var upstreamFocus: DocumentPosition?
     package let history = EditHistory()
     /// The controller showing its file here, which may be waiting to give it the keyboard (`EditorController.focus()`).
     package internal(set) weak var controller: EditorController? {

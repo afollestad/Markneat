@@ -3,25 +3,49 @@ import MarkneatKit
 /// Selecting: the list's own selection across blocks (`DocumentSelection`), and blocks selected whole.
 extension BlockListEngine {
     /// Selects from `anchor` to `focus`, offsets in what the views show: in the block's own text view when both are in
-    /// one editable block and `natively` allows, `upstream` showing a caret at a wrapped line's end (a pointer aimed at
-    /// it), otherwise as `selection`, with the canvas taking the keyboard, its ends `snapped`.
+    /// one editable block and `natively` allows, `upstream` showing a caret or `focus` at a wrapped line's end,
+    /// otherwise as `selection`, with the canvas taking the keyboard, its ends `snapped`.
     package func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true, upstream: Bool = false) {
         blockSelection = nil
+        upstreamFocus = upstream && anchor != focus ? focus : nil
         if natively, isEditable, anchor.index == focus.index, holdsCaret(anchor.index),
-           let item = itemHolding(anchor: anchor, focus: focus, upstream: upstream), let view = mounted[item]?.view, view.isEditable {
-            host.giveKeyboard(to: view)
-            selection = nil
-            let anchorLocation = viewLocation(anchor.offset, in: view)
-            let focusLocation = viewLocation(focus.offset, in: view)
-            let range = NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation))
-            view.selectText(range, upstream: upstream)
-            view.selectionAnchor = anchorLocation
-            return
+           let item = itemHolding(anchor: anchor, focus: focus, upstream: upstream) {
+            var selected = false
+            let lower = min(anchor.offset, focus.offset)
+            // Mounted where it is, off screen (a later segment), or it would fall to the list's, where no input method composes.
+            mountingInPlace(DocumentPosition(index: anchor.index, offset: lower), upstream: lower == max(anchor.offset, focus.offset) && upstream) {
+                guard let view = mounted[item]?.view, view.isEditable else {
+                    return
+                }
+                host.giveKeyboard(to: view)
+                selection = nil
+                let anchorLocation = viewLocation(anchor.offset, in: view)
+                let focusLocation = viewLocation(focus.offset, in: view)
+                let range = NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation))
+                view.selectText(range, upstream: upstream)
+                view.selectionAnchor = anchorLocation
+                selected = true
+            }
+            if selected {
+                return
+            }
         }
         let (anchor, focus) = rowsWhole(anchor: snapped(anchor), focus: snapped(focus))
         selection = DocumentSelection(anchor: anchor, focus: focus)
         collapseBlockSelections()
         host.giveKeyboardToCanvas()
+    }
+
+    /// Whether the selection, the list's or the keyboard view's own, was made leftward: read before a command's commit,
+    /// for `select(from:to:backward:)` after it.
+    package func selectionIsBackward() -> Bool {
+        (selection ?? keyboardBlockSelection()).map { $0.focus < $0.anchor } ?? false
+    }
+
+    /// Selects `start` to `end` again once a command has changed them, leftward where `backward`: a Shift-move after
+    /// goes on from the same end as before it.
+    package func select(from start: DocumentPosition, to end: DocumentPosition, backward: Bool) {
+        select(anchor: backward ? end : start, focus: backward ? start : end)
     }
 
     /// The one item showing both `anchor` and `focus`, of one leaf, a range's ends kept inside it where a paragraph's

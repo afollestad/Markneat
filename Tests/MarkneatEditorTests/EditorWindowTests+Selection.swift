@@ -69,6 +69,233 @@ extension EditorWindowTests {
         #expect(editing.focused?.anchorLocation == 10)
     }
 
+    /// A Shift-move back into the anchor's block hands the selection to its text view, which goes on extending it from
+    /// that anchor, sideways or down.
+    @Test(arguments: [false, true])
+    func shiftMovesBackIntoTheAnchorsBlockKeepItsAnchor(down: Bool) {
+        let editing = Editing("First words.\n\nSecond words,\\\nand a second line.\n")
+        defer { editing.close() }
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 2), focus: DocumentPosition(index: 0, offset: 12))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveRightAndModifySelection(_:)))
+        #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 2))
+        editing.press(down ? #selector(NSResponder.moveDownAndModifySelection(_:)) : #selector(NSResponder.moveRightAndModifySelection(_:)))
+        let selected = editing.focused?.selectedRange()
+        #expect(selected?.location == (down ? 2 : 1))
+        #expect(selected.map(NSMaxRange) == (down ? 14 : 2))
+    }
+
+    /// A selection the text view made itself (a double-clicked word) extends as it would, whatever caret came before it.
+    @Test
+    func aWordTheTextViewSelectedExtendsAsItWould() throws {
+        let editing = Editing("hello world again\n")
+        defer { editing.close() }
+        editing.place(0, 11)
+        let view = try #require(editing.focused)
+        view.setSelectedRange(NSRange(location: 6, length: 5))
+        editing.press(#selector(NSResponder.moveRightAndModifySelection(_:)))
+        #expect(view.selectedRange() == NSRange(location: 6, length: 6))
+    }
+
+    /// ⇧← from a word selected left to right (a drag) takes back its last letter, as from a caret's Shift-moves.
+    @Test
+    func shiftLeftFromASelectionMadeForwardKeepsItsStart() throws {
+        let editing = Editing("alpha beta gamma\n")
+        defer { editing.close() }
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 6), focus: DocumentPosition(index: 0, offset: 10))
+        editing.press(#selector(NSResponder.moveLeftAndModifySelection(_:)))
+        #expect(editing.focused?.selectedRange() == NSRange(location: 6, length: 3))
+    }
+
+    /// A selection dragged to the end of a wrapped line, which shows its end there rather than at the next line's start,
+    /// goes on a line down or up from that line, and on again from the end of the line it lands at: its focus its end,
+    /// its start, or an end the list holds from the block above.
+    @Test(arguments: [false, true], [WrapEndFocus.end, .start, .list])
+    func shiftUpOrDownFromASelectionEndingAtAWrapGoesALine(upward: Bool, focus held: WrapEndFocus) throws {
+        let editing = Editing("Above.\n\n" + String(repeating: "lantern harbor maple ", count: 20) + "\n")
+        defer { editing.close() }
+        editing.place(1, 0)
+        let view = try #require(editing.focused)
+        let starts = Self.lineStarts(of: view)
+        try #require(starts.count >= 6)
+        let start = upward ? 3 : 1
+        let anchor = switch held {
+        case .end: DocumentPosition(index: 1, offset: 3)
+        case .start: DocumentPosition(index: 1, offset: (view.string as NSString).length)
+        case .list: DocumentPosition(index: 0, offset: 3)
+        }
+        editing.list.engine.select(anchor: anchor, focus: DocumentPosition(index: 1, offset: starts[start + 1]), upstream: true)
+        for press in 1...2 {
+            let move = upward ? #selector(NSResponder.moveUpAndModifySelection(_:)) : #selector(NSResponder.moveDownAndModifySelection(_:))
+            if held == .list {
+                editing.list.canvas.doCommand(by: move)
+            } else {
+                editing.press(move)
+            }
+            let landed = starts[(upward ? start - press : start + press) + 1]
+            let focus = held == .list ? editing.list.engine.selection?.focus.offset : editing.focused.map {
+                held == .end ? NSMaxRange($0.selectedRange()) : $0.selectedRange().location
+            }
+            #expect(focus == landed)
+            // At the lines' ends, not the next lines' starts, which are the same offsets.
+            #expect(try #require(editing.list.engine.stickyX) > view.canvasRect(fromView: view.bounds).midX)
+        }
+    }
+
+    /// ⇧↑ past a selection's anchor, onto the end of a shorter line above, goes on up from there.
+    @Test
+    func shiftUpPastTheAnchorGoesOnUp() throws {
+        let words = ["a", "lantern", "of", "harbor", "maple", "extraordinarily", "is", "quiet", "wonderful", "it"]
+        var seed = 12_345
+        let text = (0..<120).map { _ in
+            seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648
+            return words[(seed / 65_536) % words.count]
+        }
+        let editing = Editing(text.joined(separator: " ") + "\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        let view = try #require(editing.focused)
+        let starts = Self.lineStarts(of: view)
+        try #require(starts.count >= 7)
+        editing.list.engine.select(
+            anchor: DocumentPosition(index: 0, offset: starts[5] + 1), focus: DocumentPosition(index: 0, offset: starts[6] - 1)
+        )
+        var landed: Set<Int> = []
+        for _ in 0..<4 {
+            editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
+            landed.insert(view.selectedRange().location)
+        }
+        #expect(landed.count == 4)
+        #expect(view.selectedRange().location < starts[2])
+    }
+
+    /// A command that selects what it changed again keeps a selection made leftward so: ⇧← goes on taking in more.
+    @Test(arguments: [Command.bold, .link, .linkCard, .heading, .indent, .move])
+    func aCommandKeepsASelectionMadeLeftward(_ command: Command) throws {
+        let editing = Editing(command == .indent ? "- alpha beta gamma delta epsilon\n- second\n" : "alpha beta gamma delta epsilon\n\nAfter.\n")
+        defer { editing.close() }
+        let leaf = command == .indent ? 1 : 0
+        if command == .indent {
+            editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 6), focus: DocumentPosition(index: 1, offset: 3))
+        } else {
+            editing.place(0, 22)
+            editing.press(#selector(NSResponder.moveWordLeftAndModifySelection(_:)))
+            editing.press(#selector(NSResponder.moveWordLeftAndModifySelection(_:)))
+        }
+        let engine = editing.list.engine
+        switch command {
+        case .bold: engine.formatInline(.bold)
+        case .link: _ = engine.pasteLinkOverSelection("https://example.com")
+        case .linkCard:
+            engine.editLink()
+            #expect(engine.linkCard != nil)
+            engine.closeLinkCard(returningCaret: true)
+        case .heading: engine.applyBlockStyle(.heading(2))
+        case .indent: _ = engine.shiftItems(in: leaf..<(leaf + 1), outward: false)
+        case .move: engine.moveBlock(down: true)
+        }
+        let view = try #require(editing.focused)
+        let before = view.selectedRange()
+        editing.press(#selector(NSResponder.moveLeftAndModifySelection(_:)))
+        #expect(view.selectedRange() == NSRange(location: before.location - 1, length: before.length + 1))
+    }
+
+    enum Command: Sendable {
+        case bold, link, linkCard, heading, indent, move
+    }
+
+    enum WrapEndFocus: Sendable {
+        case end, start, list
+    }
+
+    /// ⇧↑ from a selection made upward in code keeps its column past a blank line; ⇧⌘→ keeps its start.
+    @Test
+    func aSelectionMadeUpwardKeepsItsColumnAndItsStart() throws {
+        let editing = Editing("```\nlet alpha = 1\n\nlet beta = 2\nlet gamma = 3\n```\n")
+        defer { editing.close() }
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 41), focus: DocumentPosition(index: 0, offset: 40))
+        let view = try #require(editing.focused)
+        for _ in 0..<3 {
+            editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
+        }
+        #expect(view.selectedRange() == NSRange(location: 12, length: 29))
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 41), focus: DocumentPosition(index: 0, offset: 32))
+        editing.press(#selector(NSResponder.moveToEndOfLineAndModifySelection(_:)))
+        #expect(view.selectedRange() == NSRange(location: 32, length: 9))
+    }
+
+    /// ⇧↑ from a selection made upward near the end of a block taller than the view scrolls a line, not to its top.
+    @Test
+    func extendingASelectionMadeUpwardInATallBlockKeepsTheView() throws {
+        let editing = Editing("```\n" + (0..<150).map { "let line\($0) = \($0)" }.joined(separator: "\n") + "\n```\n")
+        defer { editing.close() }
+        let text = editing.text(0) as NSString
+        let anchor = DocumentPosition(index: 0, offset: text.range(of: "line140 ").location)
+        editing.place(0, anchor.offset)
+        editing.list.engine.select(anchor: anchor, focus: DocumentPosition(index: 0, offset: text.range(of: "line135 ").location))
+        let top = editing.list.engine.visibleTop
+        editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
+        #expect(editing.focused?.selectedRange().location == text.range(of: "line134 ").location)
+        #expect(abs(editing.list.engine.visibleTop - top) < 40)
+    }
+
+    /// ⇧↑ from a selection made upward in code scrolled sideways, onto a short line, scrolls back to show it.
+    @Test
+    func extendingASelectionMadeUpwardInWideCodeFollowsItSideways() throws {
+        let wide = String(repeating: "x", count: 208)
+        let editing = Editing("```\n\(wide)\n}\n\(wide)\n\(wide)\n```\n")
+        defer { editing.close() }
+        let end = editing.text(0).utf16.count
+        editing.place(0, end)
+        let view = try #require(editing.focused)
+        let host = try #require(view.enclosingScrollView)
+        #expect(host.documentVisibleRect.minX > 500)
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: end), focus: DocumentPosition(index: 0, offset: end - 3))
+        editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
+        editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
+        #expect(view.selectedRange().location == 210)
+        #expect(host.documentVisibleRect.minX < 50)
+        // Back on a long line, at the column the moves began in.
+        editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
+        #expect(abs(view.selectedRange().location - 205) <= 1)
+    }
+
+    /// ⇧↓ into a table wider than the column takes its rows whole, leaving it scrolled where it was; ⇧↓ in a one-line
+    /// row selects to its end, scrolled to show it.
+    @Test
+    func shiftDownIntoAWideTableLeavesItsScroll() throws {
+        let header = (0..<10).map { "column\($0)" }.joined(separator: " | ")
+        let body = (0..<10).map { "value\($0)" }.joined(separator: " | ")
+        let table = "| \(header) |\n|" + String(repeating: " - |", count: 10) + "\n| \(body) |\n"
+        let editing = Editing("Above.\n\n" + table)
+        defer { editing.close() }
+        editing.place(0, 6)
+        editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
+        #expect(editing.list.engine.selection != nil)
+        let row = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock)
+        let host = try #require(row.enclosingScrollView)
+        #expect(host.documentView?.frame.width ?? 0 > host.documentVisibleRect.width)
+        #expect(host.documentVisibleRect.minX < 1)
+
+        let last = editing.document.leaves.count - 1
+        editing.place(last, 0)
+        editing.press(#selector(NSResponder.moveDownAndModifySelection(_:)))
+        #expect(editing.list.engine.selection == nil)
+        #expect(editing.focused?.selectedRange().location == 0)
+        #expect(try #require(editing.focused?.enclosingScrollView).documentVisibleRect.minX > 100)
+    }
+
+    @Test
+    func extendingACellsSelectionMadeLeftwardStaysInTheCell() throws {
+        let editing = Editing("| one two | three |\n| - | - |\n")
+        defer { editing.close() }
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 7), focus: DocumentPosition(index: 0, offset: 4))
+        let view = try #require(editing.focused)
+        let end = NSMaxRange(view.selectedRange())
+        editing.press(#selector(NSResponder.moveRightAndModifySelection(_:)))
+        #expect(NSMaxRange(view.selectedRange()) <= end + 1)
+        #expect(view.selectedRange().length > 0)
+    }
+
     /// ⇧↓ on a block's last line goes on into the next block, near the same horizontal place.
     @Test
     func shiftDownKeepsTheColumn() throws {

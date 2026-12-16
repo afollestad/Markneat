@@ -26,7 +26,14 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
     var keyModifiers: NSEvent.ModifierFlags?
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.
     package var isUnmarking = false
-    package var selectionAnchor: Int?
+    package var selectionAnchor: Int? {
+        didSet {
+            anchorIsUnknownToView = true
+        }
+    }
+    package private(set) var anchorIsUnknownToView = false
+    /// Set while a move is tried on a caret and taken back (`location(_:movedBy:)`), which nothing else should hear of.
+    var isTryingMove = false
     package var typing = TypingState()
     /// A table row's columns and role, as its text is laid out now (`BlockListEngine+Tables.swift`); `nil` for other blocks.
     package var tableLook: TableRowLook?
@@ -318,10 +325,14 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
             ranges = [NSValue(range: cellSelection(range))]
         }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
+        guard !isTryingMove else {
+            return
+        }
         let range = selectedRange()
         if range.length == 0 {
             selectionAnchor = range.location
         }
+        anchorIsUnknownToView = false
         if window?.firstResponder === self {
             list?.selectionDidChange()
         } else if list?.engine.keyboardBlock === self {

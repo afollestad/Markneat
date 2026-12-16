@@ -18,6 +18,8 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
     private(set) var isEditable = false
     private(set) var textVersion = 0
     var selectionAnchor: Int?
+    /// None: the canvas extends a selection from `anchorLocation` itself (`BlockListCanvasUIView.extend(by:in:)`).
+    let anchorIsUnknownToView = false
     private(set) var textSelection = NSRange(location: 0, length: 0)
     var typingAttributes: [NSAttributedString.Key: Any] = [:]
     var typing = TypingState()

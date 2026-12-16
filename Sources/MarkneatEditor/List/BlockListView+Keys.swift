@@ -85,13 +85,13 @@ extension TextBlockView {
             return location
         }
         let saved = selectedRange()
-        let savedAnchor = selectionAnchor
+        isTryingMove = true
+        defer { isTryingMove = false }
         setSelectedRange(NSRange(location: location, length: 0))
         // Straight to the text view's own move, past `doCommand(by:)`, which would hand it back to the list.
         perform(command, with: nil)
         let result = selectedRange().location
         setSelectedRange(saved)
-        selectionAnchor = savedAnchor
         return result
     }
 

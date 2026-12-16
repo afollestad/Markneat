@@ -21,6 +21,7 @@ extension BlockListEngine {
             return
         }
         let blocks = blockSelection
+        let backward = selectionIsBackward()
         var styled: Range<Int>?
         let name = style.title
         let committed = commitStructural(
@@ -47,7 +48,7 @@ extension BlockListEngine {
             if start == end {
                 placeCaret(at: start)
             } else {
-                select(anchor: start, focus: end)
+                select(from: start, to: end, backward: backward)
             }
         } else {
             let last = styled.upperBound - 1

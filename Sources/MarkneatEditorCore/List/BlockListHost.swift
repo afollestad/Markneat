@@ -143,6 +143,9 @@ package protocol BlockTextHosting: AnyObject {
     /// The end of the selection that stays put as Shift-moves extend it, carried on into other blocks from there: where
     /// the caret was when it began, so placing a caret sets it.
     var selectionAnchor: Int? { get set }
+    /// Whether `selectionAnchor` was set from outside, which AppKit's text view can't be told: its own Shift-moves move
+    /// whichever end of the selection the arrow points at. Set the anchor after `selectText`, which clears this.
+    var anchorIsUnknownToView: Bool { get }
     /// How many times the view's characters have changed, typed or shown anew: what's worked out from them holds while
     /// this does (`BlockListEngine+ShownOffsets.swift`).
     var textVersion: Int { get }

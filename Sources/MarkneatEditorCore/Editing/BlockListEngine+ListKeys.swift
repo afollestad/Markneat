@@ -120,6 +120,7 @@ extension BlockListEngine {
             return false
         }
         let selected = selectedRange()
+        let backward = selectionIsBackward()
         let selection = selection
         let blocks = blockSelection
         // Items apart (a paragraph between them) change apart, each from its first leaf on: each is shown afresh.
@@ -141,7 +142,7 @@ extension BlockListEngine {
         } else if let selection {
             select(anchor: selection.anchor, focus: selection.focus)
         } else if let selected {
-            select(anchor: selected.start, focus: selected.end)
+            select(from: selected.start, to: selected.end, backward: backward)
         }
         return true
     }

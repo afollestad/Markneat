@@ -14,7 +14,8 @@
 
 ## Block List
 
-- **Leave a selection inside one editable block to that block's text view; set `BlockListEngine.selection` only for one across blocks or in a block that can't hold one.** The canvas has the keyboard while it's set, where no input method composes.
+- **Leave a selection inside one editable block to that block's text view; set `BlockListEngine.selection` only for one across blocks or a block's segments, or in a block that can't hold one.** The canvas has the keyboard while it's set, where no input method composes.
+- **Put back a selection a command changed through `select(from:to:backward:)`, reading `selectionIsBackward()` before the commit, never `select(anchor: start, focus: end)`:** a leftward selection put back rightward makes the next Shift-move extend the wrong end.
 - **Finish updating `BlockListEngine`'s `document`, index, and `mounted` before moving the keyboard or pooling the caret's view, and go on afterwards only if `document?.leaves.isIdentical(to:)` the leaves you committed:** an input method turns the run loop there, where a reload can land.
 - **Call `BlockListHost.commitMarkedText()` before reading or changing the document, or showing a mounted block afresh.** Marked text isn't in the model, so a re-render drops it; carry a place found before the commit through `BlockListEngine.commitMarkedText(carrying:)`.
 - **Change the rendered document only through `BlockListEngine`'s `commitEdit` and `commitStructural`, recording the step in `EditHistory` once the commit lands:** the app's session may refuse it.

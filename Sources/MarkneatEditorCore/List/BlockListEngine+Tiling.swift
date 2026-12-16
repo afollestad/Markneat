@@ -200,8 +200,8 @@ extension BlockListEngine {
     }
 
     /// Mounts the view showing `position` (`item(holding:upstream:)`) where it is, without scrolling to it, before
-    /// `select` makes it an end of the list's selection, which keeps it mounted (`mountVisible`): the selection's offsets
-    /// there count in what it shows.
+    /// `select` selects there, which keeps it mounted (its keyboard, or `mountVisible` for an end of the list's
+    /// selection): offsets there count in what it shows.
     package func mountingInPlace(_ position: DocumentPosition, upstream: Bool = false, _ select: () -> Void) {
         guard let document, position.index >= 0, position.index < index.leafCount else {
             select()
@@ -395,47 +395,6 @@ extension BlockListEngine {
         }
         index.width = Double(geometry.width)
         columnChanges.everyTable = true
-    }
-
-    /// Scrolls the least distance that shows all of `item`'s block, or its top when it's taller than the view. The
-    /// distance is from estimates where blocks aren't measured, and blocks measured as they come into view hold the top
-    /// one still (anchor correction), so `item` can land elsewhere: it looks again, a few times at most, before the
-    /// view draws.
-    package func reveal(_ item: Int) {
-        pendingPlace = nil
-        var looks = 1
-        while revealOnce(item), looks < 3 {
-            looks += 1
-        }
-    }
-
-    /// One look of `reveal(_:)`; whether it scrolled or tiled, which may have measured blocks and moved `item`.
-    private func revealOnce(_ item: Int) -> Bool {
-        let geometry = columnGeometry()
-        let top = geometry.top + CGFloat(index.y(ofItem: item))
-        let bottom = top + CGFloat(index.height(ofItem: item))
-        // What shows is below the find bar, while it's over the top.
-        let inset = host.viewportInsets.top
-        let shownTop = host.viewport.minY + inset
-        let shownHeight = host.viewport.height - inset
-        var target = shownTop
-        if bottom > shownTop + shownHeight {
-            target = bottom - shownHeight
-        }
-        if top < target {
-            target = top
-        }
-        if target != shownTop {
-            let limits = scrollLimits
-            let top = min(max(target - inset, limits.lower), limits.upper)
-            let moves = abs(top - host.viewport.minY) > 0.5
-            host.scrollViewport(toY: top)
-            return moves
-        } else if mounted[item] == nil {
-            tileBlocks()
-            return true
-        }
-        return false
     }
 
     /// Frames a code block's host, its text as wide as its widest line (or `contentWidth`, its widest segment's), and

@@ -28,6 +28,7 @@ extension BlockListEngine {
             return
         }
         let selection = selection
+        let backward = selectionIsBackward()
         let blocks = blockSelection
         let name = format.style.undoName
         // Set by the change, and read once it's made (`changing` is an autoclosure).
@@ -51,8 +52,10 @@ extension BlockListEngine {
         }
         if let blocks {
             selectBlocks(blocks)
+        } else if let selection {
+            select(anchor: selection.anchor, focus: selection.focus)
         } else {
-            select(anchor: selection?.anchor ?? range.start, focus: selection?.focus ?? range.end)
+            select(from: range.start, to: range.end, backward: backward)
         }
     }
 
@@ -203,13 +206,14 @@ extension BlockListEngine {
             return false
         }
         let selection = selection
+        let backward = selectionIsBackward()
         let committed = commitStructural(touching: range.start.index, named: "Link", selection: selection, changing: [range.start.index]) {
             // The selection's offsets are the view's.
             reconcile([range.start.index], in: &$0)
             $0.setLink(string, in: offsets, at: range.start.index)
         }
         if committed {
-            select(anchor: range.start, focus: range.end)
+            select(from: range.start, to: range.end, backward: backward)
         }
         return true
     }

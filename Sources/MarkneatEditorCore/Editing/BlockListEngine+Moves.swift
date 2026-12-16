@@ -43,7 +43,7 @@ extension BlockListEngine {
         }
         host.commitMarkedText()
         let blocks = blockSelection
-        let selected = selection.map { ($0.anchor, $0.focus) } ?? selectedRange().map { ($0.start, $0.end) }
+        let selected = (selection ?? keyboardBlockSelection()).map { ($0.anchor, $0.focus) } ?? selectedRange().map { ($0.start, $0.end) }
         guard let landed = commitMove(unit, to: step.slot, in: step.parent) else {
             return
         }

@@ -74,8 +74,7 @@ extension EditorWindowTests {
     /// A selection ending in a block too large to show whole collapses there, in the segment's view that shows its end.
     @Test(arguments: [
         (DocumentPosition(index: 0, offset: 3), DocumentPosition(index: 1, offset: 0), false, DocumentPosition(index: 1, offset: 0)),
-        (DocumentPosition(index: 2, offset: 3), DocumentPosition(index: 1, offset: Int.max), true, DocumentPosition(index: 1, offset: Int.max)),
-        (DocumentPosition(index: 1, offset: 9_000), DocumentPosition(index: 1, offset: 9_010), false, DocumentPosition(index: 1, offset: 9_010))
+        (DocumentPosition(index: 2, offset: 3), DocumentPosition(index: 1, offset: Int.max), true, DocumentPosition(index: 1, offset: Int.max))
     ])
     func collapsingASelectionInAHugeBlockLandsInIt(
         anchor: DocumentPosition,

@@ -31,33 +31,40 @@ extension BlockListEngine {
 
     /// Whether the caret, or the moving end of `view`'s own selection, is on the block's first line: by default the
     /// selection's start. On a table row, the first or last line of the caret's cell.
-    package func isOnFirstLine(_ view: any BlockTextHosting, at location: Int? = nil) -> Bool {
-        let location = lineLocation(location ?? view.textSelection.location, in: view)
+    package func isOnFirstLine(_ view: any BlockTextHosting, at location: Int? = nil, upstream: Bool = false) -> Bool {
+        let location = lineLocation(location ?? view.textSelection.location, in: view, upstream: upstream)
         let first = view.cell(at: location).flatMap { view.cellLines($0.column)?.first } ?? firstLineRect(in: view)
         return lineRect(at: location, in: view).minY <= first.minY + 0.5
     }
 
-    package func isOnLastLine(_ view: any BlockTextHosting, at location: Int? = nil) -> Bool {
-        let location = lineLocation(location ?? view.textSelection.location, in: view)
+    package func isOnLastLine(_ view: any BlockTextHosting, at location: Int? = nil, upstream: Bool = false) -> Bool {
+        let location = lineLocation(location ?? view.textSelection.location, in: view, upstream: upstream)
         let last = view.cell(at: location).flatMap { view.cellLines($0.column)?.last } ?? lastLineRect(in: view)
         return lineRect(at: location, in: view).minY >= last.minY - 0.5
     }
 
     /// The caret's horizontal place in the canvas, where it is at `location` in `view`: at the end of a wrapped line
-    /// when it shows there (`showsAtWrapEnd`).
-    package func caretX(in view: any BlockTextHosting, at location: Int) -> CGFloat {
-        showsAtWrapEnd(location, in: view) ? caretRect(in: view, at: location - 1).maxX : caretRect(in: view, at: location).minX
+    /// when it shows there (`showsAtWrapEnd`, or `upstream`).
+    package func caretX(in view: any BlockTextHosting, at location: Int, upstream: Bool = false) -> CGFloat {
+        let atWrapEnd = upstream && location > 0 || showsAtWrapEnd(location, in: view)
+        return atWrapEnd ? caretRect(in: view, at: location - 1).maxX : caretRect(in: view, at: location).minX
     }
 
     /// `location`, as far as its line goes: the character before it where it shows at the end of a wrapped line.
-    package func lineLocation(_ location: Int, in view: any BlockTextHosting) -> Int {
-        showsAtWrapEnd(location, in: view) ? location - 1 : location
+    package func lineLocation(_ location: Int, in view: any BlockTextHosting, upstream: Bool = false) -> Int {
+        upstream && location > 0 || showsAtWrapEnd(location, in: view) ? location - 1 : location
+    }
+
+    /// Whether `focus`, the moving end of a selection in `view` or the list's, shows at a wrapped line's end, as
+    /// `select` was told; a selection made since, in the view's own text, says for itself (`showsAtWrapEnd`).
+    package func showsUpstream(_ focus: DocumentPosition, in view: any BlockTextHosting) -> Bool {
+        focus == upstreamFocus && (host.hasKeyboard(view) ? view.anchorIsUnknownToView : selection?.focus == focus)
     }
 
     /// Whether `location`, where `view`'s caret is or a selection it extended forward ends, shows at the end of a line
     /// that wraps rather than at the start of the next, the same place in its text: AppKit puts it there with upstream
-    /// affinity (⌘→ or ⇧⌘→ on a wrapped line), and ↑ and ↓ go from the line it shows on. Any other location, such as a
-    /// selection's end the list holds (the view then has no keyboard), is on the line after.
+    /// affinity (⌘→ or ⇧⌘→ on a wrapped line), and ↑ and ↓ go from the line it shows on. Anywhere else, only `select`
+    /// can say so (`showsUpstream`).
     private func showsAtWrapEnd(_ location: Int, in view: any BlockTextHosting) -> Bool {
         let text = view.string as NSString
         guard host.hasKeyboard(view), view.selectionIsUpstream, location == NSMaxRange(view.textSelection),

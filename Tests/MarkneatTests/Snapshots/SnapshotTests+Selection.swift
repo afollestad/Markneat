@@ -38,6 +38,38 @@ extension SnapshotTests {
             size: CGSize(width: 620, height: 520)
         )
     }
+
+    /// Selections across where a block too long to show whole goes from one segment to the next: code's lines, and a
+    /// paragraph's words.
+    @Test
+    @MainActor
+    func renderedSelectionsAcrossSegments() throws {
+        let code = "```\n" + (0..<2_000).map { "let line\($0) = \($0)" }.joined(separator: "\n") + "\n```\n"
+        let paragraph = (0..<60_000).map { "w\($0)" }.joined(separator: " ") + "\n"
+        func across(_ markdown: String) throws -> SelectedDocument {
+            let document = MarkdownParser.parse(SourceBuffer(markdown))
+            let segments = try #require(BlockRenderer.segmentedText(of: document.leaves[0], in: document))
+            let edge = segments.utf16Offset(ofSegment: 1)
+            let selection = DocumentSelection(
+                anchor: DocumentPosition(index: 0, offset: edge - 40),
+                focus: DocumentPosition(index: 0, offset: edge + 9)
+            )
+            return SelectedDocument(
+                markdown: markdown,
+                selection: selection,
+                place: BlockListPlace(leaf: 0, segment: 1, offset: -90, wasWhole: false)
+            )
+        }
+        let top = try across(code), bottom = try across(paragraph)
+        assertBothAppearances(
+            VStack(spacing: 0) {
+                top.frame(height: 200)
+                Divider()
+                bottom.frame(height: 200)
+            },
+            size: CGSize(width: 620, height: 401)
+        )
+    }
 }
 
 /// A rendered document with something selected, as the list draws it once it's tiled.
@@ -46,11 +78,16 @@ private struct SelectedDocument: NSViewRepresentable {
     var selection: DocumentSelection?
     var blocks: BlockSelection?
     var matches: [NSRange] = []
+    /// Where it's scrolled to, once it's shown.
+    var place: BlockListPlace?
 
     func makeNSView(context: Context) -> BlockListView {
         let list = BlockListView(theme: EditorTheme(textSize: 15, accent: SnapshotAccent.color))
         list.isEditable = true
         list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)))
+        if let place {
+            list.engine.scroll(to: place)
+        }
         list.engine.selection = selection
         list.engine.blockSelection = blocks
         list.findMatches = matches
