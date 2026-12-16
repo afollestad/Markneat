@@ -83,6 +83,7 @@ private struct SelectedDocument: NSViewRepresentable {
 
     func makeNSView(context: Context) -> BlockListView {
         let list = BlockListView(theme: EditorTheme(textSize: 15, accent: SnapshotAccent.color))
+        list.scrollerStyle = .overlay
         list.isEditable = true
         list.setDocument(MarkdownParser.parse(SourceBuffer(markdown)))
         if let place {
