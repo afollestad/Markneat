@@ -111,6 +111,24 @@ extension SnapshotTests {
         #expect(abs(view.canvas.caretRect(for: try #require(view.canvas.selectedTextRange).end).midY - lineOneY) < 1)
     }
 
+    @Test func anImagesDropCaretInAnotherRowsCellShowsInThatCell() throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("| A | B | C |\n| --- | --- | --- |\n| foo |  | bar |\n\nEnd\n", caretAt: DocumentPosition(index: 3, offset: 0))
+        let view = editor.view
+        view.engine.setImageSource(directory: folder, allowsRemote: false)
+        let cell = DocumentPosition(index: 2, offset: 4)
+        let line = view.engine.caretLine(at: cell, isEnd: false, wholeRows: false, view.engine.columnGeometry())
+
+        let place = try #require(view.dropPlace(at: CGPoint(x: line.caretX + 4, y: (line.top + line.bottom) / 2)))
+        #expect(place.position == cell)
+        let caret = view.canvas.caretRect(for: place)
+        #expect(abs(caret.minX - line.caretX) < 1)
+        #expect(abs(caret.minY - line.top) < 1 && abs(caret.maxY - line.bottom) < 1)
+    }
+
     @Test func imagesHandedOverAreCopiedUnderTheirNames() async throws {
         let folder = try Self.imageFolder()
         defer { try? FileManager.default.removeItem(at: folder) }

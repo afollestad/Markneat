@@ -393,7 +393,7 @@ extension BlockListCanvasUIView: UITextInput {
             let rect = list.engine.caretRect(in: view, at: list.engine.viewLocation(place.offset, in: view), upstream: true)
             return CGRect(x: rect.minX, y: rect.minY, width: 2, height: rect.height)
         }
-        let line = list.engine.caretLine(at: place, isEnd: false, list.engine.columnGeometry())
+        let line = list.engine.caretLine(at: place, isEnd: false, wholeRows: false, list.engine.columnGeometry())
         return CGRect(x: line.caretX, y: line.top, width: 2, height: line.bottom - line.top)
     }
 
