@@ -51,7 +51,7 @@ extension BlockListEngine {
         revealSource(ofLeaf: first.index, forFind: true)
         // Mounted first, so the match is selected in its block, which keeps the keyboard in text, where the view shows
         // it: a space or two along from the model's text, when it shows spaces a save dropped.
-        let item = foundItem(at: first.offset, inLeaf: first.index)
+        let item = item(holding: first)
         if mounted[item] == nil {
             reveal(item)
         }
@@ -84,7 +84,7 @@ extension BlockListEngine {
         guard let document, let (leafIndex, start) = DocumentText(document).leaf(containing: range.location) else {
             return
         }
-        let item = foundItem(at: range.location - start, inLeaf: leafIndex)
+        let item = item(holding: DocumentPosition(index: leafIndex, offset: range.location - start))
         // Scrolled the least distance where its view is mounted: revealing a block taller than the view would scroll to
         // its top, past a match already in sight.
         if let view = mounted[item]?.view, let local = shownFoundRange(range, from: start, item: item, ofLeaf: leafIndex, in: view) {
@@ -101,36 +101,13 @@ extension BlockListEngine {
     /// `range` of find's string as a range of the text `view` shows of item `item`, leaf `leafIndex`'s, whose text starts
     /// at `start`; `nil` where the block shows other than its text (rendered), so it's shown whole.
     package func shownFoundRange(_ range: NSRange, from start: Int, item: Int, ofLeaf leafIndex: Int, in view: any BlockTextHosting) -> NSRange? {
-        if holdsCaret(leafIndex) {
-            return localFoundRange(range, from: start, ofLeaf: leafIndex, in: view)
-        }
         guard let document, segmented[document.leaves[leafIndex].id] != nil else {
-            return nil
+            return holdsCaret(leafIndex) ? localFoundRange(range, from: start, ofLeaf: leafIndex, in: view) : nil
         }
         // A segment shows its text as the model holds it, from where the segment starts.
         let length = (view.string as NSString).length
         let location = min(max(range.location - start - segmentStart(ofItem: item, inLeaf: leafIndex), 0), length)
         return NSRange(location: location, length: min(range.length, length - location))
-    }
-
-    /// The item showing `offset` of leaf `leafIndex`'s text: the segment holding it, where the leaf shows in segments.
-    package func foundItem(at offset: Int, inLeaf leafIndex: Int) -> Int {
-        let first = index.firstItem(ofLeaf: leafIndex)
-        guard let document, let segments = segmented[document.leaves[leafIndex].id] else {
-            return first
-        }
-        // Halved: a 100 MB block shows in thousands of segments.
-        var low = 0
-        var high = segments.segmentCount - 1
-        while low < high {
-            let middle = (low + high + 1) / 2
-            if segments.utf16Offset(ofSegment: middle) <= offset {
-                low = middle
-            } else {
-                high = middle - 1
-            }
-        }
-        return first + low
     }
 
     /// Where `range` of find's string shows in a long block's segment, in the canvas: its lines, or the whole segment
@@ -139,7 +116,7 @@ extension BlockListEngine {
         guard let document, segmented[document.leaves[leafIndex].id] != nil else {
             return nil
         }
-        let item = foundItem(at: range.location - start, inLeaf: leafIndex)
+        let item = item(holding: DocumentPosition(index: leafIndex, offset: range.location - start))
         let geometry = columnGeometry()
         guard let view = mounted[item]?.view, let local = shownFoundRange(range, from: start, item: item, ofLeaf: leafIndex, in: view) else {
             let top = geometry.top + CGFloat(index.y(ofItem: item) + index.gap(ofItem: item))
@@ -336,8 +313,8 @@ extension BlockListEngine {
             tileBlocks(keeping: revealed.place)
         }
         // Mounted in place first: the commit pooled the blocks it showed afresh, and one scrolled away would take no caret.
-        mountingInPlace(ofLeaf: anchor.index) {
-            mountingInPlace(ofLeaf: focus.index) {
+        mountingInPlace(anchor, upstream: anchor > focus) {
+            mountingInPlace(focus, upstream: focus > anchor) {
                 showFound(
                     from: shownPosition(ofModel: anchor, endingRange: anchor != focus && focus < anchor),
                     to: shownPosition(ofModel: focus, endingRange: anchor != focus && anchor < focus)

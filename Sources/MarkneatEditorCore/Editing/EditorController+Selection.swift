@@ -49,7 +49,7 @@ extension EditorController {
             }
         }
         var position = start
-        engine.mountingInPlace(ofLeaf: start.index) {
+        engine.mountingInPlace(start) {
             position = engine.contentPosition(ofShown: start)
         }
         return (position, document)

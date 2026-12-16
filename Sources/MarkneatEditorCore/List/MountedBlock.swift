@@ -4,7 +4,7 @@ import MarkneatKit
 package struct MountedBlock {
     package let view: any BlockTextHosting
     package var leaf: Int
-    package let segment: Int
+    package var segment: Int
     /// The leaf's containers, which its chrome is drawn from: `mount` takes them up again, as an edit can change them
     /// without changing what the block shows.
     package var containers: ContainerPath

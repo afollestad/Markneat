@@ -22,9 +22,12 @@ extension BlockListEngine {
         }
         // A copy: the view's own string is its storage's, which the commit changes.
         let before = NSString(string: view.string)
+        // A segment's composition lands as typed, its places counted in its leaf (`segmentBase(of:)`): its view changes
+        // only to show part of a segment re-split.
+        let inSegments = document.map { segmented[$0.leaves[leafIndex].id] != nil } ?? false
         host.commitMarkedText()
         let after = NSString(string: view.string)
-        guard mounted.values.contains(where: { $0.leaf == leafIndex && $0.view === view }),
+        guard !inSegments, mounted.values.contains(where: { $0.leaf == leafIndex && $0.view === view }),
               !after.isEqual(to: before as String) else {
             return (position, nil)
         }

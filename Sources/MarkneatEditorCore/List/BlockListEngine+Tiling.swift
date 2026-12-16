@@ -186,7 +186,7 @@ extension BlockListEngine {
         stickyX = nil
         let leafIndex = min(max(position.index, 0), index.leafCount - 1)
         revealSource(ofLeaf: leafIndex)
-        let item = index.firstItem(ofLeaf: leafIndex)
+        let item = item(holding: DocumentPosition(index: leafIndex, offset: position.offset))
         let geometry = columnGeometry()
         let anchor = captureAnchor(geometry)
         if mounted[item] == nil {
@@ -194,21 +194,27 @@ extension BlockListEngine {
         }
         if let view = mounted[item]?.view, view.isEditable {
             host.giveKeyboard(to: view)
-            placeCaret(position.offset, in: view)
+            placeCaret(position.offset - segmentBase(of: view), in: view)
         }
         tileBlocks(keeping: anchor)
     }
 
-    /// Mounts leaf `leafIndex`'s block where it is, without scrolling to it, before `select` makes it an end of the
-    /// list's selection, which keeps it mounted (`mountVisible`): the selection's offsets there count in what it shows.
-    package func mountingInPlace(ofLeaf leafIndex: Int, _ select: () -> Void) {
-        guard let document, leafIndex >= 0, leafIndex < index.leafCount, mounted[index.firstItem(ofLeaf: leafIndex)] == nil else {
+    /// Mounts the view showing `position` (`item(holding:upstream:)`) where it is, without scrolling to it, before
+    /// `select` makes it an end of the list's selection, which keeps it mounted (`mountVisible`): the selection's offsets
+    /// there count in what it shows.
+    package func mountingInPlace(_ position: DocumentPosition, upstream: Bool = false, _ select: () -> Void) {
+        guard let document, position.index >= 0, position.index < index.leafCount else {
+            select()
+            return
+        }
+        let item = item(holding: position, upstream: upstream)
+        guard mounted[item] == nil else {
             select()
             return
         }
         let geometry = columnGeometry()
         let anchor = captureAnchor(geometry)
-        _ = mount(index.firstItem(ofLeaf: leafIndex), document, geometry)
+        _ = mount(item, document, geometry)
         select()
         tileBlocks(keeping: anchor)
     }
@@ -301,9 +307,10 @@ extension BlockListEngine {
         }
         let shown = view ?? host.dequeue(hosted: hosted)
         host.attach(shown)
-        // A table row's cells hold inline text, though the row itself isn't a paragraph.
-        shown.isInline = Self.isInline(leaf.kind) || block.table != nil
-        let editable = isEditable && Self.isEditable(leaf.kind) && text == nil && !showsRendered(leaf)
+        // A table row's cells hold inline text, though the row itself isn't a paragraph; a paragraph's segments show its
+        // text plain, which typing changes as it is.
+        shown.isInline = (Self.isInline(leaf.kind) && text == nil) || block.table != nil
+        let editable = isEditable && Self.isEditable(leaf.kind) && !showsRendered(leaf)
         shown.followTextChecking(editable: editable)
         let measured = shown.show(block, width: width, editable: editable)
         host.checkSpelling(of: shown)
@@ -348,29 +355,6 @@ extension BlockListEngine {
         }
         renderCache[key] = block
         return block
-    }
-
-    /// How far a leaf's containers indent it, in points.
-    package func indent(of containers: ContainerPath) -> CGFloat {
-        containers.frames.reduce(0) { total, frame in
-            switch frame {
-            case .quote:
-                total + (theme.pointsPerEm * EditorMetrics.quoteIndent).rounded()
-            case .listItem:
-                total + (theme.pointsPerEm * EditorMetrics.listIndent).rounded()
-            }
-        }
-    }
-
-    package func continuation(of leaf: Leaf, segment: Int, after previous: Leaf?) -> [Bool] {
-        leaf.containers.frames.indices.map { depth in
-            segment > 0 || previous.map { depth < $0.containers.depth && $0.containers.frames[depth].id == leaf.containers.frames[depth].id } == true
-        }
-    }
-
-    package func openings(of leaf: Leaf, segment: Int, after previous: Leaf?) -> [Bool] {
-        let continues = continuation(of: leaf, segment: segment, after: previous)
-        return continues.map { !$0 }
     }
 
     /// Frames every mounted view from the index, and hands the canvas the chrome to draw beside them.

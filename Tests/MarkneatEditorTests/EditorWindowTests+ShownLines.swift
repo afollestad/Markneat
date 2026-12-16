@@ -29,7 +29,7 @@ extension EditorWindowTests {
         matter.press(#selector(NSResponder.insertNewline(_:)))
         #expect(matter.text(0) == "---\ntitle: x\n\n--\n")
 
-        // A block too large to show whole shows pieces that take no typing; the end of one isn't the block's.
+        // In one too large to show whole, at the end of its last segment.
         let lines = (0..<1_000).map { "key\($0): a value long enough to count" }.joined(separator: "\n")
         let large = Editing("---\n\(lines)\n---\n\nAfter.\n")
         defer { large.close() }
@@ -38,9 +38,12 @@ extension EditorWindowTests {
         large.list.engine.reveal(lastItem)
         let last = try #require(large.list.engine.mounted[lastItem]?.view.textBlock)
         #expect(last.string.hasSuffix("\n---"))
+        large.list.window?.makeFirstResponder(last)
         last.setSelectedRange(NSRange(location: (last.string as NSString).length, length: 0))
         last.doCommand(by: #selector(NSResponder.insertNewline(_:)))
-        #expect(large.document.leaves.count == 2)
+        #expect(large.document.leaves.count == 3)
+        #expect(large.text(0).hasSuffix("count\n---"))
+        #expect(large.caret == DocumentPosition(index: 1, offset: 0))
 
         let raw = Editing("[a]: /u\n\nAfter.\n")
         defer { raw.close() }

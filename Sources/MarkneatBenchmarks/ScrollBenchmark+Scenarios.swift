@@ -145,7 +145,7 @@ extension ScrollBenchmark {
 
     /// Typing at the end of a paragraph halfway down (or of a table row's last cell, in a table), with a Return every 20
     /// keys: each frame is one keystroke's commit to the model (with an undo snapshot when it starts a run of typing, as
-    /// each Return does), re-measuring, and drawing. With no block there that takes typing (the code and paragraph
+    /// each Return does), re-measuring, and drawing. With nothing there to type in but segments (the code and paragraph
     /// fixtures), it reports no frames.
     func typing() {
         jump(to: documentHeight * 0.5)

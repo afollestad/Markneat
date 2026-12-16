@@ -49,7 +49,7 @@ extension BlockListView {
         }
         engine.caretMovedByHand()
         // Mounted, so the place counts in what its block shows (`BlockListEngine+ShownOffsets.swift`).
-        let item = engine.index.firstItem(ofLeaf: place.index)
+        let item = engine.item(holding: place)
         engine.reveal(item)
         let after = engine.shownPosition(ofContent: place)
         if isEditable, engine.holdsCaret(place.index) {
@@ -60,8 +60,8 @@ extension BlockListView {
         engine.select(anchor: before, focus: after, natively: false)
         // `reveal` shows the block's top, and the marker may be far down a tall one.
         if engine.holdsCaret(place.index), let view = engine.mounted[item]?.view {
-            let start = BlockListEngine.viewLocation(before.offset, in: view)
-            view.scrollListToShow(NSRange(location: start, length: BlockListEngine.viewLocation(after.offset, in: view) - start))
+            let start = engine.viewLocation(before.offset, in: view)
+            view.scrollListToShow(NSRange(location: start, length: engine.viewLocation(after.offset, in: view) - start))
         }
         return true
     }

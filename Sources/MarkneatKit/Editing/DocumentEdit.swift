@@ -41,7 +41,10 @@ extension MarkdownDocument {
     /// that just changed the leaf's kind pass `false` unless both kinds keep them: code's indent, kept for a
     /// paragraph, would make it code again. A caller that knows the definitions don't change passes
     /// `rereadingDefinitions: false`.
-    mutating func replaceContent(at index: Int, with content: LeafContent, keepingPrefixes: Bool, rereadingDefinitions: Bool = true) {
+    /// `summary`, where given, is `content`'s, counted already.
+    mutating func replaceContent(
+        at index: Int, with content: LeafContent, keepingPrefixes: Bool, rereadingDefinitions: Bool = true, summary: LeafSummary? = nil
+    ) {
         var leaf = leaves[index]
         // Empty as written, which a save leaves an emptied item's first block, not empty from an edit since.
         // Blank lines as written (or an item's marker alone), which a save leaves an emptied block, not empty from an
@@ -54,7 +57,7 @@ extension MarkdownDocument {
         let written = written(leaf)
         let body = EditedBody(content: content, prefixes: prefixes, hiddenCells: hiddenCells(of: leaf), writtenIn: written.in, writtenAt: written.at)
         leaf.body = .edited(body)
-        leaf.summary = Self.summary(of: content)
+        leaf.summary = summary ?? Self.summary(of: content)
         let wasReference = leaf.kind == .raw(.referenceDefinition)
         if leaf.kind.isDefinition, let reason = Self.definitionReason(of: content) {
             // `[^1]: note` typed into `[1]: note` is a link's definition now, and the other way round.

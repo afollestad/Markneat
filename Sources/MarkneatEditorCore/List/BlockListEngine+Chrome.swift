@@ -64,4 +64,27 @@ extension BlockListEngine {
         let center = baseline - theme.bodyFont.xHeight / 2
         return CGRect(x: trailing - size, y: (center - size / 2).rounded(), width: size, height: size)
     }
+
+    /// How far a leaf's containers indent it, in points.
+    package func indent(of containers: ContainerPath) -> CGFloat {
+        containers.frames.reduce(0) { total, frame in
+            switch frame {
+            case .quote:
+                total + (theme.pointsPerEm * EditorMetrics.quoteIndent).rounded()
+            case .listItem:
+                total + (theme.pointsPerEm * EditorMetrics.listIndent).rounded()
+            }
+        }
+    }
+
+    package func continuation(of leaf: Leaf, segment: Int, after previous: Leaf?) -> [Bool] {
+        leaf.containers.frames.indices.map { depth in
+            segment > 0 || previous.map { depth < $0.containers.depth && $0.containers.frames[depth].id == leaf.containers.frames[depth].id } == true
+        }
+    }
+
+    package func openings(of leaf: Leaf, segment: Int, after previous: Leaf?) -> [Bool] {
+        let continues = continuation(of: leaf, segment: segment, after: previous)
+        return continues.map { !$0 }
+    }
 }

@@ -22,11 +22,12 @@ extension BlockListEngine {
         let leafIndex = index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
         let selection = view.textSelection
-        let caret = BlockListEngine.modelOffset(selection.location, in: view)
+        let caret = modelOffset(selection.location, in: view)
         // A Return taken back first, then a table's keys: a table in a list item takes Tab and Return for its cells.
         if (selection.length == 0 && takeBackPushDown(command, at: leafIndex, caret: caret, in: view))
             || performTableKey(command, in: view, leafIndex: leafIndex)
-            || performListKey(command, leafIndex: leafIndex, selection: selection, caret: caret) {
+            || performListKey(command, leafIndex: leafIndex, selection: selection, caret: caret)
+            || (selection.length == 0 && crossSegmentEdge(command, in: view, at: selection.location)) {
             return true
         }
         switch command {
@@ -34,7 +35,7 @@ extension BlockListEngine {
             return pressedReturn(in: leafIndex, kind: kind, selection: selection, caret: caret, view: view)
         case .deleteBackward where selection.length == 0 && caret == 0:
             mergeBackward(leafIndex)
-        case .deleteForward where selection.length == 0 && caret == Self.endOffset(of: view):
+        case .deleteForward where selection.length == 0 && caret == endOffset(of: view):
             mergeForward(leafIndex)
         case .tab where BlockListEngine.isInline(kind) && caret == 0:
             // A tab at a paragraph's start would make it code; lists and tables take Tab for themselves.
@@ -45,7 +46,7 @@ extension BlockListEngine {
             moveVertically(from: item, in: view, upward: false)
         case .moveLeft where selection.length == 0 && caret == 0:
             moveHorizontally(from: item, backward: true)
-        case .moveRight where selection.length == 0 && caret == Self.endOffset(of: view):
+        case .moveRight where selection.length == 0 && caret == endOffset(of: view):
             moveHorizontally(from: item, backward: false)
         case .moveToDocumentStart:
             moveToDocumentEdge(end: false)
@@ -68,7 +69,7 @@ extension BlockListEngine {
     /// Return pushes the block down; front matter, which nothing can go before, refuses it.
     private func pressedReturn(in leafIndex: Int, kind: LeafKind, selection: NSRange, caret: Int, view: any BlockTextHosting) -> Bool {
         guard BlockListEngine.isInline(kind) else {
-            if selection.location == 0, selection.length == 0, Self.holdsNoLeadingBlankLine(kind) {
+            if caret == 0, selection.length == 0, Self.holdsNoLeadingBlankLine(kind) {
                 if kind == .frontMatter {
                     host.beep()
                 } else {
@@ -76,8 +77,7 @@ extension BlockListEngine {
                 }
                 return true
             }
-            guard kind == .frontMatter, caret == Self.endOffset(of: view), Self.endsOnCloser(view.string),
-                  let id = document?.leaves[leafIndex].id, segmented[id] == nil else {
+            guard kind == .frontMatter, caret == endOffset(of: view), Self.endsOnCloser(view.string) else {
                 return false
             }
             leaveBlock(at: leafIndex)
@@ -101,7 +101,7 @@ extension BlockListEngine {
         switch command {
         case .deleteBackward where caret == 0 && leafIndex == pushed:
             break
-        case .deleteForward where caret == Self.endOffset(of: view) && leafIndex == pushed - 1:
+        case .deleteForward where caret == endOffset(of: view) && leafIndex == pushed - 1:
             break
         default:
             return false
@@ -141,10 +141,11 @@ extension BlockListEngine {
         return line == "---" || line == "..."
     }
 
-    /// The end of `view`'s text as a model offset: the end as the view shows it, where an empty block's placeholder
-    /// isn't text.
-    private static func endOffset(of view: any BlockTextHosting) -> Int {
-        BlockListEngine.modelOffset((view.string as NSString).length, in: view)
+    /// The end of `view`'s block as a model offset: the end of its text as the view shows it, where an empty block's
+    /// placeholder isn't text; `nil` where the view shows a segment that another follows.
+    private func endOffset(of view: any BlockTextHosting) -> Int? {
+        let length = (view.string as NSString).length
+        return segmentEdge(of: view, forward: true, at: length) == nil ? modelOffset(length, in: view) : nil
     }
 
     /// Whether `command` keeps `stickyX`: a vertical move.
@@ -162,8 +163,8 @@ extension BlockListEngine {
     /// Return: the block splits at the caret (`DocumentEdit.split`), and the caret starts the new one. Selected text goes
     /// first, in the same step, as typing over it would; a hard break right before the caret becomes the split.
     private func split(_ leafIndex: Int, replacing selection: NSRange, in view: any BlockTextHosting) {
-        let start = BlockListEngine.modelOffset(selection.location, in: view)
-        let end = BlockListEngine.modelOffset(NSMaxRange(selection), in: view)
+        let start = modelOffset(selection.location, in: view)
+        let end = modelOffset(NSMaxRange(selection), in: view)
         var created: Int?
         let place = listPlace(ofLeaf: leafIndex)
         let landed = commitStructural(touching: leafIndex) { document in
@@ -182,13 +183,11 @@ extension BlockListEngine {
     }
 
     /// Backspace at a block's start: it joins the block before (`mergeWithPrevious`), or takes its place when that's
-    /// a divider. A table row before it stays, and so does a block too large to show whole (`segmented`), which
-    /// joined would be laid out at once; the caret moves to the block before instead. So does a block of the other
+    /// a divider. A table row before it stays; the caret moves to the block before instead. So does a block of the other
     /// sort, text into inline or the reverse, which a join would keep only the display text of (a link's address, an
     /// image's Markdown gone), unless it's empty, when it simply goes, and a rendered block, whose source nobody sees. Where
     /// no join can be made, an empty block Backspace is pressed in goes too (as one made by a click below a trailing
-    /// table), the caret going back before it, or on to the block after where it would cross a block too large to show
-    /// whole; with neither, it stays (`emptyBlockStays`).
+    /// table), the caret going back before it, or on to the block after; with neither, it stays (`emptyBlockStays`).
     private func mergeBackward(_ leafIndex: Int) {
         // A table row's cells join nothing: the row would lose them.
         guard let document = document, leafIndex > 0, !BlockListEngine.isTableRow(document.leaves[leafIndex].kind) else {
@@ -198,27 +197,26 @@ extension BlockListEngine {
         let otherSort = (BlockListEngine.isInline(previous.kind) != BlockListEngine.isInline(document.leaves[leafIndex].kind)
             || showsRendered(previous))
             && previous.kind != .thematicBreak
-        if otherSort, !BlockListEngine.isTableRow(previous.kind), segmented[previous.id] == nil,
-           document.content(at: leafIndex - 1).length == 0 {
+        if otherSort, !BlockListEngine.isTableRow(previous.kind), document.content(at: leafIndex - 1).length == 0 {
             if commitStructural(touching: leafIndex - 1, { $0.delete((leafIndex - 1)..<leafIndex) }) {
                 placeCaret(at: DocumentPosition(index: leafIndex - 1, offset: 0))
             }
             return
         }
-        guard !otherSort, !BlockListEngine.isTableRow(previous.kind), segmented[previous.id] == nil else {
+        guard !otherSort, !BlockListEngine.isTableRow(previous.kind) else {
             let item = index.firstItem(ofLeaf: leafIndex)
             guard document.content(at: leafIndex).length == 0 else {
                 moveHorizontally(from: item, backward: true)
                 return
             }
             // Found first, by leaf, with the caret still here for undo to put back; shown only once the edit lands
-            // (`BlockListEngine.placeCaret` shows HTML's source). Never across a block too large to show whole, which would take the view
-            // thousands of points away: past one before, the caret goes to the start of the block after (one index
-            // nearer once this block goes), and with neither, the block stays, as the only place the caret can be.
+            // (`BlockListEngine.placeCaret` shows HTML's source). With none before, the caret goes to the start of the
+            // block after (one index nearer once this block goes), and with neither, the block stays, as the only place
+            // the caret can be.
             let target: DocumentPosition
-            if let before = caretLeaf(from: leafIndex, step: -1, crossingHuge: false) {
+            if let before = caretLeaf(from: leafIndex, step: -1) {
                 target = DocumentPosition(index: before, offset: Int.max)
-            } else if let after = caretLeaf(from: leafIndex, step: 1, crossingHuge: false) {
+            } else if let after = caretLeaf(from: leafIndex, step: 1) {
                 target = DocumentPosition(index: after - 1, offset: 0)
             } else {
                 emptyBlockStays(leafIndex)
@@ -241,10 +239,9 @@ extension BlockListEngine {
         }
     }
 
-    /// Backspace in the empty block at `leafIndex`, the only one the caret can be in this side of a block too large to show
-    /// whole: a heading or code block becomes a paragraph, as typing `## ` and Return there might have made one, and
-    /// as Format ▸ Paragraph makes one (an empty one between two items of a list writes nothing, so they're one list
-    /// again); a paragraph stays.
+    /// Backspace in the empty block at `leafIndex`, the only one that takes the caret: a heading or code block becomes a
+    /// paragraph, as typing `## ` and Return there might have made one, and as Format ▸ Paragraph makes one (an empty one
+    /// between two items of a list writes nothing, so they're one list again); a paragraph stays.
     private func emptyBlockStays(_ leafIndex: Int) {
         switch document?.leaves[leafIndex].kind {
         case .heading, .code:
@@ -256,17 +253,16 @@ extension BlockListEngine {
         }
     }
 
-    /// Delete at a block's end: the block after joins this one, unless it's a table row, too large to show whole, of the
-    /// other sort (text and inline), which a join would keep only the display text of, or a rendered block, whose source
-    /// nobody sees; an empty one of the other sort simply goes. An empty block before a divider goes (`mergeWithPrevious`),
+    /// Delete at a block's end: the block after joins this one, unless it's a table row, of the other sort (text and
+    /// inline), which a join would keep only the display text of, or a rendered block, whose source nobody sees; an empty
+    /// one of the other sort simply goes. An empty block before a divider goes (`mergeWithPrevious`),
     /// the caret going to the end of the block before, where Return made it.
     private func mergeForward(_ leafIndex: Int) {
         guard let document = document, leafIndex + 1 < document.leaves.count else {
             return
         }
         let next = document.leaves[leafIndex + 1]
-        guard !BlockListEngine.isTableRow(document.leaves[leafIndex].kind), !BlockListEngine.isTableRow(next.kind),
-              segmented[next.id] == nil else {
+        guard !BlockListEngine.isTableRow(document.leaves[leafIndex].kind), !BlockListEngine.isTableRow(next.kind) else {
             return
         }
         if BlockListEngine.isInline(next.kind) != BlockListEngine.isInline(document.leaves[leafIndex].kind) || showsRendered(next),
@@ -356,15 +352,26 @@ extension BlockListEngine {
         placeCaret(at: DocumentPosition(index: index.leaf(ofItem: target), offset: backward ? Int.max : 0))
     }
 
-    /// The item of the nearest leaf past `item`'s in the direction of `step` that takes typing, mounted and scrolled
-    /// into view. It steps by leaf, so a segmented block's items are passed over at once.
+    /// The item past `item` in the direction of `step` that takes typing, mounted and scrolled into view: the next
+    /// segment of `item`'s block, or else the near end of the nearest leaf that takes typing.
     private func editableItem(from item: Int, step: Int) -> Int? {
-        guard let leafIndex = caretLeaf(from: index.leaf(ofItem: item), step: step) else {
-            return nil
+        let leafIndex = index.leaf(ofItem: item)
+        let candidate: Int
+        if item + step >= 0, item + step < index.count, index.leaf(ofItem: item + step) == leafIndex {
+            candidate = item + step
+            // Mounted beside the caret's, the next segment shows its line once the caret's there (`revealForCaret`).
+            if mounted[candidate] != nil {
+                return candidate
+            }
+        } else {
+            guard let target = caretLeaf(from: leafIndex, step: step) else {
+                return nil
+            }
+            // A rendered block shows its source to take the caret.
+            revealSource(ofLeaf: target)
+            let next = target + 1 < index.leafCount ? index.firstItem(ofLeaf: target + 1) : index.count
+            candidate = step < 0 ? next - 1 : index.firstItem(ofLeaf: target)
         }
-        // A rendered block shows its source to take the caret.
-        revealSource(ofLeaf: leafIndex)
-        let candidate = index.firstItem(ofLeaf: leafIndex)
         reveal(candidate)
         return mounted[candidate] == nil ? nil : candidate
     }

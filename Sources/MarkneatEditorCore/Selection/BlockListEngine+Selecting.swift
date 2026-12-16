@@ -8,11 +8,11 @@ extension BlockListEngine {
     package func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true, upstream: Bool = false) {
         blockSelection = nil
         if natively, isEditable, anchor.index == focus.index, holdsCaret(anchor.index),
-           let view = mounted[index.firstItem(ofLeaf: anchor.index)]?.view, view.isEditable {
+           let item = itemHolding(anchor: anchor, focus: focus, upstream: upstream), let view = mounted[item]?.view, view.isEditable {
             host.giveKeyboard(to: view)
             selection = nil
-            let anchorLocation = Self.viewLocation(anchor.offset, in: view)
-            let focusLocation = Self.viewLocation(focus.offset, in: view)
+            let anchorLocation = viewLocation(anchor.offset, in: view)
+            let focusLocation = viewLocation(focus.offset, in: view)
             let range = NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation))
             view.selectText(range, upstream: upstream)
             view.selectionAnchor = anchorLocation
@@ -24,6 +24,15 @@ extension BlockListEngine {
         host.giveKeyboardToCanvas()
     }
 
+    /// The one item showing both `anchor` and `focus`, of one leaf, a range's ends kept inside it where a paragraph's
+    /// segments meet; `nil` where they're in different segments.
+    private func itemHolding(anchor: DocumentPosition, focus: DocumentPosition, upstream: Bool) -> Int? {
+        let lower = min(anchor.offset, focus.offset)
+        let upper = max(anchor.offset, focus.offset)
+        let item = item(holding: DocumentPosition(index: anchor.index, offset: lower), upstream: lower == upper && upstream)
+        return item == self.item(holding: DocumentPosition(index: anchor.index, offset: upper), upstream: lower < upper || upstream) ? item : nil
+    }
+
     /// Selects the whole document: in its one block's own text view, or as the list's selection.
     package func selectAll() {
         guard let document, !document.leaves.isEmpty else {
@@ -32,7 +41,7 @@ extension BlockListEngine {
         host.commitMarkedText()
         let last = document.leaves.count - 1
         // Its last block mounted where it is, so the selection ends where that shows its text's end.
-        mountingInPlace(ofLeaf: last) {
+        mountingInPlace(DocumentPosition(index: last, offset: length(ofLeaf: last)), upstream: true) {
             select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: last, offset: shownLength(ofLeaf: last)))
         }
     }

@@ -202,8 +202,8 @@ extension BlockListEngine {
         let lower = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: piece.location - start)).offset
         let last = min(NSMaxRange(piece) - start, length(ofLeaf: leafIndex))
         let upper = shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: last), endingRange: true).offset
-        let location = Self.viewLocation(lower, in: view)
-        let end = Self.viewLocation(upper, in: view)
+        let location = viewLocation(lower, in: view)
+        let end = viewLocation(upper, in: view)
         return end > location ? (view, NSRange(location: location, length: end - location)) : nil
     }
 

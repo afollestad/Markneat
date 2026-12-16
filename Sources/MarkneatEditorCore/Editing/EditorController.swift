@@ -268,18 +268,18 @@ public final class EditorController {
                         self?.applyPendingCaret(lookingAgain: false)
                     }
                 } else {
-                    engine.reveal(engine.index.firstItem(ofLeaf: start.index))
+                    engine.reveal(engine.item(holding: start))
                 }
                 return
             }
             // Its blocks mounted first: their views can show spaces a save dropped.
             engine.placeCaret(at: start)
-            engine.mountingInPlace(ofLeaf: end.index) {
+            engine.mountingInPlace(end, upstream: true) {
                 let shownStart = engine.shownPosition(ofContent: start)
                 engine.select(anchor: shownStart, focus: end == start ? shownStart : engine.shownPosition(ofContent: end, endingRange: true))
             }
-            engine.reveal(engine.index.firstItem(ofLeaf: end.index))
-            engine.reveal(engine.index.firstItem(ofLeaf: start.index))
+            engine.reveal(engine.item(holding: end, upstream: true))
+            engine.reveal(engine.item(holding: start))
             return
         }
         guard let caret = pendingCaret, engine.isEditable else {
@@ -360,7 +360,7 @@ public final class EditorController {
             if let given = caret.document {
                 // Where the block shows it, a space or two along from the model's text after a save.
                 let carried = shown.position(of: position, in: given)
-                engine.mountingInPlace(ofLeaf: carried.index) {
+                engine.mountingInPlace(carried) {
                     position = engine.shownPosition(ofContent: carried)
                 }
             }

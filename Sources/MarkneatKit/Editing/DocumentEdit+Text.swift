@@ -26,11 +26,7 @@ extension MarkdownDocument {
             }
             content = .inline(inline)
         case .text(let text):
-            var units = Array(text.utf16)
-            for edit in edits {
-                units.replaceSubrange(edit.range, with: Array(edit.string.utf16))
-            }
-            content = .text(String(decoding: units, as: UTF16.self))
+            content = .text(text.replacingUTF16(edits.reversed()))
         case .cells(var cells):
             for edit in edits {
                 // The cells before the one replaced in are as they were, so it's found where it was.
@@ -45,7 +41,14 @@ extension MarkdownDocument {
         guard !edits.isEmpty else {
             return 0
         }
-        replaceContent(at: index, with: content)
+        let leaf = leaves[index]
+        // Counted from what it was only where it's been edited: a parse's count of the source is the one to go on from.
+        let summary = if case .edited = leaf.body, let edit = edits.first, edits.count == 1 {
+            Self.summary(leaf.summary, of: original, replacing: edit.range, with: edit.string, giving: content)
+        } else {
+            LeafSummary?.none
+        }
+        replaceContent(at: index, with: content, keepingPrefixes: true, summary: summary)
         // An empty paragraph between two items of a list given text parts it, and one emptied joins what it parted.
         if case .inline(let before) = original, case .inline(let after) = content, before.showsNothing || after.showsNothing {
             settleLists(around: index)
@@ -101,31 +104,44 @@ extension InlineContent {
     /// replacement too, as text typed over a selection inside it would; origins the range touches are dropped, since
     /// their source no longer reads as the text. An autolink the replacement reaches follows it
     /// (`followingAutolinks(typed:replacing:)`), taking only what the replacement changed for its edit
-    /// (`changedPart(of:replacedWith:in:)`). Any other link keeps its destination.
+    /// (`changedPart(of:replacedWith:)`). Any other link keeps its destination.
     public func replacing(_ range: Range<Int>, with string: String) -> InlineContent {
         let replacement = Array(string.utf16)
         let delta = replacement.count - range.count
-        let original = Array(text.utf16)
-        var units = original
-        units.replaceSubrange(range, with: replacement)
         func shifted(_ range: Range<Int>) -> Range<Int> {
             (range.lowerBound + delta)..<(range.upperBound + delta)
         }
-        let (changed, typed) = changedPart(of: range, replacedWith: replacement, in: original)
-        let spans = spans.compactMap { span -> InlineSpan? in
+        let (changed, typed) = changedPart(of: range, replacedWith: replacement)
+        // In place, past what the edit leaves as it was: a 10 MB paragraph holds some 100,000 spans.
+        let untouched = min(range.lowerBound, changed.lowerBound)
+        let moved = max(range.upperBound, changed.upperBound)
+        var spans = spans
+        var gone: [Int] = []
+        for number in spans.indices where spans[number].range.upperBound > untouched {
+            let span = spans[number]
+            if span.range.lowerBound >= moved {
+                spans[number].range = shifted(span.range)
+                continue
+            }
             let isAutolink = if case .link(let link) = span.style { link.form == .autolink } else { false }
-            return Self.span(span, after: isAutolink ? changed : range, becomes: isAutolink ? typed.count : replacement.count, delta: delta)
-        }
-        let origins = origins.compactMap { origin -> InlineOrigin? in
-            if origin.displayRange.upperBound <= range.lowerBound {
-                return origin
+            if let kept = Self.span(span, after: isAutolink ? changed : range, becomes: isAutolink ? typed.count : replacement.count, delta: delta) {
+                spans[number].range = kept.range
+            } else {
+                gone.append(number)
             }
-            if origin.displayRange.lowerBound >= range.upperBound {
-                return InlineOrigin(displayRange: shifted(origin.displayRange), source: origin.source)
-            }
-            return nil
         }
-        return InlineContent(text: String(decoding: units, as: UTF16.self), spans: spans, origins: origins)
+        spans.removeAll(atSortedOffsets: gone)
+        var origins = origins
+        gone = []
+        for number in origins.indices where origins[number].displayRange.upperBound > range.lowerBound {
+            if origins[number].displayRange.lowerBound >= range.upperBound {
+                origins[number].displayRange = shifted(origins[number].displayRange)
+            } else {
+                gone.append(number)
+            }
+        }
+        origins.removeAll(atSortedOffsets: gone)
+        return InlineContent(text: text.replacingUTF16([(range, string)]), spans: spans, origins: origins)
             .followingAutolinks(typed: typed, replacing: changed.count)
     }
 
@@ -135,14 +151,14 @@ extension InlineContent {
     /// at its start, where it ends as the link begins (`Visit here: https://x.com` for `Visit https://x.com`): there, it's
     /// no more of the link. (The text kept first runs as far as it can, so it never could have gone in at the link's
     /// end instead.) Where it can't, it's the whole replacement, as other styles take it.
-    private func changedPart(of range: Range<Int>, replacedWith replacement: [UInt16], in original: [UInt16]) -> (Range<Int>, Range<Int>) {
-        let replaced = original[range]
+    private func changedPart(of range: Range<Int>, replacedWith replacement: [UInt16]) -> (Range<Int>, Range<Int>) {
+        let replaced = text.utf16Units(in: range)
         var kept = zip(replaced, replacement).prefix { $0 == $1 }.count
-        if kept > 0, UTF16.isLeadSurrogate(replaced[range.lowerBound + kept - 1]) {
+        if kept > 0, UTF16.isLeadSurrogate(replaced[kept - 1]) {
             kept -= 1
         }
         var keptAfter = zip(replaced.dropFirst(kept).reversed(), replacement.dropFirst(kept).reversed()).prefix { $0 == $1 }.count
-        if keptAfter > 0, UTF16.isTrailSurrogate(replaced[range.upperBound - keptAfter]) {
+        if keptAfter > 0, UTF16.isTrailSurrogate(replaced[range.count - keptAfter]) {
             keptAfter -= 1
         }
         let changed = (range.lowerBound + kept)..<(range.upperBound - keptAfter)
@@ -157,7 +173,7 @@ extension InlineContent {
             return (changed, changed.lowerBound..<(changed.lowerBound + count))
         }
         let inserted = replacement[kept..<(kept + count)]
-        if inserted.reversed().starts(with: original[link.lowerBound..<changed.lowerBound].reversed()) {
+        if inserted.reversed().starts(with: text.utf16Units(in: link.lowerBound..<changed.lowerBound).reversed()) {
             return (link.lowerBound..<link.lowerBound, link.lowerBound..<(link.lowerBound + count))
         }
         return (range, range.lowerBound..<(range.lowerBound + replacement.count))

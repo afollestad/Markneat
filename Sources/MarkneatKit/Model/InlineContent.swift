@@ -47,8 +47,9 @@ public enum InlineStyle: Sendable, Hashable {
     case code(backticks: Int)
     /// `<u>` or `<ins>`: the name, or the opening tag as written when it has attributes.
     case underline(tag: String)
-    case link(LinkSpec)
-    case image(ImageSpec)
+    // Boxed: copied once a span with each keystroke past it, a link's four strings would each be retained.
+    indirect case link(LinkSpec)
+    indirect case image(ImageSpec)
     case softBreak
     case hardBreak(HardBreakStyle)
     /// A reference to a footnote the document defines, `[^label]`, covering one U+FFFC as an image does: one unit that

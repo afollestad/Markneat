@@ -10,6 +10,7 @@ extension BlockListEngine {
     package func commitEdit(
         touching start: Int,
         keeping view: (any BlockTextHosting)? = nil,
+        typed: @autoclosure () -> SegmentTyping? = nil,
         changesFile: Bool = true,
         _ change: (inout MarkdownDocument) -> Void
     ) -> MarkdownDocument? {
@@ -34,7 +35,7 @@ extension BlockListEngine {
             change(&copy)
             new = copy
         }
-        apply(new, from: old, start: start, keeping: view)
+        apply(new, from: old, start: start, keeping: view, typed: typed())
         host.didEdit()
         return new
     }
@@ -53,6 +54,7 @@ extension BlockListEngine {
         start: Int,
         through end: Int? = nil,
         keeping keptView: (any BlockTextHosting)? = nil,
+        typed: SegmentTyping? = nil,
         holding held: Anchor?? = nil
     ) -> Anchor? {
         selection = nil
@@ -68,19 +70,16 @@ extension BlockListEngine {
         }
         let anchor = held ?? captureAnchor(columnGeometry())
         let oldItems = items(ofLeaves: start..<oldEnd, leafCount: old.leaves.count)
+        let segmentedBefore = segmentedBefore(start..<oldEnd, of: old)
+        // A block typed in whole stays whole while it's typed in, however long it grows: split, it'd take the caret's view.
+        let typedWhole = keptView.flatMap { item(of: $0) }.map { old.leaves[index.leaf(ofItem: $0)].id }.flatMap { segmented[$0] == nil ? $0 : nil }
         for leafIndex in start..<oldEnd {
             forget(old.leaves[leafIndex].id)
         }
         forgetTableColumns(old.leaves.elements(in: start..<oldEnd), changed: start..<(start + newCount), in: new)
-        var entries: [HeightEntry] = []
-        for leafIndex in start..<(start + newCount) {
-            let leaf = new.leaves[leafIndex]
-            forget(leaf.id)
-            let previous = leafIndex > 0 ? new.leaves[leafIndex - 1] : nil
-            segmented[leaf.id] = BlockEstimator.appendItems(for: leaf, after: previous, in: new, to: &entries)
-            segmentedLeafHints[leaf.id] = segmented[leaf.id].map { _ in leafIndex }
-        }
-        index.replace(oldItems, with: entries)
+        let (entries, kept) = items(ofLeaves: start..<(start + newCount), in: new, before: segmentedBefore, keepingWhole: typedWhole, typed: typed)
+        let keptItems = kept.mapValues { oldItems.lowerBound + $0 }
+        replaceItems(oldItems, with: entries, keeping: keptItems)
         let next = start + newCount
         if next < new.leaves.count {
             let gap = next > 0 ? BlockEstimator.gapEm(after: new.leaves[next - 1], before: new.leaves[next]) : 0
@@ -89,8 +88,8 @@ extension BlockListEngine {
         for (leaf, gap) in changed.gaps {
             index.setGap(item: index.firstItem(ofLeaf: leaf), to: gap)
         }
-        let editedOffScreen = oldItems.contains { mounted[$0] == nil }
-        let released = rekeyMounted(replacing: oldItems, with: entries.count, leafDelta: delta, keeping: keptView)
+        let editedOffScreen = oldItems.contains { mounted[$0] == nil && keptItems[$0] == nil }
+        let released = rekeyMounted(replacing: oldItems, with: entries.count, leafDelta: delta, keeping: keptView, keptItems: keptItems)
         document = new
         // Heights a measurement in flight brings would land on items that have moved (also as `release` turns the run
         // loop).
@@ -142,7 +141,7 @@ extension BlockListEngine {
         return lower..<max(upper, lower)
     }
 
-    private func forget(_ block: BlockID) {
+    func forget(_ block: BlockID) {
         for segment in 0..<(segmented[block]?.segmentCount ?? 1) {
             renderCache[RenderKey(block: block, segment: segment)] = nil
         }
@@ -164,13 +163,30 @@ extension BlockListEngine {
         mounted[item]?.opens = openings(of: leaf, segment: block.segment, after: previous)
     }
 
-    /// Mounted views after an edit replaced `range` with `count` items: those before stay, those after shift, and those
-    /// inside are returned for `release(_:)`, except the one being typed in, which keeps its storage and caret.
+    /// Replaces `range` of the index with `entries`, leaving alone those at either end that `keptItems` keeps where they
+    /// were: a keystroke in a block of thousands of segments changes one.
+    private func replaceItems(_ range: Range<Int>, with entries: [HeightEntry], keeping keptItems: [Int: Int]) {
+        var lower = 0
+        while lower < min(range.count, entries.count), keptItems[range.lowerBound + lower] == range.lowerBound + lower {
+            lower += 1
+        }
+        var upper = 0
+        let shift = entries.count - range.count
+        while upper < min(range.count, entries.count) - lower, keptItems[range.upperBound - 1 - upper] == range.upperBound - 1 - upper + shift {
+            upper += 1
+        }
+        index.replace((range.lowerBound + lower)..<(range.upperBound - upper), with: Array(entries[lower..<(entries.count - upper)]))
+    }
+
+    /// Mounted views after an edit replaced `range` with `count` items: those before stay, those after shift, those
+    /// inside that `keptItems` keeps go to their new items, and the rest are returned for `release(_:)`, except the one
+    /// being typed in, which keeps its storage and caret.
     private func rekeyMounted(
         replacing range: Range<Int>,
         with count: Int,
         leafDelta: Int,
-        keeping keptView: (any BlockTextHosting)?
+        keeping keptView: (any BlockTextHosting)?,
+        keptItems: [Int: Int] = [:]
     ) -> [any BlockTextHosting] {
         var rekeyed: [Int: MountedBlock] = [:]
         var released: [any BlockTextHosting] = []
@@ -181,6 +197,11 @@ extension BlockListEngine {
                 var block = block
                 block.leaf += leafDelta
                 rekeyed[item + count - range.count] = block
+            } else if let target = keptItems[item] {
+                var block = block
+                block.leaf = index.leaf(ofItem: target)
+                block.segment = target - index.firstItem(ofLeaf: block.leaf)
+                rekeyed[target] = block
             } else if block.view === keptView, item - range.lowerBound < count {
                 rekeyed[item] = block
             } else {

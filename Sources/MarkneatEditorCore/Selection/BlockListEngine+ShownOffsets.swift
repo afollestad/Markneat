@@ -57,11 +57,11 @@ extension BlockListEngine {
     /// model shows none of the spaces a save dropped that the view showed, so they're placed again in what it shows then
     /// (`placeHeld(_:inLeaf:in:)`).
     func heldPlaces(inLeaf leafIndex: Int, of view: any BlockTextHosting) -> HeldPlaces? {
-        guard let storage = view.blockStorage, Self.modelOffset(storage.length, in: view) > length(ofLeaf: leafIndex) else {
+        guard let storage = view.blockStorage, modelOffset(storage.length, in: view) > length(ofLeaf: leafIndex) else {
             return nil
         }
         func model(_ offset: Int) -> Int {
-            modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: Self.modelOffset(offset, in: view))).offset
+            modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: modelOffset(offset, in: view))).offset
         }
         var held = HeldPlaces(shown: storage.string)
         if let selection = selection, selection.anchor.index == leafIndex || selection.focus.index == leafIndex {
@@ -98,8 +98,8 @@ extension BlockListEngine {
         }
         if let own = held.own, host.hasKeyboard(view) || keyboardBlock === view {
             let forward = own.anchor <= own.focus
-            let anchor = Self.viewLocation(shown(own.anchor, isEnd: !forward && own.anchor != own.focus), in: view)
-            let focus = Self.viewLocation(shown(own.focus, isEnd: forward && own.anchor != own.focus), in: view)
+            let anchor = viewLocation(shown(own.anchor, isEnd: !forward && own.anchor != own.focus), in: view)
+            let focus = viewLocation(shown(own.focus, isEnd: forward && own.anchor != own.focus), in: view)
             view.selectText(NSRange(location: min(anchor, focus), length: abs(focus - anchor)))
             view.selectionAnchor = anchor
         }
@@ -149,13 +149,20 @@ extension BlockListEngine {
             }
             let leafIndex = low - 1
             looked += 1
-            if model.leaves[leafIndex].summary.displayLength <= Self.takesWithin, take(leafIndex, of: model, into: &document) {
+            let leaf = model.leaves[leafIndex]
+            if leaf.summary.displayLength <= Self.takesWithin || segmented[leaf.id] != nil, take(leafIndex, of: model, into: &document) {
                 took = true
             }
             // A block that differs otherwise, or is past the bounds, keeps the committed text, and what it lacks counts
             // from here on.
             known = excess(upTo: low)
             from = low
+        }
+        // Past `takesAtMost`, the blocks shown in segments still: few, found by their hints rather than searched for.
+        if looked == Self.takesAtMost, excess(upTo: count) > known {
+            let total = document.leaves.summary.displayLength
+            takeModelText(ofLeaves: segmentedLeaves(in: model), into: &document)
+            took = took || document.leaves.summary.displayLength != total
         }
         return took
     }
@@ -191,7 +198,9 @@ extension BlockListEngine {
 
     /// The most blocks one commit looks at to take their blanks back (`takeModelText(into:)`).
     package static let takesAtMost = 64
-    /// The longest block whose blanks a commit takes back: a long paragraph edited is written afresh at every save.
+    /// The longest block whose blanks a commit takes back: a long paragraph edited is written afresh at every save. Not
+    /// one shown in segments, which always are, whatever block the commit edits: once the list's document lacked them,
+    /// its segments' text, which nothing converts offsets from, would show what the model doesn't.
     package static let takesWithin = 16 * 1024
 
     /// How leaf `leafIndex`'s view shows more text than its model holds (`LeafTextDrift`, the model's text the shorter);
@@ -205,7 +214,7 @@ extension BlockListEngine {
         guard segmented[leaf.id] == nil, let view = mounted[index.firstItem(ofLeaf: leafIndex)]?.view, view.isEditable,
               let storage = view.blockStorage,
               // Only text the model lacks shifts offsets, and the view's text is read only then.
-              Self.modelOffset(storage.length, in: view) > leaf.summary.displayLength else {
+              modelOffset(storage.length, in: view) > leaf.summary.displayLength else {
             return nil
         }
         // Worked out once for each text the view shows: highlighting find's matches asks for every one, on every scroll.
@@ -234,7 +243,7 @@ extension BlockListEngine {
             return nil
         }
         // Most often the view shows what the summary measures, which the content holds too: nothing read.
-        let shownLength = Self.modelOffset(storage.length, in: view)
+        let shownLength = modelOffset(storage.length, in: view)
         guard shownLength > leaf.summary.displayLength else {
             return nil
         }

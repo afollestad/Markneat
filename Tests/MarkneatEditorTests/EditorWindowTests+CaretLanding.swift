@@ -68,53 +68,53 @@ extension EditorWindowTests {
         #expect((editing.list.engine.revealedBlock == editing.document.leaves[1].id) == isHTML)
     }
 
-    /// Code too large to show whole, which takes no caret.
+    /// Code too large to show whole, which shows in segments.
     nonisolated static let hugeCode = "```\n" + (0..<2_500).map { "let line\($0) = \($0)" }.joined(separator: "\n") + "\n```"
 
-    /// Beside a block too large to show whole, the caret goes to the side of it the selection ends on, and from inside it
-    /// nowhere: never across the block, so with that side shown, the view stays where it is.
+    /// A selection ending in a block too large to show whole collapses there, in the segment's view that shows its end.
     @Test(arguments: [
-        (DocumentPosition(index: 0, offset: 3), DocumentPosition(index: 1, offset: 0), false, DocumentPosition(index: 0, offset: 6)),
-        (DocumentPosition(index: 2, offset: 3), DocumentPosition(index: 1, offset: Int.max), true, DocumentPosition(index: 2, offset: 0)),
-        (DocumentPosition(index: 1, offset: 400), DocumentPosition(index: 1, offset: 410), false, nil)
+        (DocumentPosition(index: 0, offset: 3), DocumentPosition(index: 1, offset: 0), false, DocumentPosition(index: 1, offset: 0)),
+        (DocumentPosition(index: 2, offset: 3), DocumentPosition(index: 1, offset: Int.max), true, DocumentPosition(index: 1, offset: Int.max)),
+        (DocumentPosition(index: 1, offset: 9_000), DocumentPosition(index: 1, offset: 9_010), false, DocumentPosition(index: 1, offset: 9_010))
     ])
-    func collapsingASelectionAtAHugeBlockStaysOnItsSide(
+    func collapsingASelectionInAHugeBlockLandsInIt(
         anchor: DocumentPosition,
         focus: DocumentPosition,
         backward: Bool,
-        caret: DocumentPosition?
-    ) {
+        caret: DocumentPosition
+    ) throws {
         let editing = Editing("Intro.\n\n\(Self.hugeCode)\n\nAfter.\n")
         defer { editing.close() }
-        #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
-        let end = DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1))
-        editing.list.engine.reveal(editing.list.engine.index.firstItem(ofLeaf: anchor.index))
-        editing.list.engine.select(anchor: anchor, focus: focus.offset == Int.max ? end : focus)
-        let shown = editing.list.contentView.bounds.minY
+        let engine = editing.list.engine
+        let segments = try #require(engine.segmented[editing.document.leaves[1].id])
+        let end = DocumentPosition(index: 1, offset: engine.length(ofLeaf: 1))
+        engine.select(anchor: anchor, focus: focus.offset == Int.max ? end : focus)
         editing.list.canvas.doCommand(by: backward ? #selector(NSResponder.moveLeft(_:)) : #selector(NSResponder.moveRight(_:)))
-        #expect(editing.list.engine.selection == nil)
-        #expect(editing.caret == caret)
-        #expect(editing.list.contentView.bounds.minY == shown)
+        let landed = caret.offset == Int.max ? end : caret
+        #expect(engine.selection == nil)
+        #expect(editing.caret == landed)
+        let view = try #require(engine.host.keyboardView)
+        #expect(engine.item(of: view) == engine.index.firstItem(ofLeaf: 1) + segments.segment(at: landed.offset))
     }
 
-    /// ⇧↓ over a block too large to show whole, then →, puts the caret after it, where the selection ends; ⇧↑ then ←,
-    /// before it.
+    /// ⇧↓ into a block too large to show whole takes its first line; ⇧↑, its last.
     @Test(arguments: [false, true])
-    func shiftingOverAHugeBlockThenCollapsingLandsBesideIt(upward: Bool) {
+    func shiftingIntoAHugeBlockTakesItsNearLine(upward: Bool) {
         let editing = Editing("Intro.\n\n\(Self.hugeCode)\n\nAfter.\n")
         defer { editing.close() }
         editing.place(upward ? 2 : 0, 3)
         editing.press(upward ? #selector(NSResponder.moveUpAndModifySelection(_:)) : #selector(NSResponder.moveDownAndModifySelection(_:)))
-        let edge = upward ? 0 : editing.list.engine.length(ofLeaf: 1)
-        #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: edge))
-        editing.list.canvas.doCommand(by: upward ? #selector(NSResponder.moveLeft(_:)) : #selector(NSResponder.moveRight(_:)))
-        #expect(editing.caret == (upward ? DocumentPosition(index: 0, offset: 6) : DocumentPosition(index: 2, offset: 0)))
+        let focus = editing.list.engine.selection?.focus
+        #expect(focus?.index == 1)
+        let length = editing.list.engine.length(ofLeaf: 1)
+        let lastLine = length - "let line2499 = 2499".utf16.count
+        #expect(upward ? (focus?.offset ?? 0) >= lastLine : (focus?.offset ?? .max) <= "let line0 = 0".utf16.count)
     }
 
-    /// A divider beside a block too large to show whole sends the caret to its other side, not past the huge block:
-    /// ← after ⇧↑ onto it, and fn-Delete in an empty paragraph between the two.
+    /// A divider after a block too large to show whole sends the caret into it, as any block: ← after ⇧↑ onto the
+    /// divider, and fn-Delete in an empty paragraph between the two, which goes.
     @Test(arguments: [false, true])
-    func aDividerBesideAHugeBlockSendsTheCaretToItsOtherSide(forwardDelete: Bool) {
+    func aDividerAfterAHugeBlockSendsTheCaretToItsEnd(forwardDelete: Bool) {
         let editing = Editing("Intro.\n\n\(Self.hugeCode)\n\n---\n\nAfter.\n")
         defer { editing.close() }
         if forwardDelete {
@@ -128,56 +128,39 @@ extension EditorWindowTests {
             editing.list.canvas.doCommand(by: #selector(NSResponder.moveLeft(_:)))
         }
         #expect(editing.document.leaves.count == 4)
-        #expect(editing.caret == DocumentPosition(index: 3, offset: 0))
+        #expect(editing.caret == DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1)))
     }
 
-    /// Backspace in an empty paragraph after a block too large to show whole never sends the caret across it: the
-    /// paragraph goes, the caret going to the start of the block after, and with none after, it stays, the view still.
-    @Test(arguments: [true, false])
-    func backspaceAfterAHugeBlockStaysOnItsSide(blockAfter: Bool) {
-        let editing = Editing("Intro.\n\n\(Self.hugeCode)\n" + (blockAfter ? "\nAfter.\n" : ""))
-        defer { editing.close() }
-        editing.list.engine.commitEdit(touching: 2) { $0.insert([(kind: .paragraph, content: .inline(.empty))], at: 2, containers: .root) }
-        editing.place(2, 0)
-        let shown = editing.list.contentView.bounds.minY
-        editing.press(#selector(NSResponder.deleteBackward(_:)))
-        #expect(editing.document.leaves.count == 3)
-        #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
-        #expect(editing.list.contentView.bounds.minY == shown)
-    }
-
-    /// An empty heading after a block too large to show whole, with no block after, becomes a paragraph on Backspace,
-    /// where the caret stays, rather than beep and keep writing `##`.
-    @Test
-    func backspaceInAnEmptyHeadingAfterAHugeBlockMakesItAParagraph() {
+    /// Backspace in an empty paragraph or heading after a block too large to show whole takes it away, the caret going
+    /// to the end of the huge block, in its last segment.
+    @Test(arguments: [false, true])
+    func backspaceInAnEmptyBlockAfterAHugeBlockGoesToItsEnd(heading: Bool) {
         let editing = Editing("Intro.\n\n\(Self.hugeCode)\n")
         defer { editing.close() }
-        editing.list.engine.commitEdit(touching: 2) {
-            $0.insert([(kind: .heading(level: 2, style: .atx(closed: false)), content: .inline(.empty))], at: 2, containers: .root)
-        }
+        let kind: LeafKind = heading ? .heading(level: 2, style: .atx(closed: false)) : .paragraph
+        editing.list.engine.commitEdit(touching: 2) { $0.insert([(kind: kind, content: .inline(.empty))], at: 2, containers: .root) }
         editing.place(2, 0)
         editing.press(#selector(NSResponder.deleteBackward(_:)))
-        #expect(editing.document.leaves.count == 3)
-        #expect(editing.document.leaves[2].kind == .paragraph)
-        #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
+        #expect(editing.document.leaves.count == 2)
+        #expect(editing.caret == DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1)))
     }
 
-    /// A click on a block too large to show whole leaves an empty selection there, which a paste can't go in: it changes
-    /// nothing, rather than landing in a block beside it.
+    /// A click in a block too large to show whole puts the caret there, where a paste goes in.
     @Test
-    func aPasteAfterAClickOnAHugeBlockChangesNothing() throws {
-        let markdown = "Intro.\n\n\(Self.hugeCode)\n\nAfter.\n"
-        let editing = Editing(markdown)
+    func aPasteAfterAClickInAHugeBlockGoesIn() throws {
+        let editing = Editing("Intro.\n\n\(Self.hugeCode)\n\nAfter.\n")
         defer { editing.close() }
         let board = TestPasteboard()
         editing.list.pasteboard = board.pasteboard
         board.pasteboard.clearContents()
-        board.pasteboard.setString("Some **bold** text", forType: .string)
+        board.pasteboard.setString("PASTED", forType: .string)
         let frame = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 1)]?.view.textBlock.frameInList)
-        try editing.click(at: editing.list.canvas.convert(NSPoint(x: frame.midX, y: frame.minY + 20), to: nil))
-        #expect(editing.list.engine.selection != nil)
+        try editing.click(at: editing.list.canvas.convert(NSPoint(x: frame.minX + 4, y: frame.minY + 20), to: nil))
+        #expect(editing.list.engine.selection == nil)
+        let caret = try #require(editing.caret)
+        #expect(caret.index == 1)
         editing.list.engine.paste(asPlainText: false)
-        #expect(editing.markdown == markdown)
+        #expect((editing.text(1) as NSString).substring(with: NSRange(location: caret.offset, length: 6)) == "PASTED")
     }
 
     /// Return on selected rendered HTML edits it: its source shows, the caret at its end, rather than the block after it.

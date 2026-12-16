@@ -119,6 +119,7 @@ The website, [markneat.af.codes](https://markneat.af.codes), is this repository'
 | Source mode: Bold, its Undo, or Paragraph over the whole document (after ⌘A) | 1 s to 10 MB, 100 ms a megabyte beyond |
 | Edit: a keystroke in the long lists, a link definition, a footnote, or a table's widest cell, or a step of a block's drag (p99) | under 8 ms |
 | Edit: a keystroke in the 250 KB paragraph (p99), which TextKit lays out again whole (~38 ms) | under 50 ms |
+| Edit: a keystroke, Return included, in a 10 MB code block or paragraph shown in segments (`segmentedCode`, `segmentedParagraph`, p99) | under 8 ms |
 | Edit: a key cutting a 40,000-item list in two or joining it again (p99), which moves the 20,000 items past the cut to another list | under 16.7 ms |
 | Edit: Paragraph, Bold, or Copy over the whole document (after ⌘A); Replace All over 100,000 matches, finding them included | 1 s to 10 MB, 100 ms a megabyte beyond |
 | Edit: Replace All over 2,000 link definitions' destinations (`definitionsReplaceAll`); pasting 4,000 paragraphs into a cell (`pasteIntoCell`) | 1 s |

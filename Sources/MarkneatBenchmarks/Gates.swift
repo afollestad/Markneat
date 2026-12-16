@@ -21,7 +21,7 @@ enum Gates {
     /// document (its window, fonts, the figures and blocks on screen) would be much of what's measured.
     static let memoryGateMinimumMB = 50.0
 
-    /// The scroll benchmark's targets. A fixture with no block that takes typing (code, one paragraph) has no keystroke
+    /// The scroll benchmark's targets. A fixture with nothing to type in but segments (code, one paragraph) has no keystroke
     /// gate.
     static func scroll(_ report: BenchmarkReport) -> [GateResult] {
         var gates: [GateResult] = []

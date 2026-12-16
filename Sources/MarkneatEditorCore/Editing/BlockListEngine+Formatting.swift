@@ -124,8 +124,8 @@ extension BlockListEngine {
         }
         let leafIndex = index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
-        let caret = BlockListEngine.modelOffset(end ?? view.textSelection.location, in: view)
-        let after = BlockListEngine.modelOffset(view.textSelection.location, in: view) - caret
+        let caret = modelOffset(end ?? view.textSelection.location, in: view)
+        let after = modelOffset(view.textSelection.location, in: view) - caret
         // A paragraph's or heading's text, or the table cell's the caret is in.
         guard BlockListEngine.isInline(kind) || BlockListEngine.holdsCells(kind), segmented[document.leaves[leafIndex].id] == nil,
               let text = document.inlineText(at: leafIndex, covering: caret..<caret), let storage = view.blockStorage else {
@@ -133,8 +133,8 @@ extension BlockListEngine {
         }
         // Text as the file had it, whose delimiters are the author's, though an edit in a styled run took its origin.
         let untouched = InlineExtractor.untouchedText(in: storage).compactMap { range -> Range<Int>? in
-            let lower = BlockListEngine.modelOffset(range.lowerBound, in: view) - text.start
-            let upper = BlockListEngine.modelOffset(range.upperBound, in: view) - text.start
+            let lower = modelOffset(range.lowerBound, in: view) - text.start
+            let upper = modelOffset(range.upperBound, in: view) - text.start
             let inText = (lower..<max(lower, upper)).clamped(to: 0..<text.content.length)
             return inText.isEmpty ? nil : inText
         }

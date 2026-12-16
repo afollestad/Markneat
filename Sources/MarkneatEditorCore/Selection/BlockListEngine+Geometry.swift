@@ -87,10 +87,10 @@ extension BlockListEngine {
     /// Whether a caret or selection end at `position`, found under `point` in the canvas, shows at a wrapped line's end
     /// in its block's view.
     package func isUpstream(at point: CGPoint, for position: DocumentPosition) -> Bool {
-        guard holdsCaret(position.index), let view = mounted[index.firstItem(ofLeaf: position.index)]?.view else {
+        guard holdsCaret(position.index), let view = mounted[item(holding: position)]?.view else {
             return false
         }
-        return Self.isUpstream(Self.viewLocation(position.offset, in: view), aimedAtY: view.viewPoint(fromCanvas: point).y, in: view)
+        return Self.isUpstream(viewLocation(position.offset, in: view), aimedAtY: view.viewPoint(fromCanvas: point).y, in: view)
     }
 
     /// The line fragment holding the caret at `location`, in the view.
@@ -149,11 +149,18 @@ extension BlockListEngine {
             let isWhole = position.offset == 0 && !(isEnd && length == 0)
             return CaretLine(caretX: isWhole ? leading : trailing, top: top, bottom: bottom)
         }
-        guard let view = mounted[index.firstItem(ofLeaf: position.index)]?.view else {
-            return position.offset == 0 ? CaretLine(caretX: leading, top: top, bottom: top) : CaretLine(caretX: trailing, top: bottom, bottom: bottom)
+        let item = item(holding: position, upstream: isEnd)
+        guard let view = mounted[item]?.view else {
+            // A segment's own edges, for a block too long to show whole.
+            let first = index.firstItem(ofLeaf: position.index)
+            let top = item == first ? top : geometry.top + CGFloat(index.y(ofItem: item) + index.gap(ofItem: item))
+            let atStart = position.offset == segmentStart(ofItem: item, inLeaf: position.index)
+            let bottom = atStart ? top : min(bottom, geometry.top + CGFloat(index.y(ofItem: item) + index.height(ofItem: item)))
+            return atStart ? CaretLine(caretX: leading, top: top, bottom: top) : CaretLine(caretX: trailing, top: bottom, bottom: bottom)
         }
-        // Ending at a block's start selects nothing on its first line, however far in its text starts.
-        return caretLine(at: BlockListEngine.viewLocation(position.offset, in: view), in: view, caretX: isEnd && position.offset == 0 ? leading : nil)
+        // Ending at a block's start (or a segment's) selects nothing on its first line, however far in its text starts.
+        let location = viewLocation(position.offset, in: view)
+        return caretLine(at: location, in: view, caretX: isEnd && location == 0 && position.offset == segmentBase(of: view) ? leading : nil)
     }
 
     /// The line at `location` of `view`'s text, in the canvas, with the caret there or at `caretX`.
@@ -196,7 +203,14 @@ extension BlockListEngine {
         }
         if holdsCaret(leafIndex), let view = mounted[item]?.view {
             let location = view.insertionIndex(at: view.viewPoint(fromCanvas: point))
-            return DocumentPosition(index: leafIndex, offset: BlockListEngine.modelOffset(location, in: view))
+            return DocumentPosition(index: leafIndex, offset: modelOffset(location, in: view))
+        }
+        if let segments = segmented[document.leaves[leafIndex].id] {
+            // A segment scrolled away under a drag: its start or end.
+            let segment = item - index.firstItem(ofLeaf: leafIndex)
+            let start = segments.utf16Offset(ofSegment: segment)
+            let middle = geometry.top + CGFloat(index.y(ofItem: item) + index.height(ofItem: item) / 2)
+            return DocumentPosition(index: leafIndex, offset: point.y < middle ? start : start + segments.shownUTF16Count(ofSegment: segment))
         }
         let top = blockTop(ofLeaf: leafIndex, geometry)
         let bottom = blockBottom(ofLeaf: leafIndex, geometry)

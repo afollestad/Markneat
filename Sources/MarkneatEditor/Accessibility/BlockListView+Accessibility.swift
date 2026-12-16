@@ -96,7 +96,8 @@ extension BlockListView {
             return
         }
         let top = view.viewPoint(fromCanvas: CGPoint(x: view.textOrigin.x, y: engine.visibleTop))
-        engine.restoreCaret(at: DocumentPosition(index: engine.index.leaf(ofItem: item), offset: view.insertionIndex(at: top)))
+        let offset = engine.modelOffset(view.insertionIndex(at: top), in: view)
+        engine.restoreCaret(at: DocumentPosition(index: engine.index.leaf(ofItem: item), offset: offset))
     }
 
     /// Selects `range` of the text, or puts the caret at its start, as VoiceOver asks (a heading the rotor found).
@@ -215,15 +216,16 @@ extension BlockListView {
         let geometry = engine.columnGeometry()
         let top = engine.blockTop(ofLeaf: leafIndex, geometry)
         let whole = NSRect(x: geometry.leading, y: top, width: geometry.width, height: engine.blockBottom(ofLeaf: leafIndex, geometry) - top)
-        guard engine.holdsCaret(leafIndex), let view = engine.mounted[engine.index.firstItem(ofLeaf: leafIndex)]?.view.textBlock,
+        let item = engine.item(holding: DocumentPosition(index: leafIndex, offset: local.location))
+        guard engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view.textBlock,
               let layoutManager = view.layoutManager, let container = view.textContainer, layoutManager.numberOfGlyphs > 0 else {
             return whole
         }
         let lower = engine.shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: local.location)).offset
         let upper = local.length == 0 ? lower
             : engine.shownPosition(ofModel: DocumentPosition(index: leafIndex, offset: NSMaxRange(local)), endingRange: true).offset
-        let start = BlockListEngine.viewLocation(lower, in: view)
-        let end = BlockListEngine.viewLocation(upper, in: view)
+        let start = engine.viewLocation(lower, in: view)
+        let end = engine.viewLocation(upper, in: view)
         let glyphs = layoutManager.glyphRange(forCharacterRange: NSRange(location: start, length: max(end - start, 0)), actualCharacterRange: nil)
         var rect: NSRect
         if glyphs.length > 0 {
@@ -249,7 +251,7 @@ extension BlockListView {
         let leafIndex = engine.index.leaf(ofItem: item)
         var offset = 0
         if engine.holdsCaret(leafIndex), let view = engine.mounted[item]?.view {
-            let shown = BlockListEngine.modelOffset(view.insertionIndex(at: view.viewPoint(fromCanvas: local)), in: view)
+            let shown = engine.modelOffset(view.insertionIndex(at: view.viewPoint(fromCanvas: local)), in: view)
             offset = engine.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset
         }
         return accessibilityCharacterRange(at: DocumentText(document).start(ofLeaf: leafIndex) + offset)

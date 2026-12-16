@@ -31,7 +31,7 @@ extension BlockListEngine {
         // Shown and mounted first, so a range in one block is selected in it, which keeps the keyboard in text, where the
         // view shows it: a space or two along from the model's text, when it shows spaces a save dropped. A block can be
         // mounted off screen, kept for a selection's end; one partly on screen stays where it is.
-        let item = index.firstItem(ofLeaf: start.index)
+        let item = item(holding: start)
         if mounted[item].map({ !host.viewport.intersects($0.view.frameInList) }) ?? true {
             reveal(item)
         }
@@ -40,7 +40,7 @@ extension BlockListEngine {
         } else {
             // Its other end too, where it is.
             // Empty once clamped to the document's end, it's empty where that shows (`selectFound`).
-            mountingInPlace(ofLeaf: end.index) {
+            mountingInPlace(end, upstream: true) {
                 let shownStart = shownPosition(ofModel: start)
                 select(anchor: shownStart, focus: end == start ? shownStart : shownPosition(ofModel: end, endingRange: true))
             }

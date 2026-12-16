@@ -64,7 +64,7 @@ extension BlockListEngine {
                 return DocumentPosition(index: landed.upperBound - 1, offset: length(ofLeaf: landed.upperBound - 1))
             }
             let focus = moved(focus)
-            reveal(index.firstItem(ofLeaf: focus.index))
+            reveal(item(holding: focus))
             select(anchor: moved(anchor), focus: focus)
         }
     }

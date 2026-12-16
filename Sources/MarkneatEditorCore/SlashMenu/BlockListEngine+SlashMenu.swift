@@ -23,7 +23,7 @@ extension BlockListEngine {
         }
         let leafIndex = index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
-        let caret = BlockListEngine.modelOffset(view.textSelection.location, in: view)
+        let caret = modelOffset(view.textSelection.location, in: view)
         guard kind == .paragraph || BlockListEngine.holdsCells(kind), let text = document.inlineText(at: leafIndex, covering: caret..<caret),
               text.content.text == "/", text.content.spans.isEmpty else {
             return

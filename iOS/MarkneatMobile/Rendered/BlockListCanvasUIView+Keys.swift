@@ -98,32 +98,31 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
     /// the caret and calls `deleteBackward()`, and stops at a block's end. Never while composing, the input method keeping
     /// its keys.
     var takesForwardDelete: Bool {
-        guard let block = editedBlock else {
+        guard let block = editedBlock, let engine = list?.engine else {
             return true
         }
         guard !block.hasMarkedText() else {
             return false
         }
         let selection = block.textSelection
-        return selection.length == 0
-            && BlockListEngine.modelOffset(selection.location, in: block) >= BlockListEngine.modelOffset(block.storage.length, in: block)
+        return selection.length == 0 && engine.modelOffset(selection.location, in: block) >= engine.modelOffset(block.storage.length, in: block)
     }
 
     /// The engine's `caretMovedByHand()`, but UIKit's forward Delete's selection stays in the typing run, noted for
     /// `deleteBackwardCommand()`.
     func caretMovedByHand(to range: UITextRange) {
         forwardDeleteSelection = nil
-        guard let block = editedBlock, let leaf = editedLeaf, block.textSelection.length == 0 else {
+        guard let block = editedBlock, block.textSelection.length == 0 else {
             list?.engine.caretMovedByHand()
             return
         }
-        let start = Place.of(range.start), end = Place.of(range.end), caret = block.textSelection.location
-        guard start.index == leaf, end.index == leaf, start.offset == caret, end.offset > caret,
-              end.offset <= block.location(caret, movedBy: .character(forward: true)) else {
+        let caret = block.textSelection.location
+        guard let start = editedLocation(of: Place.of(range.start)), let end = editedLocation(of: Place.of(range.end)),
+              start == caret, end > caret, end <= block.location(caret, movedBy: .character(forward: true)) else {
             list?.engine.caretMovedByHand()
             return
         }
-        forwardDeleteSelection = NSRange(location: caret, length: end.offset - caret)
+        forwardDeleteSelection = NSRange(location: caret, length: end - caret)
     }
 
     /// `.deleteForward` from the caret UIKit's forward Delete started at, in place of deleting what it selected, which

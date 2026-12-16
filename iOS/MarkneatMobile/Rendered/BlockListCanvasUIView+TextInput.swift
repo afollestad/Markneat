@@ -5,7 +5,7 @@ import UIKit
 
 /// The canvas's text input: the document's keyboard, over the text of the block the caret is in (`editedBlock`), so the
 /// keyboard stays up as the caret crosses into another block. Positions are places in the document (`Place`), counted
-/// in the edited block's text within it and as find reads the text across blocks, and geometry is in the canvas; keys
+/// in the edited block's leaf within it and as find reads the text across blocks, and geometry is in the canvas; keys
 /// that cross a block's edges go to `BlockListEngine` first (`perform(_:)`), as on the Mac.
 extension BlockListCanvasUIView: UITextInput {
     /// The block the keyboard types into: none while the canvas holds the list's own selection, or in a read-only note,
@@ -212,7 +212,7 @@ extension BlockListCanvasUIView: UITextInput {
                 // An empty one draws no caret, as on the Mac, where one would run down a block that takes none.
                 return list?.engine.selection.flatMap { $0.isEmpty ? nil : PlaceRange($0.start, $0.end) }
             }
-            return editedBlock.flatMap { block in editedLeaf.map { PlaceRange(in: $0, block.textSelection) } }
+            return editedBlock.flatMap { places(ofEdited: $0.textSelection) }
         }
         set {
             guard let list else {
@@ -244,10 +244,7 @@ extension BlockListCanvasUIView: UITextInput {
     }
 
     var markedTextRange: UITextRange? {
-        guard let block = editedBlock, let leaf = editedLeaf else {
-            return nil
-        }
-        return block.marked.map { PlaceRange(in: leaf, $0) }
+        editedBlock?.marked.flatMap(places(ofEdited:))
     }
 
     func setMarkedText(_ markedText: String?, selectedRange: NSRange) {
@@ -285,10 +282,10 @@ extension BlockListCanvasUIView: UITextInput {
 
     func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
         let place = Place.of(position)
-        if let block = editedBlock, place.index == editedLeaf {
-            let moved = place.offset + offset
+        if let block = editedBlock, let engine = list?.engine, let location = editedLocation(of: place) {
+            let moved = location + offset
             if moved >= 0, moved <= block.storage.length {
-                return Place(DocumentPosition(index: place.index, offset: moved))
+                return Place(DocumentPosition(index: place.index, offset: engine.segmentBase(of: block) + moved))
             }
         }
         guard let text = documentText, let engine = list?.engine else {
@@ -304,17 +301,16 @@ extension BlockListCanvasUIView: UITextInput {
     /// Left and right a character at a time, up and down a line, in the edited block; elsewhere, a character either way.
     func position(from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int) -> UITextPosition? {
         let place = Place.of(position)
-        guard let block = editedBlock, place.index == editedLeaf else {
+        guard let block = editedBlock, let engine = list?.engine, var location = editedLocation(of: place) else {
             let step = direction == .left || direction == .up ? -1 : 1
             return self.position(from: position, offset: step * offset)
         }
-        var location = min(place.offset, block.storage.length)
         for _ in 0..<max(offset, 0) {
             switch direction {
             case .left, .right:
                 location = block.location(location, movedBy: .character(forward: direction == .right))
             case .up, .down:
-                let column = list.map { block.viewPoint(fromCanvas: $0.engine.caretRect(in: block, at: location).origin).x } ?? 0
+                let column = block.viewPoint(fromCanvas: engine.caretRect(in: block, at: location).origin).x
                 guard let next = block.location(location, lineUp: direction == .up, atX: column) else {
                     return nil
                 }
@@ -323,7 +319,7 @@ extension BlockListCanvasUIView: UITextInput {
                 return nil
             }
         }
-        return Place(DocumentPosition(index: place.index, offset: location))
+        return Place(DocumentPosition(index: place.index, offset: engine.segmentBase(of: block) + location))
     }
 
     func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
@@ -373,8 +369,8 @@ extension BlockListCanvasUIView: UITextInput {
         guard let list, let document = list.engine.document, place.index < document.leaves.count else {
             return .null
         }
-        if let block = editedBlock, place.index == editedLeaf {
-            let rect = list.engine.caretRect(in: block, at: min(place.offset, block.storage.length))
+        if let block = editedBlock, let location = editedLocation(of: place) {
+            let rect = list.engine.caretRect(in: block, at: location)
             return CGRect(x: rect.minX, y: rect.minY, width: 2, height: rect.height)
         }
         let line = list.engine.caretLine(at: place, isEnd: false, list.engine.columnGeometry())
@@ -409,12 +405,11 @@ extension BlockListCanvasUIView: UITextInput {
     }
 
     func characterRange(at point: CGPoint) -> UITextRange? {
-        guard let place = closestPosition(to: point).map(Place.of), let block = editedBlock, place.index == editedLeaf,
-              block.storage.length > 0 else {
+        guard let place = closestPosition(to: point).map(Place.of), let block = editedBlock,
+              let location = editedLocation(of: place), block.storage.length > 0 else {
             return nil
         }
-        let location = min(place.offset, block.storage.length - 1)
-        return PlaceRange(in: place.index, block.storage.mutableString.rangeOfComposedCharacterSequence(at: location))
+        return places(ofEdited: block.storage.mutableString.rangeOfComposedCharacterSequence(at: min(location, block.storage.length - 1)))
     }
 
     var textInputView: UIView {
@@ -427,38 +422,6 @@ extension BlockListCanvasUIView: UITextInput {
             return nil
         }
         return engine.index.leaf(ofItem: item)
-    }
-
-    /// `range` as offsets in the edited block's text, when it's in that block.
-    private func local(_ range: UITextRange) -> NSRange? {
-        let start = Place.of(range.start), end = Place.of(range.end)
-        guard let length = editedBlock?.storage.length, let leaf = editedLeaf, start.index == leaf, end.index == leaf else {
-            return nil
-        }
-        let from = min(max(start.offset, 0), length)
-        let upTo = min(max(end.offset, from), length)
-        return NSRange(location: from, length: upTo - from)
-    }
-
-    /// The document's text across blocks, as find reads it, for ranges outside the edited block's.
-    var documentText: DocumentText? {
-        list.flatMap { list in list.engine.document.map { DocumentText($0, cache: list.engine.selectionTextCache) } }
-    }
-
-    /// `place`, an offset in what its block shows, in `text`.
-    func offset(of place: DocumentPosition, in text: DocumentText) -> Int {
-        guard let engine = list?.engine, place.index < text.document.leaves.count else {
-            return text.length
-        }
-        let model = engine.modelPosition(ofShown: place)
-        return text.start(ofLeaf: model.index) + min(max(model.offset, 0), text.document.leaves[model.index].summary.displayLength)
-    }
-
-    func length(ofLeaf leaf: Int) -> Int {
-        if let block = editedBlock, leaf == editedLeaf {
-            return block.storage.length
-        }
-        return list?.engine.shownLength(ofLeaf: leaf) ?? 0
     }
 }
 

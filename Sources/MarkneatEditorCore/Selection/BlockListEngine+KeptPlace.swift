@@ -41,7 +41,7 @@ extension BlockListEngine {
             return
         }
         func model(_ location: Int) -> Int {
-            modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: Self.modelOffset(location, in: view))).offset
+            modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: modelOffset(location, in: view))).offset
         }
         let range = view.textSelection
         let anchor = view.anchorLocation
@@ -92,12 +92,12 @@ extension BlockListEngine {
     /// reload shown), is the one it was kept for, which is the keyboard's last block again: what find goes on from and
     /// Replace replaces shows selected, as before its view was pooled. Checked by identity first, as every mount asks.
     func takeKeptPlace(of leaf: Leaf, into view: any BlockTextHosting) {
-        guard keptPlace?.block == leaf.id, let place = keptSelection(),
-              item(of: view).map({ index.leaf(ofItem: $0) }) == place.anchor.index else {
+        guard keptPlace?.block == leaf.id, let place = keptSelection(), let item = item(of: view),
+              item == self.item(holding: place.anchor) || item == self.item(holding: place.anchor, upstream: true) else {
             return
         }
-        let anchor = Self.viewLocation(place.anchor.offset, in: view)
-        let focus = Self.viewLocation(place.focus.offset, in: view)
+        let anchor = viewLocation(place.anchor.offset, in: view)
+        let focus = viewLocation(place.focus.offset, in: view)
         keyboardBlock = view
         view.selectText(NSRange(location: min(anchor, focus), length: abs(focus - anchor)))
         view.selectionAnchor = anchor
@@ -111,11 +111,16 @@ extension BlockListEngine {
               let leafIndex = keyboardBlock.flatMap(item(of:)).map(index.leaf(ofItem:)) ?? keptSelection()?.anchor.index else {
             return false
         }
-        mountingInPlace(ofLeaf: leafIndex) {
-            // Before the tile, which would pool it again off screen without the keyboard.
-            if let view = keyboardBlock, view.isEditable, holdsCaret(leafIndex) {
-                host.giveKeyboard(to: view)
+        let give = {
+            if let view = self.keyboardBlock, view.isEditable, self.holdsCaret(leafIndex) {
+                self.host.giveKeyboard(to: view)
             }
+        }
+        if keyboardBlock.flatMap(item(of:)) != nil {
+            give()
+        } else {
+            // Before the tile, which would pool it again off screen without the keyboard.
+            mountingInPlace(keptSelection()?.anchor ?? DocumentPosition(index: leafIndex, offset: 0), give)
         }
         return keyboardBlock.map { host.hasKeyboard($0) } ?? false
     }

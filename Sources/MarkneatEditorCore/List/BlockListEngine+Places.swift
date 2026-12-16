@@ -84,24 +84,14 @@ extension BlockListEngine {
         index.setMeasured(item: item, blockHeight: Double(measured.height), firstLine: Double(measured.firstLine))
     }
 
-    /// Scrolls `item`, leaf `leafIndex`'s first, into view for a caret in that leaf (`placeCaret(at:)`), unless the leaf
-    /// shows in segments, which take no caret, and some of it is in view already: where ⌘/ back from source mode put the
-    /// view, it stays, rather than going up to the block's top.
+    /// Scrolls `item`, of leaf `leafIndex`, into view for a caret in it (`placeCaret(at:)`), unless the leaf shows in
+    /// segments and the item is mounted already: a segment is hundreds of lines tall, so revealing it whole would jump
+    /// the view a screen from the caret, whose line is scrolled to once it's placed.
     package func revealForCaret(_ item: Int, ofLeaf leafIndex: Int) {
-        guard document.map({ segmented[$0.leaves[leafIndex].id] != nil }) == true, showsPart(ofLeaf: leafIndex) else {
+        guard document.map({ segmented[$0.leaves[leafIndex].id] != nil }) == true, mounted[item] != nil else {
             reveal(item)
             return
         }
-    }
-
-    /// Whether any of leaf `leafIndex`'s items is in view.
-    private func showsPart(ofLeaf leafIndex: Int) -> Bool {
-        let geometry = columnGeometry()
-        let first = index.firstItem(ofLeaf: leafIndex)
-        let end = leafIndex + 1 < index.leafCount ? index.firstItem(ofLeaf: leafIndex + 1) : index.count
-        let shownFirst = index.item(at: Double(visibleTop - geometry.top))
-        let shownLast = index.item(at: Double(host.viewport.maxY - geometry.top))
-        return first <= shownLast && end > shownFirst
     }
 
     /// How many items leaf `leaf` shows as.

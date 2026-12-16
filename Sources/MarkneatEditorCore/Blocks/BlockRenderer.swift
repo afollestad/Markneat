@@ -210,7 +210,8 @@ nonisolated package enum BlockRenderer {
 
     /// A long code, raw, HTML, or front matter leaf's text split into segments of lines, or a huge paragraph's display
     /// text split into segments of about `paragraphSegmentLength`; `nil` for a leaf that shows as one block. Only leaves
-    /// past a threshold of source bytes are read, so building a large document's index stays cheap.
+    /// past a threshold of source bytes (or, edited, of display length) are read, so building a large document's index
+    /// stays cheap.
     package static func segmentedText(of leaf: Leaf, in document: MarkdownDocument) -> SegmentedText? {
         let isParagraph: Bool
         switch leaf.kind {
@@ -221,21 +222,30 @@ nonisolated package enum BlockRenderer {
         default:
             return nil
         }
-        // A moved block's text is still its source, as long; an edited one is the view's own, which stays whole.
-        let range: Range<Int>
-        switch leaf.body {
+        // A moved block's text is still its source, as long; an edited one's, about as long as its display text.
+        let length = switch leaf.body {
         case .source(let lines), .moved(let lines, _):
-            range = lines
+            lines.count
         case .edited:
-            return nil
+            leaf.summary.displayLength
         }
-        guard range.count >= (isParagraph ? paragraphSegmentThreshold : segmentThreshold) else {
+        guard length >= (isParagraph ? paragraphSegmentThreshold : segmentThreshold) else {
             return nil
         }
         let text = isParagraph
             ? SegmentedText(LeafContentReader.displayText(of: leaf, in: document), length: paragraphSegmentLength)
             : SegmentedText(rawText(of: leaf, in: document))
         return text.segmentCount > 1 ? text : nil
+    }
+
+    /// The text `leaf`'s segments show (`segmentedText(of:in:)`), however long.
+    package static func segmentSource(of leaf: Leaf, in document: MarkdownDocument) -> String {
+        switch leaf.kind {
+        case .paragraph, .heading:
+            LeafContentReader.displayText(of: leaf, in: document)
+        default:
+            rawText(of: leaf, in: document)
+        }
     }
 
     private static func raw(
@@ -276,81 +286,5 @@ nonisolated package enum BlockRenderer {
         )
         block.language = language
         return block
-    }
-}
-
-/// A large raw block's text, split once into the segments it shows as: the text whole, and where each segment starts,
-/// rather than an array of its lines, which for a 100 MB block would cost millions of allocations before the first paint.
-/// Boundaries are found from the text's start: a preview cut inside the block (`MarkdownParser.preview(of:)`) splits as
-/// the whole file's does up to its last segment, so the view keeps its place as one replaces the other.
-nonisolated package final class SegmentedText: Sendable {
-    private let text: String
-    /// Each segment's start, then the text's end.
-    private let boundaries: [String.Index]
-    /// Whether segments end at line breaks, which no segment shows (it'd be a blank last line).
-    private let breaksLines: Bool
-
-    package init(_ text: String) {
-        var text = text
-        // Read as bytes, a large block's line breaks are found in a pass over its memory.
-        text.makeContiguousUTF8()
-        self.text = text
-        let utf8 = text.utf8
-        let starts: [Int] = utf8.withContiguousStorageIfAvailable { bytes in
-            var starts: [Int] = []
-            var lines = 0
-            for offset in bytes.indices where bytes[offset] == 10 {
-                lines += 1
-                if lines.isMultiple(of: BlockRenderer.segmentLines), offset + 1 < bytes.count {
-                    starts.append(offset + 1)
-                }
-            }
-            return starts
-        } ?? []
-        boundaries = [text.startIndex] + starts.map { utf8.index(utf8.startIndex, offsetBy: $0) } + [text.endIndex]
-        breaksLines = true
-    }
-
-    /// `text` in segments of about `length` UTF-8 bytes each, each ending after a space or line break where one comes
-    /// soon after (an ASCII byte otherwise), so no word or character is cut in two between views.
-    package init(_ text: String, length: Int) {
-        self.text = text
-        var boundaries = [text.startIndex]
-        let utf8 = text.utf8
-        var position = utf8.startIndex
-        while utf8.distance(from: position, to: utf8.endIndex) > length + length / 4 {
-            let target = utf8.index(position, offsetBy: length)
-            let window = utf8[target..<utf8.index(target, offsetBy: length / 4)]
-            let cut = window.firstIndex { $0 == 32 || $0 == 10 }.map { utf8.index(after: $0) }
-                ?? window.firstIndex { $0 < 0x80 }
-                ?? target
-            boundaries.append(cut)
-            position = cut
-        }
-        boundaries.append(text.endIndex)
-        self.boundaries = boundaries
-        breaksLines = false
-    }
-
-    package var segmentCount: Int {
-        boundaries.count - 1
-    }
-
-    /// Where segment `index` starts in the text, in UTF-16 units.
-    package func utf16Offset(ofSegment index: Int) -> Int {
-        text.utf16.distance(from: text.startIndex, to: boundaries[min(max(index, 0), segmentCount)])
-    }
-
-    /// Segment `index`'s lines, without the line break that ends it and starts the next; the last keeps a final line
-    /// break, which is a blank last line.
-    package func segment(_ index: Int) -> String {
-        guard index >= 0, index < segmentCount else {
-            return ""
-        }
-        var segment = text[boundaries[index]..<boundaries[index + 1]]
-        if breaksLines, index < segmentCount - 1, segment.hasSuffix("\n") {
-            segment = segment.dropLast()
-        }
-        return String(segment)
     }
 }

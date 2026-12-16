@@ -28,6 +28,22 @@ extension EditorWindowTests {
         return NSRange(location: text.start(ofLeaf: leaf) + found.location, length: found.length)
     }
 
+    @Test
+    func aMatchInALaterSegmentShowsOnItsOwnText() throws {
+        let code = (0..<2_000).map { $0 < 1_500 ? "line \($0)" : "zq \($0)" }.joined(separator: "\n")
+        let editing = Editing("Intro.\n\n```\n\(code)\n```\n")
+        defer { editing.close() }
+        let engine = editing.list.engine
+        let range = Self.match("zq 1999", inLeaf: 1, editing)
+        let start = DocumentText(editing.document).start(ofLeaf: 1)
+        let item = engine.item(holding: DocumentPosition(index: 1, offset: range.location - start))
+        #expect(item > engine.index.firstItem(ofLeaf: 1))
+        engine.revealFound(range)
+        let view = try #require(engine.mounted[item]?.view)
+        let local = try #require(engine.shownFoundRange(range, from: start, item: item, ofLeaf: 1, in: view))
+        #expect((view.string as NSString).substring(with: local) == "zq 1999")
+    }
+
     /// A search typed into the find bar goes on from the caret, or the selection, in the block that had the keyboard
     /// before ⌘F, not from the document's top.
     @Test
@@ -375,7 +391,8 @@ extension EditorWindowTests {
     }
 
     /// A scattered in-place commit (`commitStructural(changing:)`, as formatting across blocks makes) whose run above the
-    /// top changes its item count, a paragraph too large to show whole made whole, holds the top of what shows still,
+    /// top changes its item count, a paragraph too large to show whole cut short enough to show whole, holds the top of
+    /// what shows still,
     /// and so does undoing it: the anchor shifts past each run as the runs are shown, before the one tile.
     @Test
     func aScatteredEditChangingARunsItemsAboveTheTopHoldsIt() throws {
@@ -400,7 +417,7 @@ extension EditorWindowTests {
         #expect(before.leaf == 2)
         let committed = list.engine.commitStructural(touching: 1, named: "Edit", changing: [1, 3]) { document in
             document.replaceText(in: 0..<2, ofLeaf: 3, with: "AF")
-            document.replaceText(in: 0..<2, ofLeaf: 1, with: "WW")
+            document.replaceText(in: 0..<(document.leaves[1].summary.displayLength - 2), ofLeaf: 1, with: "WW")
         }
         #expect(committed && list.engine.segmented[huge] == nil)
         let committedTop = top()

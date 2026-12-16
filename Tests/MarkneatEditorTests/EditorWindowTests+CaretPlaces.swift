@@ -281,16 +281,15 @@ extension EditorWindowTests {
         #expect(editing.list.contentView.documentVisibleRect.contains(NSPoint(x: start.midX, y: start.midY)))
     }
 
-    /// A block's own selection put back into a block too large to show whole by now (a step from before a save) is no
-    /// selection, which would be out of sight while typing replaced it: as for a caret there, nothing takes typing.
+    /// A block's own selection put back by undo into a block too large to show whole by now (a step from before a save)
+    /// comes back in the segment showing it, where typing replaces it.
     @Test
-    func undoIntoABlockNowTooLargeToShowSelectsNothing() throws {
+    func undoIntoABlockNowTooLargeToShowSelectsInItsSegment() throws {
         let editing = Editing("Intro.\n\n```\nshort\n```\n\nAfter.\n")
         defer { editing.close() }
         let lines = (0..<2_500).map { "let line\($0) = \($0)" }.joined(separator: "\n")
         editing.place(1, 5)
         editing.type("\n" + lines)
-        try #require(editing.list.engine.holdsCaret(1))
         // Saved: the document is re-based on what was written.
         editing.list.engine.document = MarkdownSerializer.serialize(editing.document).document
         editing.list.engine.history.breakTypingRun()
@@ -302,10 +301,9 @@ extension EditorWindowTests {
         editing.type("Q")
         editing.list.undo()
         try #require(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
-        let markdown = editing.markdown
-        #expect(editing.list.engine.selection == nil || editing.list.engine.selection?.isEmpty == true)
-        editing.list.canvas.insertText("Z")
-        #expect(editing.markdown == markdown)
+        #expect(editing.list.engine.selection == nil)
+        editing.type("Z")
+        #expect(editing.text(1).contains("let line1499 = 1499\nZ\nlet line1501 = 1501"))
     }
 
     /// A selection made in rendered HTML's source comes back there, the source shown again, even after the caret left
@@ -347,30 +345,31 @@ extension EditorWindowTests {
         #expect(editing.list.contentView.documentVisibleRect.intersects(start))
     }
 
-    /// A selection reaching only the start of a block too large to show whole (or starting at its end), which shows
-    /// nothing of it selected, leaves it be: deleting it doesn't join the code to the paragraph as text.
+    /// A selection from a paragraph to the start of a block too large to show whole, or from its end into the paragraph
+    /// after, joins the two as it would with a short block: what follows the selection goes on the end of what's before.
     @Test(arguments: [true, false])
-    func aSelectionTouchingAHugeBlockLeavesItBe(endingAtItsStart: Bool) {
+    func aSelectionTouchingAHugeBlockJoinsAsAnyBlock(endingAtItsStart: Bool) {
         let editing = Editing("Intro\n\n\(Self.hugeCode)\n\nAfter\n")
         defer { editing.close() }
-        let code = editing.document.leaves[1]
-        #expect(editing.list.engine.segmented[code.id] != nil)
+        let codeLength = editing.list.engine.length(ofLeaf: 1)
+        let code = editing.text(1)
         if endingAtItsStart {
             editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 0), natively: false)
         } else {
-            editing.list.engine.select(
-                anchor: DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1)),
-                focus: DocumentPosition(index: 2, offset: 3),
-                natively: false
-            )
+            let anchor = DocumentPosition(index: 1, offset: codeLength)
+            editing.list.engine.select(anchor: anchor, focus: DocumentPosition(index: 2, offset: 3), natively: false)
         }
         editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
-        #expect(editing.document.leaves.count == 3)
-        #expect(editing.document.leaves[1].kind == code.kind)
-        let codeLength = code.summary.displayLength
-        #expect(editing.list.engine.length(ofLeaf: 1) == codeLength)
-        #expect(editing.text(0) == (endingAtItsStart ? "In" : "Intro"))
-        #expect(editing.text(2) == (endingAtItsStart ? "After" : "er"))
+        #expect(editing.document.leaves.count == 2)
+        if endingAtItsStart {
+            // The code's lines are the paragraph's line breaks.
+            #expect(editing.text(0) == "In" + code.replacingOccurrences(of: "\n", with: "\u{2028}"))
+            #expect(editing.caret == DocumentPosition(index: 0, offset: 2))
+        } else {
+            #expect(editing.text(1) == code + "er")
+            #expect(editing.list.engine.segmented[editing.document.leaves[1].id] != nil)
+            #expect(editing.caret == DocumentPosition(index: 1, offset: codeLength))
+        }
     }
 
     /// A click in the gap below a divider, not on it, puts the caret at the start of the block below, where the gap is,
@@ -392,9 +391,9 @@ extension EditorWindowTests {
         #expect(editing.caret == (editable ? DocumentPosition(index: 2, offset: 0) : nil))
     }
 
-    /// So does a click in the gap below a block too large to show whole, under its box.
+    /// A click in the gap below a block too large to show whole, under its box, goes to its end, as below any block.
     @Test
-    func aClickBelowAHugeBlockGoesToTheBlockBelow() throws {
+    func aClickBelowAHugeBlockGoesToItsEnd() throws {
         let editing = Editing("Intro\n\n\(Self.hugeCode)\n\nAfter\n")
         defer { editing.close() }
         editing.place(2, 3)
@@ -403,7 +402,7 @@ extension EditorWindowTests {
         let after = try #require(editing.list.engine.mounted[editing.list.engine.index.firstItem(ofLeaf: 2)]?.view.textBlock.frameInList)
         try #require(after.minY - box > 2)
         try editing.click(at: editing.list.canvas.convert(NSPoint(x: after.midX, y: (box + after.minY) / 2), to: nil))
-        #expect(editing.caret == DocumentPosition(index: 2, offset: 0))
+        #expect(editing.caret == DocumentPosition(index: 1, offset: editing.list.engine.length(ofLeaf: 1)))
     }
 
     /// ⌥⌘↓ with a selection reaching only the start of the block after (⇧↓ from the last line) moves the blocks it takes

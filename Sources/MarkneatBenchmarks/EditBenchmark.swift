@@ -9,13 +9,17 @@ import MarkneatKit
 @MainActor
 enum EditBenchmark {
     static let scenarioNames = [
-        "numberedList", "outline", "longParagraph", "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
+        "numberedList", "outline", "longParagraph", "segmentedCode", "segmentedParagraph",
+        "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
         "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle", "dividerSave", "definitionLabel", "definitionDestination",
         "definitionsReplaceAll", "footnoteLabel", "footnoteBody", "footnoteReference", "numberedListCut", "bulletListCut", "tableWidestCell",
         "pasteIntoCell"
     ]
 
     static let listItems = 40_000
+    /// The size of the code block and paragraph typed in shown in segments: past it, a keystroke slows with the block,
+    /// which the model holds as one string.
+    static let segmentedMegabytes = 10
     static let tableRows = 20_000
     /// The size of the paragraph typed in: just under `BlockRenderer.paragraphSegmentThreshold` (256 KiB), past which it
     /// would show as segments of plain text.
@@ -97,6 +101,8 @@ enum EditBenchmark {
             report.outlineSaveMilliseconds = Percentiles.round(ScrollBenchmark.serializeTime(shown))
         case "longParagraph":
             typeInLongParagraph(into: &report)
+        case "segmentedCode", "segmentedParagraph":
+            typeInSegments(scenario, into: &report)
         case "replaceAll":
             replaceAll(into: &report)
         case "dragBlock":
@@ -173,6 +179,17 @@ enum EditBenchmark {
         _ = keystrokes("longParagraph", in: paragraph, at: (0, paragraph.utf16.count / 2), keys: keys, into: &report)
     }
 
+    /// Keys in the middle of a block shown in segments: two letters then Return in code, as each line is typed, which
+    /// stays in the segment typed in; letters, a space after each five, in a paragraph.
+    private static func typeInSegments(_ scenario: String, into report: inout Report) {
+        let code = scenario == "segmentedCode"
+        let markdown = code ? Fixtures.codeFence(megabytes: segmentedMegabytes) : Fixtures.longParagraph(megabytes: segmentedMegabytes)
+        let keys = code
+            ? (0..<60).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
+            : (0..<60).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
+        _ = keystrokes(scenario, in: markdown, at: (0, markdown.utf16.count / 2), keys: keys, returnsMakeBlocks: !code, into: &report)
+    }
+
     /// Two letters then Return, over and over, at the end of a list's item: each Return makes an item that the next
     /// letters go into, so none ends the list.
     private static let listKeys = (0..<60).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
@@ -192,7 +209,7 @@ enum EditBenchmark {
     /// and types a key, a scenario of its own (`<name>AfterSave`, which `--scenario <name>` runs too): the view goes on
     /// from the document the save wrote, as a session's does. `growth` is how many units the keys add to the text, where
     /// not one each (an input rule turning some into a marker). `edited` leaves are edited before it's shown
-    /// (`editing(_:of:)`).
+    /// (`editing(_:of:)`). Without `returnsMakeBlocks`, Return is a line of the block, as in code.
     static func keystrokes(
         _ name: String,
         in markdown: String,
@@ -201,6 +218,7 @@ enum EditBenchmark {
         typingAfterSave: Bool = false,
         growth: Int? = nil,
         edited: [Int] = [],
+        returnsMakeBlocks: Bool = true,
         into report: inout Report
     ) -> MarkdownDocument {
         let benchmark = ScrollBenchmark(recorder: nil)
@@ -230,7 +248,7 @@ enum EditBenchmark {
         report.artifacts += scenario.artifacts
         // Every key landed, a letter or a block's break each: a key the view with the keyboard didn't take would time
         // nothing.
-        let returns = keys.filter { $0 == "\n" }.count
+        let returns = returnsMakeBlocks ? keys.filter { $0 == "\n" }.count : 0
         guard let shown = benchmark.list.shownDocument, shown.leaves.count == shownBefore.leaves.count + returns,
               DocumentText(shown).length == DocumentText(shownBefore).length + (growth ?? keys.count) else {
             fatalError("\(name): not every key landed")

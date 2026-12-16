@@ -96,8 +96,8 @@ extension BlockListView {
         for (item, block) in engine.mounted {
             let leafIndex = engine.index.leaf(ofItem: item)
             let view = block.view.textBlock
-            guard leafIndex < document.leaves.count, engine.holdsCaret(leafIndex), view.tableLook == nil, view.rendered?.wraps == true,
-                  let starts = lineStarts(of: view, leaf: leafIndex) else {
+            guard leafIndex < document.leaves.count, engine.holdsCaret(leafIndex), engine.segmented[document.leaves[leafIndex].id] == nil,
+                  view.tableLook == nil, view.rendered?.wraps == true, let starts = lineStarts(of: view, leaf: leafIndex) else {
                 continue
             }
             let extra = starts.count - document.leaves[leafIndex].summary.breaks - 1
@@ -121,7 +121,7 @@ extension BlockListView {
         let length = engine.length(ofLeaf: leafIndex)
         var starts = [0]
         layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { _, _, _, glyphs, _ in
-            let shown = BlockListEngine.modelOffset(layoutManager.characterIndexForGlyph(at: glyphs.location), in: view)
+            let shown = self.engine.modelOffset(layoutManager.characterIndexForGlyph(at: glyphs.location), in: view)
             let start = min(self.engine.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset, length)
             if let last = starts.last, start > last {
                 starts.append(start)
@@ -129,7 +129,7 @@ extension BlockListView {
         }
         // An empty last line (text ending in a break) is TextKit's extra line fragment, which enumerating lines leaves out.
         if layoutManager.extraLineFragmentTextContainer != nil, let storage = view.textStorage {
-            let shown = BlockListEngine.modelOffset(storage.length, in: view)
+            let shown = engine.modelOffset(storage.length, in: view)
             let end = min(engine.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset, length)
             if let last = starts.last, end > last {
                 starts.append(end)

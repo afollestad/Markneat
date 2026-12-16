@@ -95,7 +95,7 @@ nonisolated package enum BlockEstimator {
         return .other
     }
 
-    private static func entry(for leaf: Leaf, gap: Double) -> HeightEntry {
+    package static func entry(for leaf: Leaf, gap: Double) -> HeightEntry {
         let characters = Double(leaf.summary.displayLength)
         switch leaf.kind {
         case .paragraph, .heading:
@@ -154,6 +154,25 @@ nonisolated package enum BlockEstimator {
             ? Double(BlockRenderer.segmentLines)
             : Double(max(leaf.summary.breaks + 1 - (segments - 1) * BlockRenderer.segmentLines, 1))
         var fixed = lines * codeLineHeight
+        if isPanel(leaf.kind) {
+            fixed += (segment == 0 ? panelPadding / 2 : 0) + (segment == segments - 1 ? panelPadding / 2 : 0)
+        }
+        return HeightEntry(gap: gap, fixed: fixed, area: 0, role: .code, startsLeaf: segment == 0)
+    }
+
+    /// Segment `segment` of `text`, `leaf`'s, estimated from what it holds: an edit can leave a segment with more lines,
+    /// or fewer, than one split afresh (`SegmentedText.following`).
+    package static func segmentEntry(of leaf: Leaf, text: SegmentedText, segment: Int, gap: Double) -> HeightEntry {
+        let segments = text.segmentCount
+        switch leaf.kind {
+        case .paragraph, .heading:
+            let area = Double(text.shownUTF16Count(ofSegment: segment)) * bodyCharacterWidth * bodyLineHeight
+            return HeightEntry(gap: gap, fixed: bodyLineHeight, area: area, role: .body, startsLeaf: segment == 0)
+        default:
+            break
+        }
+        let lines = text.segment(segment).utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
+        var fixed = Double(lines) * codeLineHeight
         if isPanel(leaf.kind) {
             fixed += (segment == 0 ? panelPadding / 2 : 0) + (segment == segments - 1 ? panelPadding / 2 : 0)
         }

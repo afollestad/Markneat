@@ -74,7 +74,7 @@ extension BlockListEngine {
               let found = text.content.link(at: offset - text.start), found.range.contains(offset - text.start) else {
             return
         }
-        let caret = BlockListEngine.modelOffset(view.textSelection.location, in: view)
+        let caret = modelOffset(view.textSelection.location, in: view)
         showLinkCard(leaf: leafIndex, range: text.leaf(found.range), existing: found.link, selected: caret..<caret, takingKeyboard: false)
     }
 
@@ -101,8 +101,8 @@ extension BlockListEngine {
             return
         }
         let range = view.textSelection
-        let start = BlockListEngine.modelOffset(range.location, in: view)
-        let end = BlockListEngine.modelOffset(NSMaxRange(range), in: view)
+        let start = modelOffset(range.location, in: view)
+        let end = modelOffset(NSMaxRange(range), in: view)
         if start < card.range.lowerBound || end > card.range.upperBound {
             closeLinkCard()
         }
@@ -225,13 +225,13 @@ extension BlockListEngine {
             }
             return
         }
-        let location = BlockListEngine.viewLocation(card.range.lowerBound, in: view)
+        let location = viewLocation(card.range.lowerBound, in: view)
         let anchor = caretRect(in: view, at: location)
         // What shows is below the find bar, while it's over the top.
         var visible = host.viewport
         visible.origin.y += host.viewportInsets.top
         visible.size.height -= host.viewportInsets.top
-        let end = caretRect(in: view, at: BlockListEngine.viewLocation(card.range.upperBound, in: view))
+        let end = caretRect(in: view, at: viewLocation(card.range.upperBound, in: view))
         guard !isLinkCardPassive || anchor.union(end).intersects(visible) else {
             closeLinkCard()
             return
@@ -391,7 +391,7 @@ extension BlockListEngine {
     /// The segmented blocks' leaves in `document`, in order: where their hints say (`segmentedLeafHints`), and, for any
     /// whose hint went stale, found in one pass over the leaves, which took 5 ms a keystroke in a note's label over
     /// 100,000 paragraphs.
-    private func segmentedLeaves(in document: MarkdownDocument) -> [Int] {
+    func segmentedLeaves(in document: MarkdownDocument) -> [Int] {
         var leaves: [Int] = []
         var lost: Set<BlockID> = []
         for id in segmented.keys {

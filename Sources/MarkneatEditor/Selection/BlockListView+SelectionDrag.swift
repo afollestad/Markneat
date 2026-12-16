@@ -133,7 +133,7 @@ extension BlockListView {
     /// other than its text (`clickedWholeBlock(at:)`, or a rendered note's link back), or the gap below one.
     private func clicked(at place: DocumentPosition, pressed: NSPoint) {
         if !engine.takesCaret(place.index), pressed.y > engine.blockBottom(ofLeaf: place.index, engine.columnGeometry()) {
-            // In the gap below a divider (or a block too large to show whole), which the click didn't touch: nothing
+            // In the gap below a divider, which the click didn't touch: nothing
             // of it is selected, and the caret goes to the start of the block below, where the gap is, as a click
             // into text puts it, without scrolling (where that block takes one, and the list is editable).
             engine.restoreCaret(at: DocumentPosition(index: place.index + 1, offset: 0))

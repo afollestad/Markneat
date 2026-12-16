@@ -163,7 +163,7 @@ final class BlockListUIView: UIScrollView {
               engine.holdsCaret(place.index) else {
             return true
         }
-        guard let view = engine.mounted[engine.index.firstItem(ofLeaf: place.index)]?.view,
+        guard let view = engine.mounted[engine.item(holding: place)]?.view,
               let offset = view.textBlock.characterIndex(at: view.textBlock.viewPoint(fromCanvas: point)) else {
             return false
         }

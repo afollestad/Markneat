@@ -5,8 +5,7 @@ extension BlockListEngine {
     /// Selects `selection` again, as undo puts a step back, its start's line scrolled into view (not the top of a block
     /// taller than the view). One that was a block's own (`inItsBlock`) is its own again, in a rendered block's source,
     /// where it was made: as the list's selection, a rendered block would be taken whole, and typing would replace all of
-    /// it. In a block too large to show whole by now (the step is from before a save), it's put back as a caret there,
-    /// which isn't one: a selection the list held there would be out of sight, yet typing would replace it.
+    /// it.
     func reselect(_ selection: DocumentSelection, inItsBlock: Bool) {
         // Put back, not moved up or down: the next ↑ or ↓ starts from here.
         stickyX = nil
@@ -17,13 +16,13 @@ extension BlockListEngine {
                 return
             }
         }
-        let start = index.firstItem(ofLeaf: selection.start.index)
+        let start = item(holding: selection.start)
         if mounted[start] == nil {
             reveal(start)
         }
         select(anchor: selection.anchor, focus: selection.focus)
         if holdsCaret(selection.start.index), let view = mounted[start]?.view {
-            view.scrollListToShow(NSRange(location: Self.viewLocation(selection.start.offset, in: view), length: 0))
+            view.scrollListToShow(NSRange(location: viewLocation(selection.start.offset, in: view), length: 0))
         } else {
             reveal(start)
         }

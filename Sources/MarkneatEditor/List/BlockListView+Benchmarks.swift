@@ -46,8 +46,9 @@ extension BlockListView {
             return false
         }
         let visible = contentView.bounds
+        // Not a segment's: the edit benchmark times typing in those, slower past 10 MB with the block.
         let shown = engine.mounted.sorted { $0.key < $1.key }.map(\.value).filter { block in
-            block.view.frameInList.intersects(visible) && block.view.isEditable
+            block.view.frameInList.intersects(visible) && block.view.isEditable && engine.segmented[document.leaves[block.leaf].id] == nil
         }
         // A table's row, its last cell's end, where a table fills the view.
         let paragraph = shown.first { document.leaves[$0.leaf].kind == .paragraph } ?? shown.first { $0.view.tableLook != nil }

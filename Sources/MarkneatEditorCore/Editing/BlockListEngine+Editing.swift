@@ -28,7 +28,8 @@ extension BlockListEngine {
         }
         let leafIndex = index.leaf(ofItem: item)
         let leaf = document.leaves[leafIndex]
-        guard segmented[leaf.id] == nil else {
+        if let segments = segmented[leaf.id] {
+            typedInSegment(item - index.firstItem(ofLeaf: leafIndex), of: segments, leaf: leafIndex, in: view)
             return
         }
         guard let shown = shownContent(of: view, kind: leaf.kind, storage: storage) else {
@@ -178,12 +179,13 @@ extension BlockListEngine {
     package func placeCaretInView() {
         let shownTop = visibleTop
         let shownBottom = host.viewport.maxY
-        let first = mounted.values.filter { block in
+        let first = mounted.filter { _, block in
             let top = block.view.frameInList.minY
             return top >= shownTop - 0.5 && top < shownBottom && holdsCaret(block.leaf)
-        }.min { $0.leaf < $1.leaf }
-        if let first {
-            restoreCaret(at: DocumentPosition(index: first.leaf, offset: 0))
+        }.min { $0.key < $1.key }
+        if let (_, block) = first {
+            // A segment's start, which a paragraph's segment before shares.
+            restoreCaret(at: DocumentPosition(index: block.leaf, offset: modelOffset(0, in: block.view)))
         }
         if !documentHasKeyboard {
             host.giveKeyboardToCanvas()
@@ -192,7 +194,8 @@ extension BlockListEngine {
 
     /// Puts the caret in leaf `position.index` at its offset, scrolling it into view first; without `takingKeyboard`,
     /// the block keeps it to show once the keyboard comes back, wherever the keyboard is (the find bar, the sidebar).
-    package func placeCaret(at position: DocumentPosition, takingKeyboard: Bool = true) {
+    /// In a paragraph shown in segments, a caret where two meet goes at the end of the one before when `upstream`.
+    package func placeCaret(at position: DocumentPosition, takingKeyboard: Bool = true, upstream: Bool = false) {
         // Placed, not moved up or down: the next ↑ or ↓ starts from here.
         stickyX = nil
         guard index.count > 0 else {
@@ -201,7 +204,7 @@ extension BlockListEngine {
         let leafIndex = min(max(position.index, 0), index.leafCount - 1)
         // A rendered block shows its source to take the caret.
         revealSource(ofLeaf: leafIndex)
-        let item = index.firstItem(ofLeaf: leafIndex)
+        let item = item(holding: DocumentPosition(index: leafIndex, offset: position.offset), upstream: upstream)
         revealForCaret(item, ofLeaf: leafIndex)
         guard let view = mounted[item]?.view, view.isEditable else {
             return
@@ -213,7 +216,7 @@ extension BlockListEngine {
             // whose old view, pooled, was the one kept.
             keyboardBlock = view
         }
-        placeCaret(position.offset, in: view)
+        placeCaret(position.offset - segmentBase(of: view), in: view)
         view.scrollListToShow(view.textSelection)
     }
 

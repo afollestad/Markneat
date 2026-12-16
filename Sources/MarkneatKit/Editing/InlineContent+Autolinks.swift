@@ -11,17 +11,21 @@ extension InlineContent {
     /// The edit is told, not worked out from the text before it: text that repeats around an edit would put it
     /// elsewhere, and pair a link with another one.
     public func followingAutolinks(typed: Range<Int>, replacing removed: Int) -> InlineContent {
-        guard spans.contains(where: { $0.style.autolink != nil }), typed.upperBound <= length else {
+        // Reached at most: ending past sentence punctuation alone before the edit. Found first, by offsets alone, so
+        // typing in a 10 MB paragraph reads its text whole only with a link there.
+        guard typed.upperBound <= length, case let reach = reach(before: typed.lowerBound), case let reached = spans.indices.filter({ number in
+            let range = spans[number].range
+            return range.lowerBound <= typed.upperBound && range.upperBound >= reach && spans[number].style.autolink != nil
+        }), !reached.isEmpty else {
             return self
         }
-        var units: [UInt16]?
+        let text = Array(self.text.utf16)
         var result = self
-        for (number, span) in spans.enumerated() where span.range.lowerBound <= typed.upperBound {
+        for number in reached {
+            let span = spans[number]
             guard var link = span.style.autolink else {
                 continue
             }
-            let text = units ?? Array(self.text.utf16)
-            units = text
             // Reached: touched, or typed against past sentence punctuation after its end while it's written bare, as only
             // then does GFM read what follows that punctuation into it.
             guard typed.lowerBound <= span.range.upperBound
@@ -296,6 +300,18 @@ extension InlineContent {
     /// `https://example.`): sentence punctuation, not a quote, `)`, or an emphasis delimiter, which more likely stand
     /// apart from it.
     private static let continuingPunctuation = Set("?!.,:;".utf16)
+
+    /// Where the run of `continuingPunctuation` ending at `offset` starts.
+    private func reach(before offset: Int) -> Int {
+        let units = text.utf16
+        var index = units.index(units.startIndex, offsetBy: offset)
+        var reach = offset
+        while index > units.startIndex, case let previous = units.index(before: index), Self.continuingPunctuation.contains(units[previous]) {
+            index = previous
+            reach -= 1
+        }
+        return reach
+    }
 
     /// What GFM takes into a bare link, but which, typed last, more likely closes a code span, a tag, or a link's text.
     private static let closers = Set("`>]".utf16)

@@ -200,10 +200,10 @@ extension EditorWindowTests {
         #expect(list.engine.segmented[editing.document.leaves[0].id] == nil)
         list.engine.scroll(toLeaf: 0, offset: list.engine.index.height(ofItem: 0) * fraction)
         let before = try #require(Self.lineAtTop(of: list))
-        // As `MarkdownEditorView` shows source mode's caret back in a new view: the caret in the block, which takes none
-        // once split, leaves the view where it was put back.
+        // As `MarkdownEditorView` shows source mode's caret back in a new view, on a line source mode showed.
+        let caret = (editing.text(0) as NSString).range(of: "line \(before + 5) words").location
         editing.controller.detach(list.engine)
-        editing.controller.focus(at: DocumentPosition(index: 0, offset: 10))
+        editing.controller.focus(at: DocumentPosition(index: 0, offset: caret))
         let saved = MarkdownParser.parse(SourceBuffer(editing.markdown))
         let shown = BlockListView(theme: list.theme)
         shown.isEditable = true
@@ -264,7 +264,6 @@ extension EditorWindowTests {
         }
         #expect(try shown().string == "Hi there")
         #expect(try !shown().isEditable)
-        #expect(!editing.list.engine.holdsCaret(1))
         let style = try shown().textStorage?.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle
         #expect(style?.alignment == .center)
         editing.place(2, 0)
@@ -463,7 +462,7 @@ extension EditorWindowTests {
         #expect(editing.markdown == "A\n\nB\n")
     }
 
-    /// A paragraph too large to lay out whole shows as plain text in segments, which take no caret.
+    /// A paragraph too large to lay out whole shows as plain text in segments.
     @Test
     func aHugeParagraphShowsInSegments() throws {
         let words = String(repeating: "lantern harbor maple ", count: 14_000)
@@ -471,7 +470,6 @@ extension EditorWindowTests {
         defer { editing.close() }
         let segments = try #require(editing.list.engine.segmented[editing.document.leaves[1].id])
         #expect(segments.segmentCount > 4)
-        #expect(!editing.list.engine.holdsCaret(1))
         // Segments end after a space: no word is cut in two.
         #expect(segments.segment(0).hasSuffix(" "))
         #expect((0..<segments.segmentCount).map(segments.segment).joined() == words.trimmingCharacters(in: .whitespaces))

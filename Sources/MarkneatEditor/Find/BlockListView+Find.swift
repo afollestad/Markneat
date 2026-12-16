@@ -56,7 +56,7 @@ extension BlockListView {
         guard let document = engine.document, let (leafIndex, start) = DocumentText(document).leaf(containing: offset) else {
             return (canvas, NSRange(location: 0, length: findClient.stringLength()))
         }
-        let item = engine.foundItem(at: offset - start, inLeaf: leafIndex)
+        let item = engine.item(holding: DocumentPosition(index: leafIndex, offset: offset - start))
         if engine.segmented[document.leaves[leafIndex].id] != nil, let view = engine.mounted[item]?.view.textBlock {
             let from = engine.segmentStart(ofItem: item, inLeaf: leafIndex)
             return (view, NSRange(location: start + from, length: engine.segmentStart(ofItem: item + 1, inLeaf: leafIndex) - from))
@@ -74,7 +74,7 @@ extension BlockListView {
         guard let document = engine.document, let (leafIndex, start) = DocumentText(document).leaf(containing: range.location) else {
             return nil
         }
-        let item = engine.foundItem(at: range.location - start, inLeaf: leafIndex)
+        let item = engine.item(holding: DocumentPosition(index: leafIndex, offset: range.location - start))
         guard let view = engine.mounted[item]?.view.textBlock, let layoutManager = view.layoutManager, let container = view.textContainer,
               let local = engine.shownFoundRange(range, from: start, item: item, ofLeaf: leafIndex, in: view) else {
             if let rects = engine.segmentFoundRects(range, from: start, ofLeaf: leafIndex) {

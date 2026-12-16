@@ -107,11 +107,11 @@ extension BlockListEngine {
     }
 
     /// `position`, unless it's at either end of the front matter while the header shows (the document's start, or source
-    /// mode's blank line below it): then the start of the block after the header, as neither asks for the YAML. Where
-    /// nothing follows the header but a block too large to show, its YAML takes the caret.
+    /// mode's blank line below it): then the start of the block after the header, as neither asks for the YAML. Where no
+    /// block after the header takes the caret, its YAML does.
     package func caretPastFrontMatterHeader(_ position: DocumentPosition) -> DocumentPosition {
         guard position.index == 0, position.offset == 0 || position.offset >= length(ofLeaf: 0), let leaf = document?.leaves.first,
-              showsFrontMatterHeader(leaf), let next = caretLeaf(from: 0, step: 1, crossingHuge: false) else {
+              showsFrontMatterHeader(leaf), let next = caretLeaf(from: 0, step: 1) else {
             return position
         }
         return DocumentPosition(index: next, offset: 0)

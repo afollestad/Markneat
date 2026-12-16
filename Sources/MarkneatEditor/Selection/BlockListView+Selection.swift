@@ -51,7 +51,7 @@ extension BlockListView {
             shiftClickAnchor = engine.selection?.anchor ?? engine.keyboardBlock.flatMap { block in
                 engine.item(of: block).map { DocumentPosition(
                     index: engine.index.leaf(ofItem: $0),
-                    offset: BlockListEngine.modelOffset(block.anchorLocation, in: block)
+                    offset: engine.modelOffset(block.anchorLocation, in: block)
                 ) }
             }
         }

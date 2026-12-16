@@ -103,6 +103,19 @@ extension DocumentEditTests {
         #expect(!replaced5)
     }
 
+    /// Code's text takes each replacement where its UTF-16 offsets put it, past characters of two units; one splitting
+    /// such a character leaves a replacement character for the half it kept.
+    @Test(arguments: [
+        ([(4..<5, "é"), (8..<8, "!")], "🙂 aé🙂c!"),
+        ([(0..<2, "x"), (7..<7, "y")], "x ab🙂yc"),
+        ([(1..<2, "")], "\u{FFFD} ab🙂c")
+    ])
+    func replacingCodeTextCountsUTF16(_ edits: [(Range<Int>, String)], _ expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer("```\n🙂 ab🙂c\n```\n"))
+        #expect(document.replaceText(edits.map { (range: $0.0, string: $0.1) }, ofLeaf: 0) == edits.count)
+        #expect(document.content(at: 0) == .text(expected))
+    }
+
     private static func listID(_ frame: ContainerFrame) -> UInt64 {
         if case .listItem(let item) = frame {
             return item.listID
