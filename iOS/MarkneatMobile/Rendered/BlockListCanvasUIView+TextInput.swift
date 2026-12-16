@@ -118,6 +118,7 @@ extension BlockListCanvasUIView: UITextInput {
         }
         inputDelegate?.textWillChange(self)
         inputDelegate?.textDidChange(self)
+        followInputTraits()
     }
 
     /// Takes away `block`'s composition uncommitted, as the block goes back to the pool.

@@ -259,6 +259,8 @@ final class BlockListCanvasUIView: UIView {
     var smartQuotesType = UITextSmartQuotesType.no
     var smartDashesType = UITextSmartDashesType.no
     var smartInsertDeleteType = UITextSmartInsertDeleteType.no
+    var autocapitalizationType = UITextAutocapitalizationType.sentences
+    var autocorrectionType = UITextAutocorrectionType.default
     /// Predictions show as marked text, which would pass for a composition, as on the Mac (`TextBlockView`).
     var inlinePredictionType = UITextInlinePredictionType.no
     /// UIKit's undocumented traits for the caret, handles and highlight, which otherwise ignore the tint for the system
