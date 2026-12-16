@@ -59,6 +59,17 @@ extension BlockListView {
     }
 }
 
+extension BlockListView {
+    /// The block view the keyboard went to while `responder` took one of the commands of a key it was sent: AppKit sends
+    /// it the rest (⌥↓'s second) all the same, where they'd act on a selection or segment the first left.
+    func keyboardMoved(from responder: NSResponder) -> TextBlockView? {
+        guard let view = window?.firstResponder as? TextBlockView, view !== responder, view.list === self else {
+            return nil
+        }
+        return view
+    }
+}
+
 extension TextBlockView {
     package func selectText(_ range: NSRange, upstream: Bool) {
         setSelectedRange(range, affinity: upstream ? .upstream : .downstream, stillSelecting: false)
@@ -69,6 +80,13 @@ extension TextBlockView {
     }
 
     package func location(_ location: Int, movedBy move: SelectionMove) -> Int {
+        switch move {
+        case .paragraphEdge(let forward), .paragraph(let forward):
+            // From the text: AppKit's own ⇧⌥↓, tried in a block's view, lands past the line's break.
+            return (string as NSString).paragraphEdge(from: location, forward: forward, step: move == .paragraph(forward: forward))
+        default:
+            break
+        }
         let command: Selector? = switch move {
         case .character(let forward):
             forward ? #selector(moveRight(_:)) : #selector(moveLeft(_:))
@@ -76,9 +94,7 @@ extension TextBlockView {
             forward ? #selector(moveWordRight(_:)) : #selector(moveWordLeft(_:))
         case .lineEdge(let forward):
             forward ? #selector(moveToEndOfLine(_:)) : #selector(moveToBeginningOfLine(_:))
-        case .paragraph(let forward):
-            forward ? #selector(moveToEndOfParagraph(_:)) : #selector(moveToBeginningOfParagraph(_:))
-        case .line, .page, .document:
+        case .paragraphEdge, .paragraph, .line, .page, .document:
             nil
         }
         guard let command else {

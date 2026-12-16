@@ -90,6 +90,10 @@ extension TextBlockView {
             super.doCommand(by: selector)
             return
         }
+        if keyModifiers != nil, let keyboard = list.keyboardMoved(from: self) {
+            keyboard.doCommand(by: selector, modifiers: keyModifiers)
+            return
+        }
         list.reportingSelectionChange(AccessibilityTextChange(command: selector)) {
             perform(command: selector)
         }

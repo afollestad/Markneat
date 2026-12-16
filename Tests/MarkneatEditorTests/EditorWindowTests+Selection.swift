@@ -106,6 +106,19 @@ extension EditorWindowTests {
         #expect(editing.focused?.selectedRange() == NSRange(location: 6, length: 3))
     }
 
+    /// ⌃⇧E at a block's end stays there, where ⇧⌥↓ goes on into the next block.
+    @Test
+    func aParagraphEdgeMoveStaysAtTheBlocksEnd() {
+        let editing = Editing("```\nalpha\nbeta\n```\n\nAfter.\n")
+        defer { editing.close() }
+        editing.place(0, 10)
+        editing.press(#selector(NSResponder.moveToEndOfParagraphAndModifySelection(_:)))
+        #expect(editing.list.engine.selection == nil)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 10, length: 0))
+        editing.press(#selector(NSResponder.moveParagraphForwardAndModifySelection(_:)))
+        #expect(editing.list.engine.selection?.focus == DocumentPosition(index: 1, offset: 0))
+    }
+
     /// A selection dragged to the end of a wrapped line, which shows its end there rather than at the next line's start,
     /// goes on a line down or up from that line, and on again from the end of the line it lands at: its focus its end,
     /// its start, or an end the list holds from the block above.

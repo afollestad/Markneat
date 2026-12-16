@@ -19,7 +19,8 @@ extension BlockListEngine {
         // Asked first up to the first text that takes it, and toggled once, in the commit: over ⌘A in a large file, a
         // trial toggle before it read and styled every block a second time. The offsets are the views' (`BlockListEngine.reconcile`).
         let leaves = range.start.index..<(range.end.index + 1)
-        guard var shown = document else {
+        guard var shown = document, segmented.isEmpty || !leaves.contains(where: showsInSegments) else {
+            host.beep()
             return
         }
         reconcile(leaves, in: &shown)
@@ -77,7 +78,7 @@ extension BlockListEngine {
         }
         // Only a paragraph's, a heading's, or a table row's text takes a style: a code block's isn't read at all, nor
         // is a block too long to parse as any menu opens (`isTooLongToValidate`): the toggle beeps if nothing takes it.
-        guard Self.holdsStyledText(document.leaves[range.start.index].kind) else {
+        guard Self.holdsStyledText(document.leaves[range.start.index].kind), !showsInSegments(range.start.index) else {
             return false
         }
         guard !isTooLongToValidate(range.start.index) else {
@@ -92,6 +93,11 @@ extension BlockListEngine {
         case .text, .none:
             return false
         }
+    }
+
+    /// Whether leaf `leafIndex` holds styled text that shows in segments, which show it without styles.
+    private func showsInSegments(_ leafIndex: Int) -> Bool {
+        document.map { Self.holdsStyledText($0.leaves[leafIndex].kind) && segmented[$0.leaves[leafIndex].id] != nil } ?? false
     }
 
     /// Whether a block of `kind` holds text styles go on: a paragraph's or heading's, or a table row's cells.
@@ -200,7 +206,7 @@ extension BlockListEngine {
         }
         let kind = document.leaves[range.start.index].kind
         let offsets = range.start.offset..<range.end.offset
-        guard BlockListEngine.isInline(kind) || BlockListEngine.holdsCells(kind),
+        guard BlockListEngine.isInline(kind) || BlockListEngine.holdsCells(kind), !showsInSegments(range.start.index),
               let text = shownInlineText(of: range.start.index, covering: offsets),
               !text.content.isAddress(text.local(offsets)) else {
             return false

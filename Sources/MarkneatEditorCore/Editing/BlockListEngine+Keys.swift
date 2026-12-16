@@ -27,7 +27,7 @@ extension BlockListEngine {
         if (selection.length == 0 && takeBackPushDown(command, at: leafIndex, caret: caret, in: view))
             || performTableKey(command, in: view, leafIndex: leafIndex)
             || performListKey(command, leafIndex: leafIndex, selection: selection, caret: caret)
-            || (selection.length == 0 && crossSegmentEdge(command, in: view, at: selection.location)) {
+            || crossSegmentEdge(command, in: view, selection: selection) {
             return true
         }
         switch command {

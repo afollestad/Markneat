@@ -92,7 +92,7 @@ extension EditorWindowTests {
     }
 
     /// The item leaf 0's view with the keyboard shows, counted from the leaf's first.
-    private static func keyboardSegment(_ editing: Editing) -> Int? {
+    static func keyboardSegment(_ editing: Editing) -> Int? {
         editing.focused.flatMap { editing.list.engine.item(of: $0) }.map { $0 - editing.list.engine.index.firstItem(ofLeaf: 0) }
     }
 
@@ -296,5 +296,39 @@ extension EditorWindowTests {
         #expect(editing.text(0) == text.replacingCharacters(in: NSRange(location: offset, length: 0), with: "\n"))
         #expect(editing.caret == DocumentPosition(index: 0, offset: offset + 1))
         #expect(Self.keyboardSegment(editing) == segment)
+    }
+
+    @Test
+    func formattingStaysOffInAParagraphsSegments() throws {
+        let editing = Editing(Self.segmentedParagraph)
+        defer { editing.close() }
+        let engine = editing.list.engine
+        let segments = try #require(engine.segmented[editing.document.leaves[0].id])
+        let start = segments.utf16Offset(ofSegment: 2) + 1
+        editing.place(0, start)
+        #expect(!engine.canFormat(.bold))
+        engine.formatInline(.bold)
+        editing.type("z")
+        engine.select(anchor: DocumentPosition(index: 0, offset: start), focus: DocumentPosition(index: 0, offset: start + 4))
+        #expect(!engine.canFormat(.bold))
+        engine.formatInline(.bold)
+        #expect(!editing.markdown.contains("**"))
+        engine.select(anchor: DocumentPosition(index: 0, offset: start), focus: DocumentPosition(index: 1, offset: 2))
+        engine.formatInline(.bold)
+        #expect(!editing.markdown.contains("**"))
+        engine.select(anchor: DocumentPosition(index: 0, offset: start), focus: DocumentPosition(index: 0, offset: start + 4))
+        #expect(!engine.pasteLinkOverSelection("https://example.com"))
+    }
+
+    @Test
+    func boldOverASelectionThroughCodeInSegmentsStylesTheParagraphs() {
+        let editing = Editing("Before.\n\n" + Self.segmentedCode)
+        defer { editing.close() }
+        let engine = editing.list.engine
+        editing.place(0, 0)
+        engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 2, offset: 6))
+        engine.formatInline(.bold)
+        #expect(editing.markdown.hasPrefix("**Before.**\n"))
+        #expect(editing.markdown.hasSuffix("**After.**\n"))
     }
 }

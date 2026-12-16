@@ -273,6 +273,10 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
             super.doCommand(by: selector)
             return
         }
+        if keyEvent != nil, let keyboard = list.keyboardMoved(from: self) {
+            keyboard.doCommand(by: selector, modifiers: keyEvent?.modifierFlags)
+            return
+        }
         list.reportingSelectionChange(AccessibilityTextChange(command: selector)) {
             if !list.performOnSelection(selector) {
                 super.doCommand(by: selector)

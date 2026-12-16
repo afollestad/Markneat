@@ -147,14 +147,8 @@ extension TextBlockUIView {
             let end = NSMaxRange(characters)
             let last = end > characters.location ? Unicode.Scalar(text.character(at: end - 1)) : nil
             return last.map { TypedText.lineBreaks.contains($0) || ($0 == " " && end < length) } == true ? end - 1 : end
-        case .paragraph(let forward):
-            let paragraph = text.paragraphRange(for: NSRange(location: min(location, length), length: 0))
-            guard forward else {
-                return paragraph.location
-            }
-            let end = NSMaxRange(paragraph)
-            let last = end > paragraph.location ? Unicode.Scalar(text.character(at: end - 1)) : nil
-            return last.map(TypedText.lineBreaks.contains) == true ? end - 1 : end
+        case .paragraphEdge(let forward), .paragraph(let forward):
+            return text.paragraphEdge(from: location, forward: forward, step: move == .paragraph(forward: forward))
         case .document(let forward):
             return forward ? length : 0
         case .line, .page:

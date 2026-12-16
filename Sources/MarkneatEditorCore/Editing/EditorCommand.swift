@@ -53,8 +53,25 @@ package enum SelectionMove: Hashable {
     case character(forward: Bool)
     case word(forward: Bool)
     case lineEdge(forward: Bool)
+    /// To its paragraph's edge, where it then stays (⌃⇧A/E).
+    case paragraphEdge(forward: Bool)
+    /// To its paragraph's edge, and from there on to the next paragraph's (⇧⌥↑/↓).
     case paragraph(forward: Bool)
     case line(forward: Bool)
     case page(forward: Bool)
     case document(forward: Bool)
+
+    /// Whether a selection's focus this carries past its anchor leaves the anchor where the focus was, as AppKit's
+    /// moves by word or to a line's or paragraph's edge do: they grow a selection rather than turn it around.
+    package var growsPastAnchor: Bool {
+        switch self {
+        case .word, .lineEdge, .paragraphEdge, .paragraph: true
+        default: false
+        }
+    }
+
+    /// The anchor a selection keeps as this carries its focus from `focus` to `moved` (`growsPastAnchor`).
+    package func anchor<Offset: Comparable>(_ anchor: Offset, movingFocus focus: Offset, to moved: Offset) -> Offset {
+        growsPastAnchor && focus != anchor && moved != anchor && (focus < anchor) != (moved < anchor) ? focus : anchor
+    }
 }

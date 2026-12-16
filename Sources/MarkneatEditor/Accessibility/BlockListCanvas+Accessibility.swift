@@ -102,7 +102,12 @@ extension BlockListCanvas {
             return 0
         }
         let caret = (window?.firstResponder as? TextBlockView).flatMap { $0.isDescendant(of: self) ? $0 : nil }
-        let upstream = caret?.selectionAffinity == .upstream && caret?.selectedRange().length == 0
+        // At the end of a segment the block goes on past, the caret shows on that segment's last line whatever its affinity.
+        let atSegmentEnd = caret.map { view in
+            view.selectedRange().location == (view.string as NSString).length
+                && list.engine.item(of: view).flatMap { list.engine.segmentItem(beside: $0, forward: true) } != nil
+        } ?? false
+        let upstream = (caret?.selectionAffinity == .upstream || atSegmentEnd) && caret?.selectedRange().length == 0
         return list.accessibilityLine(containing: list.accessibilityInsertionPoint(), upstream: upstream) ?? 0
     }
 

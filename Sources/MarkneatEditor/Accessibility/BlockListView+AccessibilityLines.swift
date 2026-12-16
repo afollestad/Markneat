@@ -13,7 +13,13 @@ extension BlockListView {
     /// otherwise find again from every line of every mounted block (a long paragraph has thousands).
     struct AccessibilityReads {
         var elements: [InlineAccessibilityElement.Key: InlineAccessibilityElement] = [:]
-        var lineStarts: [BlockID: KnownLineStarts] = [:]
+        var lineStarts: [LineStartsKey: KnownLineStarts] = [:]
+    }
+
+    /// A block's view: its segment's, in a block shown in segments.
+    struct LineStartsKey: Hashable {
+        let id: BlockID
+        let segment: Int
     }
 
     /// A block's line starts as its view laid them out, which hold while that view shows the same text laid out the same
@@ -86,18 +92,23 @@ extension BlockListView {
         return text.range(ofLine: line - shift)
     }
 
-    /// The mounted blocks whose text wraps, in the document's order: blocks shown whole that hold a caret, not code (whose
-    /// lines never wrap) nor a table's rows, whose lines run across cells.
+    /// The mounted blocks whose text wraps, in the document's order: blocks that hold a caret, not code (whose lines never
+    /// wrap) nor a table's rows, whose lines run across cells.
     func wrappedLeaves() -> [WrappedLeaf] {
         guard let document = engine.document else {
             return []
         }
         var leaves: [WrappedLeaf] = []
+        var segmentedLeaves = Set<Int>()
         for (item, block) in engine.mounted {
             let leafIndex = engine.index.leaf(ofItem: item)
             let view = block.view.textBlock
-            guard leafIndex < document.leaves.count, engine.holdsCaret(leafIndex), engine.segmented[document.leaves[leafIndex].id] == nil,
-                  view.tableLook == nil, view.rendered?.wraps == true, let starts = lineStarts(of: view, leaf: leafIndex) else {
+            guard leafIndex < document.leaves.count, engine.holdsCaret(leafIndex), view.tableLook == nil, view.rendered?.wraps == true else {
+                continue
+            }
+            let segments = engine.segmented[document.leaves[leafIndex].id]
+            guard segments == nil || segmentedLeaves.insert(leafIndex).inserted,
+                  let starts = segments.map({ lineStarts(ofLeaf: leafIndex, in: $0) }) ?? lineStarts(of: view, leaf: leafIndex) else {
                 continue
             }
             let extra = starts.count - document.leaves[leafIndex].summary.breaks - 1
@@ -108,18 +119,46 @@ extension BlockListView {
         return leaves.sorted { $0.leafIndex < $1.leafIndex }
     }
 
-    /// Where each of the lines `view` lays its text out on starts, in leaf `leafIndex`'s offsets in `DocumentText`.
-    private func lineStarts(of view: TextBlockView, leaf leafIndex: Int) -> [Int]? {
-        guard let document = engine.document, let layoutManager = view.layoutManager, layoutManager.numberOfGlyphs > 0 else {
+    /// Where the lines of leaf `leafIndex`, shown in `segments`, start: as its mounted segments lay them out, and in the
+    /// rest, which aren't laid out, at each segment's start and after each break.
+    private func lineStarts(ofLeaf leafIndex: Int, in segments: SegmentedText) -> [Int]? {
+        guard let text = accessibleText else {
             return nil
         }
-        let id = document.leaves[leafIndex].id
-        if let known = accessibilityReads.lineStarts[id], known.view === view, known.textVersion == view.textVersion,
+        let firstItem = engine.index.firstItem(ofLeaf: leafIndex)
+        let leafStart = text.start(ofLeaf: leafIndex)
+        let length = engine.length(ofLeaf: leafIndex)
+        var starts: [Int] = []
+        for segment in 0..<segments.segmentCount {
+            var own: [Int] = []
+            if let view = engine.mounted[firstItem + segment]?.view.textBlock, let laidOut = lineStarts(of: view, leaf: leafIndex) {
+                own = laidOut
+            } else {
+                var start = min(segments.utf16Offset(ofSegment: segment), length)
+                let end = segment + 1 < segments.segmentCount ? min(segments.utf16Offset(ofSegment: segment + 1), length) : length
+                while start < end, let line = text.line(containing: leafStart + start), let range = text.range(ofLine: line) {
+                    own.append(start)
+                    start = range.upperBound - leafStart
+                }
+            }
+            starts += own.filter { $0 > starts.last ?? -1 }
+        }
+        return starts.isEmpty ? nil : starts
+    }
+
+    /// Where each of the lines `view` lays its text out on starts, in leaf `leafIndex`'s offsets in `DocumentText`.
+    private func lineStarts(of view: TextBlockView, leaf leafIndex: Int) -> [Int]? {
+        guard let document = engine.document, let item = engine.item(of: view), let layoutManager = view.layoutManager,
+              layoutManager.numberOfGlyphs > 0 else {
+            return nil
+        }
+        let key = LineStartsKey(id: document.leaves[leafIndex].id, segment: item - engine.index.firstItem(ofLeaf: leafIndex))
+        if let known = accessibilityReads.lineStarts[key], known.view === view, known.textVersion == view.textVersion,
            known.layoutVersion == view.layoutVersion {
             return known.starts
         }
         let length = engine.length(ofLeaf: leafIndex)
-        var starts = [0]
+        var starts = [min(engine.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: engine.modelOffset(0, in: view))).offset, length)]
         layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { _, _, _, glyphs, _ in
             let shown = self.engine.modelOffset(layoutManager.characterIndexForGlyph(at: glyphs.location), in: view)
             let start = min(self.engine.modelPosition(ofShown: DocumentPosition(index: leafIndex, offset: shown)).offset, length)
@@ -135,7 +174,7 @@ extension BlockListView {
                 starts.append(end)
             }
         }
-        accessibilityReads.lineStarts[id] = KnownLineStarts(
+        accessibilityReads.lineStarts[key] = KnownLineStarts(
             view: view, textVersion: view.textVersion, layoutVersion: view.layoutVersion, starts: starts
         )
         return starts

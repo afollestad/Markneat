@@ -145,6 +145,14 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
 
     /// Takes `command`: the engine first, then the block, as the Mac's `TextBlockView.doCommand(by:)` does.
     func perform(_ command: EditorCommand) {
+        // ⌥↑/↓ as AppKit binds them: a character, then to the paragraph's edge, so from one they go on to the next's.
+        if command == .moveToParagraphStart || command == .moveToParagraphEnd {
+            performOne(command == .moveToParagraphEnd ? .moveForward : .moveBackward)
+        }
+        performOne(command)
+    }
+
+    private func performOne(_ command: EditorCommand) {
         guard let list else {
             return
         }
@@ -215,11 +223,11 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         case .moveToLineStart:
             placeCaret(block.location(selection.location, movedBy: .lineEdge(forward: false)), in: block)
         case .moveToParagraphStart:
-            placeCaret(block.location(selection.location, movedBy: .paragraph(forward: false)), in: block)
+            placeCaret(block.location(selection.location, movedBy: .paragraphEdge(forward: false)), in: block)
         case .moveToLineEnd:
             placeCaret(block.location(NSMaxRange(selection), movedBy: .lineEdge(forward: true)), in: block)
         case .moveToParagraphEnd:
-            placeCaret(block.location(NSMaxRange(selection), movedBy: .paragraph(forward: true)), in: block)
+            placeCaret(block.location(NSMaxRange(selection), movedBy: .paragraphEdge(forward: true)), in: block)
         case .moveUp, .moveDown:
             let from = command == .moveUp ? selection.location : NSMaxRange(selection)
             placeCaret(moved(from, lineUp: command == .moveUp, in: block) ?? from, in: block)
@@ -230,7 +238,8 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         }
     }
 
-    /// Moves the selection's moving end by `move`, its anchor staying: what the engine leaves in the block.
+    /// Moves the selection's moving end by `move`, its anchor staying unless `SelectionMove.growsPastAnchor`: what the engine
+    /// leaves in the block.
     private func extend(by move: SelectionMove, in block: TextBlockUIView) {
         let range = block.textSelection
         let anchor = block.anchorLocation
@@ -241,8 +250,9 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         default:
             block.location(focus, movedBy: move)
         }
-        block.selectText(NSRange(location: min(anchor, moved), length: abs(moved - anchor)))
-        block.selectionAnchor = anchor
+        let kept = move.anchor(anchor, movingFocus: focus, to: moved)
+        block.selectText(NSRange(location: min(kept, moved), length: abs(moved - kept)))
+        block.selectionAnchor = kept
         block.scrollListToShow(NSRange(location: moved, length: 0))
     }
 

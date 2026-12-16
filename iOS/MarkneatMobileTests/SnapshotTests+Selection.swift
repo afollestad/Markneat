@@ -19,6 +19,58 @@ extension SnapshotTests {
         #expect(editor.markdown == "OXo\n")
     }
 
+    /// ⇧⌥↓ and ⌥↓ at a paragraph's end go on to the next one's, as on the Mac.
+    @Test func paragraphMovesGoOnFromAParagraphsEnd() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("```\nalpha\nbeta\ngamma\n```\n", caretAt: DocumentPosition(index: 0, offset: 2))
+        let canvas = editor.view.canvas
+
+        canvas.perform(.extend(.paragraph(forward: true)))
+        canvas.perform(.extend(.paragraph(forward: true)))
+        canvas.insertText("X")
+        #expect(editor.markdown == "```\nalX\ngamma\n```\n")
+
+        canvas.perform(.moveToParagraphEnd)
+        canvas.perform(.moveToParagraphEnd)
+        canvas.insertText("Y")
+        #expect(editor.markdown == "```\nalX\ngammaY\n```\n")
+
+        // From a selection, as the Mac's ⌥↓, to the end of the paragraph it ends in.
+        canvas.perform(.moveToParagraphStart)
+        canvas.perform(.extend(.word(forward: true)))
+        canvas.perform(.moveToParagraphEnd)
+        canvas.insertText("Z")
+        #expect(editor.markdown == "```\nalX\ngammaYZ\n```\n")
+
+        // Backing off a step too far shrinks the selection, as on the Mac.
+        canvas.perform(.extend(.paragraph(forward: false)))
+        canvas.perform(.extend(.paragraph(forward: false)))
+        canvas.perform(.extend(.paragraph(forward: true)))
+        canvas.insertText("W")
+        #expect(editor.markdown == "```\nalXW\n```\n")
+
+        // Past the anchor, the selection grows from where its focus was.
+        canvas.perform(.moveLeft)
+        canvas.perform(.moveLeft)
+        canvas.perform(.extend(.character(forward: true)))
+        canvas.perform(.extend(.paragraph(forward: false)))
+        canvas.insertText("V")
+        #expect(editor.markdown == "```\nVW\n```\n")
+    }
+
+    @Test func aWordMoveBackPastTheAnchorGrowsTheSelection() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("```\nalpha bravo charlie\n```\n", caretAt: DocumentPosition(index: 0, offset: 8))
+        let canvas = editor.view.canvas
+
+        canvas.perform(.extend(.word(forward: true)))
+        canvas.perform(.extend(.word(forward: false)))
+        canvas.insertText("X")
+        #expect(editor.markdown == "```\nalpha X charlie\n```\n")
+    }
+
     @Test func aRangeSetAcrossBlocksBecomesTheListsSelection() throws {
         let editor = try Editor()
         defer { editor.close() }
