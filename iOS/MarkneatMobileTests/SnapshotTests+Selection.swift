@@ -252,6 +252,56 @@ extension SnapshotTests {
         #expect(abs(canvas.caretRect(for: try selected().end).midY - lineThreeY) < 1)
     }
 
+    /// Kana and kanji alike are as wide, so ⇧↑ or ⇧↓ from a line's end lands at the next one's.
+    @Test func aSelectionFromAWrappedLinesEndGrowsALineAtATime() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let text = String(repeating: "日本語の文章を書きます", count: 20)
+        editor.show("Intro\n\n\(text)\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let engine = editor.view.engine
+        let canvas = editor.view.canvas
+        let block = try #require(engine.mounted[engine.item(holding: DocumentPosition(index: 1, offset: 0))]?.view.textBlock)
+        var lineOne = NSRange(), lineTwo = NSRange(), lineThree = NSRange()
+        block.layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: &lineOne)
+        let wrap = NSMaxRange(lineOne)
+        block.layoutManager.lineFragmentRect(forGlyphAt: wrap, effectiveRange: &lineTwo)
+        block.layoutManager.lineFragmentRect(forGlyphAt: NSMaxRange(lineTwo), effectiveRange: &lineThree)
+        try #require(NSMaxRange(lineThree) < (text as NSString).length)
+        func selectUpFromLineTwosEnd() throws {
+            let place = Place(DocumentPosition(index: 1, offset: wrap + 2))
+            canvas.selectedTextRange = canvas.textRange(from: place, to: place)
+            canvas.perform(.moveToLineEnd)
+            canvas.perform(.extend(.line(forward: false)))
+            try #require(block.textSelection == NSRange(location: wrap, length: NSMaxRange(lineTwo) - wrap))
+        }
+        func caret() throws -> DocumentPosition {
+            let range = try #require(canvas.selectedTextRange as? PlaceRange)
+            try #require(range.lower == range.upper)
+            return range.lower
+        }
+
+        try selectUpFromLineTwosEnd()
+        canvas.perform(.pageDown)
+        canvas.perform(.pageUp)
+        canvas.perform(.extend(.line(forward: false)))
+        #expect(engine.selection?.focus.index == 0)
+        try selectUpFromLineTwosEnd()
+        canvas.perform(.extend(.lineEdge(forward: false)))
+        #expect(block.textSelection.location == 0)
+        try selectUpFromLineTwosEnd()
+        canvas.perform(.moveUp)
+        #expect(try caret() == DocumentPosition(index: 1, offset: wrap))
+        try selectUpFromLineTwosEnd()
+        canvas.perform(.moveToLineStart)
+        #expect(try caret() == DocumentPosition(index: 1, offset: wrap))
+
+        let lineOnesEnd = Place(DocumentPosition(index: 1, offset: wrap), upstream: true)
+        canvas.selectedTextRange = canvas.textRange(from: lineOnesEnd, to: lineOnesEnd)
+        canvas.perform(.extend(.line(forward: true)))
+        canvas.perform(.extend(.line(forward: true)))
+        #expect(block.textSelection == NSRange(location: wrap, length: NSMaxRange(lineThree) - wrap))
+    }
+
     @Test func aTapInACellsTopPaddingIsInThatCell() throws {
         let editor = try Editor()
         defer { editor.close() }

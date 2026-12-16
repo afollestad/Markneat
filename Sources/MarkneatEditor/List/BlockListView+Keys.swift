@@ -75,8 +75,9 @@ extension TextBlockView {
         setSelectedRange(range, affinity: upstream ? .upstream : .downstream, stillSelecting: false)
     }
 
-    package var selectionIsUpstream: Bool {
-        selectionAffinity == .upstream
+    /// Only the caret or the upper end: AppKit's one affinity also covers a lower end that ↑ and ⌘← take as the next line's start.
+    package func selectionEndIsUpstream(at location: Int) -> Bool {
+        selectionAffinity == .upstream && location == NSMaxRange(selectedRange())
     }
 
     package func location(_ location: Int, movedBy move: SelectionMove) -> Int {

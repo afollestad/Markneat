@@ -68,12 +68,12 @@ extension BlockListEngine {
         focus == upstreamFocus && (host.hasKeyboard(view) ? view.anchorIsUnknownToView : selection?.focus == focus)
     }
 
-    /// Whether `location`, where `view`'s caret is or a selection it extended forward ends, shows at the end of a line
+    /// Whether `location`, where `view`'s caret or one of its selection's ends is, shows at the end of a line
     /// that wraps rather than at the start of the next, the same place in its text: AppKit puts it there with upstream
     /// affinity (⌘→ or ⇧⌘→ on a wrapped line), and ↑ and ↓ go from the line it shows on. Anywhere else, only `select`
     /// can say so (`showsUpstream`).
     private func showsAtWrapEnd(_ location: Int, in view: any BlockTextHosting) -> Bool {
-        host.hasKeyboard(view) && view.selectionIsUpstream && location == NSMaxRange(view.textSelection)
+        host.hasKeyboard(view) && view.selectionEndIsUpstream(at: location)
             && Self.lineFragment(startingAt: location, in: view) != nil
     }
 

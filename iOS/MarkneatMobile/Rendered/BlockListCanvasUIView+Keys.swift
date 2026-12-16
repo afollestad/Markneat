@@ -181,6 +181,14 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         if command == .cancel, escape(in: block) {
             return
         }
+        // As AppKit's, a key that moves or replaces a selection takes its lower end as the next line's start; a Shift-move
+        // goes on from where it shows.
+        switch command {
+        case .extend, .pageUp, .pageDown, .cancel:
+            break
+        default:
+            block.dropStartUpstream()
+        }
         if engine.perform(command, in: block) {
             return
         }
@@ -258,9 +266,9 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
             (block.location(focus, movedBy: move), false)
         }
         let kept = move.anchor(anchor, movingFocus: focus, to: moved)
-        // Going back, the upper end is the kept one, and keeps its own flag.
-        let upperIsUpstream = moved >= kept ? upstream : block.selectionIsUpstream && kept == NSMaxRange(range)
-        block.selectText(NSRange(location: min(kept, moved), length: abs(moved - kept)), upstream: upperIsUpstream)
+        let keptIsUpstream = block.selectionEndIsUpstream(at: kept)
+        let (lower, upper) = moved < kept ? ((moved, upstream), (kept, keptIsUpstream)) : ((kept, keptIsUpstream), (moved, upstream))
+        block.selectText(NSRange(location: lower.0, length: upper.0 - lower.0), upstream: upper.1, startUpstream: lower.1)
         block.selectionAnchor = kept
         block.scrollListToShow(NSRange(location: moved, length: 0))
     }
