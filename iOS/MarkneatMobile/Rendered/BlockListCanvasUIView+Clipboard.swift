@@ -38,14 +38,17 @@ extension BlockListCanvasUIView {
     }
 
     override func paste(_ sender: Any?) {
+        settleInput()
         list?.engine.paste(asPlainText: false)
     }
 
     override func pasteAndMatchStyle(_ sender: Any?) {
+        settleInput()
         list?.engine.paste(asPlainText: true)
     }
 
     override func selectAll(_ sender: Any?) {
+        settleInput()
         list?.engine.selectAll()
     }
 

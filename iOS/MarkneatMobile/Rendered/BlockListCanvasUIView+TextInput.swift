@@ -108,6 +108,17 @@ extension BlockListCanvasUIView: UITextInput {
         }
     }
 
+    /// Lands the autocorrection the input system accepts as the selection moves, before a command moves it: accepted
+    /// during the move, its edit lands where the selection no longer is, undoing the move or dropping its selection.
+    func settleInput() {
+        // None is pending while composing, where the will/did pair would reach the input method mid-composition.
+        guard let block = editedBlock, !block.hasMarkedText(), changedUnderInput == nil else {
+            return
+        }
+        inputDelegate?.selectionWillChange(self)
+        inputDelegate?.selectionDidChange(self)
+    }
+
     /// Tells the input system the text it reads changed other than through it (another block, the app's commit of a
     /// composition), so it drops what it knew of it.
     func textDidChangeUnderInput() {
