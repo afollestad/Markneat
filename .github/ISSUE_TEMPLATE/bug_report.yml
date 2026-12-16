@@ -1,0 +1,58 @@
+name: Bug report
+description: Report a problem with Markneat.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please [search existing issues](https://github.com/afollestad/Markneat/issues?q=is%3Aissue) first.
+        Reports are public. Remove private note content, file paths, and sharing links before posting.
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Describe what you saw and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: |
+        List the steps in order. If relevant, mention whether you used a folder or an iCloud workspace and whether you edited the rendered view or Markdown source.
+        If you can’t reproduce it, describe what you were doing when it happened.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: devices
+    attributes:
+      label: Affected platforms
+      multiple: true
+      options:
+        - Mac
+        - iPhone
+        - iPad
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Markneat and operating system versions
+      description: Include both versions for each affected device. If you built from source, include the commit if known.
+      placeholder: Markneat 1.0 on macOS 26.2
+
+  - type: textarea
+    id: example
+    attributes:
+      label: Markdown example
+      description: If the bug depends on a note’s contents, paste the smallest example that triggers it.
+      render: markdown
+
+  - type: upload
+    id: attachments
+    attributes:
+      label: Screenshots or recordings
+      description: Attach a screenshot or a short recording if it helps show the problem.
