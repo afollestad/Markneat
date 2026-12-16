@@ -1,0 +1,42 @@
+name: Feature request
+description: Suggest a new feature or improvement for Markneat.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please [search existing issues](https://github.com/afollestad/Markneat/issues?q=is%3Aissue) first.
+        Requests are public. Remove private note content, file paths, and sharing links before posting.
+
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to accomplish?
+      description: Describe your goal and what makes it difficult today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like Markneat to do?
+      description: Describe how you’d use the feature and what you’d expect to happen.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Affected platforms
+      multiple: true
+      options:
+        - Mac
+        - iPhone
+        - iPad
+    validations:
+      required: true
+
+  - type: upload
+    id: attachments
+    attributes:
+      label: Screenshots or mockups
+      description: Attach a screenshot or mockup if it helps illustrate your idea.
