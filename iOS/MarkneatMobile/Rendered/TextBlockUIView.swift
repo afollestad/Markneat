@@ -21,6 +21,7 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
     /// None: the canvas extends a selection from `anchorLocation` itself (`BlockListCanvasUIView.extend(by:in:)`).
     let anchorIsUnknownToView = false
     private(set) var textSelection = NSRange(location: 0, length: 0)
+    private(set) var selectionIsUpstream = false
     var typingAttributes: [NSAttributedString.Key: Any] = [:]
     var typing = TypingState()
     /// The input method's composition, which isn't the document's text until committed: underlined, as UIKit leaves a
@@ -252,7 +253,10 @@ extension TextBlockUIView: TypingBlock {
 
     /// In a code block or a wide table row, sideways in its host first, as the Mac's `TextBlockView.scrollToVisible`.
     func scrollListToShow(_ range: NSRange) {
-        guard let list, var rect = rect(of: range) else {
+        // A caret at a wrapped line's end shows on that line, not the next one its place starts.
+        let shown = range == textSelection && selectionIsUpstream && range.location > 0
+            ? NSRange(location: range.location - 1, length: 1) : range
+        guard let list, var rect = rect(of: shown) else {
             return
         }
         // A caret's rect is empty, which `scrollRectToVisible` passes over.
@@ -273,6 +277,7 @@ extension TextBlockUIView: TypingBlock {
             range = cellSelection(range)
         }
         textSelection = range
+        selectionIsUpstream = upstream && range.length == 0
         if range.length == 0 {
             selectionAnchor = range.location
         }
@@ -297,10 +302,6 @@ extension TextBlockUIView: TypingBlock {
         } else {
             takeTypingAttributesFromText()
         }
-    }
-
-    var selectionIsUpstream: Bool {
-        false
     }
 
     var blockLayoutManager: NSLayoutManager? {

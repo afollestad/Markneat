@@ -152,6 +152,68 @@ extension SnapshotTests {
         #expect(editor.view.canvas.selectionDisplay?.isActivated == false)
     }
 
+    @Test(arguments: [true, false]) func aTapPastAWrappedLinesEndShowsTheCaretOnThatLine(inTappedBlock: Bool) throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let words = "alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa"
+        editor.show("\(words) \(words)\n\nEnd\n", caretAt: DocumentPosition(index: inTappedBlock ? 0 : 1, offset: 0))
+        let engine = editor.view.engine
+        let canvas = editor.view.canvas
+        let block = try #require(engine.mounted[engine.item(holding: DocumentPosition(index: 0, offset: 0))]?.view.textBlock)
+        var lineOne = NSRange()
+        block.layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: &lineOne)
+        let wrap = NSMaxRange(lineOne)
+        func place(_ offset: Int) -> Place { Place(DocumentPosition(index: 0, offset: offset)) }
+        let lineOneY = canvas.caretRect(for: place(0)).midY
+        let lineTwoY = canvas.caretRect(for: place(wrap)).midY
+        let geometry = engine.columnGeometry()
+        func tap(_ point: CGPoint) throws {
+            let found = try #require(canvas.closestPosition(to: point))
+            canvas.selectedTextRange = canvas.textRange(from: found, to: found)
+        }
+        func caretY() throws -> CGFloat {
+            canvas.caretRect(for: try #require(canvas.selectedTextRange).end).midY
+        }
+
+        try tap(CGPoint(x: geometry.leading + geometry.width - 2, y: lineOneY))
+        #expect(Place.of(try #require(canvas.selectedTextRange).end) == DocumentPosition(index: 0, offset: wrap))
+        #expect(abs(try caretY() - lineOneY) < 1)
+        canvas.perform(.moveDown)
+        #expect(abs(try caretY() - lineTwoY) < 1)
+
+        try tap(CGPoint(x: geometry.leading + 1, y: lineTwoY))
+        #expect(abs(try caretY() - lineTwoY) < 1)
+
+        try tap(CGPoint(x: geometry.leading + geometry.width - 2, y: lineOneY))
+        canvas.perform(.moveToLineEnd)
+        #expect(abs(try caretY() - lineOneY) < 1)
+        canvas.perform(.moveToLineStart)
+        #expect(Place.of(try #require(canvas.selectedTextRange).end) == DocumentPosition(index: 0, offset: 0))
+
+        try tap(CGPoint(x: geometry.leading + geometry.width - 2, y: lineOneY))
+        canvas.insertText("X")
+        #expect(editor.markdown.hasPrefix(String(words.prefix(wrap)) + "X"))
+        canvas.deleteBackward()
+        #expect(abs(try caretY() - lineTwoY) < 1)
+    }
+
+    @Test func aTapInACellsTopPaddingIsInThatCell() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("| A | B | C |\n| --- | --- | --- |\n| foo |  | bar |\n\nEnd\n", caretAt: DocumentPosition(index: 3, offset: 0))
+        let engine = editor.view.engine
+        let canvas = editor.view.canvas
+        let geometry = engine.columnGeometry()
+        let cell = DocumentPosition(index: 2, offset: 4)
+
+        let found = try #require(canvas.closestPosition(to: CGPoint(
+            x: engine.caretLine(at: cell, isEnd: false, wholeRows: false, geometry).caretX + 4, y: engine.blockTop(ofLeaf: 2, geometry) + 2
+        )))
+
+        #expect(Place.of(found) == cell)
+        #expect(!Place.isUpstream(found))
+    }
+
     @Test func positionsStepOverTheBreakBetweenBlocks() throws {
         let editor = try Editor()
         defer { editor.close() }

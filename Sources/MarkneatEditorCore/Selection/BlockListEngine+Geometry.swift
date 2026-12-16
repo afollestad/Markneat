@@ -3,12 +3,19 @@ import MarkneatKit
 /// Where the caret and a selection's ends sit in the canvas, and the place under a point, read from the mounted blocks'
 /// TextKit 1 layout.
 extension BlockListEngine {
-    /// The caret's rect in the canvas, or where it would be at `location`.
-    package func caretRect(in view: any BlockTextHosting, at location: Int? = nil) -> CGRect {
+    /// The caret's rect in the canvas, or where it would be at `location`: with `upstream`, at the end of the line before,
+    /// where `location` still starts a wrapped line.
+    package func caretRect(in view: any BlockTextHosting, at location: Int? = nil, upstream: Bool = false) -> CGRect {
         guard let layoutManager = view.blockLayoutManager, let container = view.blockTextContainer else {
             return .zero
         }
         let location = location ?? view.textSelection.location
+        if upstream, Self.lineFragment(startingAt: location, in: view) != nil {
+            var rect = caretRect(in: view, at: location - 1)
+            rect.origin.x = rect.maxX
+            rect.size.width = 0
+            return rect
+        }
         let glyphs = layoutManager.numberOfGlyphs
         var rect: CGRect
         if glyphs == 0 {
@@ -66,29 +73,29 @@ extension BlockListEngine {
     /// affinity (⌘→ or ⇧⌘→ on a wrapped line), and ↑ and ↓ go from the line it shows on. Anywhere else, only `select`
     /// can say so (`showsUpstream`).
     private func showsAtWrapEnd(_ location: Int, in view: any BlockTextHosting) -> Bool {
+        host.hasKeyboard(view) && view.selectionIsUpstream && location == NSMaxRange(view.textSelection)
+            && Self.lineFragment(startingAt: location, in: view) != nil
+    }
+
+    /// The line fragment `location` starts by a soft wrap, in the container. A table row's cell starts after a break, and a
+    /// tap in its top padding would draw the caret in the cell before.
+    private static func lineFragment(startingAt location: Int, in view: any BlockTextHosting) -> CGRect? {
         let text = view.string as NSString
-        guard host.hasKeyboard(view), view.selectionIsUpstream, location == NSMaxRange(view.textSelection),
-              location > 0, location < text.length, let layoutManager = view.blockLayoutManager, layoutManager.numberOfGlyphs > 0 else {
-            return false
+        guard location > 0, location < text.length, !TypedText.endsLine(text.character(at: location - 1)),
+              let layoutManager = view.blockLayoutManager, layoutManager.numberOfGlyphs > 0 else {
+            return nil
         }
         let glyph = layoutManager.glyphIndexForCharacter(at: location)
         var line = NSRange()
-        layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
-        return line.location == glyph
+        let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
+        return line.location == glyph ? fragment : nil
     }
 
     /// Whether a caret at `location` in `view` found for a point at `aimedY` (in the view) is upstream: where the
     /// point is on the line before the one `location` starts, right of a wrapped line's end, where AppKit finds the next
     /// line's start, so the caret shows on the line aimed at, and ↑ and ↓ go from there (`showsAtWrapEnd`).
     package static func isUpstream(_ location: Int, aimedAtY aimedY: CGFloat, in view: any BlockTextHosting) -> Bool {
-        guard location > 0, location < (view.string as NSString).length, let layoutManager = view.blockLayoutManager,
-              layoutManager.numberOfGlyphs > 0 else {
-            return false
-        }
-        let glyph = layoutManager.glyphIndexForCharacter(at: location)
-        var line = NSRange()
-        let fragment = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &line)
-        return line.location == glyph && aimedY < fragment.minY + view.textOrigin.y
+        lineFragment(startingAt: location, in: view).map { aimedY < $0.minY + view.textOrigin.y } ?? false
     }
 
     /// Whether a caret or selection end at `position`, found under `point` in the canvas, shows at a wrapped line's end

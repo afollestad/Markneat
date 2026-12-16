@@ -243,13 +243,14 @@ extension BlockListCanvasUIView: UITextInput {
                 return
             }
             caretMovedByHand(to: newValue)
+            let upstream = Place.isUpstream(newValue.end)
             takingInput {
                 if let block = editedBlock, let range = local(newValue) {
-                    block.selectText(range)
+                    block.selectText(range, upstream: upstream)
                 } else {
                     // A composition lands before the keyboard leaves its block.
                     list.commitMarkedText()
-                    list.engine.select(anchor: Place.of(newValue.start), focus: Place.of(newValue.end))
+                    list.engine.select(anchor: Place.of(newValue.start), focus: Place.of(newValue.end), upstream: upstream)
                 }
             }
         }
@@ -289,7 +290,7 @@ extension BlockListCanvasUIView: UITextInput {
 
     func textRange(from fromPosition: UITextPosition, to toPosition: UITextPosition) -> UITextRange? {
         let start = Place.of(fromPosition), end = Place.of(toPosition)
-        return PlaceRange(min(start, end), max(start, end))
+        return PlaceRange(min(start, end), max(start, end), upstream: Place.isUpstream(fromPosition) && Place.isUpstream(toPosition))
     }
 
     func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
@@ -317,21 +318,24 @@ extension BlockListCanvasUIView: UITextInput {
             let step = direction == .left || direction == .up ? -1 : 1
             return self.position(from: position, offset: step * offset)
         }
+        var upstream = Place.isUpstream(position)
         for _ in 0..<max(offset, 0) {
             switch direction {
             case .left, .right:
                 location = block.location(location, movedBy: .character(forward: direction == .right))
+                upstream = false
             case .up, .down:
-                let column = block.viewPoint(fromCanvas: engine.caretRect(in: block, at: location).origin).x
-                guard let next = block.location(location, lineUp: direction == .up, atX: column) else {
+                let column = block.viewPoint(fromCanvas: engine.caretRect(in: block, at: location, upstream: upstream).origin).x
+                let line = engine.lineLocation(location, in: block, upstream: upstream)
+                guard let next = block.location(line, lineUp: direction == .up, atX: column) else {
                     return nil
                 }
-                location = next
+                (location, upstream) = next
             @unknown default:
                 return nil
             }
         }
-        return Place(DocumentPosition(index: place.index, offset: engine.segmentBase(of: block) + location))
+        return Place(DocumentPosition(index: place.index, offset: engine.segmentBase(of: block) + location), upstream: upstream)
     }
 
     func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
@@ -382,7 +386,7 @@ extension BlockListCanvasUIView: UITextInput {
             return .null
         }
         if let block = editedBlock, let location = editedLocation(of: place) {
-            let rect = list.engine.caretRect(in: block, at: location)
+            let rect = list.engine.caretRect(in: block, at: location, upstream: Place.isUpstream(position))
             return CGRect(x: rect.minX, y: rect.minY, width: 2, height: rect.height)
         }
         let line = list.engine.caretLine(at: place, isEnd: false, list.engine.columnGeometry())
@@ -406,7 +410,10 @@ extension BlockListCanvasUIView: UITextInput {
     }
 
     func closestPosition(to point: CGPoint) -> UITextPosition? {
-        list?.engine.position(at: point).map(Place.init)
+        guard let engine = list?.engine, let position = engine.position(at: point) else {
+            return nil
+        }
+        return Place(position, upstream: engine.isUpstream(at: point, for: position))
     }
 
     func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {

@@ -156,8 +156,9 @@ extension TextBlockUIView {
         }
     }
 
-    /// Where a caret at `location` goes a line up or down within the block, at `column` in the view: `nil` past its edge.
-    func location(_ location: Int, lineUp upward: Bool, atX column: CGFloat) -> Int? {
+    /// Where a caret at `location` goes a line up or down within the block, at `column` in the view, upstream where that's
+    /// past the end of a wrapped line (`BlockListEngine.isUpstream(_:aimedAtY:in:)`): `nil` past its edge.
+    func location(_ location: Int, lineUp upward: Bool, atX column: CGFloat) -> (location: Int, upstream: Bool)? {
         guard let line = line(at: location)?.rect else {
             return nil
         }
@@ -166,7 +167,9 @@ extension TextBlockUIView {
         guard lineY >= used.minY, lineY < max(used.maxY, layoutManager.extraLineFragmentRect.maxY) else {
             return nil
         }
-        return insertionIndex(at: CGPoint(x: column, y: lineY + textOrigin.y))
+        let aimedY = lineY + textOrigin.y
+        let found = insertionIndex(at: CGPoint(x: column, y: aimedY))
+        return (found, BlockListEngine.isUpstream(found, aimedAtY: aimedY, in: self))
     }
 
     /// The laid-out line a caret at `location` sits on, in the container: the empty one after a closing line break

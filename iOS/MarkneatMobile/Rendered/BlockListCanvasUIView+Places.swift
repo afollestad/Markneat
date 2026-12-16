@@ -31,7 +31,7 @@ extension BlockListCanvasUIView {
         guard let block = editedBlock, let leaf = editedLeaf, let base = list?.engine.segmentBase(of: block) else {
             return nil
         }
-        return PlaceRange(in: leaf, NSRange(location: base + range.location, length: range.length))
+        return PlaceRange(in: leaf, NSRange(location: base + range.location, length: range.length), upstream: block.selectionIsUpstream)
     }
 
     /// The document's text across blocks, as find reads it, for ranges outside the edited block's.

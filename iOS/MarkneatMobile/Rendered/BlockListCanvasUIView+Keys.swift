@@ -224,16 +224,18 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         case .moveWordRight:
             placeCaret(block.location(NSMaxRange(selection), movedBy: .word(forward: true)), in: block)
         case .moveToLineStart:
-            placeCaret(block.location(selection.location, movedBy: .lineEdge(forward: false)), in: block)
+            placeCaret(lineEdge(from: selection.location, forward: false, in: block).location, in: block)
         case .moveToParagraphStart:
             placeCaret(block.location(selection.location, movedBy: .paragraphEdge(forward: false)), in: block)
         case .moveToLineEnd:
-            placeCaret(block.location(NSMaxRange(selection), movedBy: .lineEdge(forward: true)), in: block)
+            let edge = lineEdge(from: NSMaxRange(selection), forward: true, in: block)
+            placeCaret(edge.location, upstream: edge.upstream, in: block)
         case .moveToParagraphEnd:
             placeCaret(block.location(NSMaxRange(selection), movedBy: .paragraphEdge(forward: true)), in: block)
         case .moveUp, .moveDown:
             let from = command == .moveUp ? selection.location : NSMaxRange(selection)
-            placeCaret(moved(from, lineUp: command == .moveUp, in: block) ?? from, in: block)
+            let next = moved(from, lineUp: command == .moveUp, in: block)
+            placeCaret(next?.location ?? from, upstream: next?.upstream == true, in: block)
         case .extend(let move):
             extend(by: move, in: block)
         default:
@@ -247,30 +249,41 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         let range = block.textSelection
         let anchor = block.anchorLocation
         let focus = anchor == range.location ? NSMaxRange(range) : range.location
-        let moved: Int = switch move {
+        let (moved, upstream): (Int, Bool) = switch move {
         case .line(let forward):
-            self.moved(focus, lineUp: !forward, in: block) ?? block.location(focus, movedBy: .document(forward: forward))
+            self.moved(focus, lineUp: !forward, in: block) ?? (block.location(focus, movedBy: .document(forward: forward)), false)
+        case .lineEdge(let forward):
+            lineEdge(from: focus, forward: forward, in: block)
         default:
-            block.location(focus, movedBy: move)
+            (block.location(focus, movedBy: move), false)
         }
         let kept = move.anchor(anchor, movingFocus: focus, to: moved)
-        block.selectText(NSRange(location: min(kept, moved), length: abs(moved - kept)))
+        block.selectText(NSRange(location: min(kept, moved), length: abs(moved - kept)), upstream: upstream)
         block.selectionAnchor = kept
         block.scrollListToShow(NSRange(location: moved, length: 0))
     }
 
     /// Where `location` goes a line up or down in `block`, at the column ↑ and ↓ keep, the engine's across blocks.
-    private func moved(_ location: Int, lineUp upward: Bool, in block: TextBlockUIView) -> Int? {
+    private func moved(_ location: Int, lineUp upward: Bool, in block: TextBlockUIView) -> (location: Int, upstream: Bool)? {
         guard let engine = list?.engine else {
             return nil
         }
         let column = engine.stickyX ?? engine.caretX(in: block, at: location)
         engine.stickyX = column
-        return block.location(location, lineUp: upward, atX: block.viewPoint(fromCanvas: CGPoint(x: column, y: 0)).x)
+        return block.location(engine.lineLocation(location, in: block), lineUp: upward, atX: block.viewPoint(fromCanvas: CGPoint(x: column, y: 0)).x)
     }
 
-    private func placeCaret(_ location: Int, in block: TextBlockUIView) {
-        block.placeCaret(atLocation: location)
+    /// The edge of the line `location` shows on (`lineLocation`): an upstream caret is already at its end going forward.
+    private func lineEdge(from location: Int, forward: Bool, in block: TextBlockUIView) -> (location: Int, upstream: Bool) {
+        let line = list?.engine.lineLocation(location, in: block) ?? location
+        if forward, line != location {
+            return (location, true)
+        }
+        return (block.location(line, movedBy: .lineEdge(forward: forward)), false)
+    }
+
+    private func placeCaret(_ location: Int, upstream: Bool = false, in block: TextBlockUIView) {
+        block.selectText(NSRange(location: location, length: 0), upstream: upstream)
         block.scrollListToShow(NSRange(location: location, length: 0))
     }
 
