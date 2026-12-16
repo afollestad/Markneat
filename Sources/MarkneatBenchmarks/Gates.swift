@@ -112,6 +112,9 @@ enum Gates {
             ("selectAllBold", report.selectAllBoldMilliseconds, commandLimit),
             ("selectAllCopy", report.selectAllCopyMilliseconds, commandLimit),
             ("replaceAll", report.replaceAllMilliseconds.map { $0 + (report.replaceAllFindMilliseconds ?? 0) }, 1_000),
+            ("segmentedReplaceAll", report.segmentedReplaceAllMilliseconds, 1_000),
+            // Each link reads its address again, through cmark, as one replaced alone does.
+            ("segmentedReplaceAllLinks", report.segmentedReplaceAllLinksMilliseconds, 2_500),
             ("definitionsReplaceAll", report.definitionsReplaceAllMilliseconds, 1_000),
             ("pasteIntoCell", report.pasteIntoCellMilliseconds, 1_000),
             ("codeBlockStyle", report.codeBlockStyleMilliseconds, 1_000),

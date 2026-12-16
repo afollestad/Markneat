@@ -48,13 +48,13 @@ extension DocumentEditTests {
     }
 
     @Test
-    func replaceRenamingANoteLeavesAParagraphShownInSegmentsUntouched() {
-        let long = "See[^note] " + String(repeating: "word ", count: MarkdownParser.largeParagraphBytes / 5)
-        var document = MarkdownParser.parse(SourceBuffer(long + "\n\n[^note]: A remark.\n"))
+    func replaceRenamingANoteRelabelsAParagraphLongEnoughToShowInSegments() {
+        let words = Array(repeating: "word", count: MarkdownParser.largeParagraphBytes / 5 + 1).joined(separator: " ")
+        var document = MarkdownParser.parse(SourceBuffer("See[^note] " + words + "\n\n[^note]: A remark.\n"))
         let relabelled = replaceFound("note", with: "memo", in: &document, only: 1)
-        #expect(relabelled.isEmpty)
-        #expect(document.references.footnotes == ["^memo"])
-        #expect(!document.leaves[0].isEdited)
+        #expect(relabelled == [0])
+        let serialized = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: serialized.bytes) == "See[^memo] " + words + "\n\n[^memo]: A remark.\n")
         expectReadsAsSaved(document)
     }
 

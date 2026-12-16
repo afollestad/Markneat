@@ -77,4 +77,74 @@ extension EditorWindowTests {
         find("line \(lines - 15)")
         #expect(abs(list.contentView.bounds.minY - shown) < 0.5)
     }
+
+    /// With the find bar's keyboard, the match, replaced, leaves the list's caret after it; with a block's, the caret in
+    /// the match's segment.
+    @Test(arguments: Array(longBlocks), [false, true])
+    func replaceInALongBlocksLaterSegmentKeepsItsSegments(long: (block: String, word: String), textHasKeyboard: Bool) throws {
+        let editing = Editing("Intro.\n\n" + long.block + "\n\nAfter.\n")
+        defer { editing.close() }
+        let list = editing.list
+        let id = editing.document.leaves[1].id
+        let count = try #require(list.engine.segmented[id]).segmentCount
+        if textHasKeyboard {
+            editing.place(0, 0)
+        }
+        let source = editing.markdown
+        let range = Self.match(long.word, inLeaf: 1, editing)
+        list.findClient.selectedRanges = [NSValue(range: range)]
+        list.findClient.scrollRangeToVisible(range)
+        list.engine.tileBlocks()
+        replaceFound([range], with: "REPLACED", editing)
+        #expect(editing.markdown == source.replacingOccurrences(of: long.word, with: "REPLACED"))
+        #expect(list.engine.segmented[id]?.segmentCount == count)
+        let local = range.location - DocumentText(editing.document).start(ofLeaf: 1)
+        let caret = DocumentPosition(index: 1, offset: local + "REPLACED".utf16.count)
+        if textHasKeyboard {
+            #expect(editing.caret == caret)
+            let view = try #require(editing.focused)
+            let segment = try #require(list.engine.item(of: view)) - list.engine.index.firstItem(ofLeaf: 1)
+            #expect(segment > 0)
+            #expect(view.string == list.engine.segmented[id]?.segment(segment))
+            #expect(view.string.contains("REPLACED"))
+        } else {
+            #expect(list.engine.selection == DocumentSelection(anchor: caret, focus: caret))
+        }
+
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == source)
+        #expect(list.engine.segmented[id]?.segmentCount == count)
+    }
+
+    @Test(arguments: [false, true])
+    func replaceAllInALongBlockReplacesInEverySegment(paragraph: Bool) throws {
+        let editing = Editing(Self.segmented(paragraph: paragraph))
+        defer { editing.close() }
+        let list = editing.list
+        let id = editing.document.leaves[0].id
+        try #require(list.engine.segmented[id] != nil)
+        let source = editing.markdown
+        let needle = paragraph ? "w1" : "line 1"
+        let own = DocumentText(editing.document).text(ofLeaf: 0) as NSString
+        var ranges: [NSRange] = []
+        var found = own.range(of: needle)
+        while found.location != NSNotFound {
+            ranges.append(found)
+            found = own.range(of: needle, range: NSRange(location: NSMaxRange(found), length: own.length - NSMaxRange(found)))
+        }
+        replaceFound(ranges, with: "Z", editing)
+        #expect(editing.markdown == source.replacingOccurrences(of: needle, with: "Z"))
+        let segments = try #require(list.engine.segmented[id])
+        #expect(segments.segmentCount > 1)
+        list.engine.tileBlocks()
+        let first = list.engine.index.firstItem(ofLeaf: 0)
+        for segment in 0..<segments.segmentCount {
+            if let view = list.engine.mounted[first + segment]?.view {
+                #expect(view.string == segments.segment(segment))
+            }
+        }
+
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == source)
+    }
 }

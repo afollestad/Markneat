@@ -197,11 +197,9 @@ extension BlockListEngine {
 
     // MARK: - Replacing
 
-    /// Whether a match can be replaced: within one block (one cell of a row) that has text, and not in a block too large to
-    /// show whole (`segmented`), which an edit would have laid out at once.
+    /// Whether a match can be replaced: within one block (one cell of a row) that has text.
     package func canReplace(_ range: NSRange) -> Bool {
-        guard isEditable, let document, let (leafIndex, local) = Self.found(range, in: document),
-              segmented[document.leaves[leafIndex].id] == nil else {
+        guard isEditable, let document, let (leafIndex, local) = Self.found(range, in: document) else {
             return false
         }
         return document.canReplaceText(in: local, ofLeaf: leafIndex)
@@ -220,9 +218,8 @@ extension BlockListEngine {
             Self.found(replacement.range, in: document).map { FoundEdit(leaf: $0.leaf, range: $0.local, string: replacement.string) }
         }
         // Each block's, in the order of its matches, read once for all of them.
-        let matched = Dictionary(grouping: found, by: \.leaf).filter { segmented[document.leaves[$0.key].id] == nil }
         var edits: [FoundEdit] = []
-        for (leaf, matches) in matched {
+        for (leaf, matches) in Dictionary(grouping: found, by: \.leaf) {
             let replaceable = document.canReplaceText(in: matches.map(\.range), ofLeaf: leaf)
             edits += zip(matches, replaceable).filter(\.1).map(\.0)
         }

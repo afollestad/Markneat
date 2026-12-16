@@ -104,7 +104,7 @@ extension EditorWindowTests {
     }
 
     /// Replace All replaces every match it can, as AppKit hands them over (last first), in one commit and one step to
-    /// undo; matches across a row's cells, or in a block too large to show whole, are left as they are.
+    /// undo; matches across a row's cells are left as they are.
     @Test
     func replaceAllReplacesWhatItCanInOneCommit() throws {
         let code = (0..<2_000).map { "line \($0) foo" }.joined(separator: "\n")
@@ -138,6 +138,7 @@ extension EditorWindowTests {
         #expect(commits == 1)
         let replaced = source.replacingOccurrences(of: "foo one", with: "barbaz one")
             .replacingOccurrences(of: "foo two foo", with: "barbaz two barbaz")
+            .replacingOccurrences(of: "line 0 foo", with: "line 0 barbaz")
             .replacingOccurrences(of: "last foo", with: "last barbaz")
         #expect(editing.markdown == replaced)
         #expect(Self.view(editing, leaf: 0)?.string == "barbaz one")

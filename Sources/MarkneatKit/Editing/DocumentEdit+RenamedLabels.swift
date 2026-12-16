@@ -73,7 +73,7 @@ extension MarkdownDocument {
                 content = .text(text)
                 relabelled = .text(Self.relabelingFootnotes(in: text, notes))
             } else {
-                guard !Self.isLongUntouched(leaf), !noteKeys.isEmpty && namesFootnote(noteKeys, in: leaf, words: noteWords)
+                guard !noteKeys.isEmpty && namesFootnote(noteKeys, in: leaf, words: noteWords)
                     || !linkKeys.isEmpty && names(linkKeys, in: leaf, words: linkWords) else {
                     continue
                 }
@@ -88,17 +88,6 @@ extension MarkdownDocument {
             replaceContent(at: index, with: content, keepingPrefixes: true)
         }
         return updates.map(\.0)
-    }
-
-    /// Whether `leaf` is untouched and as long as a paragraph the editor shows as read-only segments only while it stays
-    /// so: made edited, it would lay out whole, for seconds. Its references are left to stop resolving.
-    private static func isLongUntouched(_ leaf: Leaf) -> Bool {
-        switch leaf.body {
-        case .source(let range), .moved(let range, _):
-            range.count >= MarkdownParser.largeParagraphBytes
-        case .edited:
-            false
-        }
     }
 }
 

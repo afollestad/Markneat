@@ -20,11 +20,8 @@ extension MarkdownDocument {
         let edits = edits.filter { Self.canReplace($0.range, in: original) }.sorted { $0.range.lowerBound > $1.range.lowerBound }
         let content: LeafContent
         switch original {
-        case .inline(var inline):
-            for edit in edits {
-                inline = inline.replacing(edit.range, with: edit.string)
-            }
-            content = .inline(inline)
+        case .inline(let inline):
+            content = .inline(inline.replacing(edits))
         case .text(let text):
             content = .text(text.replacingUTF16(edits.reversed()))
         case .cells(var cells):
@@ -181,7 +178,7 @@ extension InlineContent {
 
     /// `span` once `range` of the text is replaced with `count` characters (the text's length changing by `delta`):
     /// inside the range, it goes with the text; partly inside, the part that remains stays, without the replacement.
-    private static func span(_ span: InlineSpan, after range: Range<Int>, becomes count: Int, delta: Int) -> InlineSpan? {
+    static func span(_ span: InlineSpan, after range: Range<Int>, becomes count: Int, delta: Int) -> InlineSpan? {
         let (lower, upper) = (span.range.lowerBound, span.range.upperBound)
         if upper <= range.lowerBound {
             return span

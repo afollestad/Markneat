@@ -131,18 +131,6 @@ extension EditorWindowTests {
         #expect(Self.markdown(editing) == "Replaced\n")
     }
 
-    /// Find never replaces in a block too large to show whole: the edit would lay all of it out at once.
-    @Test
-    func replaceSkipsBlocksShownInSegments() {
-        let code = (0..<2_000).map { "let line\($0) = cat" }.joined(separator: "\n")
-        let editing = Editing("Intro cat.\n\n```\n" + code + "\n```\n")
-        defer { editing.close() }
-        #expect(editing.list.engine.canReplace(NSRange(location: 6, length: 3)))
-        #expect(!editing.list.engine.canReplace(NSRange(location: 30, length: 3)))
-        editing.list.replaceFound(NSRange(location: 30, length: 3), with: "dog")
-        #expect(editing.text(1).hasPrefix("let line0 = cat"))
-    }
-
     /// Another app's HTML pastes as what it formats.
     @Test
     func htmlPastesAsItsFormatting() {

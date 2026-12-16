@@ -302,7 +302,7 @@ extension InlineContent {
     private static let continuingPunctuation = Set("?!.,:;".utf16)
 
     /// Where the run of `continuingPunctuation` ending at `offset` starts.
-    private func reach(before offset: Int) -> Int {
+    func reach(before offset: Int) -> Int {
         let units = text.utf16
         var index = units.index(units.startIndex, offsetBy: offset)
         var reach = offset
@@ -343,7 +343,7 @@ extension InlineContent {
         }
     }
 
-    private static func isBlank(_ unit: UInt16) -> Bool {
+    static func isBlank(_ unit: UInt16) -> Bool {
         Unicode.Scalar(unit)?.properties.isWhitespace ?? false
     }
 

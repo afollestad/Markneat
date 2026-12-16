@@ -122,7 +122,8 @@ The website, [markneat.af.codes](https://markneat.af.codes), is this repository'
 | Edit: a keystroke, Return included, in a 10 MB code block or paragraph shown in segments (`segmentedCode`, `segmentedParagraph`, p99) | under 8 ms |
 | Edit: a key cutting a 40,000-item list in two or joining it again (p99), which moves the 20,000 items past the cut to another list | under 16.7 ms |
 | Edit: Paragraph, Bold, or Copy over the whole document (after ⌘A); Replace All over 100,000 matches, finding them included | 1 s to 10 MB, 100 ms a megabyte beyond |
-| Edit: Replace All over 2,000 link definitions' destinations (`definitionsReplaceAll`); pasting 4,000 paragraphs into a cell (`pasteIntoCell`) | 1 s |
+| Edit: Replace All over 2,000 link definitions' destinations (`definitionsReplaceAll`), or some 50,000 matches in the 10 MB paragraph shown in segments, finding them included (`segmentedReplaceAll`); pasting 4,000 paragraphs into a cell (`pasteIntoCell`) | 1 s |
+| Edit: Replace All in a paragraph of 100,000 bare links, one match in each, which each reads its address again (`segmentedReplaceAllLinks`), finding them included | 2.5 s |
 | Edit: saving a list, or the paragraph of styled spans | under 30 ms |
 | Edit: Code Block or Paragraph on the long block; saving the paragraph Paragraph made | 1 s; 500 ms |
 | Layout artifacts | none |

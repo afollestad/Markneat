@@ -64,6 +64,34 @@ extension SnapshotTests {
         #expect(editor.view.engine.findSelectedRange() == NSRange(location: 10, length: 3))
     }
 
+    /// In a block too long to show whole, the caret lands after the replacement, in its segment.
+    @Test func closingFindAfterAReplaceInALongBlockLeavesTheCaretInItsSegment() async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let code = (0..<2_000).map { "line \($0)" }.joined(separator: "\n")
+        editor.show("Intro.\n\n```\n\(code)\n```\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let engine = editor.view.engine
+        let id = try #require(engine.document?.leaves[1].id)
+        let count = try #require(engine.segmented[id]).segmentCount
+        let interaction = editor.view.findInteraction
+        editor.view.canvas.find(nil)
+        let session = try #require(interaction.activeFindSession)
+        session.performSearch(query: "line 1990", options: nil)
+        await editor.view.find.search?.value
+        session.highlightNextResult(in: .forward)
+        session.performSingleReplacement(query: "line 1990", replacementString: "REPLACED", options: nil)
+        interaction.dismissFindNavigator()
+        await Task.yield()
+
+        #expect(editor.markdown.contains("\nREPLACED\nline 1991"))
+        #expect(engine.segmented[id]?.segmentCount == count)
+        #expect(engine.selection == nil)
+        let offset = (code as NSString).range(of: "line 1990").location + "REPLACED".utf16.count
+        #expect(engine.caretPosition() == DocumentPosition(index: 1, offset: offset))
+        let block = try #require(editor.view.canvas.editedBlock)
+        #expect(block.string.contains("REPLACED"))
+    }
+
     @Test func closingFindOpenedFromAHeaderFieldGivesTheKeyboardToTheMatch() async throws {
         let editor = try Editor()
         defer { editor.close() }

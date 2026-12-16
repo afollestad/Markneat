@@ -7,7 +7,8 @@ import Testing
 
 /// Replace renaming a definition's label, through the find client: the references find can't reach follow it.
 extension EditorWindowTests {
-    private func replaceFound(_ ranges: [NSRange], with string: String, _ editing: Editing) {
+    /// Replaces `ranges` through the find client, as the find bar's Replace, or Replace All, hands them over.
+    func replaceFound(_ ranges: [NSRange], with string: String, _ editing: Editing) {
         let client = editing.list.findClient
         #expect(client.shouldReplaceCharacters(inRanges: ranges.map { NSValue(range: $0) }, with: ranges.map { _ in string }))
         for range in ranges.reversed() {
@@ -42,6 +43,23 @@ extension EditorWindowTests {
         #expect(editing.markdown == source)
         #expect(markerLabels(editing, leaf: 0) == ["note"])
         #expect(!editing.controller.undoManager.canUndo)
+    }
+
+    @Test
+    func replaceRenamingANoteRelabelsAParagraphShownInSegments() throws {
+        let words = (0..<60_000).map { "w\($0)" }.joined(separator: " ")
+        let source = "See[^note] " + words + "\n\n[^note]: A remark.\n"
+        let editing = Editing(source)
+        defer { editing.close() }
+        let id = editing.document.leaves[0].id
+        let count = try #require(editing.list.engine.segmented[id]).segmentCount
+        replaceFound([Self.match("note", inLeaf: 1, editing)], with: "memo", editing)
+        #expect(editing.markdown == source.replacingOccurrences(of: "note", with: "memo"))
+        let segments = try #require(editing.list.engine.segmented[id])
+        #expect(segments.segmentCount == count)
+        #expect(editing.list.engine.mounted[0]?.view.string == segments.segment(0))
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == source)
     }
 
     /// Typed beside afterwards, its block, shown afresh, keeps the new label too.

@@ -10,7 +10,7 @@ import MarkneatKit
 enum EditBenchmark {
     static let scenarioNames = [
         "numberedList", "outline", "longParagraph", "segmentedCode", "segmentedParagraph",
-        "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll",
+        "selectAllParagraph", "selectAllBold", "selectAllCopy", "replaceAll", "segmentedReplaceAll", "segmentedReplaceAllLinks",
         "styledSpans", "dragBlock", "codeBlockStyle", "paragraphStyle", "dividerSave", "definitionLabel", "definitionDestination",
         "definitionsReplaceAll", "footnoteLabel", "footnoteBody", "footnoteReference", "numberedListCut", "bulletListCut", "tableWidestCell",
         "pasteIntoCell"
@@ -51,6 +51,12 @@ enum EditBenchmark {
         var replaceAllMatches: Int?
         var replaceAllFindMilliseconds: Double?
         var replaceAllMilliseconds: Double?
+        /// Replace All in the 10 MB paragraph shown in segments, some of its matches styled, then in a paragraph of 100,000
+        /// bare links a line, a match in each, finding them included.
+        var segmentedReplaceAllMatches: Int?
+        var segmentedReplaceAllMilliseconds: Double?
+        var segmentedReplaceAllLinksMatches: Int?
+        var segmentedReplaceAllLinksMilliseconds: Double?
         /// Writing the document out, re-checking what's written as a save does (`ScrollBenchmark.serializeTime`).
         var numberedListSaveMilliseconds: Double?
         var outlineSaveMilliseconds: Double?
@@ -105,6 +111,8 @@ enum EditBenchmark {
             typeInSegments(scenario, into: &report)
         case "replaceAll":
             replaceAll(into: &report)
+        case "segmentedReplaceAll", "segmentedReplaceAllLinks":
+            segmentedReplaceAll(scenario, into: &report)
         case "dragBlock":
             dragBlock(into: &report)
         case "codeBlockStyle":
@@ -353,6 +361,37 @@ enum EditBenchmark {
         }
         report.replaceAllMatches = matches.count
         report.replaceAllMilliseconds = replaced.frameMilliseconds.max
+        report.artifacts += replaced.artifacts
+        withExtendedLifetime(controller) {
+            benchmark.window.close()
+        }
+    }
+
+    private static func segmentedReplaceAll(_ scenario: String, into report: inout Report) {
+        let links = scenario == "segmentedReplaceAllLinks"
+        let markdown = links ? Fixtures.linkLines(count: 100_000) : Fixtures.longParagraph(megabytes: segmentedMegabytes)
+        let (target, replacement) = links ? ("http://", "https://") : ("garden", "meadow")
+        let benchmark = ScrollBenchmark(recorder: nil)
+        _ = benchmark.load(MarkdownParser.parse(SourceBuffer(markdown)))
+        let controller = EditorController()
+        benchmark.list.beginEditing(with: controller)
+        let start = DispatchTime.now()
+        let matches = benchmark.list.findMatches(of: target)
+        let find = ScrollBenchmark.milliseconds(since: start)
+        let replaced = benchmark.scenario(scenario) {
+            benchmark.frame(.edited) {
+                benchmark.list.replaceAll(matches, with: replacement)
+            }
+        }
+        guard matches.count > 10_000, benchmark.list.findMatches(of: target).isEmpty else {
+            fatalError("\(scenario): \(matches.count) matches found, or some left")
+        }
+        let time = Percentiles.round(replaced.frameMilliseconds.max + find)
+        if links {
+            (report.segmentedReplaceAllLinksMatches, report.segmentedReplaceAllLinksMilliseconds) = (matches.count, time)
+        } else {
+            (report.segmentedReplaceAllMatches, report.segmentedReplaceAllMilliseconds) = (matches.count, time)
+        }
         report.artifacts += replaced.artifacts
         withExtendedLifetime(controller) {
             benchmark.window.close()

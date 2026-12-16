@@ -92,6 +92,11 @@ enum Fixtures {
         return output + "\n"
     }
 
+    /// One paragraph of `count` bare links, a line each.
+    static func linkLines(count: Int) -> String {
+        (0..<count).map { "http://host\($0).example.com/page/\($0 % 97)\n" }.joined()
+    }
+
     static let words = [
         "garden", "river", "temple", "morning", "lantern", "harbor", "maple", "station", "quiet", "window", "bridge", "orchard",
         "the", "and", "of", "a", "to", "in", "slowly", "early", "across", "under", "between", "notes", "letters", "paper"
