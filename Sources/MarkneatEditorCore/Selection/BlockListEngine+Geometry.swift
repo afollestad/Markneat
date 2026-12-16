@@ -77,9 +77,9 @@ extension BlockListEngine {
             && Self.lineFragment(startingAt: location, in: view) != nil
     }
 
-    /// The line fragment `location` starts by a soft wrap, in the container. A table row's cell starts after a break, and a
-    /// tap in its top padding would draw the caret in the cell before.
-    private static func lineFragment(startingAt location: Int, in view: any BlockTextHosting) -> CGRect? {
+    /// The line fragment `location` starts by a soft wrap, in the container: a table row's cell starts after a break, which
+    /// isn't one.
+    package static func lineFragment(startingAt location: Int, in view: any BlockTextHosting) -> CGRect? {
         let text = view.string as NSString
         guard location > 0, location < text.length, !TypedText.endsLine(text.character(at: location - 1)),
               let layoutManager = view.blockLayoutManager, layoutManager.numberOfGlyphs > 0 else {

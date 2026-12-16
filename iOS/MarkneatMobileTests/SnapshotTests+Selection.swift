@@ -197,6 +197,61 @@ extension SnapshotTests {
         #expect(abs(try caretY() - lineTwoY) < 1)
     }
 
+    @Test(arguments: [String(repeating: "abcdefghij", count: 40), String(repeating: "日本語の文章を書きます。", count: 20)])
+    func lineEndOnALineWrappedMidWordStaysOnThatLine(text: String) throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("\(text)\n\nEnd\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        let engine = editor.view.engine
+        let canvas = editor.view.canvas
+        let block = try #require(engine.mounted[engine.item(holding: DocumentPosition(index: 0, offset: 0))]?.view.textBlock)
+        var lineOne = NSRange(), lineTwo = NSRange()
+        block.layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: &lineOne)
+        let wrap = NSMaxRange(lineOne)
+        block.layoutManager.lineFragmentRect(forGlyphAt: wrap, effectiveRange: &lineTwo)
+        try #require(NSMaxRange(lineTwo) < (text as NSString).length)
+        func place(_ offset: Int) -> Place { Place(DocumentPosition(index: 0, offset: offset)) }
+        let lineOneY = canvas.caretRect(for: place(0)).midY
+        func placeCaret(at offset: Int) {
+            canvas.selectedTextRange = canvas.textRange(from: place(offset), to: place(offset))
+        }
+        func selected() throws -> PlaceRange {
+            try #require(canvas.selectedTextRange as? PlaceRange)
+        }
+
+        placeCaret(at: wrap / 2)
+        canvas.perform(.moveToLineEnd)
+        #expect(try selected().upper.offset == wrap)
+        #expect(abs(canvas.caretRect(for: try selected().end).midY - lineOneY) < 1)
+        canvas.perform(.moveToLineEnd)
+        #expect(try selected().upper.offset == wrap)
+        #expect(abs(canvas.caretRect(for: try selected().end).midY - lineOneY) < 1)
+        canvas.perform(.extend(.lineEdge(forward: false)))
+        canvas.perform(.moveToLineEnd)
+        #expect(try selected().upper.offset == wrap)
+        #expect(abs(canvas.caretRect(for: try selected().end).midY - lineOneY) < 1)
+        canvas.perform(.moveToLineStart)
+        #expect(try selected().upper.offset == 0)
+
+        placeCaret(at: wrap / 2)
+        canvas.perform(.extend(.lineEdge(forward: true)))
+        #expect(try selected().upper.offset == wrap)
+        canvas.perform(.extend(.lineEdge(forward: true)))
+        #expect(try selected().upper.offset == wrap)
+        canvas.perform(.extend(.line(forward: true)))
+        #expect(NSLocationInRange(engine.lineLocation(NSMaxRange(block.textSelection), in: block), lineTwo))
+
+        // A backward selection's moved end lends the kept upper end no flag.
+        let lineThreeY = canvas.caretRect(for: place(NSMaxRange(lineTwo))).midY
+        placeCaret(at: NSMaxRange(lineTwo))
+        canvas.perform(.extend(.line(forward: false)))
+        canvas.perform(.extend(.line(forward: false)))
+        canvas.perform(.extend(.lineEdge(forward: true)))
+        #expect(try selected().lower.offset == wrap)
+        canvas.perform(.moveToLineEnd)
+        #expect(abs(canvas.caretRect(for: try selected().end).midY - lineThreeY) < 1)
+    }
+
     @Test func aTapInACellsTopPaddingIsInThatCell() throws {
         let editor = try Editor()
         defer { editor.close() }

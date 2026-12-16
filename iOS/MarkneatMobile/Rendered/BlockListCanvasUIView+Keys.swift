@@ -258,7 +258,9 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
             (block.location(focus, movedBy: move), false)
         }
         let kept = move.anchor(anchor, movingFocus: focus, to: moved)
-        block.selectText(NSRange(location: min(kept, moved), length: abs(moved - kept)), upstream: upstream)
+        // Going back, the upper end is the kept one, and keeps its own flag.
+        let upperIsUpstream = moved >= kept ? upstream : block.selectionIsUpstream && kept == NSMaxRange(range)
+        block.selectText(NSRange(location: min(kept, moved), length: abs(moved - kept)), upstream: upperIsUpstream)
         block.selectionAnchor = kept
         block.scrollListToShow(NSRange(location: moved, length: 0))
     }
@@ -273,13 +275,15 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         return block.location(engine.lineLocation(location, in: block), lineUp: upward, atX: block.viewPoint(fromCanvas: CGPoint(x: column, y: 0)).x)
     }
 
-    /// The edge of the line `location` shows on (`lineLocation`): an upstream caret is already at its end going forward.
+    /// The edge of the line `location` shows on (`lineLocation`): an upstream caret is already at its end going forward, and
+    /// the end of a line wrapped within a word is upstream, where its place in the text starts the next line.
     private func lineEdge(from location: Int, forward: Bool, in block: TextBlockUIView) -> (location: Int, upstream: Bool) {
         let line = list?.engine.lineLocation(location, in: block) ?? location
         if forward, line != location {
             return (location, true)
         }
-        return (block.location(line, movedBy: .lineEdge(forward: forward)), false)
+        let edge = block.location(line, movedBy: .lineEdge(forward: forward))
+        return (edge, forward && BlockListEngine.lineFragment(startingAt: edge, in: block) != nil)
     }
 
     private func placeCaret(_ location: Int, upstream: Bool = false, in block: TextBlockUIView) {
