@@ -37,6 +37,8 @@ extension EditorWindowTests {
         let pitch = upperTops[1] - upperTops[0]
         let seam = lowerTops[0] - upperTops[upperTops.count - 1]
         #expect(abs(seam - pitch) < 0.5, "seam \(seam), lines \(pitch)")
+        // A code panel's background shows through any space between its segments' views.
+        #expect(views[1].frameInList.minY == views[0].frameInList.maxY)
     }
 
     @Test(arguments: [false, true])
