@@ -82,12 +82,18 @@ extension BlockListCanvasUIView: UITextInput {
         guard !holdsNothing else {
             return
         }
+        let held = holdsSelection
         holdsSelection = true
         if !isFirstResponder {
             _ = becomeFirstResponder()
         }
         followSelectionDisplay()
         textDidChangeUnderInput()
+        // The engine sets its selection first, telling the input system while `selectedTextRange` still read the block's;
+        // the text interaction's display draws the range it was last told of.
+        if !held {
+            selectionDidChange()
+        }
     }
 
     /// Whether a read-only note has nothing selected to copy: its canvas takes no keyboard then, whose keys would take

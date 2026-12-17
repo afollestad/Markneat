@@ -19,6 +19,27 @@ extension SnapshotTests {
         #expect(editor.markdown == "OXo\n")
     }
 
+    /// A key window, as in the app, gives the text interaction the input system's word of the selection, not ours.
+    @Test func aShiftMoveIntoAnotherBlockShowsTheSelection() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n\n\(String(repeating: "Two words ", count: 8))\n", caretAt: DocumentPosition(index: 1, offset: 50))
+        editor.view.window?.makeKey()
+        let canvas = editor.view.canvas
+        let display = try #require(canvas.selectionDisplay)
+
+        canvas.perform(.extend(.line(forward: false)))
+        canvas.perform(.extend(.line(forward: false)))
+        try #require(editor.view.engine.selection?.focus.index == 0)
+        display.layoutManagedSubviews()
+
+        // Drawn on whole pixels.
+        let shown = display.highlightView.selectionRects.map(\.rect)
+        let wanted = canvas.selectionRects(for: try #require(canvas.selectedTextRange)).map(\.rect)
+        try #require(!wanted.isEmpty)
+        #expect(shown.count == wanted.count && zip(shown, wanted).allSatisfy { abs($0.minY - $1.minY) < 1 && abs($0.minX - $1.minX) < 1 })
+    }
+
     /// ⇧⌥↓ and ⌥↓ at a paragraph's end go on to the next one's, as on the Mac.
     @Test func paragraphMovesGoOnFromAParagraphsEnd() throws {
         let editor = try Editor()
