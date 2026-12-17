@@ -165,9 +165,9 @@ package protocol BlockTextHosting: AnyObject {
     /// Puts the caret at `location`, downstream: where a line wraps, at the start of the next line, not the end of the
     /// one before (as ⌘→ may have left the view's affinity). Otherwise as `selectText(_:)`.
     func placeCaret(atLocation location: Int)
-    /// Sets the selection, `upstream` showing a caret or selection end at a wrapped line's end rather than the next line's
-    /// start.
-    func selectText(_ range: NSRange, upstream: Bool)
+    /// Sets the selection, `upstream` showing a caret or the upper end at a wrapped line's end rather than the next line's
+    /// start, `startUpstream` the lower end.
+    func selectText(_ range: NSRange, upstream: Bool, startUpstream: Bool)
     /// Whether the selection's end at `location` shows at the end of a wrapped line (upstream affinity).
     func selectionEndIsUpstream(at location: Int) -> Bool
     /// `location` moved by `move` within the view's text, as the view moves its own caret.
@@ -207,5 +207,11 @@ package protocol BlockTextHosting: AnyObject {
 extension BlockListHost {
     func hasKeyboard(_ view: any BlockTextHosting) -> Bool {
         keyboardView === view
+    }
+}
+
+extension BlockTextHosting {
+    package func selectText(_ range: NSRange, upstream: Bool) {
+        selectText(range, upstream: upstream, startUpstream: false)
     }
 }

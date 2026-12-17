@@ -171,7 +171,7 @@ extension BlockListEngine {
             }
             if let item = item(of: view), let next = segmentItem(beside: item, forward: forward), let view = revealedView(ofItem: next) {
                 let landed = nearLineInsertion(in: view, column: column, forward: forward)
-                return (DocumentPosition(index: focus.index, offset: modelOffset(landed, in: view)), false)
+                return (DocumentPosition(index: focus.index, offset: modelOffset(landed.location, in: view)), landed.upstream)
             }
         } else if !holdsSelectionEnd(focus.index), forward ? focus.offset < focusLength : focus.offset > 0 {
             return (DocumentPosition(index: focus.index, offset: forward ? focusLength : 0), false)
@@ -182,15 +182,17 @@ extension BlockListEngine {
         }
         if holdsSelectionEnd(next), let view = revealedView(ofLeaf: next, end: !forward) {
             let landed = nearLineInsertion(in: view, column: column, forward: forward)
-            return (DocumentPosition(index: next, offset: modelOffset(landed, in: view)), false)
+            return (DocumentPosition(index: next, offset: modelOffset(landed.location, in: view)), landed.upstream)
         }
         return (DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0), false)
     }
 
-    /// Where a line move into `view` lands, at `column`: on its first line, or its last coming up.
-    private func nearLineInsertion(in view: any BlockTextHosting, column: CGFloat, forward: Bool) -> Int {
+    /// Where a line move into `view` lands, at `column`: on its first line, or its last coming up; and whether at that
+    /// line's end where it wraps (`isUpstream(_:aimedAtY:in:)`).
+    private func nearLineInsertion(in view: any BlockTextHosting, column: CGFloat, forward: Bool) -> (location: Int, upstream: Bool) {
         let line = forward ? lineRect(at: 0, in: view) : lineRect(at: (view.string as NSString).length, in: view)
-        return view.insertionIndex(at: CGPoint(x: view.viewPoint(fromCanvas: CGPoint(x: column, y: 0)).x, y: line.midY))
+        let landed = view.insertionIndex(at: CGPoint(x: view.viewPoint(fromCanvas: CGPoint(x: column, y: 0)).x, y: line.midY))
+        return (landed, Self.isUpstream(landed, aimedAtY: line.midY, in: view))
     }
 
     /// The item of the segment after `item`'s (or before), in the same leaf; `nil` at the leaf's edge.

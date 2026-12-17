@@ -22,7 +22,8 @@ extension BlockListEngine {
                 let anchorLocation = viewLocation(anchor.offset, in: view)
                 let focusLocation = viewLocation(focus.offset, in: view)
                 let range = NSRange(location: min(anchorLocation, focusLocation), length: abs(focusLocation - anchorLocation))
-                view.selectText(range, upstream: upstream)
+                let focusIsLower = focusLocation < anchorLocation
+                view.selectText(range, upstream: upstream && !focusIsLower, startUpstream: upstream && focusIsLower)
                 view.selectionAnchor = anchorLocation
                 selected = true
             }

@@ -76,8 +76,8 @@ extension BlockListView {
 }
 
 extension TextBlockView {
-    package func selectText(_ range: NSRange, upstream: Bool) {
-        setSelectedRange(range, affinity: upstream ? .upstream : .downstream, stillSelecting: false)
+    package func selectText(_ range: NSRange, upstream: Bool, startUpstream: Bool) {
+        setSelectedRange(range, affinity: upstream || startUpstream ? .upstream : .downstream, stillSelecting: false)
     }
 
     /// AppKit's one affinity covers both ends, and a double-click or a range set in code gets upstream by default. Only

@@ -270,10 +270,6 @@ extension TextBlockUIView: TypingBlock {
         selectText(NSRange(location: location, length: 0), upstream: false)
     }
 
-    func selectText(_ range: NSRange, upstream: Bool) {
-        selectText(range, upstream: upstream, startUpstream: false)
-    }
-
     func selectionEndIsUpstream(at location: Int) -> Bool {
         location == NSMaxRange(textSelection) ? selectionIsUpstream : location == textSelection.location && selectionStartIsUpstream
     }
@@ -282,7 +278,6 @@ extension TextBlockUIView: TypingBlock {
         selectionStartIsUpstream = false
     }
 
-    /// `upstream` for the upper end (and a caret), `startUpstream` for the lower one.
     func selectText(_ range: NSRange, upstream: Bool, startUpstream: Bool) {
         let length = storage.length
         let location = min(range.location, length)

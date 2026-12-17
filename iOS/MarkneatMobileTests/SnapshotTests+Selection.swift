@@ -302,6 +302,47 @@ extension SnapshotTests {
         #expect(block.textSelection == NSRange(location: wrap, length: NSMaxRange(lineThree) - wrap))
     }
 
+    @Test func aSelectionBackFromTheBlockAboveGoesOnFromTheWrappedLineItLandsOn() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let text = String(repeating: "日本語の文章を書きます", count: 20)
+        editor.show("Intro\n\n\(text)\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let engine = editor.view.engine
+        let canvas = editor.view.canvas
+        let block = try #require(engine.mounted[engine.item(holding: DocumentPosition(index: 1, offset: 0))]?.view.textBlock)
+        var lineOne = NSRange(), lineTwo = NSRange(), lineThree = NSRange()
+        block.layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: &lineOne)
+        let wrap = NSMaxRange(lineOne)
+        block.layoutManager.lineFragmentRect(forGlyphAt: wrap, effectiveRange: &lineTwo)
+        block.layoutManager.lineFragmentRect(forGlyphAt: NSMaxRange(lineTwo), effectiveRange: &lineThree)
+        try #require(NSMaxRange(lineThree) < (text as NSString).length)
+        let place = Place(DocumentPosition(index: 1, offset: wrap + 2))
+        canvas.selectedTextRange = canvas.textRange(from: place, to: place)
+        canvas.perform(.moveToLineEnd)
+        canvas.perform(.extend(.line(forward: false)))
+        canvas.perform(.extend(.line(forward: false)))
+        try #require(engine.selection?.focus.index == 0)
+
+        canvas.perform(.extend(.line(forward: true)))
+        try #require(engine.selection == nil && block.textSelection == NSRange(location: wrap, length: NSMaxRange(lineTwo) - wrap))
+        canvas.perform(.extend(.line(forward: false)))
+        #expect(engine.selection?.focus.index == 0)
+
+        // The kept end, at line three's start, stays there: ↓ from it goes to line four.
+        let lineThreesStart = Place(DocumentPosition(index: 1, offset: NSMaxRange(lineTwo)))
+        canvas.selectedTextRange = canvas.textRange(from: lineThreesStart, to: lineThreesStart)
+        canvas.perform(.extend(.lineEdge(forward: true)))
+        for _ in 0..<3 {
+            canvas.perform(.extend(.line(forward: false)))
+        }
+        try #require(engine.selection?.focus.index == 0)
+        canvas.perform(.extend(.line(forward: true)))
+        try #require(block.textSelection == NSRange(location: wrap, length: NSMaxRange(lineTwo) - wrap))
+        canvas.perform(.moveDown)
+        let caret = try #require(canvas.selectedTextRange as? PlaceRange)
+        #expect(caret.isEmpty && caret.lower.offset > NSMaxRange(lineThree))
+    }
+
     @Test func aTapInACellsTopPaddingIsInThatCell() throws {
         let editor = try Editor()
         defer { editor.close() }
