@@ -3,6 +3,7 @@ import Testing
 
 @testable import MarkneatKit
 
+@Suite(.serialized)
 struct DocumentEditTests {
     @Test(arguments: [0, 3, 8, 13])
     func splitThenMergeRestoresTheParagraph(offset: Int) throws {

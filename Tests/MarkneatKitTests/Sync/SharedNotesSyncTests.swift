@@ -5,6 +5,7 @@ import Testing
 
 /// A participant's Macs receiving notes another account shares.
 @MainActor
+@Suite(.serialized)
 final class SharedNotesSyncTests {
     let world = SharingWorld()
     var owner: SyncTestCloud {

@@ -3,6 +3,7 @@ import Testing
 
 @testable import MarkneatKit
 
+@Suite(.serialized)
 struct InlineParserTests {
     @Test(arguments: Fixtures.all)
     func originsReproduceEachBlocksContent(_ fixture: Fixtures.Document) {

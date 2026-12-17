@@ -4,6 +4,7 @@ import Testing
 @testable import MarkneatKit
 
 @MainActor
+@Suite(.serialized)
 struct SharingScenarioTests {
     @Test(arguments: SharingScenario.catalog)
     func scenario(_ scenario: SharingScenario) async throws {

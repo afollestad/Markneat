@@ -10,28 +10,28 @@ import MarkneatTestSupport
 /// all (`wroteEveryLetter`); and saving again writes the same bytes. Pastes take the copy as it is in memory, and again
 /// as the editor's paste reads it from the pasteboard (`throughPasteboard`), apart from the document it came from.
 extension DocumentEditFuzzTests {
-    @Test(arguments: Fixtures.files)
+    @Test(.serialized, arguments: Fixtures.files)
     func copiesNeverChangeWhatTheDocumentShows(_ fixture: Fixtures.Document) {
         for seed in Self.seeds {
             Self.fuzzCopies(fixture, seed: seed)
         }
     }
 
-    @Test(arguments: specSample)
+    @Test(.serialized, arguments: specSample)
     func copiesNeverChangeWhatASpecExampleShows(_ fixture: Fixtures.Document) {
         for seed in Self.seeds {
             Self.fuzzCopies(fixture, seed: seed)
         }
     }
 
-    @Test(arguments: Fixtures.files)
+    @Test(.serialized, arguments: Fixtures.files)
     func copiesPastedFromThePasteboardNeverChangeWhatTheDocumentShows(_ fixture: Fixtures.Document) {
         for seed in Self.seeds {
             Self.fuzzCopies(fixture, seed: seed, throughPasteboard: true)
         }
     }
 
-    @Test(arguments: specSample)
+    @Test(.serialized, arguments: specSample)
     func copiesPastedFromThePasteboardNeverChangeWhatASpecExampleShows(_ fixture: Fixtures.Document) {
         for seed in Self.seeds {
             Self.fuzzCopies(fixture, seed: seed, throughPasteboard: true)

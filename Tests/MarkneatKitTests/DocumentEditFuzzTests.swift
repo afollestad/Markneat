@@ -23,14 +23,14 @@ struct DocumentEditFuzzTests {
     /// Every fifth of the GFM spec's examples: small documents of every odd structure Markdown has.
     static let specSample = stride(from: 0, to: Fixtures.specExamples.count, by: 5).map { Fixtures.specExamples[$0] }
 
-    @Test(arguments: Fixtures.files)
+    @Test(.serialized, arguments: Fixtures.files)
     func savesNeverLoseWhatTheDocumentShows(_ fixture: Fixtures.Document) {
         for seed in Self.seeds {
             Self.fuzz(fixture, seed: seed)
         }
     }
 
-    @Test(arguments: specSample)
+    @Test(.serialized, arguments: specSample)
     func savesNeverLoseWhatASpecExampleShows(_ fixture: Fixtures.Document) {
         for seed in Self.seeds {
             Self.fuzz(fixture, seed: seed)

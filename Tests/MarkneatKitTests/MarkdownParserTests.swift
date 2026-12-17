@@ -3,6 +3,7 @@ import Testing
 
 @testable import MarkneatKit
 
+@Suite(.serialized)
 struct MarkdownParserTests {
     @Test(arguments: Fixtures.all)
     func leavesCoverEveryByteInOrder(_ fixture: Fixtures.Document) {

@@ -21,6 +21,7 @@
 - **No developer or machine state.** Use temporary directories and in-memory preferences (`AppStorageProfile.test()`), never Application Support, `.standard`, or a `UserDefaults` suite, which leaves a plist in `~/Library/Preferences` even once removed. Put `NSOpenPanel`, `NSWorkspace`, `FileManager.trashItem`, and process launches behind protocols.
 - **Never learn or unlearn a word in a test** (`NSSpellChecker.learnWord`, a context menu's Learn Spelling): it writes the person's spelling dictionary.
 - **Never block a task or a nonisolated test on something only other work ends** (a read `HeldReads` holds, a semaphore): each holds one of Swift's shared threads, one per CPU, and once all are held the whole run stalls.
+- Keep the large Kit corpus, session, and sync suites serialized internally, and serialize fuzz cases per test. Starting them all at once starves file presenter callbacks and preview loads.
 - **No wall-clock timing.** Debounces and timeouts take an injected clock (`MarkneatTestSupport/ManualClock.swift`) or sleep; async waits are bounded (`waitUntil`), never `sleep`.
 - **Deterministic and parallel-safe.** Inject IDs, dates, and random values; give each test its own temp directory and no shared mutable globals.
 

@@ -5,6 +5,7 @@ import Testing
 
 /// Two Macs syncing their iCloud workspaces through one in-memory iCloud database.
 @MainActor
+@Suite(.serialized)
 final class WorkspaceSyncTests {
     let cloud = SyncTestCloud()
     let macA: SyncTestMac

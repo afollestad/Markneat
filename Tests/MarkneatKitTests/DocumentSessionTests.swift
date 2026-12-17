@@ -6,7 +6,7 @@ import Testing
 import MarkneatTestSupport
 
 @MainActor
-@Suite(.timeLimit(.minutes(5)))
+@Suite(.serialized, .timeLimit(.minutes(5)))
 struct DocumentSessionTests {
     nonisolated static let original = "# Title\n\nBody\n"
 

@@ -3,6 +3,7 @@ import Testing
 
 @testable import MarkneatKit
 
+@Suite(.serialized)
 struct MarkdownSerializerTests {
     @Test(arguments: Fixtures.all)
     func untouchedDocumentsWriteBackByteForByte(_ fixture: Fixtures.Document) {
