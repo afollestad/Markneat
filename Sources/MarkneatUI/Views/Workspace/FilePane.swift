@@ -78,8 +78,9 @@ private struct SessionPane<Source: View, Rendered: View>: View {
                         .id(ObjectIdentifier(document))
                 }
                 DocumentStatusBar(model: model, document: document, session: session, showsSource: model.showsSource)
-                    .hiddenWhileTypingInShortWindow(model.keyboardIsTaken)
+                    .hiddenWhileTyping(model.keyboardIsTaken)
             }
+            .runsUnderKeyboard()
         } else {
             PlaceholderPane {
                 ProgressView()

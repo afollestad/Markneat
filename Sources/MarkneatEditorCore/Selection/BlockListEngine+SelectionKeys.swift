@@ -89,7 +89,7 @@ extension BlockListEngine {
             let line = caretLine(at: focus, isEnd: false, geometry)
             let column = stickyX ?? line.caretX
             stickyX = column
-            let distance = max(host.viewport.height - theme.pointsPerEm * 1.5, theme.pointsPerEm)
+            let distance = max(visibleBottom - visibleTop - theme.pointsPerEm * 1.5, theme.pointsPerEm)
             guard let landed = position(at: CGPoint(x: column, y: forward ? line.bottom + distance : line.top - distance)) else {
                 return (focus, false)
             }

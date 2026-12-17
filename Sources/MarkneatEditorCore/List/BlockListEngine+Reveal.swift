@@ -52,10 +52,9 @@ extension BlockListEngine {
     /// Scrolls the least distance that shows from `top` to `bottom` in the canvas, or `top` where that's taller than the
     /// view. Returns whether it scrolled.
     private func scrollToShow(top: CGFloat, bottom: CGFloat) -> Bool {
-        // What shows is below the find bar, while it's over the top.
         let inset = host.viewportInsets.top
-        let shownTop = host.viewport.minY + inset
-        let shownHeight = host.viewport.height - inset
+        let shownTop = visibleTop
+        let shownHeight = visibleBottom - shownTop
         var target = shownTop
         if bottom > shownTop + shownHeight {
             target = bottom - shownHeight

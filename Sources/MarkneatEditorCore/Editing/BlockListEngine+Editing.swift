@@ -178,7 +178,7 @@ extension BlockListEngine {
     /// a person who scrolled is reading; with none, the canvas takes the keyboard, so the scroll keys still work.
     package func placeCaretInView() {
         let shownTop = visibleTop
-        let shownBottom = host.viewport.maxY
+        let shownBottom = visibleBottom
         let first = mounted.filter { _, block in
             let top = block.view.frameInList.minY
             return top >= shownTop - 0.5 && top < shownBottom && holdsCaret(block.leaf)

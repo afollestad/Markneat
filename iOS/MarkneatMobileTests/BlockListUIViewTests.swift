@@ -227,4 +227,28 @@ struct BlockListUIViewTests {
         let fromScreen = try #require(rotor.itemSearchBlock(predicate)?.targetRange)
         #expect(canvas.text(in: fromScreen) == "Part 3")
     }
+
+    /// The view runs under the keyboard and its bar, which inset it (`KeyboardInset`).
+    @Test func revealStopsAboveTheKeyboardBar() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        let barWindow = UIWindow(windowScene: scene)
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = window.bounds
+        window.addSubview(view)
+        let bar = UIView(frame: CGRect(x: 0, y: barWindow.bounds.maxY - 300, width: barWindow.bounds.width, height: 300))
+        barWindow.addSubview(bar)
+        view.canvas.keyboardBar = bar
+        let source = (0..<200).map { "Paragraph \($0) of the document." }.joined(separator: "\n\n")
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer(source)))
+        view.layoutIfNeeded()
+
+        let item = view.engine.index.firstItem(ofLeaf: 60)
+        view.engine.reveal(item)
+        view.layoutIfNeeded()
+
+        let block = try #require(view.engine.mounted[item]?.view.frameInList)
+        #expect(block.maxY <= view.bounds.maxY - 300 + 0.5)
+        #expect(block.maxY > view.bounds.maxY - 300 - 40)
+    }
 }

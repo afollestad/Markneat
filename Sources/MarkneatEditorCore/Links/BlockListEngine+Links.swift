@@ -231,10 +231,9 @@ extension BlockListEngine {
         }
         let location = viewLocation(card.range.lowerBound, in: view)
         let anchor = caretRect(in: view, at: location)
-        // What shows is below the find bar, while it's over the top.
         var visible = host.viewport
-        visible.origin.y += host.viewportInsets.top
-        visible.size.height -= host.viewportInsets.top
+        visible.origin.y = visibleTop
+        visible.size.height = visibleBottom - visibleTop
         let end = caretRect(in: view, at: viewLocation(card.range.upperBound, in: view))
         guard !isLinkCardPassive || anchor.union(end).intersects(visible) else {
             closeLinkCard()

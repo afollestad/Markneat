@@ -138,7 +138,7 @@ extension BlockListEngine {
         let top = blockTop(ofLeaf: leaves.lowerBound, geometry)
         let bottom = blockBottom(ofLeaf: leaves.upperBound, geometry)
         let middle = (top + bottom) / 2
-        let shown = min(max(middle, visibleTop + height / 2), host.viewport.maxY - height / 2)
+        let shown = min(max(middle, visibleTop + height / 2), visibleBottom - height / 2)
         let placed = min(max(shown, min(top + height / 2, middle)), max(bottom - height / 2, middle))
         let gap = (theme.pointsPerEm * EditorMetrics.handleGap).rounded()
         return CGRect(x: edge - gap - width, y: (placed - height / 2).rounded(), width: width, height: height)

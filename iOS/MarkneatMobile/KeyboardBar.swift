@@ -6,6 +6,8 @@ import UIKit
 /// The Format and Insert controls over the keyboard, where a compact width leaves the toolbar no room for them.
 final class KeyboardBar: UIInputView {
     private let host: UIHostingController<KeyboardBarContent>
+    /// Called as the bar comes, goes, or lays out.
+    var moved: (() -> Void)?
 
     init(model: WorkspaceWindowModel) {
         host = UIHostingController(rootView: KeyboardBarContent(model: model))
@@ -34,6 +36,16 @@ final class KeyboardBar: UIInputView {
 
     override var intrinsicContentSize: CGSize {
         .zero
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        moved?()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        moved?()
     }
 
     /// The bar `view` shows over the keyboard, at a compact width only: a regular one has the toolbar's.
@@ -66,26 +78,54 @@ private struct KeyboardBarContent: View {
     }
 
     private func row(spacing: CGFloat) -> some View {
-        HStack(spacing: spacing) {
-            Group {
-                StyleMenu(model: model, route: .responderChain)
-                InlineFormatButtons(route: .responderChain)
-                InsertMenu(model: model, route: .responderChain)
-                if model.takesRenderedCommands, model.document?.selectionIsInTable == true {
-                    KeyboardTableMenu()
+        // Glass of its own: the `.keyboard` input view style draws no backdrop, so the text would show through.
+        GlassEffectContainer {
+            HStack(spacing: 8) {
+                HStack(spacing: 0) {
+                    StyleMenu(model: model, route: .responderChain)
+                    InlineFormatButtons(route: .responderChain)
+                    InsertMenu(model: model, route: .responderChain)
+                    if model.takesRenderedCommands, model.document?.selectionIsInTable == true {
+                        KeyboardTableMenu()
+                    }
                 }
+                .labelStyle(KeyboardBarItemLabelStyle(spacing: spacing))
+                .disabled(!model.takesFormatting)
+                .padding(.horizontal, 14 - spacing / 2)
+                .frame(height: controlHeight)
+                // Not `.interactive()`, which would flex the whole capsule at each of its buttons' taps.
+                .glassEffect(.regular, in: .capsule)
+                Spacer(minLength: 0)
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                } label: {
+                    Label("Hide Keyboard", systemImage: "keyboard.chevron.compact.down")
+                        .frame(width: controlHeight, height: controlHeight)
+                        .contentShape(.circle)
+                }
+                .help("Hide Keyboard")
+                .accessibilityLabel("Hide Keyboard")
+                .glassEffect(.regular, in: .circle)
             }
-            .disabled(!model.takesFormatting)
-            Spacer()
-            Button {
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            } label: {
-                Label("Hide Keyboard", systemImage: "keyboard.chevron.compact.down")
-            }
-            .help("Hide Keyboard")
-            .accessibilityLabel("Hide Keyboard")
         }
-        .padding(.horizontal, spacing)
+        // The navigation bar's margin, so the capsules line up under its own and clear the screen's corners.
+        .padding(.horizontal, 16)
+    }
+
+    private let controlHeight: CGFloat = 36
+}
+
+/// Takes its share of the space between items, and the capsule's height, as its button's tap area: a label's tap
+/// area is its frame, and the gaps an `HStack`'s spacing leaves take no taps.
+private struct KeyboardBarItemLabelStyle: LabelStyle {
+    let spacing: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        Label(configuration)
+            .labelStyle(.iconOnly)
+            .padding(.horizontal, spacing / 2)
+            .frame(maxHeight: .infinity)
+            .contentShape(.rect)
     }
 }
 

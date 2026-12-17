@@ -371,6 +371,11 @@ package final class BlockListEngine {
         host.viewport.minY + host.viewportInsets.top
     }
 
+    /// The bottom of what shows, in the canvas: above the keyboard and its bar, which the iOS view runs beneath.
+    package var visibleBottom: CGFloat {
+        host.viewport.maxY - host.viewportInsets.bottom
+    }
+
     /// Where the last block's slot ends, in the canvas.
     package var contentBottom: CGFloat {
         columnGeometry().top + CGFloat(index.totalHeight)

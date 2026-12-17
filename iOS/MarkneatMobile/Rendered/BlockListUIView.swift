@@ -26,6 +26,7 @@ final class BlockListUIView: UIScrollView {
     var pasteboard = UIPasteboard.general
     /// The height shown, inside the insets, as last laid out.
     private var shownHeight: CGFloat = 0
+    private(set) var keyboardInset: KeyboardInset?
     var controller: EditorController? {
         engine.controller
     }
@@ -39,6 +40,7 @@ final class BlockListUIView: UIScrollView {
         backgroundColor = .systemBackground
         alwaysBounceVertical = true
         keyboardDismissMode = .interactive
+        keyboardInset = KeyboardInset(self)
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tapFilter.list = self
         tap.delegate = tapFilter
@@ -80,6 +82,7 @@ final class BlockListUIView: UIScrollView {
     /// UIKit lays the scroller out at each step of a scroll, as at a new size.
     override func layoutSubviews() {
         super.layoutSubviews()
+        keyboardInset?.update()
         canvas.follow(bounds)
         engine.tileBlocks()
         // Tiling can move the caret's block (a new width, an image above it loading), which the caret doesn't follow.
@@ -294,7 +297,9 @@ final class BlockListCanvasUIView: UIView {
         interactions.lazy.compactMap { $0 as? UITextSelectionDisplayInteraction }.first
     }
     lazy var historyUndo = HistoryUndoManager(canvas: self)
-    var keyboardBar: UIView?
+    var keyboardBar: UIView? {
+        didSet { list?.keyboardInset?.follow(keyboardBar) }
+    }
     var chrome: [BlockChrome] {
         get { chromeView.chrome }
         set { chromeView.chrome = newValue }

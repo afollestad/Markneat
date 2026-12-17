@@ -18,7 +18,11 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     private var compositionReplacesText = false
     /// Whether marked text or a load is changing the text, which reports its own changes (`setMarkedText`).
     private var isChangingMarkedText = false
-    var keyboardBar: UIView?
+    var keyboardBar: UIView? {
+        didSet { keyboardInset?.follow(keyboardBar) }
+    }
+    private var keyboardInset: KeyboardInset?
+    private var shownHeight: CGFloat = 0
 
     init(theme: SourceTheme) {
         let storage = NSTextStorage()
@@ -31,6 +35,7 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
         super.init(frame: .zero, textContainer: container)
         alwaysBounceVertical = true
         keyboardDismissMode = .interactive
+        keyboardInset = KeyboardInset(self)
         isFindInteractionEnabled = true
         autocorrectionType = .no
         smartQuotesType = .no
@@ -75,6 +80,14 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     override func layoutSubviews() {
         highlighter?.highlightIfNeeded()
         super.layoutSubviews()
+        keyboardInset?.update()
+        let height = bounds.inset(by: adjustedContentInset).height
+        // UIKit scrolls the caret into view as the keyboard comes, before `keyboardInset` grows. Animated: a plain offset
+        // loses to the scroll UIKit has under way. The rest as the rendered view's (`BlockListUIView.layoutSubviews`).
+        if height < shownHeight, !isTracking, window?.isKeyWindow == true, isFirstResponder, let end = selectedTextRange?.end {
+            scrollRectToVisible(caretRect(for: end), animated: true)
+        }
+        shownHeight = height
     }
 
     override func didMoveToWindow() {

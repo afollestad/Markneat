@@ -166,8 +166,12 @@ extension View {
         frame(width: width)
     }
 
-    /// A window is never short enough to need its room.
-    func hiddenWhileTypingInShortWindow(_ typing: Bool) -> some View {
+    /// No keyboard covers a Mac window.
+    func hiddenWhileTyping(_ typing: Bool) -> some View {
+        self
+    }
+
+    func runsUnderKeyboard() -> some View {
         self
     }
 }
@@ -299,23 +303,18 @@ extension View {
         modifier(FittedSheet())
     }
 
-    /// Gone while `typing` in a compact height (an iPhone held sideways), where over the keyboard it would leave no room
-    /// for the text.
-    func hiddenWhileTypingInShortWindow(_ typing: Bool) -> some View {
-        modifier(HiddenWhileTyping(typing: typing))
-    }
-}
-
-private struct HiddenWhileTyping: ViewModifier {
-    let typing: Bool
-    @Environment(\.verticalSizeClass) private var sizeClass
-
-    func body(content: Content) -> some View {
-        if typing && sizeClass == .compact {
-            EmptyView()
-        } else {
-            content
+    /// Gone while `typing`, under the keyboard the pane runs beneath (`runsUnderKeyboard()`).
+    @ViewBuilder
+    func hiddenWhileTyping(_ typing: Bool) -> some View {
+        if !typing {
+            self
         }
+    }
+
+    /// Under the keyboard, whose room the editors inset themselves (`KeyboardInset`): SwiftUI's own avoidance gives it
+    /// back most of a second after the keyboard bar leaves, then jumps.
+    func runsUnderKeyboard() -> some View {
+        ignoresSafeArea(.keyboard, edges: .bottom)
     }
 }
 

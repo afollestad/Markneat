@@ -121,7 +121,7 @@ extension BlockListEngine {
         let gap: CGFloat = 4
         let bounds = host.viewport
         var origin = CGPoint(x: anchor.minX, y: anchor.maxY + gap)
-        if origin.y + size.height > bounds.maxY {
+        if origin.y + size.height > visibleBottom {
             origin.y = anchor.minY - gap - size.height
         }
         origin.x = min(max(origin.x, bounds.minX + 8), bounds.maxX - size.width - 8)

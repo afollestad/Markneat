@@ -240,7 +240,7 @@ extension BlockListUIView: BlockListHost {
 
     func scrollPage(down: Bool) {
         let size = engine.theme.pointsPerEm
-        let shown = bounds.height - adjustedContentInset.top
+        let shown = engine.visibleBottom - engine.visibleTop
         engine.scroll(toTop: bounds.minY + (down ? 1 : -1) * max(shown - size * 1.5, size))
     }
 
