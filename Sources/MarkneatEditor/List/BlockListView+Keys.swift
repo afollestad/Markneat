@@ -6,7 +6,12 @@ import MarkneatKit
 extension BlockListView {
     /// A key `view` hands the list (`TextBlockView.doCommand(by:)`). Returns whether the list took it.
     func perform(_ selector: Selector, in view: TextBlockView) -> Bool {
-        engine.perform(EditorCommand(selector), in: view)
+        let command = EditorCommand(selector)
+        if case .extend = command {
+            view.isExtending = true
+        }
+        defer { view.isExtending = false }
+        return engine.perform(command, in: view)
     }
 
     /// A key the canvas takes while it holds the list's selection or selected blocks. Returns whether it did.
@@ -75,9 +80,13 @@ extension TextBlockView {
         setSelectedRange(range, affinity: upstream ? .upstream : .downstream, stillSelecting: false)
     }
 
-    /// Only the caret or the upper end: AppKit's one affinity also covers a lower end that ↑ and ⌘← take as the next line's start.
+    /// AppKit's one affinity covers both ends, and a double-click or a range set in code gets upstream by default. Only
+    /// its own ⇧↑ and ⇧↓ go on from a lower end they left upstream (`lowerEndIsUpstream`); ↑ and ⌘← take that end as the
+    /// next line's start, so it counts only during a Shift-move (`isExtending`).
     package func selectionEndIsUpstream(at location: Int) -> Bool {
-        selectionAffinity == .upstream && location == NSMaxRange(selectedRange())
+        let range = selectedRange()
+        return selectionAffinity == .upstream
+            && (location == NSMaxRange(range) || isExtending && lowerEndIsUpstream && location == range.location)
     }
 
     package func location(_ location: Int, movedBy move: SelectionMove) -> Int {

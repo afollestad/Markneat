@@ -24,6 +24,10 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
     package var isInline = false
     /// The modifiers of the key event being handled, which the command it binds to (`doCommand(by:)`) doesn't carry.
     var keyModifiers: NSEvent.ModifierFlags?
+    /// Set while the list is offered a Shift-move (`selectionEndIsUpstream(at:)`).
+    var isExtending = false
+    /// Whether AppKit's own ⇧↑ or ⇧↓ set the selection's upstream affinity, until the selection is next set.
+    var lowerEndIsUpstream = false
     /// Set while `unmarkText()` runs, which reports the composition's end once it's done.
     package var isUnmarking = false
     package var selectionAnchor: Int? {
@@ -328,6 +332,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
         guard !isTryingMove else {
             return
         }
+        lowerEndIsUpstream = false
         let range = selectedRange()
         if range.length == 0 {
             selectionAnchor = range.location

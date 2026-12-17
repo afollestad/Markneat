@@ -110,6 +110,9 @@ extension TextBlockView {
             return
         }
         super.doCommand(by: selector)
+        if selector == #selector(moveUpAndModifySelection(_:)) || selector == #selector(moveDownAndModifySelection(_:)) {
+            lowerEndIsUpstream = selectionAffinity == .upstream && selectedRange().length > 0
+        }
     }
 
     /// `doCommand(by:)` for a key another view took (the canvas, over a selection), with that key's `modifiers`.
