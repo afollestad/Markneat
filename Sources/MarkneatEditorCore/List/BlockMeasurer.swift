@@ -2,7 +2,7 @@ import MarkneatKit
 
 /// Measures blocks off the main actor, each on a TextKit 1 stack of its own, for the items just past what's mounted in
 /// the direction of scrolling: their exact heights reach the index before they appear, so the scroller and anchor
-/// correction have less to make up. On-screen views measure with the same calculation (`height(of:in:padding:isTableRow:wraps:)`),
+/// correction have less to make up. On-screen views measure with the same calculation (`height(of:in:block:)`),
 /// so the two always agree.
 nonisolated package enum BlockMeasurer {
     /// One item to measure: its rendered text, and the width its view would have.
@@ -77,16 +77,22 @@ nonisolated package enum BlockMeasurer {
         if container.size.width != textWidth {
             container.size = CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
         }
+        let delegate = delegate(for: block)
+        if layoutManager.delegate !== delegate {
+            // Lines already laid out keep the spacing the old delegate gave them.
+            layoutManager.delegate = delegate
+            let all = NSRange(location: 0, length: layoutManager.textStorage?.length ?? 0)
+            layoutManager.invalidateLayout(forCharacterRange: all, actualCharacterRange: nil)
+        }
         layoutManager.ensureLayout(for: container)
         let contentWidth = block.table?.layout.width ?? (block.wraps ? width : widestLine(in: layoutManager) + 2 * block.sidePadding)
-        let laid = height(
-            of: layoutManager,
-            in: container,
-            padding: block.topPadding + block.bottomPadding,
-            isTableRow: block.table != nil,
-            wraps: block.wraps
-        )
+        let laid = height(of: layoutManager, in: container, block: block)
         return Layout(height: laid.height, firstLine: laid.firstLine, contentWidth: contentWidth)
+    }
+
+    /// The delegate laying out `block` takes: every one keeps footnote markers on their lines.
+    package static func delegate(for block: RenderedBlock) -> any NSLayoutManagerDelegate {
+        block.spacesLastLine ? SpacedLastLine.shared : FootnoteLineBreaks.shared
     }
 
     /// The width code, whose lines don't wrap (`RenderedBlock.wraps`), is laid out at: wider than any line.
@@ -98,19 +104,13 @@ nonisolated package enum BlockMeasurer {
         }
         let storage = NSTextStorage(attributedString: block.text)
         let layoutManager = NSLayoutManager()
-        layoutManager.delegate = FootnoteLineBreaks.shared
+        layoutManager.delegate = delegate(for: block)
         let textWidth = textWidth(of: block, in: width)
         let container = NSTextContainer(size: CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
-        return height(
-            of: layoutManager,
-            in: container,
-            padding: block.topPadding + block.bottomPadding,
-            isTableRow: block.table != nil,
-            wraps: block.wraps
-        )
+        return height(of: layoutManager, in: container, block: block)
     }
 
     /// Where each of `block`'s lines ends, down from the block's top (its top padding included), laid out as `measure`
@@ -122,7 +122,7 @@ nonisolated package enum BlockMeasurer {
         }
         let storage = NSTextStorage(attributedString: block.text)
         let layoutManager = NSLayoutManager()
-        layoutManager.delegate = FootnoteLineBreaks.shared
+        layoutManager.delegate = delegate(for: block)
         let container = NSTextContainer(size: CGSize(width: textWidth(of: block, in: width), height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
         layoutManager.addTextContainer(container)
@@ -163,19 +163,22 @@ nonisolated package enum BlockMeasurer {
     package static func height(
         of layoutManager: NSLayoutManager,
         in container: NSTextContainer,
-        padding: CGFloat,
-        isTableRow: Bool,
-        wraps: Bool
+        block: RenderedBlock
     ) -> (height: CGFloat, firstLine: CGFloat) {
         layoutManager.ensureLayout(for: container)
-        if isTableRow {
+        if block.table != nil {
             let extra = layoutManager.extraLineFragmentRect
             let bottom = ceil(extra.isEmpty ? layoutManager.usedRect(for: container).maxY : extra.minY)
             return (bottom, bottom)
         }
         let used = layoutManager.usedRect(for: container).height
-        let text = ceil(max(used, layoutManager.extraLineFragmentRect.height))
-        guard wraps else {
+        let extra = layoutManager.extraLineFragmentRect
+        // The blank line after a closing line break is the extra line fragment, which no delegate is asked to space; a
+        // click below it lands at the text's end, which is that line.
+        let spacing = block.spacesLastLine && !extra.isEmpty ? SpacedLastLine.lineSpacing(in: layoutManager, at: Int.max) : 0
+        let text = ceil(max(used, extra.height) + spacing)
+        let padding = block.topPadding + block.bottomPadding
+        guard block.wraps else {
             return (text + padding, text + padding)
         }
         let firstLine = layoutManager.numberOfGlyphs > 0 ? ceil(layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height) : text

@@ -153,6 +153,29 @@ struct BlockRendererTests {
         #expect(last.topPadding == 0 && last.bottomPadding > 0)
     }
 
+    @Test(arguments: [false, true])
+    func eachSegmentButTheLastSpacesItsLastLine(paragraph: Bool) throws {
+        let document = MarkdownParser.parse(SourceBuffer(EditorWindowTests.segmented(paragraph: paragraph)))
+        let text = try #require(BlockRenderer.segmentedText(of: document.leaves[0], in: document))
+        let segments = text.segmentCount
+        let spaced = (0..<segments).map {
+            BlockRenderer.render(document.leaves[0], segment: $0, segments: segments, in: document, theme: theme, rawText: text).spacesLastLine
+        }
+        #expect(spaced == Array(repeating: true, count: segments - 1) + [false])
+    }
+
+    @Test
+    func aCodeSegmentEndingOnABlankLineMeasuresAsOneEndingOnText() throws {
+        let heights = try ["line 399", ""].map { last in
+            let lines = (0..<2_000).map { $0 == 399 ? last : "line \($0)" }
+            let document = MarkdownParser.parse(SourceBuffer("```\n" + lines.joined(separator: "\n") + "\n```\n"))
+            let text = try #require(BlockRenderer.segmentedText(of: document.leaves[0], in: document))
+            let block = BlockRenderer.render(document.leaves[0], segment: 0, segments: text.segmentCount, in: document, theme: theme, rawText: text)
+            return BlockMeasurer.measure(block, width: 600).height
+        }
+        #expect(heights[0] == heights[1])
+    }
+
     /// Settings' fonts reach every role: New York for body text keeps its bold, headings and code keep theirs, and a
     /// family this Mac doesn't have (chosen on another) falls back to the system's rather than another family.
     @Test

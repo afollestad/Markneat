@@ -18,6 +18,9 @@ nonisolated package struct RenderedBlock: @unchecked Sendable {
     package var language: String?
     /// A table row's columns and role, which its text is laid out in and its grid drawn from.
     package var table: TableRowLook?
+    /// Whether its last line has spacing below it, as its others do: a segment's but its block's last, so the next one's
+    /// first line sits as any other line of the block does (`SpacedLastLine`).
+    package var spacesLastLine = false
 
     /// Wraps code's lines too, as a page can't scroll sideways and would cut them off at its edge. A table row's are laid
     /// out in its columns, which print fits to the page (`BlockListEngine.tableLayout(ofLeaf:width:)`).
@@ -95,7 +98,7 @@ nonisolated package enum BlockRenderer {
             )
         case .paragraph, .heading:
             if let rawText {
-                return plain(rawText.segment(segment), theme: theme)
+                return plain(rawText.segment(segment), theme: theme, spacesLastLine: segment < segments - 1)
             }
             guard case .inline(let content) = LeafContentReader.content(of: leaf, in: document) else {
                 return raw("", panel: false, theme: theme, segment: 0, segments: 1)
@@ -177,17 +180,19 @@ nonisolated package enum BlockRenderer {
     }
 
     /// A segment of a paragraph too large to show whole (`paragraphSegmentThreshold`): its display text, unstyled.
-    private static func plain(_ text: String, theme: EditorTheme) -> RenderedBlock {
+    private static func plain(_ text: String, theme: EditorTheme, spacesLastLine: Bool) -> RenderedBlock {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = (theme.pointsPerEm * theme.lineSpacing).rounded()
         let attributes: [NSAttributedString.Key: Any] = [.font: theme.bodyFont, .foregroundColor: PlatformColor.labelColor, .paragraphStyle: style]
-        return RenderedBlock(
+        var block = RenderedBlock(
             text: NSAttributedString(string: text.isEmpty ? emptyLine : text, attributes: attributes),
             appearance: .text,
             topPadding: 0,
             bottomPadding: 0,
             sidePadding: 0
         )
+        block.spacesLastLine = spacesLastLine
+        return block
     }
 
     /// The text a raw block shows: its content without fences or container prefixes (character for character, so a
@@ -285,6 +290,7 @@ nonisolated package enum BlockRenderer {
             wraps: wraps
         )
         block.language = language
+        block.spacesLastLine = segment < segments - 1
         return block
     }
 }

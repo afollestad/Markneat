@@ -144,7 +144,7 @@ nonisolated package enum BlockEstimator {
         case .paragraph, .heading:
             // A huge paragraph's segments are plain body text, about as long as each other.
             let area = Double(BlockRenderer.paragraphSegmentLength) * bodyCharacterWidth * bodyLineHeight
-            return HeightEntry(gap: gap, fixed: bodyLineHeight, area: area, role: .body, startsLeaf: segment == 0)
+            return HeightEntry(gap: gap, fixed: bodyLineHeight, area: area, role: .body, startsLeaf: segment == 0, endsSpaced: segment < segments - 1)
         default:
             break
         }
@@ -157,7 +157,7 @@ nonisolated package enum BlockEstimator {
         if isPanel(leaf.kind) {
             fixed += (segment == 0 ? panelPadding / 2 : 0) + (segment == segments - 1 ? panelPadding / 2 : 0)
         }
-        return HeightEntry(gap: gap, fixed: fixed, area: 0, role: .code, startsLeaf: segment == 0)
+        return HeightEntry(gap: gap, fixed: fixed, area: 0, role: .code, startsLeaf: segment == 0, endsSpaced: segment < segments - 1)
     }
 
     /// Segment `segment` of `text`, `leaf`'s, estimated from what it holds: an edit can leave a segment with more lines,
@@ -167,7 +167,7 @@ nonisolated package enum BlockEstimator {
         switch leaf.kind {
         case .paragraph, .heading:
             let area = Double(text.shownUTF16Count(ofSegment: segment)) * bodyCharacterWidth * bodyLineHeight
-            return HeightEntry(gap: gap, fixed: bodyLineHeight, area: area, role: .body, startsLeaf: segment == 0)
+            return HeightEntry(gap: gap, fixed: bodyLineHeight, area: area, role: .body, startsLeaf: segment == 0, endsSpaced: segment < segments - 1)
         default:
             break
         }
@@ -176,7 +176,7 @@ nonisolated package enum BlockEstimator {
         if isPanel(leaf.kind) {
             fixed += (segment == 0 ? panelPadding / 2 : 0) + (segment == segments - 1 ? panelPadding / 2 : 0)
         }
-        return HeightEntry(gap: gap, fixed: fixed, area: 0, role: .code, startsLeaf: segment == 0)
+        return HeightEntry(gap: gap, fixed: fixed, area: 0, role: .code, startsLeaf: segment == 0, endsSpaced: segment < segments - 1)
     }
 
     private static func isPanel(_ kind: LeafKind) -> Bool {

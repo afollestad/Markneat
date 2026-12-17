@@ -9,7 +9,7 @@ import MarkneatKit
 /// `pointsPerEm · (gap + line · fixed - spacing) + pointsPerEm² · line · character · area / width` tall, where `line`,
 /// `character`, and `spacing` are its text's `scales`: a block is stored as if its last line had spacing below it too,
 /// as its others do, so it scales with the line pitch, and that spacing comes off once per item, each segment of a long
-/// block being laid out on its own (except a table row's, `endsSpaced`). A resize, text size change, or a change of
+/// block being laid out on its own (except where `endsSpaced`). A resize, text size change, or a change of
 /// fonts or line spacing only sets `width`, `pointsPerEm`, or `scales`: every item rescales at once instead of the whole
 /// index being rebuilt on each frame, and the items on screen are then measured exactly. Each but a resize of the view
 /// (the window's, a panel shown or hidden) also calls `relayOut()` (a change of the column width setting does), as a
@@ -164,8 +164,7 @@ nonisolated package struct HeightEntry: BTreeElement {
     package var role: TextRole
     /// Whether this is a leaf's first or only segment.
     package var startsLeaf: Bool
-    /// Whether the block's height ends past the spacing below its last line, as a table row's does, measured down to
-    /// where its cells end (`BlockMeasurer`): there's no spacing to take off.
+    /// Whether the block's height already counts the spacing below its last line, so there's none to take off.
     package var endsSpaced = false
 
     /// No layout's: a height from an estimate rather than from laying the item out.
