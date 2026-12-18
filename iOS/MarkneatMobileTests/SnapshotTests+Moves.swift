@@ -73,4 +73,25 @@ extension SnapshotTests {
         view.layoutIfNeeded()
         #expect(view.canvas.handle?.leaf == 0)
     }
+
+    @Test func aTallBlocksHandleSitsByItsFirstLineOrTheViewsTop() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let lines = (0..<120).map { "line \($0)" }
+        let markdown = "```\n" + lines.joined(separator: "\n") + "\n```\n"
+        editor.show(markdown, caretAt: DocumentPosition(index: 0, offset: 0))
+        let view = editor.view
+        let block = try #require(view.engine.mounted[view.engine.index.firstItem(ofLeaf: 0)]?.view)
+        let line = block.canvasRect(fromView: view.engine.lineRect(at: 0, in: block))
+        let rect = try #require(view.canvas.handle?.rect)
+        #expect(rect.midY > line.minY && rect.midY < line.maxY)
+
+        let offset = lines.prefix(100).reduce(0) { $0 + $1.utf16.count + 1 }
+        view.engine.placeCaret(at: DocumentPosition(index: 0, offset: offset))
+        view.layoutIfNeeded()
+        #expect(view.engine.blockTop(ofLeaf: 0, view.engine.columnGeometry()) < view.engine.visibleTop)
+        let pinned = try #require(view.canvas.handle)
+        #expect(pinned.leaf == 0)
+        #expect(abs(pinned.rect.minY - view.engine.visibleTop) <= 1)
+    }
 }
