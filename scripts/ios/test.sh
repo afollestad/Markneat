@@ -22,6 +22,33 @@ for arg in "$@"; do
 done
 
 generate_ios_project
+
+# In CI, the runner has slowed to a crawl once the simulators booted, with nothing in the logs naming the cause, so
+# sample its load and top processes into a log the workflow uploads.
+if [ "${CI:-false}" = true ]; then
+  mkdir -p "$logs_dir"
+  resources_log="$logs_dir/ios-resources.log"
+  : >"$resources_log"
+  (
+    set +e
+    # A step timeout kills this script without running its EXIT trap.
+    while kill -0 $$ 2>/dev/null; do
+      {
+        date -u +%H:%M:%S
+        top -l 1 -n 0 | grep -E '^(Load Avg|CPU usage|PhysMem|VM):'
+        echo "by CPU:"
+        ps -Ao pid,pcpu,rss,etime,comm -r | sed -n '2,11p' | sed -E 's#^( *[0-9]+ +[0-9.]+ +[0-9]+ +[0-9:-]+ ).*/#\1#'
+        echo "by memory:"
+        ps -Ao pid,pcpu,rss,etime,comm -m | sed -n '2,6p' | sed -E 's#^( *[0-9]+ +[0-9.]+ +[0-9]+ +[0-9:-]+ ).*/#\1#'
+        echo
+      } >>"$resources_log" 2>&1
+      sleep 30
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  resources_sampler=$!
+  trap 'kill "$resources_sampler" 2>/dev/null || true' EXIT
+fi
+
 iphone=$(ios_simulator iphone test)
 ipad=$(ios_simulator ipad test)
 # One at a time, fully up before xcodebuild launches the runner: CI lost the runner ("Lost pending connection to the test
