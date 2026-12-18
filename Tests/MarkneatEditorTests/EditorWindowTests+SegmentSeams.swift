@@ -41,6 +41,20 @@ extension EditorWindowTests {
         #expect(views[1].frameInList.minY == views[0].frameInList.maxY)
     }
 
+    @Test
+    func aParagraphsSegmentEndsOnAFullLine() throws {
+        let (editing, views) = try Self.seam(paragraph: true)
+        defer { editing.close() }
+        let layoutManager = try #require(views[0].layoutManager)
+        var widths: [CGFloat] = []
+        layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { _, used, _, _, _ in
+            widths.append(used.width)
+        }
+        let width = try #require(views[0].textContainer).size.width
+        let last = try #require(widths.last)
+        #expect(last / width >= 0.8, "last line \(last) of \(width)")
+    }
+
     @Test(arguments: [false, true])
     func aClickBetweenSegmentsLandsUnderThePointer(paragraph: Bool) throws {
         let (editing, views) = try Self.seam(paragraph: paragraph)

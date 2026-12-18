@@ -53,14 +53,13 @@ final class TextBlockUIView: UIView, PooledBlockView, NSTextStorageDelegate {
         }
     }
     let storage = NSTextStorage()
-    let layoutManager = NSLayoutManager()
+    let layoutManager = BlockTextLayoutManager()
     let container = NSTextContainer(size: CGSize(width: 100, height: CGFloat.greatestFiniteMagnitude))
     private let drawing = DrawnPart()
 
     init() {
         super.init(frame: .zero)
         container.lineFragmentPadding = 0
-        layoutManager.delegate = FootnoteLineBreaks.shared
         layoutManager.addTextContainer(container)
         storage.addLayoutManager(layoutManager)
         storage.delegate = self

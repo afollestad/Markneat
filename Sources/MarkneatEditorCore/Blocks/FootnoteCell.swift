@@ -111,19 +111,3 @@ nonisolated package final class FootnoteCell: AttachmentCell, @unchecked Sendabl
         )
     }
 }
-
-/// Keeps a footnote's marker on the line of the text it follows. A marker is an attachment, which TextKit takes for a
-/// word of its own: a line could end after `text.` and the next start with the marker. Every layout manager that lays
-/// out a block's text asks it (`BlockMeasurer.delegate(for:)`), the view's and the ones that measure it, which must wrap
-/// as the view does. It holds no state, so one serves them all, on whichever thread each lays out.
-nonisolated package final class FootnoteLineBreaks: NSObject, NSLayoutManagerDelegate, Sendable {
-    package static let shared = FootnoteLineBreaks()
-
-    package func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt charIndex: Int) -> Bool {
-        guard let storage = layoutManager.textStorage, charIndex < storage.length,
-              let attachment = storage.attribute(.attachment, at: charIndex, effectiveRange: nil) as? NSTextAttachment else {
-            return true
-        }
-        return !(AttachmentCell.of(attachment) is FootnoteCell)
-    }
-}

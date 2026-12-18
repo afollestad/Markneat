@@ -23,6 +23,13 @@ nonisolated package final class SpacedLastLine: NSObject, NSLayoutManagerDelegat
     }
 
     package func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt charIndex: Int) -> Bool {
-        FootnoteLineBreaks.shared.layoutManager(layoutManager, shouldBreakLineByWordBeforeCharacterAt: charIndex)
+        BlockLineBreaks.shared.layoutManager(layoutManager, shouldBreakLineByWordBeforeCharacterAt: charIndex)
+    }
+
+    package func layoutManager(
+        _ layoutManager: NSLayoutManager,
+        shouldBreakLineByHyphenatingBeforeCharacterAt charIndex: Int
+    ) -> Bool {
+        BlockLineBreaks.shared.layoutManager(layoutManager, shouldBreakLineByHyphenatingBeforeCharacterAt: charIndex)
     }
 }

@@ -141,7 +141,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
 
     /// Lays the shown block out `width` points wide; the same calculation `BlockMeasurer` makes off the main actor.
     package func layOut(width: CGFloat) -> (height: CGFloat, firstLine: CGFloat) {
-        guard let rendered, let layoutManager, let textContainer else {
+        guard let rendered, let layoutManager = layoutManager as? BlockTextLayoutManager, let textContainer else {
             return (0, 0)
         }
         list?.engine.counters.layouts += 1

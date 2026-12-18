@@ -134,7 +134,7 @@ extension BlockRendererTests {
     }
 
     /// Where a line has room for a word but not the marker after it, the word comes down with its marker, in the view
-    /// and for the measurer alike (`FootnoteLineBreaks`): a marker left alone on a line makes a shorter one.
+    /// and for the measurer alike (`BlockLineBreaks`): a marker left alone on a line makes a shorter one.
     @Test
     func aMarkerWrapsWithItsWord() throws {
         let (document, offset) = marking("x aaaa.\n", label: "1")

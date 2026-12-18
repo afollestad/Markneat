@@ -154,14 +154,16 @@ struct BlockRendererTests {
     }
 
     @Test(arguments: [false, true])
-    func eachSegmentButTheLastSpacesItsLastLine(paragraph: Bool) throws {
+    func eachSegmentButTheLastSpacesAndBalancesItsLines(paragraph: Bool) throws {
         let document = MarkdownParser.parse(SourceBuffer(EditorWindowTests.segmented(paragraph: paragraph)))
         let text = try #require(BlockRenderer.segmentedText(of: document.leaves[0], in: document))
         let segments = text.segmentCount
-        let spaced = (0..<segments).map {
-            BlockRenderer.render(document.leaves[0], segment: $0, segments: segments, in: document, theme: theme, rawText: text).spacesLastLine
+        let blocks = (0..<segments).map {
+            BlockRenderer.render(document.leaves[0], segment: $0, segments: segments, in: document, theme: theme, rawText: text)
         }
-        #expect(spaced == Array(repeating: true, count: segments - 1) + [false])
+        #expect(blocks.map(\.spacesLastLine) == Array(repeating: true, count: segments - 1) + [false])
+        // A code segment ends at a line break, so has no short last line to balance away.
+        #expect(blocks.map(\.balancesLines) == Array(repeating: paragraph, count: segments - 1) + [false])
     }
 
     @Test
@@ -286,9 +288,12 @@ struct BlockRendererTests {
         - \n
         """
         let document = MarkdownParser.parse(SourceBuffer(markdown))
+        let segmented = MarkdownParser.parse(SourceBuffer(EditorWindowTests.segmentedParagraph))
+        let segments = BlockRenderer.segmentedText(of: segmented.leaves[0], in: segmented)
+        // A paragraph's segment, whose lines are balanced.
+        let segment = BlockRenderer.render(segmented.leaves[0], segment: 0, segments: 2, in: segmented, theme: theme, rawText: segments)
         let view = TextBlockView()
-        for leaf in document.leaves {
-            let block = BlockRenderer.render(leaf, segment: 0, segments: 1, in: document, theme: theme)
+        for block in document.leaves.map({ BlockRenderer.render($0, segment: 0, segments: 1, in: document, theme: theme) }) + [segment] {
             for width in [180.0, 420.0] {
                 let onScreen = view.show(block, width: width)
                 let offMain = BlockMeasurer.measure(block, width: width)

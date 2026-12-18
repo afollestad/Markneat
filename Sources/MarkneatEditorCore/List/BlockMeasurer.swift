@@ -65,7 +65,7 @@ nonisolated package enum BlockMeasurer {
     /// stands `headerHeight` tall.
     package static func layOut(
         _ block: RenderedBlock,
-        in layoutManager: NSLayoutManager,
+        in layoutManager: BlockTextLayoutManager,
         container: NSTextContainer,
         width: CGFloat,
         headerHeight: CGFloat
@@ -78,21 +78,36 @@ nonisolated package enum BlockMeasurer {
             container.size = CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
         }
         let delegate = delegate(for: block)
-        if layoutManager.delegate !== delegate {
-            // Lines already laid out keep the spacing the old delegate gave them.
+        let lineBreaks = lineBreaks(of: block, in: layoutManager, width: textWidth)
+        if layoutManager.delegate !== delegate || layoutManager.lineBreaks != lineBreaks {
+            // Lines already laid out keep the breaks and spacing they were given.
             layoutManager.delegate = delegate
+            layoutManager.lineBreaks = lineBreaks
             let all = NSRange(location: 0, length: layoutManager.textStorage?.length ?? 0)
             layoutManager.invalidateLayout(forCharacterRange: all, actualCharacterRange: nil)
         }
+        layoutManager.plannedWidth = block.balancesLines ? textWidth : nil
         layoutManager.ensureLayout(for: container)
         let contentWidth = block.table?.layout.width ?? (block.wraps ? width : widestLine(in: layoutManager) + 2 * block.sidePadding)
         let laid = height(of: layoutManager, in: container, block: block)
         return Layout(height: laid.height, firstLine: laid.firstLine, contentWidth: contentWidth)
     }
 
-    /// The delegate laying out `block` takes: every one keeps footnote markers on their lines.
+    /// The delegate laying out `block` takes: every one breaks lines only where `BlockLineBreaks` allows.
     package static func delegate(for block: RenderedBlock) -> any NSLayoutManagerDelegate {
-        block.spacesLastLine ? SpacedLastLine.shared : FootnoteLineBreaks.shared
+        block.spacesLastLine ? SpacedLastLine.shared : BlockLineBreaks.shared
+    }
+
+    /// Where `block`'s lines may break laid out `width` points wide in `layoutManager`: as they've been planned since it
+    /// was shown, edits and all, at that width.
+    private static func lineBreaks(of block: RenderedBlock, in layoutManager: BlockTextLayoutManager, width: CGFloat) -> LineBreakPlan? {
+        guard block.balancesLines, let storage = layoutManager.textStorage else {
+            return nil
+        }
+        if layoutManager.plannedWidth == width {
+            return layoutManager.lineBreaks
+        }
+        return LineBreakPlanner.plan(for: storage, width: width)
     }
 
     /// The width code, whose lines don't wrap (`RenderedBlock.wraps`), is laid out at: wider than any line.
@@ -102,15 +117,10 @@ nonisolated package enum BlockMeasurer {
         if block.appearance == .tableDelimiter {
             return (0, 0)
         }
-        let storage = NSTextStorage(attributedString: block.text)
-        let layoutManager = NSLayoutManager()
-        layoutManager.delegate = delegate(for: block)
-        let textWidth = textWidth(of: block, in: width)
-        let container = NSTextContainer(size: CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        layoutManager.addTextContainer(container)
-        storage.addLayoutManager(layoutManager)
-        return height(of: layoutManager, in: container, block: block)
+        let stack = Stack(block, width: width)
+        return withExtendedLifetime(stack.storage) {
+            height(of: stack.layoutManager, in: stack.container, block: block)
+        }
     }
 
     /// Where each of `block`'s lines ends, down from the block's top (its top padding included), laid out as `measure`
@@ -120,17 +130,14 @@ nonisolated package enum BlockMeasurer {
         guard block.appearance != .tableDelimiter else {
             return []
         }
-        let storage = NSTextStorage(attributedString: block.text)
-        let layoutManager = NSLayoutManager()
-        layoutManager.delegate = delegate(for: block)
-        let container = NSTextContainer(size: CGSize(width: textWidth(of: block, in: width), height: CGFloat.greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        layoutManager.addTextContainer(container)
-        storage.addLayoutManager(layoutManager)
-        layoutManager.ensureLayout(for: container)
+        let stack = Stack(block, width: width)
         var lines: [CGRect] = []
-        layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { rect, _, _, _, _ in
-            lines.append(rect)
+        withExtendedLifetime(stack.storage) {
+            let layoutManager = stack.layoutManager
+            layoutManager.ensureLayout(for: stack.container)
+            layoutManager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: layoutManager.numberOfGlyphs)) { rect, _, _, _, _ in
+                lines.append(rect)
+            }
         }
         guard block.table != nil else {
             return lines.map { block.topPadding + $0.maxY }
@@ -183,5 +190,25 @@ nonisolated package enum BlockMeasurer {
         }
         let firstLine = layoutManager.numberOfGlyphs > 0 ? ceil(layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).height) : text
         return (text + padding, min(text, firstLine) + padding)
+    }
+}
+
+/// A TextKit 1 stack laying a block out as its view would. Keep `storage` alive while reading the layout: a layout
+/// manager doesn't retain its storage.
+nonisolated private struct Stack {
+    let storage: NSTextStorage
+    let layoutManager = BlockTextLayoutManager()
+    let container: NSTextContainer
+
+    init(_ block: RenderedBlock, width: CGFloat) {
+        storage = NSTextStorage(attributedString: block.text)
+        layoutManager.delegate = BlockMeasurer.delegate(for: block)
+        let textWidth = BlockMeasurer.textWidth(of: block, in: width)
+        container = NSTextContainer(size: CGSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layoutManager.addTextContainer(container)
+        storage.addLayoutManager(layoutManager)
+        // From the storage, as the view plans: copying it fixes fonts the text lacks (emoji), which the plan is kept by.
+        layoutManager.lineBreaks = block.balancesLines ? LineBreakPlanner.plan(for: storage, width: textWidth) : nil
     }
 }

@@ -12,7 +12,7 @@ public typealias PlatformImage = NSImage
 public typealias PlatformBezierPath = NSBezierPath
 public typealias PlatformMenuItem = NSMenuItem
 public typealias PlatformView = NSView
-package typealias PlatformEditActions = NSTextStorageEditActions
+public typealias PlatformEditActions = NSTextStorageEditActions
 
 extension PlatformImage {
     nonisolated static func make(cgImage: CGImage, size: CGSize) -> PlatformImage {
@@ -249,7 +249,7 @@ public typealias PlatformImage = UIImage
 public typealias PlatformBezierPath = UIBezierPath
 public typealias PlatformMenuItem = UIMenuElement
 public typealias PlatformView = UIView
-package typealias PlatformEditActions = NSTextStorage.EditActions
+public typealias PlatformEditActions = NSTextStorage.EditActions
 
 // The Mac's names for what the shared code reads that UIKit names otherwise, or lacks.
 extension PlatformColor {

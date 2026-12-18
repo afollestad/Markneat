@@ -21,6 +21,8 @@ nonisolated package struct RenderedBlock: @unchecked Sendable {
     /// Whether its last line has spacing below it, as its others do: a segment's but its block's last, so the next one's
     /// first line sits as any other line of the block does (`SpacedLastLine`).
     package var spacesLastLine = false
+    /// Whether its lines break where `LineBreakPlanner` plans them.
+    package var balancesLines = false
 
     /// Wraps code's lines too, as a page can't scroll sideways and would cut them off at its edge. A table row's are laid
     /// out in its columns, which print fits to the page (`BlockListEngine.tableLayout(ofLeaf:width:)`).
@@ -98,7 +100,7 @@ nonisolated package enum BlockRenderer {
             )
         case .paragraph, .heading:
             if let rawText {
-                return plain(rawText.segment(segment), theme: theme, spacesLastLine: segment < segments - 1)
+                return plain(rawText.segment(segment), theme: theme, continues: segment < segments - 1)
             }
             guard case .inline(let content) = LeafContentReader.content(of: leaf, in: document) else {
                 return raw("", panel: false, theme: theme, segment: 0, segments: 1)
@@ -179,8 +181,9 @@ nonisolated package enum BlockRenderer {
         rawText.map { $0.segment(segment) } ?? Self.rawText(of: leaf, in: document)
     }
 
-    /// A segment of a paragraph too large to show whole (`paragraphSegmentThreshold`): its display text, unstyled.
-    private static func plain(_ text: String, theme: EditorTheme, spacesLastLine: Bool) -> RenderedBlock {
+    /// A segment of a paragraph too large to show whole (`paragraphSegmentThreshold`): its display text, unstyled. One
+    /// that `continues` has a segment after it.
+    private static func plain(_ text: String, theme: EditorTheme, continues: Bool) -> RenderedBlock {
         let style = NSMutableParagraphStyle()
         style.lineSpacing = (theme.pointsPerEm * theme.lineSpacing).rounded()
         let attributes: [NSAttributedString.Key: Any] = [.font: theme.bodyFont, .foregroundColor: PlatformColor.labelColor, .paragraphStyle: style]
@@ -191,7 +194,8 @@ nonisolated package enum BlockRenderer {
             bottomPadding: 0,
             sidePadding: 0
         )
-        block.spacesLastLine = spacesLastLine
+        block.spacesLastLine = continues
+        block.balancesLines = continues
         return block
     }
 
