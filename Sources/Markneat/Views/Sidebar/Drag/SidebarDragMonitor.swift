@@ -47,6 +47,8 @@ final class SidebarDragMonitorView: NSView {
     /// Consecutive watch ticks that saw the button up.
     var pointerReleasedTicks = 0
     var pointerLocation: CGPoint?
+    /// Where the list's own drag started; a native drag enters from outside and keeps whole edge bands.
+    private var autoscrollStart: CGPoint?
     /// Whether the cursor shows a copy's plus, for Option held over a drop.
     private var showsCopyCursor = false
     /// The list's drag AppKit runs, from leaving the list until its session ends, and that session.
@@ -90,11 +92,13 @@ final class SidebarDragMonitorView: NSView {
         case .active(let session):
             if previousSessionID != session.id {
                 pointerLocation = window.map { convert($0.mouseLocationOutsideOfEventStream, from: nil) }
+                autoscrollStart = pointerLocation
             }
             updateAutoscroll()
             startEscapeWatch()
         case .cancelledUntilMouseUp, .idle, .handedOff:
             stopEscapeWatch()
+            autoscrollStart = nil
             // A native drag scrolls the list without the list's own drag under way.
             if drag?.nativeDrag == nil {
                 pointerLocation = nil
@@ -218,7 +222,7 @@ final class SidebarDragMonitorView: NSView {
 
     func updateAutoscroll() {
         guard let dragID = drag?.dragID, let pointerLocation,
-              sidebarAutoscrollVelocity(location: pointerLocation, viewport: visibleBounds) != 0 else {
+              sidebarAutoscrollVelocity(location: pointerLocation, viewport: visibleBounds, start: autoscrollStart) != 0 else {
             stopAutoscroll()
             return
         }
@@ -252,7 +256,7 @@ final class SidebarDragMonitorView: NSView {
             stopAutoscroll()
             return
         }
-        let velocity = sidebarAutoscrollVelocity(location: pointerLocation, viewport: visibleBounds)
+        let velocity = sidebarAutoscrollVelocity(location: pointerLocation, viewport: visibleBounds, start: autoscrollStart)
         guard velocity != 0, let scrollView = drag?.listHost.scrollView, let documentView = scrollView.documentView else {
             stopAutoscroll()
             return
