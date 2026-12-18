@@ -145,29 +145,20 @@ extension BlockListEngine {
         return CGRect(x: edge - gap - width, y: (placed - height / 2).rounded(), width: width, height: height)
     }
 
-    /// The middle of leaf `leaf`'s first line of text, in the canvas, from its first text character's baseline: TextKit
-    /// puts an attachment's location at its cell's bottom, and a line end's at its fragment's. An image opening the block
-    /// puts it half a line below the image's top, where the first line of text would be, unless that text sits higher.
+    /// The middle of leaf `leaf`'s first line of text, in the canvas, from its first text character's baseline. An image
+    /// opening the block puts it half a line below the image's top, where the first line of text would be, unless that
+    /// text sits higher.
     private func firstLineMidY(ofLeaf leaf: Int) -> CGFloat? {
         guard let view = mounted[index.firstItem(ofLeaf: leaf)]?.view, let layoutManager = view.blockLayoutManager,
               let storage = view.blockStorage, layoutManager.numberOfGlyphs > 0, storage.length > 0 else {
             return nil
         }
-        var glyphs = NSRange()
-        let fragment = layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: &glyphs)
-        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        let text = storage.string as NSString
+        let fragment = layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
         let opening = storage.attribute(.font, at: 0, effectiveRange: nil) as? PlatformFont ?? theme.bodyFont
         let halfLine = layoutManager.defaultLineHeight(for: opening) / 2
-        let first = (characters.location..<NSMaxRange(characters)).first { index in
-            storage.attribute(.attachment, at: index, effectiveRange: nil) == nil
-                && !(Unicode.Scalar(text.character(at: index)).map(CharacterSet.newlines.contains) ?? false)
-        }
         var midY = view.textOrigin.y + fragment.minY + halfLine
-        if let first {
-            let font = storage.attribute(.font, at: first, effectiveRange: nil) as? PlatformFont ?? opening
-            let glyph = layoutManager.glyphIndexForCharacter(at: first)
-            midY = view.textOrigin.y + fragment.minY + layoutManager.location(forGlyphAt: glyph).y - (font.ascender + font.descender) / 2
+        if let text = firstTextBaseline(in: view) {
+            midY = text.baseline - (text.font.ascender + text.font.descender) / 2
         }
         if AttachmentCell.of(storage.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment) is ImageCell,
            let image = view.imageFrame(atCharacter: 0) {

@@ -42,7 +42,7 @@ extension BlockListEngine {
                 edge += (theme.pointsPerEm * EditorMetrics.listIndent).rounded()
                 if block.opens[depth] {
                     let trailing = edge - (theme.pointsPerEm * EditorMetrics.markerGap).rounded()
-                    let baseline = frame.minY + block.view.firstBaseline
+                    let baseline = frame.minY + markerBaseline(in: block.view)
                     if let checked = item.task {
                         let box = checkboxRect(trailing: trailing, baseline: baseline)
                         result.append(.checkbox(box, checked: checked, leaf: block.leaf, depth: depth))
@@ -56,6 +56,42 @@ extension BlockListEngine {
             }
         }
         return result
+    }
+
+    /// The baseline of `view`'s first line, in the view, lifting a line of attachments alone by its first cell's offset.
+    private func markerBaseline(in view: BlockTextHosting) -> CGFloat {
+        if let text = firstTextBaseline(in: view) {
+            return text.baseline
+        }
+        guard let storage = view.blockStorage, storage.length > 0,
+              let cell = AttachmentCell.of(storage.attribute(.attachment, at: 0, effectiveRange: nil) as? NSTextAttachment) else {
+            return view.firstBaseline
+        }
+        return view.firstBaseline + cell.cellBaselineOffset().y
+    }
+
+    /// The baseline of the first character on `view`'s first line that's neither an attachment nor a line end, in the
+    /// view, and that character's font. TextKit puts an attachment's location at its cell's bottom, which a placeholder
+    /// drops below the baseline and a footnote marker lifts off it, and a line end's at its fragment's.
+    func firstTextBaseline(in view: BlockTextHosting) -> (baseline: CGFloat, font: PlatformFont)? {
+        guard let layoutManager = view.blockLayoutManager, let storage = view.blockStorage,
+              layoutManager.numberOfGlyphs > 0, storage.length > 0 else {
+            return nil
+        }
+        var glyphs = NSRange()
+        let fragment = layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: &glyphs)
+        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let text = storage.string as NSString
+        let first = (characters.location..<NSMaxRange(characters)).first { index in
+            storage.attribute(.attachment, at: index, effectiveRange: nil) == nil
+                && !(Unicode.Scalar(text.character(at: index)).map(CharacterSet.newlines.contains) ?? false)
+        }
+        guard let first else {
+            return nil
+        }
+        let font = storage.attribute(.font, at: first, effectiveRange: nil) as? PlatformFont ?? theme.bodyFont
+        let glyph = layoutManager.glyphIndexForCharacter(at: first)
+        return (view.textOrigin.y + fragment.minY + layoutManager.location(forGlyphAt: glyph).y, font)
     }
 
     /// A task box ending at `trailing`, centered on the body text's x-height above `baseline`.
