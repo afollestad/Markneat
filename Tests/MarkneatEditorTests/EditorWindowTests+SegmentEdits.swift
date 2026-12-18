@@ -235,11 +235,13 @@ extension EditorWindowTests {
         let segments = try #require(engine.segmented[editing.document.leaves[0].id])
         editing.place(0, segments.utf16Offset(ofSegment: 2) - 1)
         let composing = try #require(editing.focused)
-        let later = try #require(engine.mounted[engine.index.firstItem(ofLeaf: 0) + 2]?.view)
-        let pressed = (later.string as NSString).substring(with: NSRange(location: 10, length: 5))
+        let item = engine.index.firstItem(ofLeaf: 0) + 2
+        let pressed = try #require(engine.mounted[item]?.view.string as NSString?).substring(with: NSRange(location: 10, length: 5))
         let composition = String(repeating: "あ", count: 3_000)
         let unreplaced = NSRange(location: NSNotFound, length: 0)
         composing.setMarkedText(composition, selectedRange: NSRange(location: 3_000, length: 0), replacementRange: unreplaced)
+        // The composition's growth can show the later segment in another view.
+        let later = try #require(engine.mounted[item]?.view)
         let rect = engine.caretRect(in: later, at: 10)
         let found = try #require(engine.position(at: CGPoint(x: rect.minX + 1, y: rect.midY)))
         let landed = engine.commitMarkedText(carrying: found).position
