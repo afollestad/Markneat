@@ -12,7 +12,9 @@ import Observation
 @MainActor
 @Observable
 public final class WorkspaceSync {
-    public internal(set) var status: SyncStatus = .off
+    public internal(set) var status: SyncStatus = .off {
+        didSet { activity.statusChanged(status) }
+    }
     /// What went wrong with particular items, in words for Settings.
     public internal(set) var issues: [String] = []
     /// Workspaces another Mac deleted, waiting for the person to confirm here (`confirmDeletion(of:_:)`).
@@ -48,6 +50,7 @@ public final class WorkspaceSync {
     @ObservationIgnored var store: SyncBaseStore?
     /// Called when sync turns itself off (its iCloud data was deleted or reset), so the setting can follow.
     @ObservationIgnored public var onStop: ((SyncStopReason) -> Void)?
+    @ObservationIgnored public let activity = SyncActivity()
 
     /// How long sync waits after a change made here, so a burst of edits goes out together.
     static let localChangeDelay: Duration = .seconds(2)
@@ -202,14 +205,6 @@ public final class WorkspaceSync {
         }
     }
 
-    var syncsWorkspaces: Bool {
-        settings.settings.syncsWorkspaces
-    }
-
-    var syncsSettings: Bool {
-        settings.settings.syncsSettings
-    }
-
     /// `SyncBaseStore.State.clockSkew`.
     var clockSkew: TimeInterval {
         store?.state.clockSkew ?? 0
@@ -262,6 +257,8 @@ public final class WorkspaceSync {
         scheduledSync?.cancel()
         scheduledSync = nil
         transport.delegate = nil
+        // A transport without its delegate reports nothing more.
+        activity.own = false
         flush()
         shared?.close()
         store = nil

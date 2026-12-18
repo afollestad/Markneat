@@ -382,4 +382,6 @@ final class RecordingSyncDelegate: SyncTransportDelegate {
     func transportAccountDidChange() {}
     func transportWantsSync() {}
     func transportWillFetchOnItsOwn() {}
+
+    func transport(isActive: Bool) {}
 }

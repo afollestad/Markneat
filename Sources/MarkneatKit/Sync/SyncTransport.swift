@@ -142,6 +142,8 @@ protocol SyncTransportDelegate: AnyObject {
     func transportWantsSync()
     /// The engine began a fetch of its own, as on a push or once the network is back.
     func transportWillFetchOnItsOwn()
+    /// The transport began or ended reaching iCloud, whoever asked.
+    func transport(isActive: Bool)
 }
 
 extension SyncTransportDelegate {

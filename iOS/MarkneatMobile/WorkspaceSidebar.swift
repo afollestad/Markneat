@@ -65,8 +65,15 @@ struct WorkspaceSidebar: View {
             if SidebarSyncStatus.isShown(in: model) {
                 ToolbarItem(placement: .bottomBar) {
                     let sync = model.services.iCloud
-                    Button("iCloud Sync", systemImage: SidebarSyncStatus.symbol(for: sync)) {
+                    Button {
                         settings.open(.iCloud)
+                    } label: {
+                        // On the label's image: a toolbar drops a symbol effect set on the button.
+                        SidebarSyncStatus.image(for: sync)
+                    }
+                    .accessibilityLabel("iCloud Sync")
+                    .accessibilityShowsLargeContentViewer {
+                        Label("iCloud Sync", systemImage: SidebarSyncStatus.symbol(for: sync))
                     }
                     .help(SidebarSyncStatus.description(of: sync))
                     .accessibilityValue(SidebarSyncStatus.description(of: sync))

@@ -82,6 +82,7 @@ final class SharedNotesSync {
         flush()
         transport.stop()
         transport.delegate = nil
+        sync.activity.shared = false
         store = nil
         isStarted = false
         held = HeldRecords()
@@ -326,6 +327,10 @@ extension SharedNotesSync: SyncTransportDelegate {
     }
 
     func transportWillFetchOnItsOwn() {}
+
+    func transport(isActive: Bool) {
+        sync.activity.shared = isActive
+    }
 }
 
 extension SharedNotesSync: SyncClaimSource {

@@ -11,6 +11,8 @@ final class StubSyncTransport: SyncTransport {
     var account: String? = "account"
     private(set) var started = 0
     private(set) var stopped = 0
+    /// Whether a fetch is whole, as the first sync's must be for it to end up to date.
+    var fetchesWhole = false
 
     func accountID() async throws -> String? {
         account
@@ -29,7 +31,7 @@ final class StubSyncTransport: SyncTransport {
     func cancelPending(in zone: SyncZone) {}
 
     func fetchChanges() async {
-        delegate?.transportDidFinishFetching(wasWhole: false)
+        delegate?.transportDidFinishFetching(wasWhole: fetchesWhole)
     }
 
     func sendChanges() async {}

@@ -129,7 +129,7 @@ package struct SidebarSyncStatus: View {
                 model.services.settingsWindow.show(.iCloud)
                 openSettings()
             } label: {
-                Image(systemName: Self.symbol(for: sync))
+                Self.image(for: sync)
             }
             .buttonStyle(.borderless)
             .help(description)
@@ -139,21 +139,34 @@ package struct SidebarSyncStatus: View {
     }
 
     package static func symbol(for sync: ICloudSyncModel) -> String {
-        if sync.needsAttention {
+        if sync.showsAttention {
             return "exclamationmark.icloud"
         }
-        switch sync.status {
+        switch sync.shownStatus {
         case .syncing: return "arrow.triangle.2.circlepath.icloud"
         case .upToDate: return "checkmark.icloud"
         default: return "icloud.slash"
         }
     }
 
+    static func isAtWork(_ sync: ICloudSyncModel) -> Bool {
+        sync.showsActivity && !sync.showsAttention
+    }
+
+    /// Its symbol, turning while at work. Each symbol is its own view: one that replaced the arrows mid-turn would turn
+    /// whole, for good.
+    package static func image(for sync: ICloudSyncModel) -> some View {
+        let symbol = symbol(for: sync)
+        return Image(systemName: symbol)
+            .symbolEffect(.rotate, isActive: isAtWork(sync))
+            .id(symbol)
+    }
+
     package static func description(of sync: ICloudSyncModel) -> String {
         if !sync.deletionsAwaitingConfirmation.isEmpty {
             return "A workspace was deleted on another device; open Settings to choose what happens here"
         }
-        switch sync.status {
+        switch sync.shownStatus {
         case .syncing: return "Syncing with iCloud"
         case .upToDate: return "Up to date with iCloud"
         case .signedOut: return "Sign in to iCloud to sync"

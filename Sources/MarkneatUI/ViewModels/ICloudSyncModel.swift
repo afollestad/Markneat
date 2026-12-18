@@ -24,6 +24,10 @@ package final class ICloudSyncModel {
     @ObservationIgnored package let clock: any Clock<Duration>
     /// Sync starting at launch, until its first connection and sync end.
     @ObservationIgnored private(set) var starting: Task<Void, Never>?
+    /// Whether the sidebar shows sync at work (`busyChanged`).
+    var showsActivity = false
+    @ObservationIgnored var isBusy = false
+    @ObservationIgnored var activityTask: Task<Void, Never>?
 
     init(
         sync: WorkspaceSync?,
@@ -43,6 +47,9 @@ package final class ICloudSyncModel {
         self.profileExpiry = profileExpiry
         self.now = now
         self.clock = clock
+        sync?.activity.onChange = { [weak self] busy in
+            self?.busyChanged(busy)
+        }
         // Sync already stopped itself; the toggles only follow, so Settings keeps saying why.
         sync?.onStop = { [weak self] _ in
             self?.settings.update { settings in
@@ -215,11 +222,12 @@ package final class ICloudSyncModel {
         }
     }
 
-    /// Whether something waits for the person: a choice, or a failure, which the sidebar marks.
+    /// Whether something waits for the person: a choice, or a failure.
     package var needsAttention: Bool {
-        if !deletionsAwaitingConfirmation.isEmpty {
-            return true
-        }
+        !deletionsAwaitingConfirmation.isEmpty || Self.needsAttention(status)
+    }
+
+    static func needsAttention(_ status: SyncStatus) -> Bool {
         switch status {
         case .accountChanged, .stopped, .failed:
             return true

@@ -45,7 +45,9 @@ final class CloudKitSyncTransport: SyncTransport {
     /// Zone saves and deletions not yet handed to the engine, in the order queued.
     private var heldZoneChanges: [SyncPendingChange] = []
     /// What the fetch under way has delivered so far.
-    var fetch: CloudKitFetchAssembly?
+    var fetch: CloudKitFetchAssembly? {
+        didSet { reportActivity() }
+    }
     /// How sync's own fetch ended, held until its call returns: a fetch that fails may still end with nothing delivered,
     /// which taken as whole would read as all of iCloud's data deleted.
     var unconfirmed: (outcome: CloudKitFetchAssembly.Outcome, isWhole: Bool)?
@@ -75,7 +77,9 @@ final class CloudKitSyncTransport: SyncTransport {
     var fetchesBegun = 0
     var sendsBegun = 0
     /// The engine's sends begun and not yet ended, and the checks waiting for them to end.
-    var sendsOpen = 0
+    var sendsOpen = 0 {
+        didSet { reportActivity() }
+    }
     var sendEndWaiters: [CheckedContinuation<Void, Never>] = []
     /// The engine `catchUp` is replacing, by generation, whose fetch and state events are dropped until it is (`handle`).
     var retiringGeneration: Int?
@@ -85,7 +89,11 @@ final class CloudKitSyncTransport: SyncTransport {
     var catchingUp: Int?
     /// Whether the server check is reading, during which no batch is handed to the engine and no zone change released,
     /// so no save of this Mac's overtakes it.
-    var isCheckingServer = false
+    var isCheckingServer = false {
+        didSet { reportActivity() }
+    }
+    /// What `transport(isActive:)` last said.
+    private var reportedActive = false
     /// Cancels each server check read in flight, by key.
     var serverReads: [Int: () -> Void] = [:]
     var serverReadCount = 0
@@ -370,6 +378,15 @@ final class CloudKitSyncTransport: SyncTransport {
         @unknown default:
             break
         }
+    }
+
+    private func reportActivity() {
+        let active = fetch != nil || sendsOpen > 0 || isCheckingServer
+        guard active != reportedActive else {
+            return
+        }
+        reportedActive = active
+        delegate?.transport(isActive: active)
     }
 
     /// Whether `event` is one of an engine being replaced that sync never sees. It fetches nothing sync sees, even should

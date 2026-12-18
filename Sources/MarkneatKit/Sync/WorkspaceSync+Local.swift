@@ -3,6 +3,14 @@ import Foundation
 /// Changes made on this Mac, noticed by the change monitor, the registry, or the settings store, compared and sent once they
 /// pause.
 extension WorkspaceSync {
+    var syncsWorkspaces: Bool {
+        settings.settings.syncsWorkspaces
+    }
+
+    var syncsSettings: Bool {
+        settings.settings.syncsSettings
+    }
+
     /// Compares the changed workspaces and syncs `localChangeDelay` after the first change since the last time, so a
     /// burst goes out together, and steady typing, which saves every few seconds, can't hold it off.
     func scheduleLocalSync() {
