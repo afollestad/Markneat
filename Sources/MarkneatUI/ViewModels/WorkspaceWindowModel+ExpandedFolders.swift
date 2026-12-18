@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 /// The sidebar's folders that show their contents, which each workspace keeps (`WorkspaceViewState.expandedFolders`),
 /// listed as they open.
@@ -7,15 +7,18 @@ extension WorkspaceWindowModel {
         expandedFolders.contains(folder)
     }
 
-    package func setExpanded(_ isExpanded: Bool, folder: String) {
-        if isExpanded {
-            expandedFolders.insert(folder)
-        } else {
-            expandedFolders.remove(folder)
+    /// Pass no `animation` where the caller goes on to select or scroll to rows, which would aim at rows still moving.
+    package func setExpanded(_ isExpanded: Bool, folder: String, animation: Animation? = nil) {
+        withAnimation(animation) {
+            if isExpanded {
+                expandedFolders.insert(folder)
+            } else {
+                expandedFolders.remove(folder)
+            }
         }
         persistExpandedFolders()
         if isExpanded {
-            Task { await load(folder) }
+            Task { await load(folder, animation: animation) }
         }
     }
 

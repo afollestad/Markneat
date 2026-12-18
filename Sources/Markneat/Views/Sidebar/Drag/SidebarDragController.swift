@@ -352,9 +352,7 @@ final class SidebarDragController {
         guard dragID == sessionID, candidate?.target == folder else {
             return
         }
-        withAnimation(animation) {
-            model.setExpanded(true, folder: folder)
-        }
+        model.setExpanded(true, folder: folder, animation: animation)
     }
 
     private func cancelSpringLoad() {

@@ -11,6 +11,7 @@ struct SidebarRowName: View {
     let model: WorkspaceWindowModel
     @Environment(SidebarDragController.self) private var drag
     @Environment(\.sidebarRowPreview) private var preview
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if model.renaming == node.relativePath {
@@ -43,6 +44,7 @@ struct SidebarRowName: View {
         }
         preview?.dismiss()
         let path = node.relativePath
+        let animation = SidebarFolderToggle.animation(reducesMotion: reduceMotion)
         switch key {
         case .rename:
             model.beginRename(path)
@@ -51,11 +53,11 @@ struct SidebarRowName: View {
             guard node.isExpandable, !model.isExpanded(path) else {
                 return false
             }
-            model.setExpanded(true, folder: path)
+            model.setExpanded(true, folder: path, animation: animation)
             return true
         case .collapse:
             if node.kind == .folder, model.isExpanded(path) {
-                model.setExpanded(false, folder: path)
+                model.setExpanded(false, folder: path, animation: animation)
                 return true
             }
             let parent = WorkspacePaths.parent(of: path)

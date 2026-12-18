@@ -43,6 +43,7 @@ private struct SidebarFolderRow: View, Equatable {
     let isExpanded: Bool
     let model: WorkspaceWindowModel
     @Environment(SidebarDragController.self) private var drag
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: SidebarFolderRow, rhs: SidebarFolderRow) -> Bool {
         lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.isExpanded == rhs.isExpanded && lhs.model === rhs.model
@@ -51,7 +52,11 @@ private struct SidebarFolderRow: View, Equatable {
     var body: some View {
         HStack(spacing: SidebarRowMetrics.iconSpacing) {
             SidebarFolderToggle(isExpanded: isExpanded) {
-                model.setExpanded(!model.isExpanded(node.relativePath), folder: node.relativePath)
+                model.setExpanded(
+                    !model.isExpanded(node.relativePath),
+                    folder: node.relativePath,
+                    animation: SidebarFolderToggle.animation(reducesMotion: reduceMotion)
+                )
             }
             .disabled(!node.isExpandable)
             SidebarRowName(node: node, model: model)

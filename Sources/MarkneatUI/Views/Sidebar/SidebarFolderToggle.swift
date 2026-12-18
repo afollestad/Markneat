@@ -7,6 +7,10 @@ package struct SidebarFolderToggle: View {
     let isExpanded: Bool
     let toggle: @MainActor () -> Void
 
+    package static func animation(reducesMotion: Bool) -> Animation? {
+        reducesMotion ? nil : .smooth(duration: 0.25)
+    }
+
     package init(isExpanded: Bool, toggle: @escaping @MainActor () -> Void) {
         self.isExpanded = isExpanded
         self.toggle = toggle

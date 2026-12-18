@@ -462,13 +462,15 @@ package final class WorkspaceWindowModel {
     }
 
     /// Lists `folder` off the main actor, unless its parent isn't listed yet.
-    package func load(_ folder: String) async {
+    package func load(_ folder: String, animation: Animation? = nil) async {
         guard let request = tree?.request(for: folder) else {
             return
         }
         do {
             let listing = try await FileTreeLister.listInBackground(request)
-            updateTree { $0.insert(listing) }
+            withAnimation(animation) {
+                updateTree { $0.insert(listing) }
+            }
             if folder.isEmpty {
                 rootUnreadable = false
             }

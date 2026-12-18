@@ -178,6 +178,7 @@ private struct FolderRow: View, Equatable {
     let depth: Int
     let isExpanded: Bool
     let model: WorkspaceWindowModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static func == (lhs: FolderRow, rhs: FolderRow) -> Bool {
         lhs.node == rhs.node && lhs.depth == rhs.depth && lhs.isExpanded == rhs.isExpanded && lhs.model === rhs.model
@@ -215,7 +216,7 @@ private struct FolderRow: View, Equatable {
         guard node.isExpandable else {
             return
         }
-        model.setExpanded(!isExpanded, folder: node.relativePath)
+        model.setExpanded(!isExpanded, folder: node.relativePath, animation: SidebarFolderToggle.animation(reducesMotion: reduceMotion))
     }
 }
 
