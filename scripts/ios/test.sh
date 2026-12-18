@@ -29,10 +29,35 @@ ipad=$(ios_simulator ipad test)
 mkdir -p "$logs_dir"
 boot_log="$logs_dir/ios-boot.log"
 : >"$boot_log"
+
+# Runs a command with its output in the boot log, failing it after $1 seconds. CI's CoreSimulator has sat silent for
+# minutes before failing a boot; failing it long before the step timeout leaves a runner that can still upload logs.
+with_deadline() {
+  local seconds=$1 start=$SECONDS pid
+  shift
+  "$@" >>"$boot_log" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ $((SECONDS - start)) -ge "$seconds" ]; then
+      echo "Gave up on \`$*\` after ${seconds}s" >>"$boot_log"
+      pkill -P "$pid" 2>/dev/null || true
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      return 1
+    fi
+    sleep 1
+  done
+  wait "$pid"
+}
+
 for udid in "$iphone" "$ipad"; do
   # Written before booting: `bootstatus` buffers its own lines, which a killed step never writes.
   echo "Booting $udid" >>"$boot_log"
-  xcrun simctl bootstatus "$udid" -b >>"$boot_log" 2>&1 || {
+  with_deadline 300 xcrun simctl bootstatus "$udid" -b || {
+    echo "Retrying $udid" >>"$boot_log"
+    with_deadline 60 xcrun simctl shutdown "$udid" || true
+    with_deadline 300 xcrun simctl bootstatus "$udid" -b
+  } || {
     echo "error: simulator $udid didn't boot:" >&2
     cat "$boot_log" >&2
     exit 1
