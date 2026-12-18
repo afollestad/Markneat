@@ -178,7 +178,7 @@ jobs:
 
       - name: Install the snapshots' iOS runtime
         run: |
-          version=$(bash -c 'source scripts/lib/common.sh && source scripts/lib/ios.sh && echo "$ios_test_runtime"')
+          version=$(bash -c 'source scripts/lib/common.sh && source scripts/lib/ios.sh && ios_test_runtime "$1"' _ ${{ matrix.device }})
           if ! xcrun simctl list runtimes | grep -q "^iOS $version "; then
             xcodebuild -downloadPlatform iOS -buildVersion "$version"
           fi

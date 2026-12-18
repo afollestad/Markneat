@@ -40,7 +40,7 @@ Always launch through `./scripts/desktop/run.sh` rather than `swift run`: only t
 | `./scripts/ios/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the iPhone and iPad snapshot baselines |
 | `./scripts/ios/screenshots.sh [-o <dir>] [iphone\|ipad ...] [scene ...]` | Captures each demo scene on the iPhone and iPad simulators in light and dark, for the website |
 
-Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests, snapshots, and screenshots, on the iOS version their baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it). Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts first.
+Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests, snapshots, and screenshots, on the iOS version that device's baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it). Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts first.
 
 ## Layout
 

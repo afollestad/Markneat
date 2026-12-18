@@ -40,19 +40,32 @@ ios_device_type() {
   esac
 }
 
-# The iOS version the snapshot baselines were recorded on; change it only while recording them all again.
-ios_test_runtime=27.0
+# The iOS version a device's snapshot baselines were recorded on; change one only while recording that device's again.
+# The iPad's is newer because GitHub's macOS runners lose its iOS 27.0 simulator: xcodebuild can't find it once booted.
+ios_test_runtime() {
+  case "$1" in
+    iphone) echo 27.0 ;;
+    ipad) echo 27.2 ;;
+    *) return 1 ;;
+  esac
+}
 
 # The UDID of the simulator `Markneat <device type>` on the newest iOS runtime installed that runs it, or for tests
-# (`ios_simulator <name> test`) `Markneat Test <device type>` on `ios_test_runtime`, which `run.sh` never leaves rotated
-# or at another text size. Made the first time it's asked for, so a run never lands on a simulator someone else set up
-# differently.
+# (`ios_simulator <name> test`) `Markneat Test <device type>` on its `ios_test_runtime`, which `run.sh` never leaves
+# rotated or at another text size. Made the first time it's asked for, so a run never lands on a simulator someone else
+# set up differently.
 ios_simulator() {
-  local device_type runtime name udid
+  local device_type test_runtime="" runtime name udid
   device_type=$(ios_device_type "$1") || {
     echo "error: unknown simulator \"$1\" (iphone, ipad, or duo)" >&2
     return 1
   }
+  if [ -n "${2:-}" ]; then
+    test_runtime=$(ios_test_runtime "$1") || {
+      echo "error: the $device_type has no snapshot baselines to test against" >&2
+      return 1
+    }
+  fi
   runtime=$(xcrun simctl list runtimes --json | python3 -I -c '
 import json, sys
 runtimes = [
@@ -64,9 +77,9 @@ if sys.argv[1]:
     runtimes = [r for r in runtimes if r["version"] == sys.argv[1]]
 runtimes.sort(key=lambda r: [int(part) for part in r["version"].split(".")])
 print(runtimes[-1]["identifier"] if runtimes else "")
-' "${2:+$ios_test_runtime}" "$device_type")
-  if [ -z "$runtime" ] && [ -n "${2:-}" ]; then
-    echo "error: iOS $ios_test_runtime isn't installed; install it with xcodebuild -downloadPlatform iOS -buildVersion $ios_test_runtime" >&2
+' "$test_runtime" "$device_type")
+  if [ -z "$runtime" ] && [ -n "$test_runtime" ]; then
+    echo "error: iOS $test_runtime isn't installed; install it with xcodebuild -downloadPlatform iOS -buildVersion $test_runtime" >&2
     return 1
   elif [ -z "$runtime" ]; then
     echo "error: no iOS simulator runtime installed runs the $device_type; add one in Xcode ▸ Settings ▸ Components" >&2
