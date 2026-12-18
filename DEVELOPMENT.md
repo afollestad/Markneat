@@ -36,7 +36,7 @@ Always launch through `./scripts/desktop/run.sh` rather than `swift run`: only t
 |---|---|
 | `./scripts/ios/build.sh` | Builds the app for the iOS Simulator; any warning fails the build |
 | `./scripts/ios/run.sh [--demo [scene]] [iphone\|ipad\|duo \| --device [name]]` | Builds the debug app and launches it on a simulator (the iPhone by default), or on a paired iPhone or iPad; `--demo` opens a demo scene instead, on a simulator |
-| `./scripts/ios/test.sh [filter ...]` | Runs the iOS tests on one iPhone and one iPad simulator; any warning, runtime issue, or skipped test fails the run, and so does a run with no tests |
+| `./scripts/ios/test.sh [--build-only \| --without-building] [--device iphone\|ipad] [filter ...]` | Runs the iOS tests on one iPhone and one iPad simulator, or only the `--device` given; any warning, runtime issue, or skipped test fails the run, and so does a run with no tests. CI builds once with `--build-only` and tests each device on its own runner with `--without-building` |
 | `./scripts/ios/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the iPhone and iPad snapshot baselines |
 | `./scripts/ios/screenshots.sh [-o <dir>] [iphone\|ipad ...] [scene ...]` | Captures each demo scene on the iPhone and iPad simulators in light and dark, for the website |
 

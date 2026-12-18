@@ -89,10 +89,10 @@ jobs:
           include-hidden-files: true
           retention-days: 7
 
-  ios:
-    name: iOS
+  ios-build:
+    name: iOS build
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
@@ -119,6 +119,63 @@ jobs:
       - name: Build
         run: ./scripts/ios/build.sh
 
+      - name: Build tests
+        run: ./scripts/ios/test.sh --build-only
+
+      # Tarred, because an artifact drops the executable bits the simulator needs.
+      - name: Pack test products
+        run: tar -C .build/ios/Build -cf .build/ios-test-products.tar Products
+
+      - name: Upload test products
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-test-products
+          path: .build/ios-test-products.tar
+          retention-days: 1
+
+      - name: Upload logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ios-build-logs
+          path: .build/logs
+          if-no-files-found: ignore
+          include-hidden-files: true
+          retention-days: 7
+
+  # One simulator per runner, with nothing compiling beside it: a booted simulator alone can saturate a runner.
+  ios:
+    name: iOS (${{ matrix.device }})
+    needs: ios-build
+    runs-on: xcode-27
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, ipad]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Select Xcode
+        run: sudo xcode-select --switch "$DEVELOPER_DIR"
+
+      - name: Cache Swift packages
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.swiftpm/cache
+            ~/Library/Caches/org.swift.swiftpm
+          key: ${{ runner.os }}-ios-swiftpm-${{ hashFiles('Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-ios-swiftpm-
+
+      - name: Setup
+        run: ./scripts/setup.sh
+
       - name: Install the snapshots' iOS runtime
         run: |
           version=$(bash -c 'source scripts/lib/common.sh && source scripts/lib/ios.sh && echo "$ios_test_runtime"')
@@ -126,15 +183,30 @@ jobs:
             xcodebuild -downloadPlatform iOS -buildVersion "$version"
           fi
 
+      - name: Download test products
+        uses: actions/download-artifact@v8
+        with:
+          name: ios-test-products
+          path: .build
+
+      - name: Unpack test products
+        run: mkdir -p .build/ios/Build && tar -C .build/ios/Build -xf .build/ios-test-products.tar
+
       - name: Test
-        timeout-minutes: 30
-        run: ./scripts/ios/test.sh
+        timeout-minutes: 12
+        run: ./scripts/ios/test.sh --without-building --device ${{ matrix.device }}
+
+      # A booted simulator keeps the runner saturated, which stalls the uploads and cleanup after it past the timeout.
+      - name: Shut down the simulator
+        if: always()
+        timeout-minutes: 3
+        run: xcrun simctl shutdown all
 
       - name: Upload logs and snapshot failures
         if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
-          name: ios-logs
+          name: ios-logs-${{ matrix.device }}
           path: |
             .build/logs
             .build/ios-snapshot-failures

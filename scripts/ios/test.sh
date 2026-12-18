@@ -3,28 +3,71 @@ set -euo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 source "$repo_root/scripts/lib/ios.sh"
 
+usage() {
+  echo "usage: $0 [--no-xcsift] [--build-only | --without-building] [--device iphone|ipad] [filter ...]"
+}
+
 # Each filter is an `-only-testing` identifier under the test target, such as `SnapshotTests` or
 # `SnapshotTests/workspaceFiles()`.
 only_testing=()
-for arg in "$@"; do
-  case "$arg" in
+mode=all
+devices=(iphone ipad)
+while [ $# -gt 0 ]; do
+  case "$1" in
     --no-xcsift)
       use_xcsift=false
       ;;
+    --build-only)
+      mode=build
+      ;;
+    --without-building)
+      mode=prebuilt
+      ;;
+    --device)
+      [ $# -ge 2 ] || { usage >&2; exit 1; }
+      devices=("$2")
+      shift
+      ;;
     -h|--help)
-      echo "usage: $0 [--no-xcsift] [filter ...]"
+      usage
       exit 0
       ;;
+    -*)
+      usage >&2
+      exit 1
+      ;;
     *)
-      only_testing+=("-only-testing:MarkneatMobileTests/$arg")
+      only_testing+=("-only-testing:MarkneatMobileTests/$1")
       ;;
   esac
+  shift
 done
 
-generate_ios_project
+products="$ios_derived_data/Build/Products"
+if [ "$mode" = build ]; then
+  generate_ios_project
+  # A test run on another machine finds what this builds by its `.xctestrun`, so leave no stale one beside it.
+  rm -f "$products"/*.xctestrun
+  run_filtered ios-build-for-testing xcodebuild build-for-testing -project "$ios_project" -scheme "$ios_scheme" \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_derived_data"
+  if grep -Eq '^ *warnings: [1-9]' "$logs_dir/ios-build-for-testing.toon" 2>/dev/null; then
+    echo "The build emitted warnings; fix them (see warnings[] above)." >&2
+    exit 1
+  fi
+  echo "Built $ios_scheme's tests for the iOS Simulator."
+  exit 0
+elif [ "$mode" = prebuilt ]; then
+  xctestruns=("$products"/*.xctestrun)
+  if [ ! -f "${xctestruns[0]}" ] || [ ${#xctestruns[@]} -ne 1 ]; then
+    echo "error: expected one .xctestrun in $products; build with --build-only first." >&2
+    exit 1
+  fi
+else
+  generate_ios_project
+fi
 
-# In CI, the runner has slowed to a crawl once the simulators booted, with nothing in the logs naming the cause, so
-# sample its load and top processes into a log the workflow uploads.
+# In CI, a booting simulator's services can exhaust the runner's memory and slow everything to a crawl, which no other
+# log shows, so sample its load and top processes into a log the workflow uploads.
 if [ "${CI:-false}" = true ]; then
   mkdir -p "$logs_dir"
   resources_log="$logs_dir/ios-resources.log"
@@ -49,8 +92,13 @@ if [ "${CI:-false}" = true ]; then
   trap 'kill "$resources_sampler" 2>/dev/null || true' EXIT
 fi
 
-iphone=$(ios_simulator iphone test)
-ipad=$(ios_simulator ipad test)
+udids=()
+destinations=()
+for device in "${devices[@]}"; do
+  udid=$(ios_simulator "$device" test)
+  udids+=("$udid")
+  destinations+=(-destination "id=$udid")
+done
 # One at a time, fully up before xcodebuild launches the runner: CI lost the runner ("Lost pending connection to the test
 # runner before launch") when xcodebuild booted both fresh simulators at once.
 mkdir -p "$logs_dir"
@@ -77,7 +125,7 @@ with_deadline() {
   wait "$pid"
 }
 
-for udid in "$iphone" "$ipad"; do
+for udid in "${udids[@]}"; do
   # Written before booting: `bootstatus` buffers its own lines, which a killed step never writes.
   echo "Booting $udid" >>"$boot_log"
   with_deadline 300 xcrun simctl bootstatus "$udid" -b || {
@@ -99,9 +147,13 @@ mkdir -p "$TEST_RUNNER_SNAPSHOT_ARTIFACTS"
 results="$logs_dir/ios-test.xcresult"
 rm -rf "$results"
 status=0
-run_filtered ios-test xcodebuild test -project "$ios_project" -scheme "$ios_scheme" \
-  -destination "id=$iphone" -destination "id=$ipad" -derivedDataPath "$ios_derived_data" \
-  -resultBundlePath "$results" ${only_testing[@]+"${only_testing[@]}"} || status=$?
+if [ "$mode" = prebuilt ]; then
+  run_filtered ios-test xcodebuild test-without-building -xctestrun "${xctestruns[0]}" "${destinations[@]}" \
+    -resultBundlePath "$results" ${only_testing[@]+"${only_testing[@]}"} || status=$?
+else
+  run_filtered ios-test xcodebuild test -project "$ios_project" -scheme "$ios_scheme" "${destinations[@]}" \
+    -derivedDataPath "$ios_derived_data" -resultBundlePath "$results" ${only_testing[@]+"${only_testing[@]}"} || status=$?
+fi
 
 # The result bundle counts what xcsift doesn't: a run with no tests or a skipped one, which would otherwise pass quietly,
 # and SwiftUI's runtime issues.
@@ -112,13 +164,13 @@ import json, sys
 summary = json.loads(sys.argv[1])
 print(summary.get("totalTestCount", 0), summary.get("skippedTests", 0), len(summary.get("runtimeWarnings", [])))
 ' "$summary")
-  echo "ios_tests: $total, each on 2 simulators; $skipped skipped, $runtime_issues runtime issues"
+  echo "ios_tests: $total, each on ${#udids[@]} simulator(s); $skipped skipped, $runtime_issues runtime issues"
   if [ "$status" -eq 0 ] && [ "$total" -eq 0 ]; then
     echo "No tests ran; check the filters." >&2
     exit 1
   fi
   if [ "$status" -eq 0 ] && [ "$skipped" -gt 0 ]; then
-    echo "Tests were skipped; every test runs on both simulators (see $results)." >&2
+    echo "Tests were skipped; every test runs on every simulator (see $results)." >&2
     exit 1
   fi
   if [ "$status" -eq 0 ] && [ "$runtime_issues" -gt 0 ]; then
