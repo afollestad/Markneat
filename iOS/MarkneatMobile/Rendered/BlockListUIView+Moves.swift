@@ -109,6 +109,8 @@ extension BlockListUIView {
                 return
             }
             engine.liftBlocks(&state.drag)
+            let start = edgeDistances(of: state.start)
+            state.bands = (min(HandleDrag.edge, start.top), min(HandleDrag.edge, start.bottom))
             UIImpactFeedbackGenerator(style: .medium, view: self).impactOccurred()
             let link = CADisplayLink(target: self, selector: #selector(autoscrollHandleDrag))
             link.add(to: .main, forMode: .common)
@@ -146,12 +148,7 @@ extension BlockListUIView {
             endHandleDrag(dropping: true)
             return
         }
-        let finger = convert(state.finger, from: nil).y
-        let shown = bounds.inset(by: adjustedContentInset)
-        let edge: CGFloat = 44
-        // No faster past the edge (a finger on the keyboard), where the drop line would race out of reach.
-        let toward = max(edge - (finger - shown.minY), 0) - max(edge - (shown.maxY - finger), 0)
-        let speed = min(max(toward, -edge), edge)
+        let speed = autoscrollSpeed(state)
         guard speed != 0, let link = state.autoscroll else {
             return
         }
@@ -167,6 +164,24 @@ extension BlockListUIView {
         step(&state)
         handleDrag = state
     }
+
+    /// How fast `state`'s finger scrolls the list, toward its top when positive.
+    func autoscrollSpeed(_ state: HandleDrag) -> CGFloat {
+        let distance = edgeDistances(of: state.finger)
+        let edge = HandleDrag.edge
+        // No faster past the edge (a finger on the keyboard), where the drop line would race out of reach.
+        func pull(_ distance: CGFloat, band: CGFloat) -> CGFloat {
+            min(max(band - distance, 0) * edge / max(band, 1), edge)
+        }
+        return pull(distance.top, band: state.bands.top) - pull(distance.bottom, band: state.bands.bottom)
+    }
+
+    /// How far `point`, in the window, is from the top and the bottom of the part of the list that shows.
+    private func edgeDistances(of point: CGPoint) -> (top: CGFloat, bottom: CGFloat) {
+        let finger = convert(point, from: nil).y
+        let shown = bounds.inset(by: adjustedContentInset)
+        return (finger - shown.minY, shown.maxY - finger)
+    }
 }
 
 /// A press on a block's handle: the engine's drag, where the finger set out and is, in the window, and the display link
@@ -178,6 +193,12 @@ struct HandleDrag {
     /// How far it goes before it lifts the block, short of which it's a tap.
     let slop: CGFloat
     var autoscroll: CADisplayLink?
+    /// How near the list's top and bottom the finger scrolls it: short of where the press began, so a handle pinned to
+    /// the top can be dragged down without first scrolling up.
+    var bands: (top: CGFloat, bottom: CGFloat) = (edge, edge)
+
+    /// How near the list's top or bottom a finger starts scrolling it, and how fast it scrolls at the edge.
+    static let edge: CGFloat = 44
 }
 
 /// Which touches the handle's press takes: only those on the handle, with a finger's slack, and before any other gesture

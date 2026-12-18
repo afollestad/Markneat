@@ -94,4 +94,45 @@ extension SnapshotTests {
         #expect(pinned.leaf == 0)
         #expect(abs(pinned.rect.minY - view.engine.visibleTop) <= 1)
     }
+
+    @Test func aDragFromAHandlePinnedToTheTopScrollsOnlyOnceTheFingerHeadsUp() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let lines = (0..<120).map { "line \($0)" }
+        editor.show("```\n" + lines.joined(separator: "\n") + "\n```\n\nAfter.\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let view = editor.view
+        view.engine.placeCaret(at: DocumentPosition(index: 0, offset: lines.prefix(100).reduce(0) { $0 + $1.utf16.count + 1 }))
+        view.layoutIfNeeded()
+        let pinned = try #require(view.canvas.handle)
+        let start = view.canvas.convert(CGPoint(x: pinned.rect.midX, y: pinned.rect.midY), to: nil)
+
+        view.beginHandleDrag(at: start)
+        defer { view.endHandleDrag(dropping: false) }
+        view.moveHandleDrag(to: CGPoint(x: start.x, y: start.y + 20))
+        #expect(view.engine.draggedUnit != nil)
+        #expect(view.autoscrollSpeed(try #require(view.handleDrag)) == 0)
+        view.moveHandleDrag(to: CGPoint(x: start.x, y: start.y - 4))
+        #expect(view.autoscrollSpeed(try #require(view.handleDrag)) > 0)
+        let top = view.convert(CGPoint(x: 0, y: view.bounds.inset(by: view.adjustedContentInset).minY), to: nil).y
+        view.moveHandleDrag(to: CGPoint(x: start.x, y: top))
+        #expect(abs(view.autoscrollSpeed(try #require(view.handleDrag)) - HandleDrag.edge) < 0.01)
+    }
+
+    @Test func aDragFromMidViewScrollsAsItNearsTheTop() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show((1...40).map { "Paragraph \($0)." }.joined(separator: "\n\n") + "\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let view = editor.view
+        view.engine.scroll(toTop: 300)
+        view.engine.placeCaret(at: DocumentPosition(index: 15, offset: 0))
+        view.layoutIfNeeded()
+        let handle = try #require(view.canvas.handle)
+        let start = view.canvas.convert(CGPoint(x: handle.rect.midX, y: handle.rect.midY), to: nil)
+        let top = view.convert(CGPoint(x: 0, y: view.bounds.inset(by: view.adjustedContentInset).minY), to: nil).y
+
+        view.beginHandleDrag(at: start)
+        defer { view.endHandleDrag(dropping: false) }
+        view.moveHandleDrag(to: CGPoint(x: start.x, y: top + 30))
+        #expect(abs(view.autoscrollSpeed(try #require(view.handleDrag)) - (HandleDrag.edge - 30)) < 0.01)
+    }
 }
