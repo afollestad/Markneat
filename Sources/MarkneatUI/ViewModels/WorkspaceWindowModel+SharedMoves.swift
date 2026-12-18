@@ -183,6 +183,7 @@ extension WorkspaceWindowModel {
             marks.autoNamed = rehome(marks.autoNamed)
             marks.remoteImages = rehome(marks.remoteImages)
             marks.expanded = rehome(marks.expanded)
+            marks.pinned = rehome(marks.pinned)
             await cameBack(backPath, marks: marks)
         }
         services.iCloud.sync?.removeFoldersEmptied(by: moved)

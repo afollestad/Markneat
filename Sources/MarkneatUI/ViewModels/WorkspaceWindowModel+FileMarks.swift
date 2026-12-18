@@ -2,11 +2,11 @@ import Darwin
 import Foundation
 import MarkneatKit
 
-/// The marks this Mac keeps on files by path: web images allowed, and a name that follows the first line. Markneat's
-/// own moves and deletes carry or forget them as they happen (`WorkspaceStateStore.itemMoved`, `itemRemoved`), and the
-/// open file's session follows its file; a file gone without them (deleted or renamed in Finder, by another app, while
-/// no window watched) loses them once the window sees it's gone, so a new file made where it was doesn't load web
-/// images nobody allowed for it.
+/// The marks this Mac keeps on files by path (`WorkspaceStateStore.markedFiles(in:)`). Markneat's own moves and deletes
+/// carry or forget them as they happen (`WorkspaceStateStore.itemMoved`, `itemRemoved`), and the open file's session
+/// follows its file; a file gone without them (deleted or renamed in Finder, by another app, while no window watched)
+/// loses them once the window sees it's gone, so a new file made where it was doesn't load web images nobody allowed
+/// for it.
 extension WorkspaceWindowModel {
     /// Where marked files are looked for, one check at a time, off Swift's shared threads: a volume that stops
     /// answering holds the thread that asks.

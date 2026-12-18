@@ -65,6 +65,53 @@ struct WorkspaceStateStoreTests {
     }
 
     @Test
+    func pinsFollowMovesAndComeBackWithTheirMarks() {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let store = WorkspaceStateStore(fileURL: profile.workspaceStateURL)
+        store.setPinned(true, "Trips/Japan.md", in: notes)
+        store.setPinned(true, "Tripsy.md", in: notes)
+        #expect(WorkspaceStateStore(fileURL: profile.workspaceStateURL).isPinned("Trips/Japan.md", in: notes))
+
+        store.itemMoved(from: "Trips", to: "Travel/Trips", in: notes)
+        #expect(store.state(for: notes).pinnedFiles == ["Travel/Trips/Japan.md", "Tripsy.md"])
+
+        let marks = store.marks(within: "Travel", in: notes)
+        #expect(marks.pinned == ["Travel/Trips/Japan.md"])
+        store.itemRemoved("Travel", in: notes)
+        #expect(store.state(for: notes).pinnedFiles == ["Tripsy.md"])
+        store.restore(marks, in: notes)
+        #expect(store.state(for: notes).pinnedFiles == ["Travel/Trips/Japan.md", "Tripsy.md"])
+
+        store.setPinned(false, "Tripsy.md", in: notes)
+        #expect(store.state(for: notes).pinnedFiles == ["Travel/Trips/Japan.md"])
+    }
+
+    @Test
+    func onlyAFolderWorkspaceForgetsThePinOfAFileGoneElsewhere() {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let store = WorkspaceStateStore(fileURL: profile.workspaceStateURL)
+        let folder = WorkspaceRef.folder(FolderLocation(path: "/tmp/Docs", bookmark: Data()))
+        store.setPinned(true, "A.md", in: folder)
+        store.setPinned(true, "A.md", in: notes)
+        #expect(store.markedFiles(in: folder) == ["A.md"])
+        #expect(store.markedFiles(in: notes).isEmpty)
+
+        store.forgetMarks(of: ["A.md"], in: folder)
+        store.forgetMarks(of: ["A.md"], in: notes)
+        #expect(!store.isPinned("A.md", in: folder))
+        #expect(store.isPinned("A.md", in: notes))
+    }
+
+    @Test
+    func anUnreadablePinListLosesNothingElse() throws {
+        let state = try JSONDecoder().decode(WorkspaceViewState.self, from: Data(#"{"pinnedFiles": 3, "showsSource": true}"#.utf8))
+        #expect(state.pinnedFiles.isEmpty)
+        #expect(state.showsSource)
+    }
+
+    @Test
     func movedFolderWorkspaceKeepsItsState() {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }

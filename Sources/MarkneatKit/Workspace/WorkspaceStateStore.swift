@@ -21,6 +21,8 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
     public var recentFiles: [String] = []
     /// The tags the sidebar lists only notes carrying all of, as first picked.
     public var tagFilters: [String] = []
+    /// Notes the sidebar lists in its Pinned section rather than in their folders.
+    public var pinnedFiles: Set<String> = []
 
     /// How many files `recentFiles` remembers.
     public static let recentFileLimit = 20
@@ -38,6 +40,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         showsOutline = (try? container.decodeIfPresent(Bool.self, forKey: .showsOutline)) ?? false
         recentFiles = (try? container.decodeIfPresent([String].self, forKey: .recentFiles)) ?? []
         tagFilters = (try? container.decodeIfPresent([String].self, forKey: .tagFilters)) ?? []
+        pinnedFiles = (try? container.decodeIfPresent(Set<String>.self, forKey: .pinnedFiles)) ?? []
     }
 
     var isDefault: Bool {
@@ -54,6 +57,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         case showsOutline
         case recentFiles
         case tagFilters
+        case pinnedFiles
     }
 }
 
@@ -109,10 +113,30 @@ public final class WorkspaceStateStore {
         update(workspace) { $0.remoteImageFiles.insert(path) }
     }
 
-    /// The files with a mark a new file at the same path would take: auto-naming, and web images allowed.
+    public func isPinned(_ path: String, in workspace: WorkspaceRef) -> Bool {
+        state(for: workspace).pinnedFiles.contains(path)
+    }
+
+    public func setPinned(_ isPinned: Bool, _ path: String, in workspace: WorkspaceRef) {
+        update(workspace) { state in
+            if isPinned {
+                state.pinnedFiles.insert(path)
+            } else {
+                state.pinnedFiles.remove(path)
+            }
+        }
+    }
+
+    /// The files with a mark a new file at the same path would take: auto-naming, web images allowed, and a folder
+    /// workspace's pins. An iCloud workspace's pins aren't: sync carries them where another device moved their files,
+    /// and forgetting one first would unpin it on every device.
     public func markedFiles(in workspace: WorkspaceRef) -> Set<String> {
         let state = state(for: workspace)
-        return state.autoNamedFiles.union(state.remoteImageFiles)
+        let marked = state.autoNamedFiles.union(state.remoteImageFiles)
+        guard case .folder = workspace else {
+            return marked
+        }
+        return marked.union(state.pinnedFiles)
     }
 
     /// Forgets the marks of `paths`, files gone without Markneat moving or deleting them (in Finder, by another app), so
@@ -121,6 +145,9 @@ public final class WorkspaceStateStore {
         update(workspace) { state in
             state.autoNamedFiles.subtract(paths)
             state.remoteImageFiles.subtract(paths)
+            if case .folder = workspace {
+                state.pinnedFiles.subtract(paths)
+            }
         }
     }
 
@@ -136,28 +163,30 @@ public final class WorkspaceStateStore {
         }
     }
 
-    /// Carries the selection, expansion, auto-named marks, remote-image permission, and recency of `path` and everything
-    /// below it over to `newPath`, after a rename or move inside the workspace.
+    /// Carries the selection, expansion, auto-named marks, remote-image permission, pins, and recency of `path` and
+    /// everything below it over to `newPath`, after a rename or move inside the workspace.
     public func itemMoved(from path: String, to newPath: String, in workspace: WorkspaceRef) {
         update(workspace) { state in
             state.selectedFile = state.selectedFile.map { Self.moved($0, from: path, to: newPath) }
             state.expandedFolders = Set(state.expandedFolders.map { Self.moved($0, from: path, to: newPath) })
             state.autoNamedFiles = Set(state.autoNamedFiles.map { Self.moved($0, from: path, to: newPath) })
             state.remoteImageFiles = Set(state.remoteImageFiles.map { Self.moved($0, from: path, to: newPath) })
+            state.pinnedFiles = Set(state.pinnedFiles.map { Self.moved($0, from: path, to: newPath) })
             var seen: Set<String> = []
             // A move onto a path already listed (a case-only rename) would list it twice.
             state.recentFiles = state.recentFiles.map { Self.moved($0, from: path, to: newPath) }.filter { seen.insert($0).inserted }
         }
     }
 
-    /// What this Mac remembers of `path` and everything below it (auto-naming, web images allowed, folders open), for
+    /// What this Mac remembers of `path` and everything below it (auto-naming, web images allowed, folders open, pins), for
     /// giving it back should the item come back (`restore(_:in:)`), as undoing its move to the Trash does.
     public func marks(within path: String, in workspace: WorkspaceRef) -> ItemMarks {
         let state = state(for: workspace)
         return ItemMarks(
             autoNamed: state.autoNamedFiles.filter { Self.isWithin($0, path) },
             remoteImages: state.remoteImageFiles.filter { Self.isWithin($0, path) },
-            expanded: state.expandedFolders.filter { Self.isWithin($0, path) }
+            expanded: state.expandedFolders.filter { Self.isWithin($0, path) },
+            pinned: state.pinnedFiles.filter { Self.isWithin($0, path) }
         )
     }
 
@@ -166,6 +195,7 @@ public final class WorkspaceStateStore {
             state.autoNamedFiles.formUnion(marks.autoNamed)
             state.remoteImageFiles.formUnion(marks.remoteImages)
             state.expandedFolders.formUnion(marks.expanded)
+            state.pinnedFiles.formUnion(marks.pinned)
         }
     }
 
@@ -178,6 +208,7 @@ public final class WorkspaceStateStore {
             state.expandedFolders = state.expandedFolders.filter { !Self.isWithin($0, path) }
             state.autoNamedFiles = state.autoNamedFiles.filter { !Self.isWithin($0, path) }
             state.remoteImageFiles = state.remoteImageFiles.filter { !Self.isWithin($0, path) }
+            state.pinnedFiles = state.pinnedFiles.filter { !Self.isWithin($0, path) }
             state.recentFiles = state.recentFiles.filter { !Self.isWithin($0, path) }
         }
     }
@@ -233,6 +264,7 @@ public struct ItemMarks: Sendable, Equatable {
     public var autoNamed: Set<String>
     public var remoteImages: Set<String>
     public var expanded: Set<String>
+    public var pinned: Set<String> = []
 
     /// Nothing remembered.
     public static let nothing = ItemMarks(autoNamed: [], remoteImages: [], expanded: [])
