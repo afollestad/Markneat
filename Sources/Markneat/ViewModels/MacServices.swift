@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatAppCore
 import MarkneatKit
 import MarkneatKitMac
 import MarkneatUI
@@ -24,6 +25,7 @@ final class MacServices {
     }()
 
     let services: AppServices
+    let editor: EditorServices
     let system: any MacSystem
     let menuTracking = MenuTracking()
     let printer: MacPrinter
@@ -62,15 +64,15 @@ final class MacServices {
             system: system,
             machine: machine,
             profileExpiry: { ProvisioningProfile.expirationDate(of: ProvisioningProfile.embeddedURL) },
-            printer: printer,
-            editorContextMenu: EditorContextMenu.items,
             installedFonts: InstalledFonts(center: fontChanges),
             companionApp: companionApp,
+            checksGrammar: PlatformWords.checksGrammar,
             clock: clock,
             tagClock: tagClock,
             storage: storage,
             summarizer: summarizer
         )
+        editor = EditorServices(printer: printer, editorContextMenu: EditorContextMenu.items, system: system)
         self.updateHelper = updateHelper
         updateManager = updates ?? .make(for: profile, helper: updateHelper)
     }

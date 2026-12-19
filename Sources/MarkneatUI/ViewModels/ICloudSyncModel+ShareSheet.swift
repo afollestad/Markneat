@@ -2,6 +2,7 @@
 // swiftlint:disable:next cloudkit_import
 import CloudKit
 import Foundation
+import MarkneatAppCore
 import MarkneatKit
 
 extension ICloudSyncModel {

@@ -15,12 +15,7 @@ package final class AppLifecycle {
     /// Saves everything, every window's edits under way included, and returns the sessions whose edits still didn't save.
     package func saveEverything() async -> [DocumentSession] {
         for model in services.windows.models {
-            await model.stopFolderTransfer()
-            await model.stopImageImports()
-            // A move under way finishes first: quitting halfway could leave its notes' links unrewritten.
-            await model.transferring?.value
-            model.document?.renderedEditor.finishFrontMatterInput()
-            await commitTyping(in: model)
+            await model.finishForQuit()
         }
         await flush()
         return services.sessions.sessionsWithUnsavedChanges
@@ -33,8 +28,7 @@ package final class AppLifecycle {
         // Watching can stop at once, since it rescans as it starts again; open notes must still hear a move under way.
         services.windows.models.forEach { $0.suspendWatching() }
         for model in services.windows.models {
-            await model.transferring?.value
-            await commitTyping(in: model)
+            await model.finishForBackground()
         }
         await flush()
         // Back already, while that ran: sync's monitor, which this would suspend, stayed presenting.
@@ -58,11 +52,6 @@ package final class AppLifecycle {
         services.windows.models.forEach { $0.resumeWatching() }
         services.sessions.sessions.forEach { $0.resumePresenting() }
         services.iCloud.enterForeground()
-    }
-
-    private func commitTyping(in model: WorkspaceWindowModel) async {
-        await model.document?.commitPendingText()
-        await model.flushTags()
     }
 
     private func flush() async {

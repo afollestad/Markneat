@@ -22,7 +22,7 @@ Read the nearest `AGENTS.md` before editing; `find . -name AGENTS.md -not -path 
 ## Swift Package
 
 - Targets and folders: `DEVELOPMENT.md` (Layout).
-- `MarkneatEditorCore`, `MarkneatEditor`, `MarkneatUI`, and `Markneat` default to main-actor isolation, and a `nonisolated` async function runs on its caller's actor: mark off-main work `@concurrent`, and anything AppKit calls off the main thread `nonisolated`.
+- `MarkneatEditorCore`, `MarkneatEditor`, `MarkneatAppCore`, `MarkneatUI`, and `Markneat` default to main-actor isolation, and a `nonisolated` async function runs on its caller's actor: mark off-main work `@concurrent`, and anything AppKit calls off the main thread `nonisolated`.
 - Pin dependencies exactly and commit `Package.resolved`; never edit dependency sources under `.build/`.
 - **Derive every path Markneat writes for itself from `AppStorageProfile`** (`Sources/MarkneatKit/Storage/`), so the dev build never touches release data.
 - **Keep demo mode (`DemoLaunch`) debug-only and on `AppStorageProfile.demo()`.** Wrap every use outside a `Demo/` folder in `#if DEBUG`, and never let a demo launch fall back to other storage: it would show, and could change, the developer's own workspaces.

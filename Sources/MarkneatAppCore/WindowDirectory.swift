@@ -1,4 +1,4 @@
-import MarkneatEditorCore
+import Foundation
 import MarkneatKit
 
 /// The workspace windows open now: which model shows which workspace, and the window each is in, so the router can
@@ -6,29 +6,29 @@ import MarkneatKit
 @MainActor
 package final class WindowDirectory {
     private struct Entry {
-        weak var model: WorkspaceWindowModel?
-        weak var window: PlatformWindow?
+        weak var model: (any WorkspaceWindowing)?
+        weak var window: (any AppWindow)?
     }
 
     private var entries: [Entry] = []
 
-    package var models: [WorkspaceWindowModel] {
+    package var models: [any WorkspaceWindowing] {
         entries.compactMap(\.model)
     }
 
-    func register(_ model: WorkspaceWindowModel) {
+    package func register(_ model: any WorkspaceWindowing) {
         prune()
         if !entries.contains(where: { $0.model === model }) {
             entries.append(Entry(model: model, window: nil))
         }
     }
 
-    func unregister(_ model: WorkspaceWindowModel) {
+    package func unregister(_ model: any WorkspaceWindowing) {
         entries.removeAll { $0.model == nil || $0.model === model }
     }
 
     /// Records the window `model` shows in, which can be known before the model registers as its view appears.
-    package func attach(_ window: PlatformWindow, to model: WorkspaceWindowModel) {
+    package func attach(_ window: any AppWindow, to model: any WorkspaceWindowing) {
         prune()
         if let index = entries.firstIndex(where: { $0.model === model }) {
             entries[index].window = window
@@ -37,25 +37,25 @@ package final class WindowDirectory {
         }
     }
 
-    func model(for workspace: WorkspaceRef) -> WorkspaceWindowModel? {
+    package func model(for workspace: WorkspaceRef) -> (any WorkspaceWindowing)? {
         models.first { $0.workspace == workspace }
     }
 
-    func model(owning owner: SessionOwner) -> WorkspaceWindowModel? {
+    package func model(owning owner: SessionOwner) -> (any WorkspaceWindowing)? {
         models.first { $0.owner == owner }
     }
 
-    func window(of model: WorkspaceWindowModel) -> PlatformWindow? {
+    package func window(of model: any WorkspaceWindowing) -> (any AppWindow)? {
         entries.first { $0.model === model }?.window
     }
 
     /// A window let go of the file at `url`; others showing that it's open elsewhere can open it now.
-    func sessionReleased(at url: URL) {
+    package func sessionReleased(at url: URL) {
         models.forEach { $0.fileReleased(at: url) }
     }
 
     /// Brings `model`'s window forward.
-    func focus(_ model: WorkspaceWindowModel) {
+    package func focus(_ model: any WorkspaceWindowing) {
         window(of: model)?.bringForward()
     }
 

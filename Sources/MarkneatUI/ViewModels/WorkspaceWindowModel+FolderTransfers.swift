@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatAppCore
 import MarkneatKit
 
 /// A folder copying into or out of Markneat, or a sidebar item moving or copying, and how far it's got, for the
@@ -63,7 +64,7 @@ extension WorkspaceWindowModel {
     /// Copies a folder the person picks into a new iCloud workspace named after it, then opens that.
     package func importFolder() async {
         // Asked again once the panel closes: an export may have started meanwhile, from the File menu.
-        guard folderTransfer == nil, let source = await services.system.chooseFolderToImport(in: hostWindow), folderTransfer == nil else {
+        guard folderTransfer == nil, let source = await editor.system.chooseFolderToImport(in: hostWindow), folderTransfer == nil else {
             return
         }
         let registry = services.workspaces
@@ -90,7 +91,7 @@ extension WorkspaceWindowModel {
             return
         }
         let name = self.name
-        await services.system.exportFolder(of: name, in: hostWindow) { parent in
+        await editor.system.exportFolder(of: name, in: hostWindow) { parent in
             // Asked again once the panel closes: an import may have started meanwhile, from the File menu.
             guard folderTransfer == nil else {
                 return false

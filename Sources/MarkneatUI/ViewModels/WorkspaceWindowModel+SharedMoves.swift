@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatAppCore
 import MarkneatKit
 
 /// Moves of a note another person shares with this account, which go through its share with its media

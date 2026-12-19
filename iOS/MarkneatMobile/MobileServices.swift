@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatKit
 import MarkneatUI
 import MarkneatWidgetData
@@ -36,6 +37,7 @@ final class MobileServices {
     }()
 
     let services: AppServices
+    let editor: EditorServices
     private var observers: [any NSObjectProtocol] = []
 
     init(profile: AppStorageProfile, system: MobileSystem = MobileSystem(), summarizer: any DocumentSummarizer = SystemModelSummarizer()) {
@@ -53,8 +55,6 @@ final class MobileServices {
             machine: machine,
             // iOS installs its profiles itself, and renews them before they lapse.
             profileExpiry: { nil },
-            printer: MobilePrinter(system: system),
-            editorContextMenu: EditorEditMenu.items,
             installedFonts: InstalledFonts(),
             // `#mac` shows the site's Mac page on an iPhone or iPad, which would otherwise get the iOS one.
             companionApp: URL(string: "https://markneat.af.codes/#mac").map { url in
@@ -66,8 +66,10 @@ final class MobileServices {
                     pageDescription: "Markneat on the Mac."
                 )
             },
+            checksGrammar: PlatformWords.checksGrammar,
             summarizer: summarizer
         )
+        editor = EditorServices(printer: MobilePrinter(system: system), editorContextMenu: EditorEditMenu.items, system: system)
         // Before any window can delete (`RecentlyDeletedTrash.purgeExpired()`).
         profile.recentlyDeleted.purgeExpired()
         services.onOrphanedEdits = { [services] session, access in

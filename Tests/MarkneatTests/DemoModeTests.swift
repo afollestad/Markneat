@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import ImageIO
+@testable import MarkneatAppCore
 import MarkneatKit
 import MarkneatTestSupport
 @testable import MarkneatUI

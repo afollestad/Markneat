@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatKit
 import MarkneatTestSupport
 import MarkneatUI
@@ -13,13 +14,14 @@ struct SnapshotTests {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }
         // The on-device model makes the rows wait on the machine: on CI runners they never settled within the wait below.
-        let services = MobileServices(profile: profile, summarizer: UnavailableSummarizer()).services
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let services = mobile.services
         let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Projects/Garden"), withIntermediateDirectories: true)
         for file in ["Ideas.md", "Reading List.md", "Projects/Garden/Plan.md"] {
             try Data("# \(file)\n\nWhat \(file) is about.\n\n- [x] One\n- [ ] Two\n".utf8).write(to: root.appendingPathComponent(file))
         }
-        let model = WorkspaceWindowModel(workspace: .internal(services.workspaces.lastUsedID), services: services)
+        let model = WorkspaceWindowModel(workspace: .internal(services.workspaces.lastUsedID), services: services, editor: mobile.editor)
         await model.activate()?.value
         model.setExpanded(true, folder: "Projects")
         await model.load("Projects")

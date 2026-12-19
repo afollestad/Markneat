@@ -202,7 +202,7 @@ extension SnapshotTests {
     func newICloudWorkspaceSheet() async {
         let app = TestApp()
         defer { app.cleanUp() }
-        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services, editor: app.editor)
 
         assertBothAppearances(WorkspaceNameSheet(sheet: .newICloudWorkspace, model: window), size: CGSize(width: 360, height: 170))
     }
@@ -214,7 +214,7 @@ extension SnapshotTests {
     func moveProgressSheet() async {
         let app = TestApp()
         defer { app.cleanUp() }
-        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services, editor: app.editor)
         window.folderTransfer = FolderTransferProgress(direction: .importing, name: "Old", fraction: 0.9)
         window.folderTransfer = nil
         window.folderTransfer = FolderTransferProgress(direction: .moving, name: "Trips")
@@ -230,7 +230,7 @@ extension SnapshotTests {
     func printProgressSheet() async {
         let app = TestApp()
         defer { app.cleanUp() }
-        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services, editor: app.editor)
         window.exportProgress = 0.9
         window.exportProgress = nil
         window.exportProgress = 0.2
@@ -246,7 +246,7 @@ extension SnapshotTests {
     func imageImportSheet() async {
         let app = TestApp()
         defer { app.cleanUp() }
-        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services, editor: app.editor)
         window.imageImport = ImageImportProgress(count: 2)
         window.imageImport = nil
         let image = ImageImportProgress(count: 1)
@@ -265,7 +265,7 @@ extension SnapshotTests {
     func linksFollowingSheet() async {
         let app = TestApp()
         defer { app.cleanUp() }
-        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services, editor: app.editor)
         window.folderTransfer = FolderTransferProgress(direction: .moving, name: "Trips", fraction: 0.7, isCancellable: false, isFollowingLinks: true)
 
         assertBothAppearances(FolderTransferSheet(model: window), size: CGSize(width: 320, height: 110))

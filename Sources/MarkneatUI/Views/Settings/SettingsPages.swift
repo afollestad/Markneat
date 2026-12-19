@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatEditorCore
 import MarkneatKit
 import SwiftUI

@@ -12,7 +12,7 @@ import MarkneatWidgetData
 package final class WorkspaceRouter {
     package typealias WindowOpener = @MainActor (WorkspaceRef) -> Void
 
-    private unowned let services: AppServices
+    package unowned let services: AppServices
     private var opener: WindowOpener?
     private var queued: [WorkspaceRef] = []
     /// What each workspace's window does once it's up.
@@ -59,7 +59,7 @@ package final class WorkspaceRouter {
     }
 
     /// What a new window for `workspace` should do, handed over once as the window comes up.
-    func takePendingRequest(for workspace: WorkspaceRef) -> WindowRequest? {
+    package func takePendingRequest(for workspace: WorkspaceRef) -> WindowRequest? {
         arriving.remove(workspace)
         return pending.removeValue(forKey: workspace)
     }
@@ -183,18 +183,6 @@ package final class WorkspaceRouter {
         show(.folder(location))
     }
 
-    /// Opens the note a share link the person followed names, once they say where it goes (`ICloudSyncModel.receive`),
-    /// suggesting the workspace of the window in front.
-    package func receive(_ invitation: ShareInvitation) async {
-        // The window in front once a launch's sync connects, which the question waits for.
-        await services.iCloud.starting?.value
-        let front = services.windows.models.first { services.windows.window(of: $0)?.isFront == true }
-        let suggested: WorkspaceID? = if case .internal(let id) = front?.workspace { id } else { nil }
-        if let url = await services.iCloud.receive(invitation, suggesting: suggested, in: front.flatMap(services.windows.window(of:))) {
-            open([url])
-        }
-    }
-
     func destination(for url: URL) -> (WorkspaceRef, String?) {
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         for model in services.windows.models {
@@ -215,7 +203,7 @@ package final class WorkspaceRouter {
 }
 
 /// What a workspace's window does once the router opens or brings it forward.
-enum WindowRequest: Equatable {
+package enum WindowRequest: Equatable {
     case select(String)
     /// A new note at the workspace's root, as ⌘N makes.
     case newNote

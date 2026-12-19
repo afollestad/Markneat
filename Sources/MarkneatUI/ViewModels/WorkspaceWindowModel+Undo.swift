@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatEditorCore
 import MarkneatKit
 
@@ -281,7 +282,7 @@ extension WorkspaceWindowModel {
     private func putBack(_ trashed: TrashedItem, at path: String, marks: ItemMarks, answer: StopSharingAnswer?) async throws -> FileUndoStep {
         let url = try place(of: path)
         let files = services.files
-        let restored = try await Self.offMain { try files.putBack(trashed, to: url) }
+        let restored = try await FileWork.offMain { try files.putBack(trashed, to: url) }
         if !restored.isRewritten {
             error = .imagesRenamed(in: url)
         }
@@ -316,7 +317,7 @@ extension WorkspaceWindowModel {
     /// Lists again each folder down to the note at `path` and its `companions`, by their paths from its folder, which
     /// went or came back with it: the sidebar lets go of those they emptied, and shows those made for them. Paths, not
     /// URLs, which `itemPath(of:)` resolves out of a folder linked in.
-    func reloadFolders(of companions: [String], beside path: String) async {
+    package func reloadFolders(of companions: [String], beside path: String) async {
         let paths = [path] + companions.map { Self.join(WorkspacePaths.parent(of: path), $0) }
         for folder in [""] + Set(paths.flatMap(WorkspacePaths.ancestors(of:))).sorted() {
             await load(folder)
@@ -437,7 +438,7 @@ extension WorkspaceWindowModel {
         }
         // This window's note, and another's by where it is, as a workspace can hold another's folder: asked only of one
         // with typing to commit, as it reads the disk (off the main actor).
-        let others = services.windows.models.filter { $0 !== self && $0.document?.session?.hasUncommittedEdits == true }
+        let others = services.windows.windowModels.filter { $0 !== self && $0.document?.session?.hasUncommittedEdits == true }
         let here = await DocumentSessionRegistry.whichAreAt(others.compactMap { $0.document?.session?.url }, orWithin: places)
         for model in [self] + zip(others, here).filter(\.1).map(\.0) {
             await model.document?.commitPendingText(finishingCompositions: false)
@@ -479,7 +480,7 @@ extension WorkspaceWindowModel {
 
     /// `path` came back into this workspace: what this Mac remembered of it comes back too, and the sidebar selects it,
     /// opening a note as a click would; selected alone, the iPhone would show its detail with nothing open.
-    func cameBack(_ path: String, marks: ItemMarks) async {
+    package func cameBack(_ path: String, marks: ItemMarks) async {
         services.workspaceState.restore(marks, in: workspace)
         // A file index that never heard it go lists it still, and won't tell the tag index it's back.
         tagIndex?.itemsCameBack(fileIndex?.files.filter { $0 == path || $0.hasPrefix(path + "/") } ?? [])

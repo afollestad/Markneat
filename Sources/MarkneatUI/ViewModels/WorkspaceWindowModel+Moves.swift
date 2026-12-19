@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatAppCore
 import MarkneatKit
 
 /// Where Move To and Copy To can send a sidebar item: a folder of this window's workspace, or another workspace's top
@@ -75,7 +76,7 @@ extension WorkspaceWindowModel {
     package var workspaceDestinations: [TransferDestination] {
         let iCloud = iCloudWorkspaces.filter { $0.id != internalID }.map { TransferDestination(place: .workspace(.internal($0.id)), title: $0.name) }
         let here = root?.canonicalFilePath
-        let folders = services.windows.models
+        let folders = services.windows.windowModels
             .filter { other in
                 guard other !== self, other.internalID == nil, let otherRoot = other.root else {
                     return false

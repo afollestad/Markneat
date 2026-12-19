@@ -26,6 +26,7 @@ package final class SettingsModel {
     private var currentPage = SettingsPage.appearance
     @ObservationIgnored private let store: SettingsStore
     @ObservationIgnored private let offeredCompanionApp: CompanionApp?
+    @ObservationIgnored private let checksGrammar: Bool
 
     /// `iCloud` stands in for the app's iCloud sync, for a test.
     init(services: AppServices, iCloud: ICloudSyncModel? = nil) {
@@ -33,6 +34,7 @@ package final class SettingsModel {
         self.iCloud = iCloud ?? services.iCloud
         fonts = services.installedFonts
         offeredCompanionApp = services.companionApp
+        checksGrammar = services.checksGrammar
     }
 
     package var settings: AppSettings {
@@ -44,12 +46,16 @@ package final class SettingsModel {
         store.settings.hidesCompanionApp ? nil : offeredCompanionApp
     }
 
-    func hideCompanionApp() {
+    package func hideCompanionApp() {
         store.update { $0.hidesCompanionApp = true }
     }
 
     package func description(of page: SettingsPage) -> String {
-        page == .general ? companionApp?.pageDescription ?? page.description : page.description
+        switch page {
+        case .general: companionApp?.pageDescription ?? page.description
+        case .editing: checksGrammar ? "Spelling and grammar checks as you type." : page.description
+        case .appearance, .iCloud, .updates: page.description
+        }
     }
 
     package func update(_ transform: (inout AppSettings) -> Void) {
@@ -115,11 +121,11 @@ package enum SettingsPage: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Read through `SettingsModel.description(of:)`, which knows whether General offers the companion app.
+    /// Read through `SettingsModel.description(of:)`, which fits it to the platform.
     var description: String {
         switch self {
         case .appearance: "How documents look: the theme, fonts, text size, spacing, and column width."
-        case .editing: PlatformWords.checksGrammar ? "Spelling and grammar checks as you type." : "Spelling checks as you type."
+        case .editing: "Spelling checks as you type."
         // Without a companion app to offer, only the Mac has this page.
         case .general: "Which app opens Markdown files."
         case .iCloud: "Your iCloud workspaces and settings on every device you sign in to."

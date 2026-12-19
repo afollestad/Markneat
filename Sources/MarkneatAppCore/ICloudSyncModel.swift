@@ -12,20 +12,20 @@ package final class ICloudSyncModel {
 
     /// `nil` where sync can't run: a test or demo profile, which must never reach iCloud, or a build without the
     /// entitlement.
-    @ObservationIgnored let sync: WorkspaceSync?
+    @ObservationIgnored package let sync: WorkspaceSync?
     /// Where sync runs, the shares the share sheet makes and finds.
     @ObservationIgnored package let shareService: CloudKitShareService?
     @ObservationIgnored private let settings: SettingsStore
-    @ObservationIgnored let registry: InternalWorkspaceRegistry
+    @ObservationIgnored package let registry: InternalWorkspaceRegistry
     @ObservationIgnored package let system: any AppSystem
     /// When this build's provisioning profile expires; `nil` when it has none, as a debug build signed ad hoc.
     @ObservationIgnored private let profileExpiry: Date?
     @ObservationIgnored let now: () -> Date
     @ObservationIgnored package let clock: any Clock<Duration>
     /// Sync starting at launch, until its first connection and sync end.
-    @ObservationIgnored private(set) var starting: Task<Void, Never>?
+    @ObservationIgnored package private(set) var starting: Task<Void, Never>?
     /// Whether the sidebar shows sync at work (`busyChanged`).
-    var showsActivity = false
+    package internal(set) var showsActivity = false
     @ObservationIgnored var isBusy = false
     @ObservationIgnored var activityTask: Task<Void, Never>?
 
@@ -143,7 +143,7 @@ package final class ICloudSyncModel {
     }
 
     /// Turns on syncing workspaces, returning once sync has started with them or taken them up.
-    func turnOnWorkspaceSync() async {
+    package func turnOnWorkspaceSync() async {
         guard let sync, !syncsWorkspaces else {
             return
         }

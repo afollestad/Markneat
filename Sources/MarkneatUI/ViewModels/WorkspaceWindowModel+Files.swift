@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatAppCore
 import MarkneatKit
 
 /// The sidebar's and File menu's commands on files and folders.
@@ -33,7 +34,7 @@ extension WorkspaceWindowModel {
         let files = services.files
         let parent = WorkspacePaths.url(of: folder, in: root)
         do {
-            let url = try await Self.offMain { try files.createFile(in: parent) }
+            let url = try await FileWork.offMain { try files.createFile(in: parent) }
             services.summaries.fileCreated(at: url)
             let path = Self.join(folder, url.lastPathComponent)
             services.workspaceState.setAutoNamed(true, path, in: workspace)
@@ -49,7 +50,7 @@ extension WorkspaceWindowModel {
     /// Does what the router asks of the window once the root is listed: a file revealed or a note made before then
     /// would give way to the file the listing reveals.
     @discardableResult
-    func carryOut(_ request: WindowRequest) -> Task<Void, Never> {
+    package func carryOut(_ request: WindowRequest) -> Task<Void, Never> {
         let previous = showing
         let task = Task {
             await previous?.value
@@ -77,7 +78,7 @@ extension WorkspaceWindowModel {
         let files = services.files
         let parent = WorkspacePaths.url(of: folder, in: root)
         do {
-            let url = try await Self.offMain { try files.createFolder(in: parent) }
+            let url = try await FileWork.offMain { try files.createFolder(in: parent) }
             let path = Self.join(folder, url.lastPathComponent)
             await reveal(folder: folder)
             selectedPath = path
@@ -212,7 +213,7 @@ extension WorkspaceWindowModel {
         renamingFrom.insert(path)
         defer { renamingFrom.remove(path) }
         let realPath = FileTreeLister.realPath(of: url)
-        let renamed = try await Self.offMain { try files.rename(url, to: name) }
+        let renamed = try await FileWork.offMain { try files.rename(url, to: name) }
         let newPath = Self.join(WorkspacePaths.parent(of: path), renamed.lastPathComponent)
         guard newPath != path else {
             return path
@@ -380,12 +381,6 @@ extension WorkspaceWindowModel {
             return new
         }
         return path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path
-    }
-
-    /// Runs file work off the main actor: coordination can wait on other processes, and copies take their time.
-    @concurrent
-    static func offMain<Result: Sendable>(_ work: @Sendable () throws -> Result) async throws -> Result {
-        try work()
     }
 }
 

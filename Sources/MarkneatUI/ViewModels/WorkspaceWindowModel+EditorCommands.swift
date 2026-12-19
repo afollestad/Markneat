@@ -40,10 +40,10 @@ extension WorkspaceWindowModel {
     /// What both editors' Format and Insert commands need from the app: the context menu's items, the image picker, and
     /// the share images go into.
     func connectEditorCommands(of document: OpenDocument) {
-        let system = services.system
+        let system = editor.system
         let chooseImages: () async -> [URL] = { await system.chooseImages() }
         let onImportingImages: (ImageImportProgress) -> Void = { [weak self] progress in self?.importingImages(progress) }
-        let contextMenuItems = services.editorContextMenu
+        let contextMenuItems = editor.editorContextMenu
         let iCloud = services.iCloud
         let assetClaim: () -> (any AssetClaim)? = { [weak document] in
             document?.session.flatMap { iCloud.sync?.assetClaim(for: $0.url) }

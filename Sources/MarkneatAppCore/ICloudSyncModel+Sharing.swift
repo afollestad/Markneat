@@ -4,7 +4,7 @@ import MarkneatKit
 /// Sharing a note with people through iCloud, for the share sheet.
 extension ICloudSyncModel {
     /// Whether the note at `path` in `workspace` can be shared with people now, or why not.
-    func sharingAvailability(ofNoteAt path: String, in workspace: WorkspaceRef) -> NoteSharingAvailability {
+    package func sharingAvailability(ofNoteAt path: String, in workspace: WorkspaceRef) -> NoteSharingAvailability {
         guard case .internal(let id) = workspace else {
             return .unavailable("Only notes in iCloud workspaces can be shared with people. Move this note into one to share it.")
         }
@@ -15,7 +15,7 @@ extension ICloudSyncModel {
     }
 
     /// Whom the note at `path` in `workspace` is shared with, when this person shares it.
-    func sharedAudience(of path: String, in workspace: WorkspaceRef) -> ShareAudience? {
+    package func sharedAudience(of path: String, in workspace: WorkspaceRef) -> ShareAudience? {
         guard case .internal(let id) = workspace else {
             return nil
         }
@@ -23,7 +23,7 @@ extension ICloudSyncModel {
     }
 
     /// The notes at or below `path` in `workspace` this person shares, by path.
-    func sharedNotes(at path: String, in workspace: WorkspaceRef) -> [String: ShareAudience] {
+    package func sharedNotes(at path: String, in workspace: WorkspaceRef) -> [String: ShareAudience] {
         guard case .internal(let id) = workspace else {
             return [:]
         }
@@ -32,7 +32,7 @@ extension ICloudSyncModel {
     }
 
     /// `WorkspaceSync.letTrashStopSharing(at:in:)`, for an internal workspace.
-    func letTrashStopSharing(at path: String, in workspace: WorkspaceRef) -> StopSharingAnswer? {
+    package func letTrashStopSharing(at path: String, in workspace: WorkspaceRef) -> StopSharingAnswer? {
         guard case .internal(let id) = workspace else {
             return nil
         }
@@ -40,23 +40,23 @@ extension ICloudSyncModel {
     }
 
     /// `WorkspaceSync.letTrashStopSharing(again:)`.
-    func letTrashStopSharing(again answer: StopSharingAnswer) -> StopSharingAnswer? {
+    package func letTrashStopSharing(again answer: StopSharingAnswer) -> StopSharingAnswer? {
         sync?.letTrashStopSharing(again: answer)
     }
 
     /// `WorkspaceSync.trashed(answering:)`.
-    func trashed(answering answer: StopSharingAnswer) async {
+    package func trashed(answering answer: StopSharingAnswer) async {
         await sync?.trashed(answering: answer)
     }
 
     /// `WorkspaceSync.keepAskingToStopSharing(_:)`.
-    func keepAskingToStopSharing(_ answer: StopSharingAnswer) {
+    package func keepAskingToStopSharing(_ answer: StopSharingAnswer) {
         sync?.keepAskingToStopSharing(answer)
     }
 
     /// `old` moved to `new` within `workspace` here (`WorkspaceSync.sharedItemMoved`), and sync told so now when the window
     /// `made` the move: one only heard, sync hears from its own presenter, in step with any folder that moved with it.
-    func itemMoved(from old: String, to new: String, in workspace: WorkspaceRef, made: Bool = true) {
+    package func itemMoved(from old: String, to new: String, in workspace: WorkspaceRef, made: Bool = true) {
         guard case .internal(let id) = workspace else {
             return
         }
@@ -106,11 +106,11 @@ extension ICloudSyncModel {
 }
 
 extension ICloudSyncModel {
-    static func stopSharingMessage(note path: String, audience: ShareAudience) -> String {
+    package static func stopSharingMessage(note path: String, audience: ShareAudience) -> String {
         "Stop sharing “\(noteName(path))”\(audience.description.map { " with \($0)" } ?? "")?"
     }
 
-    static func stopSharingMessage(notes count: Int, in name: String) -> String {
+    package static func stopSharingMessage(notes count: Int, in name: String) -> String {
         "Stop sharing \(count == 1 ? "a note" : "\(count) notes") in “\(name)”?"
     }
 

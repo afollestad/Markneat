@@ -32,7 +32,7 @@ extension WorkspaceWindowModel {
 
     /// Takes up the store's pins, and lists the folders above them the sidebar hasn't, which a pin that arrives before
     /// its folder's listing needs.
-    func refreshPinnedPaths() {
+    package func refreshPinnedPaths() {
         let pinned = services.workspaceState.state(for: workspace).pinnedFiles
         if pinned != pinnedPaths {
             pinnedPaths = pinned
@@ -122,17 +122,9 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// By name as Finder sorts, then by folder.
+    /// `WorkspaceViewState.pinnedOrder`, of rows.
     private static func pinnedOrder(_ lhs: FileTreeNode, _ rhs: FileTreeNode) -> Bool {
-        pinnedOrder(lhs.relativePath, rhs.relativePath)
-    }
-
-    /// The Pinned section's order, of paths relative to the root.
-    static func pinnedOrder(_ lhs: String, _ rhs: String) -> Bool {
-        switch (lhs as NSString).lastPathComponent.localizedStandardCompare((rhs as NSString).lastPathComponent) {
-        case .orderedSame: lhs.localizedStandardCompare(rhs) == .orderedAscending
-        case let order: order == .orderedAscending
-        }
+        WorkspaceViewState.pinnedOrder(lhs.relativePath, rhs.relativePath)
     }
 }
 

@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import MarkneatAppCore
 import MarkneatEditor
 import MarkneatKit
 import MarkneatUI

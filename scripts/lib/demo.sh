@@ -1,6 +1,6 @@
 # Demo launches for each app's run.sh --demo and screenshots.sh; source it after common.sh, don't execute it.
 
-# Every `DemoScene` (Sources/MarkneatUI/Demo/DemoSeed.swift), in the order the screenshots.sh scripts capture them; the
+# Every `DemoScene` (Sources/MarkneatAppCore/Demo/DemoSeed.swift), in the order the screenshots.sh scripts capture them; the
 # first is `run.sh --demo`'s default. `DemoModeTests` checks that the two lists match.
 demo_scenes=(showcase editing tables source)
 

@@ -137,7 +137,7 @@ extension WorkspaceWindowModel {
     /// Closes the open file. Its edits couldn't be saved when it's still open after; the window then asks whether to
     /// discard them, and to go on to move `trashing` to the Trash once they are. A switch asked for meanwhile may have
     /// opened another file, so callers check what's open now.
-    func closeOpenFile(trashing: String? = nil) async {
+    package func closeOpenFile(trashing: String? = nil) async {
         await switchDocument(to: nil, focusingEditor: false, trashing: trashing)
         // A newer switch skips this one; wait for it, and any after it, so what's open now is settled.
         while let latest = switching {
@@ -365,7 +365,7 @@ extension WorkspaceWindowModel {
 
     /// Another window let go of the file at `url`: if this one was showing that it's open elsewhere, it opens it now,
     /// unless the person has asked for another file meanwhile.
-    func fileReleased(at url: URL) {
+    package func fileReleased(at url: URL) {
         guard case .elsewhere = document?.content, let open = openFileURL, open.canonicalFilePath == url.canonicalFilePath else {
             return
         }

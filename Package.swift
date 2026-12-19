@@ -30,6 +30,7 @@ let package = Package(
         .library(name: "MarkneatWidgetIntents", targets: ["MarkneatWidgetIntents"]),
         .library(name: "MarkneatWidgets", targets: ["MarkneatWidgets"]),
         .library(name: "MarkneatEditorCore", targets: ["MarkneatEditorCore"]),
+        .library(name: "MarkneatAppCore", targets: ["MarkneatAppCore"]),
         .library(name: "MarkneatUI", targets: ["MarkneatUI"]),
         .library(name: "MarkneatSnapshotSupport", targets: ["MarkneatSnapshotSupport"]),
         .library(name: "MarkneatTestSupport", targets: ["MarkneatTestSupport"])
@@ -85,18 +86,25 @@ let package = Package(
             exclude: guidanceFiles(in: ""),
             swiftSettings: mainActorByDefault
         ),
+        // The services, sync, router, and lifecycle the apps share, apart from the editor, which watchOS can't build.
+        .target(
+            name: "MarkneatAppCore",
+            dependencies: ["MarkneatKit", "MarkneatWidgetData"],
+            exclude: guidanceFiles(in: ""),
+            swiftSettings: mainActorByDefault
+        ),
         // The view models and views both apps share; its one `#if os` lives in `Platform.swift`.
         .target(
             name: "MarkneatUI",
-            dependencies: ["MarkneatKit", "MarkneatWidgetData", "MarkneatEditorCore"],
+            dependencies: ["MarkneatKit", "MarkneatWidgetData", "MarkneatEditorCore", "MarkneatAppCore"],
             exclude: guidanceFiles(in: "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
         ),
         .executableTarget(
             name: "Markneat",
             dependencies: [
-                "MarkneatKit", "MarkneatKitMac", "MarkneatEditorCore", "MarkneatEditor", "MarkneatUI", "MarkneatWidgetData",
-                "MarkneatWidgetIntents"
+                "MarkneatKit", "MarkneatKitMac", "MarkneatEditorCore", "MarkneatEditor", "MarkneatAppCore", "MarkneatUI",
+                "MarkneatWidgetData", "MarkneatWidgetIntents"
             ],
             exclude: guidanceFiles(in: "App", "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
@@ -174,6 +182,7 @@ let package = Package(
             name: "MarkneatTests",
             dependencies: [
                 "Markneat",
+                "MarkneatAppCore",
                 "MarkneatUI",
                 "MarkneatKit",
                 "MarkneatKitMac",

@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import SwiftUI
 
 /// Settings ▸ General's offer of the other platform's app, until this device hides it.

@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatAppCore
 import MarkneatKit
 import MarkneatUI
 import MarkneatWidgetData
@@ -40,9 +41,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Asks about `invitation` after the launch's own question, so the two never stack.
     private func receive(_ invitation: ShareInvitation) {
-        Task { [services, launchQuestion] in
+        Task { [services, system = mac.system, launchQuestion] in
             await launchQuestion?.value
-            await services.router.receive(invitation)
+            await services.router.receive(invitation, system: system)
         }
     }
 

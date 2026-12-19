@@ -115,7 +115,7 @@ package final class WidgetPublisher {
                 name: services.name(of: workspace),
                 root: root,
                 recent: state.recentFiles,
-                pinned: state.pinnedFiles.sorted(by: WorkspaceWindowModel.pinnedOrder)
+                pinned: state.pinnedFiles.sorted(by: WorkspaceViewState.pinnedOrder)
             )
         }
     }

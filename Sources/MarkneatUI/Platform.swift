@@ -1,9 +1,10 @@
 // The target's one platform switch: the window, keyboard, colors, styles, and words the shared code reaches, under one set of names.
+import MarkneatAppCore
 import MarkneatEditorCore
 import SwiftUI
 
 /// The words for what each platform names its own way: the Mac's Finder and Trash, iOS's Files and Recently Deleted.
-enum PlatformWords {
+package enum PlatformWords {
     #if os(macOS)
     static let device = "Mac"
     /// Where a deletion goes, mid-sentence.
@@ -15,7 +16,7 @@ enum PlatformWords {
     static let zoomHint: String? = "⌘+ and ⌘− change it too, and ⌘0 puts it back."
     static let showsAppFolders = true
     static let opensICloudSettings = true
-    static let checksGrammar = true
+    package static let checksGrammar = true
     static let sharesPrint = false
     static let unreadableFolder = "Markneat may need permission to open it. Check Privacy & Security in System Settings."
     static let workspaceWindows: String? = "Each opens in a window of its own."
@@ -42,7 +43,7 @@ enum PlatformWords {
     /// iOS opens no settings but the app's own, which hold nothing of iCloud's.
     static let opensICloudSettings = false
     /// UIKit's text views check spelling only.
-    static let checksGrammar = false
+    package static let checksGrammar = false
     /// Print… among the share sheet's actions, in place of the system's, which prints the Markdown: an iPhone has no
     /// menu bar.
     static let sharesPrint = true
@@ -134,7 +135,7 @@ extension PlatformWindow {
         return true
     }
 
-    func bringForward() {
+    package func bringForward() {
         makeKeyAndOrderFront(nil)
     }
 
@@ -224,7 +225,7 @@ extension PlatformWindow {
         return true
     }
 
-    func bringForward() {
+    package func bringForward() {
         guard let windowScene else {
             return
         }
@@ -233,7 +234,7 @@ extension PlatformWindow {
 
     /// Closes the window's scene, as the Mac closes a window. An iPhone's one scene stays: the router shows the next
     /// workspace in it, in place of the one closing.
-    func close() {
+    package func close() {
         guard UIApplication.shared.supportsMultipleScenes, let windowScene else {
             return
         }
@@ -353,6 +354,8 @@ private struct HelpOnTap: ViewModifier {
     }
 }
 #endif
+
+extension PlatformWindow: AppWindow {}
 
 extension NSRange {
     func clamped(to length: Int) -> NSRange {

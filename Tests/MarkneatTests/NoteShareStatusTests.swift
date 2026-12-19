@@ -1,4 +1,5 @@
 import Foundation
+@testable import MarkneatAppCore
 @testable import MarkneatUI
 import Testing
 

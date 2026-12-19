@@ -77,7 +77,7 @@ package struct NoteShareStatus: Equatable {
     }
 
     /// A received note's summary, which its sidebar mark says too.
-    static func receivedSummary(ownerName: String?, isReadOnly: Bool, isDetached: Bool) -> String {
+    package static func receivedSummary(ownerName: String?, isReadOnly: Bool, isDetached: Bool) -> String {
         if isDetached {
             return "No longer shared with you"
         }

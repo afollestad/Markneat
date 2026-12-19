@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatEditorCore
 import MarkneatKit
 
@@ -62,7 +63,7 @@ extension WorkspaceWindowModel {
         guard openFile == path, isActive else {
             return
         }
-        services.system.showSharingPicker(provider, extras: extras, in: services.windows.window(of: self), anchor: anchor) { [weak self] extra in
+        editor.system.showSharingPicker(provider, extras: extras, in: hostWindow, anchor: anchor) { [weak self] extra in
             self?.chose(extra)
         }
     }

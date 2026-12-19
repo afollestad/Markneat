@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatEditorCore
 import MarkneatKit
 import UniformTypeIdentifiers
@@ -76,7 +77,7 @@ extension WorkspaceWindowModel {
         }
         // The file's name as its document was read: another file may open while the person picks where it goes.
         let title = exportTitle
-        await services.system.exportFile(suggestedName: title + ".html", type: .html, in: services.windows.window(of: self)) { url in
+        await editor.system.exportFile(suggestedName: title + ".html", type: .html, in: hostWindow) { url in
             do {
                 try await HTMLExporter.export(document, title: title, css: ExportStyle.css(for: exportTheme), imagesIn: folder, to: url)
                 return true
@@ -127,7 +128,7 @@ extension WorkspaceWindowModel {
                 _ = await print(paper, savingPDFTo: nil)
                 return
             }
-            await services.system.exportFile(suggestedName: paper.title + ".pdf", type: .pdf, in: services.windows.window(of: self)) { url in
+            await editor.system.exportFile(suggestedName: paper.title + ".pdf", type: .pdf, in: hostWindow) { url in
                 guard !Task.isCancelled else {
                     return false
                 }
@@ -140,7 +141,7 @@ extension WorkspaceWindowModel {
 
     /// Lays `paper` out, then prints it, or saves it as a PDF at `pdf`; `false` when that didn't finish.
     private func print(_ paper: Paper, savingPDFTo pdf: URL?) async -> Bool {
-        let layout = services.printer.layout(
+        let layout = editor.printer.layout(
             paper.document,
             title: paper.title,
             theme: exportTheme,
@@ -150,7 +151,7 @@ extension WorkspaceWindowModel {
         guard await prepare(layout), isActive, !Task.isCancelled else {
             return false
         }
-        let ran = await layout.run(savingPDFTo: pdf, in: services.windows.window(of: self))
+        let ran = await layout.run(savingPDFTo: pdf, in: hostWindow)
         if !ran, let pdf {
             error = WorkspaceError("Couldn't Export “\(pdf.lastPathComponent)”", message: "The PDF couldn't be saved there.")
         }

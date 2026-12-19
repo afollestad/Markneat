@@ -31,7 +31,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: Markneat
-        products: [MarkneatKit, MarkneatWidgetData, MarkneatWidgetIntents, MarkneatEditorCore, MarkneatUI]
+        products: [MarkneatKit, MarkneatWidgetData, MarkneatWidgetIntents, MarkneatEditorCore, MarkneatAppCore, MarkneatUI]
       - target: MarkneatQuickLookPreview
       - target: MarkneatWidgetsExtension
     # `generate_ios_project` adds the Mac app's versions and Markdown type, from `Resources/Info.plist`.

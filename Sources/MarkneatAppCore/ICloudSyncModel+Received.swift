@@ -4,7 +4,7 @@ import MarkneatKit
 /// The notes other people share with this account, where they're placed here.
 extension ICloudSyncModel {
     /// The note at `path` in `workspace` another person shares with this account.
-    func receivedNote(at path: String, in workspace: WorkspaceRef) -> ReceivedNote? {
+    package func receivedNote(at path: String, in workspace: WorkspaceRef) -> ReceivedNote? {
         guard case .internal(let id) = workspace else {
             return nil
         }
@@ -12,7 +12,7 @@ extension ICloudSyncModel {
     }
 
     /// The share of the note at `path` in `workspace`, shared either way, as of now.
-    func shareStatus(ofNoteAt path: String, in workspace: WorkspaceRef) -> NoteShareStatus? {
+    package func shareStatus(ofNoteAt path: String, in workspace: WorkspaceRef) -> NoteShareStatus? {
         guard case .internal(let id) = workspace, let sync else {
             return nil
         }
@@ -23,7 +23,7 @@ extension ICloudSyncModel {
     }
 
     /// The paths of the notes at or below `path` in `workspace` other people share with this account.
-    func receivedNotes(at path: String, in workspace: WorkspaceRef) -> [String] {
+    package func receivedNotes(at path: String, in workspace: WorkspaceRef) -> [String] {
         guard case .internal(let id) = workspace, let notes = sync?.receivedNotes[id] else {
             return []
         }
@@ -32,13 +32,13 @@ extension ICloudSyncModel {
     }
 
     /// How many notes other people share with this account sit in `workspace`.
-    func receivedNoteCount(in workspace: WorkspaceID) -> Int {
+    package func receivedNoteCount(in workspace: WorkspaceID) -> Int {
         sync?.receivedNotes[workspace]?.count ?? 0
     }
 
     /// Leaves the share of the note at `path` in `workspace`, its files going to the Trash
     /// (`WorkspaceSync.leaveSharedNote(at:)`); `false` when it isn't one another person shares.
-    func leaveSharedNote(at path: String, in workspace: WorkspaceRef) -> Bool {
+    package func leaveSharedNote(at path: String, in workspace: WorkspaceRef) -> Bool {
         guard case .internal(let id) = workspace, let sync, let root = registry.directory(for: id) else {
             return false
         }

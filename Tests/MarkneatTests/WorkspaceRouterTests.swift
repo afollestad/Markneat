@@ -1,4 +1,5 @@
 import Foundation
+@testable import MarkneatAppCore
 import MarkneatKit
 import MarkneatTestSupport
 @testable import MarkneatUI
@@ -181,7 +182,7 @@ struct WorkspaceRouterTests {
         defer { app.cleanUp() }
         try notesWithPlanInTrips(app)
         app.services.router.linkScheme = "markneat-test"
-        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services, editor: app.editor)
 
         let listing = window.activate()
         app.services.router.openLink(link(.new(workspace: nil)))

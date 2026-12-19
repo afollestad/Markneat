@@ -1,4 +1,4 @@
-/// The words of `AppSystem.chooseWorkspace`'s question.
+/// The words of `WindowSystem.chooseWorkspace`'s question.
 package struct SharedNoteWorkspaceQuestion {
     package let message: String
     package let detail: String

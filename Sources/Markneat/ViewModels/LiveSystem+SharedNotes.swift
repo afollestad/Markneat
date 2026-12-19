@@ -1,4 +1,5 @@
 import AppKit
+import MarkneatAppCore
 import MarkneatKit
 import MarkneatUI
 import SwiftUI

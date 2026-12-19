@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
@@ -20,8 +21,8 @@ struct WorkspaceScreen: View {
     @State private var settings = SettingsPresenter()
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    init(workspace: WorkspaceRef, services: AppServices) {
-        _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: services))
+    init(workspace: WorkspaceRef, services: AppServices, editor: EditorServices) {
+        _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: services, editor: editor))
     }
 
     /// A screen over a model already made, as tests render one.

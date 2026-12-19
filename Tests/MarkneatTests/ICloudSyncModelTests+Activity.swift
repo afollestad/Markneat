@@ -1,3 +1,4 @@
+@testable import MarkneatAppCore
 import MarkneatTestSupport
 import Testing
 

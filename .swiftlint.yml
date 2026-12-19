@@ -42,6 +42,13 @@ custom_rules:
     regex: ^\s*(@testable\s+|@_implementationOnly\s+|internal\s+|public\s+)?import\s+CloudKit\s*$
     message: Only Sources/MarkneatKit/Sync/CloudKit/ imports CloudKit; go through SyncTransport elsewhere.
     severity: error
+  # MarkneatAppCore is the apps' core without their UI or editor (`Sources/MarkneatAppCore/AGENTS.md`).
+  app_core_import:
+    name: App Core Import
+    included: /Sources/MarkneatAppCore/
+    regex: ^\s*(@testable\s+|@_implementationOnly\s+|internal\s+|public\s+)?import\s+(AppKit|UIKit|SwiftUI|MarkneatEditorCore|MarkneatEditor|MarkneatUI)\s*$|^\s*#(else)?if\s+.*\bos\(
+    message: Keep UI frameworks, the editor, and `#if os` out of MarkneatAppCore; put views and platform code in MarkneatUI.
+    severity: error
   # A locked demo turns off every monitor `LocalEventMonitors` installed; AppKit runs monitors in no set order, so one
   # installed directly could act on a key before the demo drops it, changing a screenshot.
   local_event_monitor:

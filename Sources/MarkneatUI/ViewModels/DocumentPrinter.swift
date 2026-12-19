@@ -1,7 +1,7 @@
 import MarkneatEditorCore
 import MarkneatKit
 
-/// Lays documents out for paper, and prints them or saves them as PDFs, in each app's own way (`AppServices.printer`).
+/// Lays documents out for paper, and prints them or saves them as PDFs, in each app's own way (`EditorServices.printer`).
 @MainActor
 package protocol DocumentPrinter {
     func layout(

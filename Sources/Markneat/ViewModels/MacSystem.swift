@@ -3,7 +3,7 @@ import MarkneatUI
 
 /// What the Mac app alone asks of macOS.
 @MainActor
-protocol MacSystem: AppSystem {
+protocol MacSystem: WindowSystem {
     /// Runs a print operation (the print panel, or a PDF's save) as a sheet on `window`; `false` when it didn't finish.
     func run(_ operation: NSPrintOperation, in window: NSWindow?) async -> Bool
     /// Page Setup, changing `info`, as a sheet on `window`.

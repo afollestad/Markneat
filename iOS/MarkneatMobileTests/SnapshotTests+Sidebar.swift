@@ -11,13 +11,14 @@ extension SnapshotTests {
     @Test func changingTheTagFiltersScrollsTheListToTheTop() async throws {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }
-        let services = MobileServices(profile: profile, summarizer: UnavailableSummarizer()).services
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let services = mobile.services
         let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
         let tagged = Data("---\ntags: [garden]\n---\n\n# Note\n".utf8)
         for index in 1...40 {
             try tagged.write(to: root.appendingPathComponent(String(format: "Note %02d.md", index)))
         }
-        let model = WorkspaceWindowModel(workspace: .internal(services.workspaces.lastUsedID), services: services)
+        let model = WorkspaceWindowModel(workspace: .internal(services.workspaces.lastUsedID), services: services, editor: mobile.editor)
         await model.activate()?.value
         let index = try #require(model.tagIndex)
         try await waitUntil { index.isComplete && !index.catalog.isEmpty }
@@ -55,13 +56,14 @@ extension SnapshotTests {
     @Test func workspacePinnedFiles() async throws {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }
-        let services = MobileServices(profile: profile, summarizer: UnavailableSummarizer()).services
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let services = mobile.services
         let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
         try FileManager.default.createDirectory(at: root.appendingPathComponent("Projects/Garden"), withIntermediateDirectories: true)
         for file in ["Ideas.md", "Reading List.md", "Projects/Garden/Plan.md"] {
             try Data("# \(file)\n\nWhat \(file) is about.\n".utf8).write(to: root.appendingPathComponent(file))
         }
-        let model = WorkspaceWindowModel(workspace: .internal(services.workspaces.lastUsedID), services: services)
+        let model = WorkspaceWindowModel(workspace: .internal(services.workspaces.lastUsedID), services: services, editor: mobile.editor)
         await model.activate()?.value
         await model.load("Projects")
         await model.load("Projects/Garden")

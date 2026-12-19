@@ -19,7 +19,7 @@ final class AppSyncHost: WorkspaceSyncHost {
         guard let shown = services.windows.model(for: .internal(id)) else {
             return true
         }
-        await shown.closeOpenFile()
+        await shown.closeOpenFile(trashing: nil)
         return shown.openFile == nil
     }
 

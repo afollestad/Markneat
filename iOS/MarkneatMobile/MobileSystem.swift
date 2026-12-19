@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatKit
 import MarkneatUI
 import PhotosUI
@@ -7,7 +8,7 @@ import UniformTypeIdentifiers
 
 /// The system as iOS offers it: Files instead of Finder, document pickers instead of panels, and alerts and sheets
 /// presented over the window in front.
-final class MobileSystem: AppSystem {
+final class MobileSystem: WindowSystem {
     /// Waits that ended under something else shown over them, which close once it goes: dismissing one dismisses all
     /// that's over it.
     private var endedWaits: [UIViewController] = []

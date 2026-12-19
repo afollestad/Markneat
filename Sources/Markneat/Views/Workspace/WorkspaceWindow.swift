@@ -10,7 +10,7 @@ struct WorkspaceWindow: View {
     private let mac: MacServices
 
     init(workspace: WorkspaceRef, mac: MacServices) {
-        _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: mac.services))
+        _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: mac.services, editor: mac.editor))
         self.mac = mac
     }
 

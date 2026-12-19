@@ -1,4 +1,5 @@
-import MarkneatEditorCore
+import Foundation
+import MarkneatAppCore
 import MarkneatKit
 
 /// A share link the person opened.
@@ -27,7 +28,12 @@ extension ICloudSyncModel {
     /// Asks which workspace the note `invitation` shares goes in, starting at `suggested`, turning workspace sync on when
     /// the person agrees, then accepts it. Where the note is once the sync that follows brings it. The person's own, or
     /// one with its place already, as when they open its link again, isn't asked about.
-    package func receive(_ invitation: ShareInvitation, suggesting suggested: WorkspaceID?, in window: PlatformWindow?) async -> URL? {
+    package func receive(
+        _ invitation: ShareInvitation,
+        suggesting suggested: WorkspaceID?,
+        in window: PlatformWindow?,
+        system: any WindowSystem
+    ) async -> URL? {
         guard let sync else {
             return nil
         }
@@ -58,11 +64,17 @@ extension ICloudSyncModel {
                 await turnOnWorkspaceSync()
             }
         }
-        return await accept(invitation, into: workspace, sync: sync, in: window)
+        return await accept(invitation, into: workspace, sync: sync, in: window, system: system)
     }
 
     /// Accepts `invitation` and syncs, showing a wait once that takes a moment. Where the note is once it's here.
-    private func accept(_ invitation: ShareInvitation, into workspace: WorkspaceID, sync: WorkspaceSync, in window: PlatformWindow?) async -> URL? {
+    private func accept(
+        _ invitation: ShareInvitation,
+        into workspace: WorkspaceID,
+        sync: WorkspaceSync,
+        in window: PlatformWindow?,
+        system: any WindowSystem
+    ) async -> URL? {
         let note = invitation.note
         let wait = OpeningWait("Opening \(Self.named(note.title))…", in: window, system: system, clock: clock)
         defer { wait.end() }
@@ -107,7 +119,7 @@ private final class OpeningWait {
     private var showing: Task<Void, Never>?
     private var ending: (() -> Void)?
 
-    init(_ message: String, in window: PlatformWindow?, system: any AppSystem, clock: any Clock<Duration>) {
+    init(_ message: String, in window: PlatformWindow?, system: any WindowSystem, clock: any Clock<Duration>) {
         showing = Task { [weak self] in
             guard (try? await clock.sleep(for: WorkspaceWindowModel.printProgressDelay)) != nil, !Task.isCancelled, let self else {
                 return

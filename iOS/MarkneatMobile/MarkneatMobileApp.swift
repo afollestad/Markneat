@@ -1,4 +1,5 @@
 import CloudKit
+import MarkneatAppCore
 import MarkneatKit
 import MarkneatUI
 import SwiftUI
@@ -12,7 +13,7 @@ struct MarkneatMobileApp: App {
         // iOS restores each scene with its workspace.
         WindowGroup(for: WorkspaceRef.self) { $workspace in
             if let mobile = MobileServices.shared {
-                WorkspaceScene(workspace: $workspace, services: mobile.services)
+                WorkspaceScene(workspace: $workspace, services: mobile.services, editor: mobile.editor)
             }
         }
         .commands {
@@ -60,11 +61,11 @@ final class MobileSceneDelegate: NSObject, UIWindowSceneDelegate {
     }
 
     private func receive(_ metadata: CKShare.Metadata) {
-        guard let services = MobileServices.shared?.services, let invitation = services.iCloud.invitation(for: metadata) else {
+        guard let mobile = MobileServices.shared, let invitation = mobile.services.iCloud.invitation(for: metadata) else {
             return
         }
         Task {
-            await services.router.receive(invitation)
+            await mobile.services.router.receive(invitation, system: mobile.editor.system)
         }
     }
 }
@@ -73,6 +74,7 @@ final class MobileSceneDelegate: NSObject, UIWindowSceneDelegate {
 private struct WorkspaceScene: View {
     @Binding var workspace: WorkspaceRef?
     let services: AppServices
+    let editor: EditorServices
     /// Whether `workspace` was checked against the workspaces there are, before a screen shows it.
     @State private var isChecked = false
     @Environment(\.openWindow) private var openWindow
@@ -82,7 +84,7 @@ private struct WorkspaceScene: View {
     var body: some View {
         Group {
             if isChecked, let workspace {
-                WorkspaceScreen(workspace: workspace, services: services)
+                WorkspaceScreen(workspace: workspace, services: services, editor: editor)
                     .id(workspace)
             } else {
                 Color.clear

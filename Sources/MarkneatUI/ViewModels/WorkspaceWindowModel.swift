@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatEditorCore
 import MarkneatKit
 import Observation
@@ -13,7 +14,7 @@ import SwiftUI
 package final class WorkspaceWindowModel {
     /// The workspace shown, which changes only in `followMovedFolder()`.
     package private(set) var workspace: WorkspaceRef
-    let owner = SessionOwner()
+    package let owner = SessionOwner()
     /// The folder shown, `nil` when a folder workspace's folder can't be found.
     package private(set) var root: URL?
     package private(set) var tree: FileTree?
@@ -191,6 +192,7 @@ package final class WorkspaceWindowModel {
     @ObservationIgnored private weak var keyboardWindow: PlatformWindow?
 
     @ObservationIgnored package let services: AppServices
+    @ObservationIgnored package let editor: EditorServices
     @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
     @ObservationIgnored var autoNameTimer: Task<Void, Never>?
     /// Set while a drag out of the sidebar carries the open note (`SidebarDragController.handOff()`): naming it after
@@ -223,9 +225,10 @@ package final class WorkspaceWindowModel {
     @ObservationIgnored var pinnedFilesCache: PinnedFiles?
     @ObservationIgnored private(set) var treeRevision = 0
 
-    package init(workspace: WorkspaceRef, services: AppServices) {
+    package init(workspace: WorkspaceRef, services: AppServices, editor: EditorServices) {
         self.workspace = workspace
         self.services = services
+        self.editor = editor
     }
 
     package var name: String {
@@ -356,17 +359,17 @@ package final class WorkspaceWindowModel {
         releaseOpenFileTasks()
     }
 
-    func suspendWatching() {
+    package func suspendWatching() {
         monitor?.suspend()
     }
 
-    func resumeWatching() {
+    package func resumeWatching() {
         monitor?.resume()
     }
 
     /// The workspace's folder moved, as an iCloud workspace's does when renamed: shows it from its new place, where the
     /// files inside keep their paths, so a search keeps its query.
-    func rootMoved() {
+    package func rootMoved() {
         guard isActive else {
             return
         }

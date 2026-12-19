@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+@testable import MarkneatAppCore
 @testable import MarkneatUI
 import Observation
 import UniformTypeIdentifiers
@@ -256,6 +257,10 @@ struct TestApp {
         mac.services
     }
 
+    var editor: EditorServices {
+        mac.editor
+    }
+
     func cleanUp() {
         profile.cleanUp()
     }
@@ -264,7 +269,7 @@ struct TestApp {
     /// `sourceMode` is false: most tests type, and only source mode loads the text to type into.
     func window(_ workspace: WorkspaceRef, sourceMode: Bool = true) async -> WorkspaceWindowModel {
         services.workspaceState.update(workspace) { $0.showsSource = sourceMode }
-        let model = WorkspaceWindowModel(workspace: workspace, services: services)
+        let model = WorkspaceWindowModel(workspace: workspace, services: services, editor: editor)
         await model.activate()?.value
         return model
     }

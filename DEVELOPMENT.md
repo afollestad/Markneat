@@ -51,7 +51,8 @@ Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcod
 | `Sources/MarkneatKitMac` | What only the Mac app runs: the updater, the FSEvents workspace monitor, and the iCloud entitlement and provisioning profile checks |
 | `Sources/MarkneatEditorCore` | What both apps' editors share: the block list's engine (state, tiling, commits, typing, undo, and the keys, as `EditorCommand`s) and `EditorController`, rendering blocks, measuring and estimating their heights, tables, pagination, images, rich-text copies, the link card and slash menu, and source mode's controller and coloring; it builds for iOS too |
 | `Sources/MarkneatEditor` | The Mac's block-list editor views (TextKit 1 per block), source mode's text view, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
-| `Sources/MarkneatUI` | What both apps' windows share: the workspace window's, document's, Settings', and iCloud's view models, the services they reach, the menu catalog, the SwiftUI views both apps show, and the demo workspace; it builds for iOS too |
+| `Sources/MarkneatAppCore` | What every app shares without the editor: the services, iCloud's, Settings', and Recently Deleted's view models, the router, window directory, and lifecycle, widget publishing, and the demo workspace; it builds for iOS and watchOS too |
+| `Sources/MarkneatUI` | What both apps' windows share: the workspace window's and document's view models, the editor services they reach, the menu catalog, and the SwiftUI views both apps show; it builds for iOS too |
 | `Sources/Markneat` | The Mac app: lifecycle, menus, the Mac-only services (`MacServices`: updates, printing, the default Markdown app), and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS app |
 | `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, which `./scripts/desktop/build.sh` puts inside the Mac app |
@@ -95,7 +96,7 @@ Debug builds of both apps have a demo mode for the website's screenshots: a live
 - `./scripts/ios/run.sh --demo [scene] [iphone|ipad|duo]` opens a scene on a simulator, following its appearance.
 - `./scripts/ios/screenshots.sh` builds the debug app and captures every scene, or those named, on the tests' iPhone and iPad simulators, or the one named, in light and dark, as `.build/screenshots/ios/<scene>-<iphone|ipad>-<light|dark>.png`: the screen at full resolution with transparent corners, and the status bar at 9:41 with full signal and battery. A simulator it boots, it shuts down again.
 
-To add a scene, add a case to `DemoScene` (`Sources/MarkneatUI/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `scripts/desktop/screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
+To add a scene, add a case to `DemoScene` (`Sources/MarkneatAppCore/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `scripts/desktop/screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
 
 The website, [markneat.af.codes](https://markneat.af.codes), is this repository's `gh-pages` branch, which shares no history with `main`. Edit it in a worktree beside this checkout (`git worktree add ../Markneat-site gh-pages`); `.agents/skills/update-site-images/SKILL.md` says how these captures become its images, and the README's picture of the three apps. Pushing the branch publishes the site.
 

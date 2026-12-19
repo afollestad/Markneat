@@ -27,7 +27,7 @@ extension ICloudSyncModelTests {
         app.system.choosesWorkspace = "Work"
         var accepts = 0
 
-        let url = await model.receive(invitation { accepts += 1 }, suggesting: nil, in: nil)
+        let url = await model.receive(invitation { accepts += 1 }, suggesting: nil, in: nil, system: app.system)
 
         #expect(app.system.workspaceQuestions == [
             FakeSystem.WorkspaceQuestion(title: "Plan", offered: ["Notes", "Work"], suggested: .notes, turningOnSync: true)
@@ -53,7 +53,7 @@ extension ICloudSyncModelTests {
         let shown = app.clock.now.advanced(by: WorkspaceWindowModel.printProgressDelay)
 
         let receiving = Task {
-            await model.receive(invitation { await withCheckedContinuation { accepting = $0 } }, suggesting: nil, in: nil)
+            await model.receive(invitation { await withCheckedContinuation { accepting = $0 } }, suggesting: nil, in: nil, system: app.system)
         }
         await app.clock.waitForSleep(until: shown)
         let wait = await withCheckedContinuation { shownWait in
@@ -84,8 +84,8 @@ extension ICloudSyncModelTests {
         try await waitUntil { sync.isStarted && sync.status != .syncing && !sync.sharedNoteWorkspaces.isEmpty }
         sync.store?.update { $0.detached.insert(trips.id) }
 
-        _ = await model.receive(invitation(), suggesting: work.id, in: nil)
-        _ = await model.receive(invitation(), suggesting: trips.id, in: nil)
+        _ = await model.receive(invitation(), suggesting: work.id, in: nil, system: app.system)
+        _ = await model.receive(invitation(), suggesting: trips.id, in: nil, system: app.system)
 
         #expect(app.system.workspaceQuestions == [
             FakeSystem.WorkspaceQuestion(title: "Plan", offered: ["Notes", "Work"], suggested: work.id, turningOnSync: false),
@@ -103,7 +103,7 @@ extension ICloudSyncModelTests {
         let model = model(app, sync: sync)
         var accepts = 0
 
-        let url = await model.receive(invitation { accepts += 1 }, suggesting: nil, in: nil)
+        let url = await model.receive(invitation { accepts += 1 }, suggesting: nil, in: nil, system: app.system)
 
         #expect(url == nil)
         #expect(accepts == 0)
@@ -118,7 +118,7 @@ extension ICloudSyncModelTests {
         let sync = WorkspaceSync.stubbed(for: app)
         let model = model(app, sync: sync)
 
-        _ = await model.receive(invitation(owner: true), suggesting: nil, in: nil)
+        _ = await model.receive(invitation(owner: true), suggesting: nil, in: nil, system: app.system)
 
         #expect(app.system.workspaceQuestions.isEmpty)
         #expect(app.system.notices == ["“Plan” isn't on this device yet. It's your own note, which iCloud sync brings here."])
@@ -135,7 +135,7 @@ extension ICloudSyncModelTests {
             throw CloudKitShareError.notANote
         }
 
-        _ = await model.receive(failing, suggesting: nil, in: nil)
+        _ = await model.receive(failing, suggesting: nil, in: nil, system: app.system)
 
         #expect(app.system.notices == ["Markneat couldn't open the shared note. " + CloudKitShareError.notANote.localizedDescription])
         sync.stop()
@@ -154,7 +154,7 @@ extension ICloudSyncModelTests {
         sync.store?.update { $0.placements[SyncRecordID.placement(of: Self.sharedRoot).name] = placement }
         var accepts = 0
 
-        _ = await model.receive(invitation { accepts += 1 }, suggesting: nil, in: nil)
+        _ = await model.receive(invitation { accepts += 1 }, suggesting: nil, in: nil, system: app.system)
 
         #expect(app.system.workspaceQuestions.isEmpty)
         #expect(accepts == 1, "Accepted again, as after being taken out and invited back")
@@ -163,7 +163,7 @@ extension ICloudSyncModelTests {
         // Opened again from the link as it launches Markneat, before sync connects.
         sync.stop()
         model.start()
-        _ = await model.receive(invitation(), suggesting: nil, in: nil)
+        _ = await model.receive(invitation(), suggesting: nil, in: nil, system: app.system)
         #expect(app.system.workspaceQuestions.isEmpty)
         sync.stop()
     }
@@ -182,7 +182,7 @@ extension ICloudSyncModelTests {
         sync.store?.update { $0.placements[SyncRecordID.placement(of: Self.sharedRoot).name] = placement }
         app.system.choosesWorkspace = "Work"
 
-        _ = await model.receive(invitation(), suggesting: .notes, in: nil)
+        _ = await model.receive(invitation(), suggesting: .notes, in: nil, system: app.system)
 
         #expect(app.system.workspaceQuestions == [
             FakeSystem.WorkspaceQuestion(title: "Plan", offered: ["Work"], suggested: work.id, turningOnSync: true)
@@ -206,7 +206,7 @@ extension ICloudSyncModelTests {
         let elsewhere = SyncPayloads.Placement(owner: "owner", zone: "workspace-notes", root: "file-plan", workspace: "trips", folder: "")
         sync.store?.update { $0.placements[SyncRecordID.placement(of: Self.sharedRoot).name] = elsewhere }
 
-        _ = await model.receive(invitation(), suggesting: work.id, in: nil)
+        _ = await model.receive(invitation(), suggesting: work.id, in: nil, system: app.system)
 
         #expect(app.system.workspaceQuestions == [
             FakeSystem.WorkspaceQuestion(title: "Plan", offered: ["Notes", "Work"], suggested: work.id, turningOnSync: true)
@@ -228,7 +228,7 @@ extension ICloudSyncModelTests {
         let root = SyncRecordID(zone: .workspace(.notes), name: "file-plan")
         sync.store?.setEntry(root, SyncBaseStore.Entry(path: "Plan.md", isFolder: false))
 
-        await app.services.router.receive(invitation(root, owner: true))
+        await app.services.router.receive(invitation(root, owner: true), system: app.system)
 
         #expect(app.opened.workspaces == [.internal(.notes)])
         #expect(app.services.router.takePendingRequest(for: .internal(.notes)) == .select("Plan.md"))

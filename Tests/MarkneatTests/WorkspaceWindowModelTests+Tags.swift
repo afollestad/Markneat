@@ -126,7 +126,7 @@ extension WorkspaceWindowModelTests {
 
         let after = folder.url.appendingPathComponent("After")
         try FileManager.default.moveItem(at: before, to: after)
-        let moved = WorkspaceWindowModel(workspace: workspace, services: app.services)
+        let moved = WorkspaceWindowModel(workspace: workspace, services: app.services, editor: app.editor)
         await moved.activate()?.value
         #expect(moved.workspace == .folder(at: after))
         #expect(FileManager.default.fileExists(atPath: app.profile.tagIndexURL(for: .folder(at: after)).path))

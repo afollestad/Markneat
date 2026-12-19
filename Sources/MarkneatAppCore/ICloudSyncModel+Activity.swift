@@ -8,7 +8,7 @@ extension ICloudSyncModel {
     static let activityHold: Duration = .seconds(1)
 
     /// `status`, but syncing only once sync has been at work a moment (`showsActivity`), whoever began it.
-    var shownStatus: SyncStatus {
+    package var shownStatus: SyncStatus {
         let status = status
         if showsActivity, !Self.needsAttention(status) {
             return .syncing
@@ -20,7 +20,7 @@ extension ICloudSyncModel {
     }
 
     /// `needsAttention` by `shownStatus`, so a retry after a failure keeps its warning until the arrows show.
-    var showsAttention: Bool {
+    package var showsAttention: Bool {
         !deletionsAwaitingConfirmation.isEmpty || Self.needsAttention(shownStatus)
     }
 

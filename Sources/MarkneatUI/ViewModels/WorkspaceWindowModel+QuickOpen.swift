@@ -30,7 +30,7 @@ extension WorkspaceWindowModel {
 
     /// The window this model shows in, whose keyboard Quick Open takes and gives back.
     package var hostWindow: PlatformWindow? {
-        services.windows.window(of: self)
+        services.windows.platformWindow(of: self)
     }
 
     package func showQuickOpen() {

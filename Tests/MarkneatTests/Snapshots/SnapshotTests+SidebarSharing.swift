@@ -1,4 +1,5 @@
 import AppKit
+@testable import MarkneatAppCore
 import MarkneatTestSupport
 @testable import MarkneatUI
 import SwiftUI

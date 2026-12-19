@@ -1,5 +1,4 @@
 import Foundation
-import MarkneatEditorCore
 import MarkneatKit
 import MarkneatWidgetData
 import WidgetKit
@@ -9,26 +8,25 @@ import WidgetKit
 package final class AppServices {
     package let profile: AppStorageProfile
     package let system: any AppSystem
-    let printer: any DocumentPrinter
-    /// The Format and Insert items leading both editors' context menus.
-    let editorContextMenu: () -> [PlatformMenuItem]
     package let clock: any Clock<Duration>
     /// The tag indexes' batching and writes (`WorkspaceTagIndex`), apart from `clock`: they sleep while a scan runs,
     /// which a test stepping a window's debounces on `clock` would count.
-    let tagClock: any Clock<Duration>
-    let monitorFactory: WorkspaceChangeMonitorFactory
+    package let tagClock: any Clock<Duration>
+    package let monitorFactory: WorkspaceChangeMonitorFactory
     package let workspaces: InternalWorkspaceRegistry
     package let workspaceState: WorkspaceStateStore
     package let restoreSet: RestoreSetStore
     package let recents: RecentWorkspacesStore
     package let settings: SettingsStore
-    let sessions: DocumentSessionRegistry
-    let files: FileOperations
+    package let sessions: DocumentSessionRegistry
+    package let files: FileOperations
     package let summaries: DocumentSummaries
     package let windows = WindowDirectory()
-    let installedFonts: InstalledFonts
+    package let installedFonts: InstalledFonts
     /// The other platform's app, which Settings ▸ General offers; `nil` while it has nowhere to send people.
-    let companionApp: CompanionApp?
+    package let companionApp: CompanionApp?
+    /// Whether this platform's editors check grammar as well as spelling, as Settings ▸ Editing says.
+    let checksGrammar: Bool
     #if DEBUG
     /// What a demo launch's windows do for its captures, `nil` for an ordinary launch.
     package var demo: DemoWindows?
@@ -64,7 +62,7 @@ package final class AppServices {
     }()
     private lazy var syncHost = AppSyncHost(services: self)
     /// Holds sessions whose window closed before their edits could be saved, until they save or are discarded.
-    let appOwner = SessionOwner()
+    package let appOwner = SessionOwner()
     /// Asks what to do with such a session, given its window's folder access; each app sets it.
     package var onOrphanedEdits: (@MainActor (DocumentSession, FolderAccess?) -> Void)?
     /// The device sync runs on.
@@ -77,23 +75,21 @@ package final class AppServices {
         system: any AppSystem,
         machine: SyncMachine,
         profileExpiry: @escaping () -> Date?,
-        printer: any DocumentPrinter,
-        editorContextMenu: @escaping () -> [PlatformMenuItem],
         installedFonts: InstalledFonts,
         companionApp: CompanionApp?,
+        checksGrammar: Bool,
         clock: any Clock<Duration> = ContinuousClock(),
         tagClock: any Clock<Duration> = ContinuousClock(),
         storage: any DocumentStorage = FileSystemDocumentStorage(),
-        summarizer: any DocumentSummarizer = SystemModelSummarizer()
+        summarizer: any DocumentSummarizer
     ) {
         self.profile = profile
         self.machine = machine
         self.profileExpiry = profileExpiry
         self.installedFonts = installedFonts
         self.companionApp = companionApp
+        self.checksGrammar = checksGrammar
         self.system = system
-        self.printer = printer
-        self.editorContextMenu = editorContextMenu
         self.clock = clock
         self.tagClock = tagClock
         monitorFactory = machine.monitorFactory ?? { _, _ in nil }
@@ -116,7 +112,7 @@ package final class AppServices {
     }
 
     /// `root(of:)`, with a folder workspace's access, which an iOS build must hold to reach it (`FolderAccess`).
-    func open(_ workspace: WorkspaceRef) -> (url: URL, access: FolderAccess?)? {
+    package func open(_ workspace: WorkspaceRef) -> (url: URL, access: FolderAccess?)? {
         switch workspace {
         case .internal(let id):
             workspaces.directory(for: id).map { ($0, nil) }
@@ -127,7 +123,7 @@ package final class AppServices {
 
     /// Forgets what this device keeps about a workspace that's gone: its window's state, and its tags, which the window
     /// showing it stops writing at once.
-    func forget(_ workspace: WorkspaceRef) {
+    package func forget(_ workspace: WorkspaceRef) {
         workspaceState.forget(workspace)
         windows.model(for: workspace)?.dropTags()
         try? FileManager.default.removeItem(at: profile.tagIndexURL(for: workspace))
@@ -147,10 +143,10 @@ package final class AppServices {
 /// The other platform's Markneat, as Settings ▸ General offers it.
 package struct CompanionApp {
     /// The row's heading, as in “Markneat for Mac”.
-    let name: String
-    let pitch: String
-    let actionTitle: String
-    let url: URL
+    package let name: String
+    package let pitch: String
+    package let actionTitle: String
+    package let url: URL
     /// Settings ▸ General's description while the row shows.
     let pageDescription: String
 
@@ -167,10 +163,10 @@ package struct CompanionApp {
 /// What a demo launch's windows do beyond an ordinary one's.
 package struct DemoWindows {
     /// The open image shows its resize handle.
-    let showsImageHandle: Bool
+    package let showsImageHandle: Bool
     /// Each file opened takes the keyboard, as a capture's toolbar draws its formatting enabled only while the editor
     /// has it.
-    let focusesEditor: Bool
+    package let focusesEditor: Bool
 
     package init(showsImageHandle: Bool, focusesEditor: Bool) {
         self.showsImageHandle = showsImageHandle

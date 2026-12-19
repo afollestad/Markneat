@@ -1,0 +1,41 @@
+import MarkneatAppCore
+import MarkneatEditorCore
+import MarkneatKit
+import UniformTypeIdentifiers
+
+/// What a window asks of the system beyond `AppSystem`: pickers, exports, sharing, and sheets shown over it.
+@MainActor
+package protocol WindowSystem: AppSystem {
+    /// The image files the person picks to insert, or none when they cancel.
+    func chooseImages() async -> [URL]
+    /// The folder the person picks to import into a new iCloud workspace, or `nil` when they cancel; reading it takes
+    /// its security-scoped access.
+    func chooseFolderToImport(in window: PlatformWindow?) async -> URL?
+    /// Exports the workspace `name` into a folder wherever the person picks, which `write` is given to write its copy in,
+    /// saying whether it did: the Mac asks where first, iOS once it's written.
+    func exportFolder(of name: String, in window: PlatformWindow?, write: (URL) async -> Bool) async
+    /// Exports a file of `type`, which `write` writes at the URL it's given, named `suggestedName` or what the person
+    /// renames it to, as `exportFolder` does.
+    func exportFile(suggestedName: String, type: UTType, in window: PlatformWindow?, write: (URL) async -> Bool) async
+    /// The system's share sheet over `item` in `window`, at `anchor`, with `extras` after what macOS offers; `chose`
+    /// hears which of those the person picked.
+    func showSharingPicker(
+        _ item: NSItemProvider,
+        extras: [SharingExtra],
+        in window: PlatformWindow?,
+        anchor: SharingAnchor?,
+        chose: @escaping (SharingExtra) -> Void
+    )
+    /// Asks which of `workspaces` a note shared with the person, titled `title`, goes in, starting at `suggested`, as a sheet
+    /// on `window`; `turningOnSync` says choosing turns on iCloud sync for workspaces. `nil` when they cancel.
+    func chooseWorkspace(
+        forSharedNote title: String?,
+        among workspaces: [InternalWorkspace],
+        suggested: WorkspaceID,
+        turningOnSync: Bool,
+        in window: PlatformWindow?
+    ) async -> WorkspaceID?
+    /// Shows `message` as under way, as a sheet on `window` or a panel of its own, until the returned closure ends it. Its
+    /// Cancel calls `cancel`.
+    func showWait(_ message: String, in window: PlatformWindow?, cancel: @escaping () -> Void) -> () -> Void
+}

@@ -38,7 +38,7 @@ extension WorkspaceWindowModel {
 
     /// Stops indexing the workspace, which is gone, writing nothing more: its index lets go, and with it the write it had
     /// waiting.
-    func dropTags() {
+    package func dropTags() {
         tagIndex?.stop()
         tagIndex = nil
     }

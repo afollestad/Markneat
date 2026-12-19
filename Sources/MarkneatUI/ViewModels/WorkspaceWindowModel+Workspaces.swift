@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatEditorCore
 import MarkneatKit
 
@@ -63,7 +64,7 @@ extension WorkspaceWindowModel {
     /// Moves the workspace's folder to the Trash after its window lets go of its files, and opens another workspace
     /// in place of a window that showed it.
     package func deleteICloudWorkspace(_ id: WorkspaceID) async {
-        let shown = services.windows.model(for: .internal(id))
+        let shown = services.windows.windowModel(for: .internal(id))
         if let shown {
             await shown.closeOpenFile()
             guard shown.openFile == nil else {
