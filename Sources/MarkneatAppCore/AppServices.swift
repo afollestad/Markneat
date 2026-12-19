@@ -12,7 +12,7 @@ package final class AppServices {
     /// The tag indexes' batching and writes (`WorkspaceTagIndex`), apart from `clock`: they sleep while a scan runs,
     /// which a test stepping a window's debounces on `clock` would count.
     package let tagClock: any Clock<Duration>
-    package let monitorFactory: WorkspaceChangeMonitorFactory
+    private let monitorFactory: WorkspaceChangeMonitorFactory
     package let workspaces: InternalWorkspaceRegistry
     package let workspaceState: WorkspaceStateStore
     package let restoreSet: RestoreSetStore
@@ -119,6 +119,16 @@ package final class AppServices {
         case .folder(let location):
             location.open().map { ($0.location.url, $0.access) }
         }
+    }
+
+    /// Watches `root`, suspended while the app is in the background until it comes back (`AppLifecycle`), as when sync
+    /// renames a workspace there: watchOS ends an app suspended while it presents a file.
+    package func monitor(_ root: URL, onChange: @escaping @MainActor ([WorkspaceFileEvent]) -> Void) -> (any WorkspaceChangeMonitor)? {
+        let monitor = monitorFactory(root, onChange)
+        if lifecycle.isInBackground {
+            monitor?.suspend()
+        }
+        return monitor
     }
 
     /// Forgets what this device keeps about a workspace that's gone: its window's state, and its tags, which the window

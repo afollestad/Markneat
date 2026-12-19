@@ -108,13 +108,8 @@ extension WorkspaceWindowModel {
         tagFilters.isEmpty ? nil : filteredFiles().first { $0.relativePath == path }
     }
 
-    /// The tags the filter offers, by name: the workspace's, and any filtered by that no note carries now, counting none.
     package func filterTags() -> [TagCount] {
-        let catalog = tagIndex?.catalog ?? []
-        let shown = Set(catalog.map(\.key))
-        let missing = tagFilters.filter { !shown.contains(FrontMatterFields.tagKey($0)) }
-            .map { TagCount(key: FrontMatterFields.tagKey($0), name: $0, count: 0) }
-        return (catalog + missing).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        tagIndex?.catalog(including: tagFilters) ?? []
     }
 }
 

@@ -10,70 +10,26 @@ extension WorkspaceWindowModel {
 
     // MARK: - File index
 
-    /// The crawl or index update under way last, which the next one waits for.
     var indexing: Task<Void, Never>? {
-        indexingChain.last
+        fileIndexQueue.indexing
     }
 
-    /// Crawls the workspace the first time Quick Open or search needs its files; FSEvents keep it current after.
     func loadFileIndex() {
-        guard fileIndex == nil, indexing == nil, let root else {
-            return
+        if let root {
+            fileIndexQueue.load(root)
         }
-        enqueueIndexing { _ in await WorkspaceFileIndex.crawl(root) }
     }
 
-    /// Applies FSEvents' changes to the index, after any crawl or update before them.
     func updateFileIndex(for events: [WorkspaceFileEvent]) {
-        guard fileIndex != nil || indexing != nil else {
-            return
-        }
-        enqueueIndexing { index in await index?.updated(for: events) }
+        fileIndexQueue.update(for: events)
     }
 
-    /// Drops the index, as the window's folder changes or the window closes, stopping every crawl and update under way:
-    /// an update queued behind a crawl doesn't stop the crawl it waits on.
     func forgetFileIndex() {
-        indexGeneration += 1
-        indexingChain.forEach { $0.cancel() }
-        indexingChain = []
-        fileIndex = nil
+        fileIndexQueue.forget()
     }
 
-    /// Waits for the crawl or update under way as it's called, and, while there's no index yet, for the crawl that
-    /// makes one; not for updates queued after, which files changing all the time (a build writing into the workspace)
-    /// would keep coming.
     func fileIndexSettled() async -> WorkspaceFileIndex? {
-        var waited = indexing
-        await waited?.value
-        // Each task once: one finished stays in the chain until its clean-up runs.
-        while fileIndex == nil, let task = indexing, task != waited {
-            waited = task
-            await task.value
-        }
-        return fileIndex
-    }
-
-    /// Runs `update` on the index once every earlier one has, and keeps its result unless the folder changed meanwhile.
-    private func enqueueIndexing(_ update: @escaping (WorkspaceFileIndex?) async -> WorkspaceFileIndex?) {
-        let generation = indexGeneration
-        let previous = indexing
-        let task = Task { [weak self] in
-            await previous?.value
-            guard let self, indexGeneration == generation else {
-                return
-            }
-            let updated = await update(fileIndex)
-            guard indexGeneration == generation, let updated, updated != fileIndex else {
-                return
-            }
-            fileIndex = updated
-        }
-        indexingChain.append(task)
-        Task { [weak self] in
-            await task.value
-            self?.indexingChain.removeAll { $0 == task }
-        }
+        await fileIndexQueue.settled()
     }
 
     // MARK: - Search

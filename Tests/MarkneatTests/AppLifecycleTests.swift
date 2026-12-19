@@ -102,6 +102,27 @@ struct AppLifecycleTests {
     }
 
     @Test
+    func aFolderWatchedAnewInTheBackgroundWaitsForTheForeground() async throws {
+        let monitors = MonitorMaker()
+        let app = TestApp(monitorFactory: { _, _ in monitors.make() })
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        let trips = try app.services.workspaces.create(named: "Trips")
+        let browser = WorkspaceBrowser(workspace: .internal(trips.id), services: app.services)
+        await browser.activate()?.value
+        await app.services.lifecycle.enterBackground()
+
+        // As when sync renames their workspaces.
+        window.rootMoved()
+        browser.rootMoved()
+        #expect(monitors.made.map(\.isSuspended) == [true, true, true, true])
+        app.services.lifecycle.enterForeground()
+        #expect(monitors.made.suffix(2).map(\.isSuspended) == [false, false])
+        await window.deactivate()
+        await browser.deactivate()
+    }
+
+    @Test
     func comingBackDuringAMoveLeavesFilesFollowed() async throws {
         let monitor = RecordingMonitor()
         let app = TestApp(monitorFactory: { _, _ in monitor })
@@ -152,6 +173,17 @@ struct AppLifecycleTests {
         await window.deactivate()
         #expect(app.services.sessions.owner(of: session) == app.services.appOwner)
         return session
+    }
+}
+
+/// A monitor for each folder watched.
+private final class MonitorMaker {
+    private(set) var made: [RecordingMonitor] = []
+
+    func make() -> RecordingMonitor {
+        let monitor = RecordingMonitor()
+        made.append(monitor)
+        return monitor
     }
 }
 

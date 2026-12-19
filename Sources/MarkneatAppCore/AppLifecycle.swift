@@ -6,7 +6,7 @@ import MarkneatKit
 @MainActor
 package final class AppLifecycle {
     private unowned let services: AppServices
-    private var isInBackground = false
+    package private(set) var isInBackground = false
 
     init(services: AppServices) {
         self.services = services

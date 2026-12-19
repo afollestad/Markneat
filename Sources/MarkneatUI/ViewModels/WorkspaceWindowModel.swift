@@ -52,8 +52,10 @@ package final class WorkspaceWindowModel {
     }
     /// The workspace's Markdown files and folders, crawled once the sidebar first lists (`loadFileIndex()`).
     var fileIndex: WorkspaceFileIndex? {
-        didSet { if let fileIndex { tagIndex?.reconcile(with: fileIndex) } }
+        get { fileIndexQueue.index }
+        set { fileIndexQueue.index = newValue }
     }
+    @ObservationIgnored let fileIndexQueue = FileIndexQueue()
     /// The tags of the workspace's files, for their rows (`WorkspaceWindowModel+Tags.swift`).
     package var tagIndex: WorkspaceTagIndex?
     package var showsQuickOpen = false
@@ -147,9 +149,6 @@ package final class WorkspaceWindowModel {
     /// card).
     package private(set) var keyboardIsTaken = false
 
-    /// The crawl and index updates under way, in order, each after the one before, and a count telling stale ones apart.
-    @ObservationIgnored var indexingChain: [Task<Void, Never>] = []
-    @ObservationIgnored var indexGeneration = 0
     @ObservationIgnored var folderDestinationCache: FolderDestinationCache?
     @ObservationIgnored var searching: Task<Void, Never>?
     /// Counts clicks on search matches, so only the latest selects its match (`openSearchMatch(_:in:)`).
@@ -229,6 +228,7 @@ package final class WorkspaceWindowModel {
         self.workspace = workspace
         self.services = services
         self.editor = editor
+        fileIndexQueue.onIndex = { [weak self] in self?.tagIndex?.reconcile(with: $0) }
     }
 
     package var name: String {
@@ -402,7 +402,7 @@ package final class WorkspaceWindowModel {
         }
         tree = FileTree(root: root)
         treeRevision += 1
-        monitor = services.monitorFactory(root) { [weak self] events in
+        monitor = services.monitor(root) { [weak self] events in
             self?.filesChanged(events)
         }
         // Files gone while no window watched.

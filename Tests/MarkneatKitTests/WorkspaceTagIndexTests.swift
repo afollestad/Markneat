@@ -60,6 +60,13 @@ struct WorkspaceTagIndexTests {
     }
 
     @Test
+    func aFilterNoNoteCarriesStaysInTheCatalogCountingNone() async throws {
+        reader.set("A.md", ["travel"])
+        let index = await indexed(["A.md"])
+        #expect(index.catalog(including: ["TRAVEL", "Gone"]).map { "\($0.name) \($0.count)" } == ["Gone 0", "travel 1"])
+    }
+
+    @Test
     func reorderedOrTrashedFilesBumpTheRevision() async throws {
         reader.set("A.md", ["travel"])
         reader.set("B.md", ["travel"])

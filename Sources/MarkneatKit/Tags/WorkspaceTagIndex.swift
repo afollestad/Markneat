@@ -126,6 +126,14 @@ public final class WorkspaceTagIndex {
         return tags
     }
 
+    /// The tags a filter offers, by name: the workspace's, and any of `filters` no note carries now, counting none.
+    public func catalog(including filters: [String]) -> [TagCount] {
+        let shown = Set(catalog.map(\.key))
+        let missing = filters.filter { !shown.contains(FrontMatterFields.tagKey($0)) }
+            .map { TagCount(key: FrontMatterFields.tagKey($0), name: $0, count: 0) }
+        return (catalog + missing).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     /// The workspace's files that carry every tag in `keys` (`FrontMatterFields.tagKey(_:)`), in the order they're listed.
     public func matchingFiles(_ keys: Set<String>) -> [String] {
         matchingFiles(keys, in: files)
