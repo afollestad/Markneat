@@ -1,22 +1,20 @@
 import Foundation
 
 /// The library zone as it arrives: workspaces' tombstones, whose withdrawal brings a deleted workspace back, the settings
-/// every Mac shares, and where shared notes sit (`WorkspaceSync+Placements.swift`).
+/// every Mac shares, where shared notes sit (`WorkspaceSync+Placements.swift`), and which notes are pinned
+/// (`WorkspaceSync+Pins.swift`).
 extension WorkspaceSync {
     func applyLibrary(_ fetched: SyncFetchedZone) {
         guard let store else {
             return
         }
-        for record in fetched.changed where record.type.belongs(in: .library) {
-            if record.type == .tombstone, let workspace = record.id.tombstonedWorkspace {
-                applyTombstone(record, of: workspace)
-            } else if record.type == .settings, record.id == .settings {
-                applySettings(record)
-            } else if record.type == .placement, record.id.isPlacement {
-                applyPlacement(record)
-            }
+        // While workspaces don't sync, pins wait for the whole fetch that turning them on brings (`optionsChanged`), as
+        // their notes do: taken now, a remote unpin would read as one made here once they sync.
+        let takesPins = syncsWorkspaces
+        for record in fetched.changed where record.type.belongs(in: .library) && (takesPins || !record.id.isPin) {
+            applyLibraryRecord(record)
         }
-        var deleted = fetched.deleted
+        var deleted = fetched.deleted.filter { takesPins || !$0.isPin }
         if fetched.isWhole {
             // A whole fetch reports no deletions: a tombstone known here, this Mac's own whose zone it still owes the
             // deletion of, or one it withdraws itself, missing from it was withdrawn.
@@ -24,17 +22,35 @@ extension WorkspaceSync {
             let owed = store.state.outgoingZoneDeletions.filter { store.base(.tombstone($0)) != nil }
             let known = store.state.tombstones.union(owed).union(store.state.outgoingWithdrawals)
             deleted += known.map { SyncRecordID.tombstone($0) }.filter { !present.contains($0) }
-            deleted += store.baseIDs(in: .library).filter { $0.isPlacement && !present.contains($0) }
+            deleted += store.baseIDs(in: .library).filter { ($0.isPlacement || $0.isPin && takesPins) && !present.contains($0) }
         }
         for id in deleted {
             store.removeBase(id)
-            if let workspace = id.tombstonedWorkspace {
-                tombstoneWithdrawn(workspace, inWholeFetch: fetched.isWhole)
-            } else if id == .settings {
-                reconcileSettings()
-            } else if id.isPlacement {
-                placementDeleted(id)
-            }
+            libraryRecordDeleted(id, inWholeFetch: fetched.isWhole)
+        }
+    }
+
+    private func applyLibraryRecord(_ record: SyncRecord) {
+        if record.type == .tombstone, let workspace = record.id.tombstonedWorkspace {
+            applyTombstone(record, of: workspace)
+        } else if record.type == .settings, record.id == .settings {
+            applySettings(record)
+        } else if record.type == .placement, record.id.isPlacement {
+            applyPlacement(record)
+        } else if record.type == .pin, record.id.isPin {
+            applyPin(record)
+        }
+    }
+
+    private func libraryRecordDeleted(_ id: SyncRecordID, inWholeFetch: Bool) {
+        if let workspace = id.tombstonedWorkspace {
+            tombstoneWithdrawn(workspace, inWholeFetch: inWholeFetch)
+        } else if id == .settings {
+            reconcileSettings()
+        } else if id.isPlacement {
+            placementDeleted(id)
+        } else if id.isPin {
+            pinDeleted(id)
         }
     }
 

@@ -201,7 +201,7 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 |---|---|
 | `Workspaces/<folder>/` | Each iCloud workspace's files, starting with "Notes", in a folder named after the workspace (made safe for the file system and unique) that records the workspace's ID and name in an extended attribute |
 | `workspaces.json` | The iCloud workspaces' IDs and names, and which was used last; rebuilt from the folders if lost |
-| `workspace-state.json` | Each workspace window's open file, expanded folders, files still named after their first line, whether the outline shows, and the files opened lately |
+| `workspace-state.json` | Each workspace window's open file, expanded folders, pinned notes, files still named after their first line, whether the outline shows, and the files opened lately |
 | `restore.json`, `recent-workspaces.json` | The windows to reopen at launch, and File ▸ Open Recent |
 | `summaries.json` | The sidebar's summaries from the on-device model, by a digest of each file's path, so it names no file; excluded from backups |
 | `Updates/` | A downloaded update waiting to install (`Staged/`, `staged-update.json`), and the install helper's scripts and logs |

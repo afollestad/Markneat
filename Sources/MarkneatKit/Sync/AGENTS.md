@@ -11,4 +11,5 @@
 - **Apply another Mac's workspace changes only through `Sources/MarkneatKit/Workspace/InternalWorkspaceRegistry+Sync.swift`, and its settings through `SettingsStore.apply(remote:)`**, never `create`, `rename`, `delete`, or `update`, which report a local change that would go back out.
 - **Keep the container ID `iCloud.com.afollestad.markneat` the same in `SyncAvailability.swift`, `scripts/lib/provisioning_profile.py`, and `Config/Entitlements/`**; a mismatch quietly leaves sync unavailable (`scripts/lib/provisioning_profile_tests.py` checks).
 - **Await `CKSyncEngine`'s methods only from a detached task** (`CloudKitSyncTransport.detached`, `CloudKit/CloudKitEngineDelegate.swift`): a task begun inside an engine callback, as sync's often are, keeps its task-local values, and the engine traps on the await.
+- **Keep pins in their own library records (`WorkspaceSync+Pins.swift`), never in a note's file record:** a share would carry them to its people.
 - **Never log a record, payload, name, path, or file content;** log through `SyncLog` in fixed text with counts, kinds, and CloudKit error codes.

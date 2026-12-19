@@ -98,6 +98,9 @@ package final class AppServices {
         sessions = DocumentSessionRegistry(storage: storage, clock: clock)
         files = FileOperations(trash: profile.trash)
         summaries = DocumentSummaries(clock: clock, summarizer: summarizer, storeURL: profile.summariesURL)
+        workspaceState.onPinsChanged = { [weak self] workspace, paths in
+            self?.iCloud.pinsChanged(paths, in: workspace)
+        }
     }
 
     /// The folder a workspace shows: an iCloud workspace's own folder, or where a folder workspace is now.

@@ -333,6 +333,7 @@ public final class WorkspaceSync {
             store.reset(keepingChoices: true)
         }
         self.store = store
+        takeAppPins()
         // Once the store says which workspaces sync.
         shared?.publishReceivedNotes()
         status = .syncing
@@ -448,7 +449,7 @@ public final class WorkspaceSync {
         uncompared = store.state.outgoingWithdrawals
         // Items held for a whole fetch that nothing asks for any more, as after a quit mid-removal or a crash, ask again.
         let stillHeld = store.state.rejoining.contains { registry.workspace($0) != nil && !store.state.deferred.contains($0) }
-        if syncsWorkspaces, !store.state.wholeFetchApplied || stillHeld, !store.state.needsRefetch {
+        if syncsWorkspaces, !store.state.wholeFetchApplied || !store.state.pinsFetched || stillHeld, !store.state.needsRefetch {
             requestRefetch()
         }
         store.save()

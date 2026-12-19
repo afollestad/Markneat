@@ -70,6 +70,8 @@ public final class WorkspaceStateStore {
     }
     /// Each workspace's pins as `states` holds them, read unobserved.
     @ObservationIgnored private var pins: [String: Set<String>] = [:]
+    /// Told of each workspace's pins as they change, but for a move (`itemMoved`).
+    @ObservationIgnored public var onPinsChanged: ((WorkspaceRef, Set<String>) -> Void)?
     @ObservationIgnored private let file: StoredJSON<[String: WorkspaceViewState]>
     /// How many times the file has been written, which tests count.
     @ObservationIgnored private(set) var writes = 0
@@ -85,8 +87,13 @@ public final class WorkspaceStateStore {
     }
 
     public func update(_ workspace: WorkspaceRef, _ transform: (inout WorkspaceViewState) -> Void) {
+        update(workspace, reportingPins: true, transform)
+    }
+
+    private func update(_ workspace: WorkspaceRef, reportingPins: Bool, _ transform: (inout WorkspaceViewState) -> Void) {
         let key = Self.key(for: workspace)
-        var state = states[key] ?? WorkspaceViewState()
+        let before = states[key] ?? WorkspaceViewState()
+        var state = before
         transform(&state)
         let stored = state.isDefault ? nil : state
         guard stored != states[key] else {
@@ -94,6 +101,9 @@ public final class WorkspaceStateStore {
         }
         states[key] = stored
         persist()
+        if reportingPins, state.pinnedFiles != before.pinnedFiles {
+            onPinsChanged?(workspace, state.pinnedFiles)
+        }
     }
 
     public func isAutoNamed(_ path: String, in workspace: WorkspaceRef) -> Bool {
@@ -126,6 +136,10 @@ public final class WorkspaceStateStore {
 
     public func isPinned(_ path: String, in workspace: WorkspaceRef) -> Bool {
         state(for: workspace).pinnedFiles.contains(path)
+    }
+
+    public func setPins(_ paths: Set<String>, in workspace: WorkspaceRef) {
+        update(workspace) { $0.pinnedFiles = paths }
     }
 
     public func setPinned(_ isPinned: Bool, _ path: String, in workspace: WorkspaceRef) {
@@ -177,7 +191,7 @@ public final class WorkspaceStateStore {
     /// Carries the selection, expansion, auto-named marks, remote-image permission, pins, and recency of `path` and
     /// everything below it over to `newPath`, after a rename or move inside the workspace.
     public func itemMoved(from path: String, to newPath: String, in workspace: WorkspaceRef) {
-        update(workspace) { state in
+        update(workspace, reportingPins: false) { state in
             state.selectedFile = state.selectedFile.map { Self.moved($0, from: path, to: newPath) }
             state.expandedFolders = Set(state.expandedFolders.map { Self.moved($0, from: path, to: newPath) })
             state.autoNamedFiles = Set(state.autoNamedFiles.map { Self.moved($0, from: path, to: newPath) })

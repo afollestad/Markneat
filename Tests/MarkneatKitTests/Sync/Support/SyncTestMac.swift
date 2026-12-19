@@ -201,4 +201,15 @@ final class TestSyncHost: WorkspaceSyncHost {
     func workspaceRenamed(_ id: WorkspaceID) {
         renamed.append(id)
     }
+
+    /// The app's pinned notes, by workspace, which sync's changes write to.
+    var pins: [WorkspaceID: Set<String>] = [:]
+
+    func pinnedPaths(in id: WorkspaceID) -> Set<String> {
+        pins[id] ?? []
+    }
+
+    func pinnedPathsChanged(_ paths: Set<String>, in id: WorkspaceID) {
+        pins[id] = paths
+    }
 }

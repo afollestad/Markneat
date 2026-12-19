@@ -71,6 +71,29 @@ enum SyncPayloads {
         }
     }
 
+    /// A pinned note, in a workspace's own zone or, placed in one, another person's.
+    struct Pin: Codable, Equatable {
+        /// The note's owner (`SyncZone.shared`); `nil` for one in this account's zone.
+        var owner: String?
+        var zone: String
+        var file: String
+
+        init(_ file: SyncRecordID) {
+            owner = file.zone.owner
+            zone = file.zone.name
+            self.file = file.name
+        }
+
+        /// The note, or `nil` for one naming none Markneat syncs.
+        var fileID: SyncRecordID? {
+            let zone = owner.map { SyncZone(name: zone, sharedBy: $0) } ?? SyncZone(name: zone)
+            guard let zone, zone != .library, !file.isEmpty else {
+                return nil
+            }
+            return SyncRecordID(zone: zone, name: file)
+        }
+    }
+
     static func encode(_ value: some Encodable) -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

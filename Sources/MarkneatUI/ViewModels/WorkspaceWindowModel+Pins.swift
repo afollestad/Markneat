@@ -30,14 +30,16 @@ extension WorkspaceWindowModel {
         refreshPinnedPaths()
     }
 
-    /// Takes up the store's pins, and lists the folders above them the sidebar hasn't.
+    /// Takes up the store's pins, and lists the folders above them the sidebar hasn't, which a pin that arrives before
+    /// its folder's listing needs.
     func refreshPinnedPaths() {
         let pinned = services.workspaceState.state(for: workspace).pinnedFiles
-        guard pinned != pinnedPaths else {
-            return
+        if pinned != pinnedPaths {
+            pinnedPaths = pinned
         }
-        pinnedPaths = pinned
-        Task { await loadPinnedFolders() }
+        if pinned.contains(where: { WorkspacePaths.ancestors(of: $0).contains { tree?.isLoaded($0) == false } }) {
+            Task { await loadPinnedFolders() }
+        }
     }
 
     /// The Pinned section's notes, each once its folder is listed (`loadPinnedFolders()`).

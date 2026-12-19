@@ -73,4 +73,48 @@ struct AppSyncHostTests {
 
         #expect(app.services.workspaceState.state(for: .internal(work.id)).selectedFile == nil)
     }
+
+    @Test
+    func anotherMacsPinsShowInTheWindow() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = AppSyncHost(services: app.services)
+        let window = await app.window(.internal(.notes))
+        try await waitUntil { !window.children(of: "").isEmpty }
+
+        host.pinnedPathsChanged(["Welcome.md"], in: .notes)
+
+        #expect(host.pinnedPaths(in: .notes) == ["Welcome.md"])
+        try await waitUntil { window.pinnedFiles().map(\.relativePath) == ["Welcome.md"] }
+        #expect(window.children(of: "").isEmpty)
+    }
+
+    /// Pins go to sync as the person changes them, and a rename Markneat makes carries the pin rather than unpinning it.
+    @Test
+    func pinsMadeHereGoToSyncAndFollowARename() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        app.services.iCloud = ICloudSyncModel(
+            sync: sync, settings: app.services.settings, registry: app.services.workspaces, system: app.system, profileExpiry: nil
+        )
+        app.services.iCloud.start()
+        try await waitUntil { sync.isStarted && sync.status != .syncing && sync.store != nil }
+        // As once the account's first whole fetch applied, which the stub never delivers.
+        sync.store?.update { $0.wholeFetchApplied = true }
+        let window = await app.window(.internal(.notes))
+        try await waitUntil { !window.children(of: "").isEmpty }
+
+        window.setPinned(true, "Welcome.md")
+        await sync.reconcile(.notes)
+        let pin = try #require(sync.store?.state.pins.keys.first)
+        #expect(sync.store?.state.pinnedPaths["notes"] == ["Welcome.md": pin])
+
+        _ = try await window.rename("Welcome.md", to: "Hello")
+        #expect(sync.store?.state.pinnedPaths["notes"] == ["Hello.md": pin])
+        #expect(sync.store?.state.pins.keys.first == pin)
+
+        window.setPinned(false, "Hello.md")
+        #expect(sync.store?.state.pinnedPaths["notes"] == nil)
+    }
 }

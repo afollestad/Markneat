@@ -73,7 +73,7 @@ extension WorkspaceSync {
             }
             return store.state.outgoingWithdrawals.contains(workspace) && isUp(workspace)
         }
-        if recordID.isPlacement {
+        if recordID.isPlacement || recordID.isPin {
             return placementMayGoOut(change, recordID, in: store)
         }
         return recordID == .settings && syncsSettings && !store.state.settingsDeferred
@@ -232,6 +232,7 @@ extension WorkspaceSync {
                 state.needsRefetch = false
                 // One while workspaces don't sync applied none of theirs, so whether the account holds an item isn't known.
                 state.wholeFetchApplied = state.wholeFetchApplied || self.syncsWorkspaces
+                state.pinsFetched = state.pinsFetched || self.syncsWorkspaces
                 state.rejoining = unapplied
                 state.mergingWithdrawn.subtract(rejoined)
             }

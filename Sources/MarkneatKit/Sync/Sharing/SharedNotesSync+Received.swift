@@ -109,5 +109,6 @@ extension SharedNotesSync {
         if edits != sync.receivedNoteEdits {
             sync.receivedNoteEdits = edits
         }
+        sync.publishPins()
     }
 }

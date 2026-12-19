@@ -97,10 +97,11 @@ enum SyncRecordType: String, Hashable, Sendable, CaseIterable {
     case folder = "Folder"
     case file = "File"
     case placement = "Placement"
+    case pin = "Pin"
 
     func belongs(in zone: SyncZone) -> Bool {
         switch (self, zone) {
-        case (.settings, .library), (.tombstone, .library), (.placement, .library): true
+        case (.settings, .library), (.tombstone, .library), (.placement, .library), (.pin, .library): true
         case (.workspace, .workspace), (.folder, .workspace), (.file, .workspace): true
         // A note and the media it embeds are all a share holds.
         case (.file, .shared): true
@@ -131,6 +132,7 @@ struct SyncRecordID: Hashable, Sendable, CustomStringConvertible, Comparable {
     static let filePrefix = "file-"
     static let tombstonePrefix = "tombstone-"
     static let placementPrefix = "placement-"
+    static let pinPrefix = "pin-"
 
     static func workspace(_ id: WorkspaceID) -> SyncRecordID {
         SyncRecordID(zone: .workspace(id), name: workspaceName)
@@ -157,6 +159,17 @@ struct SyncRecordID: Hashable, Sendable, CustomStringConvertible, Comparable {
 
     var isPlacement: Bool {
         zone == .library && name.hasPrefix(Self.placementPrefix)
+    }
+
+    /// That `file`, a note, is pinned: named after the note, as `placement(of:)` is, so each Mac that pins it names the
+    /// same record (`SyncPayloads.Pin`).
+    static func pin(of file: SyncRecordID) -> SyncRecordID {
+        let digest = SyncDigest.of(Data("\(file.zone.storageKey)/\(file.name)".utf8))
+        return SyncRecordID(zone: .library, name: pinPrefix + digest.prefix(32))
+    }
+
+    var isPin: Bool {
+        zone == .library && name.hasPrefix(Self.pinPrefix)
     }
 
     /// A new identity for a folder or file found in a workspace.

@@ -18,6 +18,7 @@ extension WorkspaceSync {
             // Never delivered: this sync's transport reads only the private database.
             break
         }
+        publishPins()
     }
 
     private func applyWorkspace(_ fetched: SyncFetchedZone, _ id: WorkspaceID) {

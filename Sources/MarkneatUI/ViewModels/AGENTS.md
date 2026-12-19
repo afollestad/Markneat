@@ -8,4 +8,5 @@
 - **Run each sidebar file operation through `undoably`** (`WorkspaceWindowModel+Undo.swift`), which runs them serially and registers each undo step in ⌘Z's order.
 - **Build every move request through `keepingSharedNotes`, and follow links only in `notesToFollowLinksIn`'s notes** (`WorkspaceWindowModel+SharedMoves.swift`): rewriting a note another person shares changes it for everyone.
 - **Tell `DocumentSummaries` of every item Markneat creates, moves, trashes, or puts back** (`fileCreated`, `itemMoved`, `itemTrashed`, `itemPutBack`), or a trashed note's summary stays in `summaries.json` (`DocumentSummaries.itemTrashed(at:)` says why).
+- **Follow every `WorkspaceStateStore.itemMoved` with `services.iCloud.itemMoved`:** a move reports no pin change (`onPinsChanged`), so without that call sync's next compare finds the pinned path gone and unpins the note on every device.
 - **Tell `WorkspaceTagIndex` of every item Markneat moves or renames (`itemMoved`, with its final path), takes out of the workspace (`itemRemoved`), or brings back (`itemsCameBack`),** or its row and the tag filter go stale until its file changes again.

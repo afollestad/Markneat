@@ -165,8 +165,10 @@ extension WorkspaceSync {
         try work()
     }
 
-    /// Carries the shared notes at or below `old` to `new` for a move Markneat made, before sync hears it (`itemMoved`).
+    /// Carries the shared and pinned notes at or below `old` to `new` for a move Markneat made, before sync hears it
+    /// (`itemMoved`).
     public func sharedItemMoved(from old: String, to new: String, in workspace: WorkspaceID) {
+        pinsMoved(from: old, to: new, in: workspace)
         let notes = sharedNotes[workspace].map { Self.moving($0, from: old, to: new) }
         if notes != sharedNotes[workspace] {
             sharedNotes[workspace] = notes

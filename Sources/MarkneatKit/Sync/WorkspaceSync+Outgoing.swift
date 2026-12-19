@@ -57,6 +57,7 @@ extension WorkspaceSync {
         }
         reconcileSettings()
         reconcilePlacements()
+        queuePins()
         if syncsWorkspaces {
             for zone in store.syncedZones {
                 guard case .workspace(let id) = zone, registry.workspace(id) == nil, !removing.contains(id) else {
@@ -108,6 +109,7 @@ extension WorkspaceSync {
         let zone = SyncZone.workspace(id)
         held.drop(in: zone)
         transport.cancelPending(in: zone)
+        dropPins(in: id)
         // A withdrawal still owed is moot: the tombstone that follows stands.
         store.update { state in
             state.outgoingWithdrawals.remove(id)
@@ -218,6 +220,7 @@ extension WorkspaceSync {
             }
             applyScan(items, in: zone)
             queueDifferences(in: zone)
+            reconcilePins(in: id, listed: Set(items.map(\.path)))
             store.setFollowedMoves(false, in: zone)
             uncompared.remove(id)
             offerWithdrawals()
@@ -412,6 +415,9 @@ extension WorkspaceSync {
         }
         if id.isPlacement {
             return placementRecord(for: id)
+        }
+        if id.isPin {
+            return pinRecord(for: id)
         }
         if let workspace = id.tombstonedWorkspace {
             guard store.state.outgoingTombstones.contains(workspace) else {

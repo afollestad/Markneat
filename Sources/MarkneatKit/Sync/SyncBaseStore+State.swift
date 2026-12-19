@@ -213,6 +213,14 @@ extension SyncBaseStore {
         /// In the shared database's store, where each note's files are on this Mac, by its placement's record name: apart
         /// from `placements`, which another Mac can change before this one moves them (`SharedNotesSync`).
         var placed: [String: SyncPayloads.Placement] = [:]
+        /// The notes pinned on any of the account's devices, by their pin's record name (`WorkspaceSync+Pins.swift`).
+        var pins: [String: SyncPayloads.Pin] = [:]
+        /// Each workspace's pinned paths here, by its ID, with the pin's record name each maps to, empty until its note
+        /// has a record.
+        var pinnedPaths: [String: [String: String]] = [:]
+        /// Whether a whole fetch applied since this build took pins: an earlier one skipped their records, and its change
+        /// token is past them.
+        var pinsFetched = false
         /// In the shared database's store, whether a damaged file lost records since a whole fetch last applied, so what
         /// they held here can't be known (`SharedNotesSync.claims`); unused in the private one.
         var recordsLost = false
@@ -257,6 +265,9 @@ extension SyncBaseStore {
             userName = field(.userName, nil)
             placements = field(.placements, [:])
             placed = field(.placed, [:])
+            pins = field(.pins, [:])
+            pinnedPaths = field(.pinnedPaths, [:])
+            pinsFetched = field(.pinsFetched, false)
             recordsLost = field(.recordsLost, false)
             detachedNotes = field(.detachedNotes, [])
             leaving = field(.leaving, [:])

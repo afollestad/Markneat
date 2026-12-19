@@ -137,6 +137,7 @@ extension WorkspaceSync {
         if !syncable.isEmpty {
             scheduleLocalSync()
         }
+        pinsMerged()
     }
 
     // MARK: - Withdrawing a deletion

@@ -89,6 +89,7 @@ extension WorkspaceSync {
         store.setFollowedMoves(true, in: zone)
         SyncLog.logger.info("Followed a move made here before comparing")
         publishSharedNotes(in: zone)
+        publishPins()
         dirtyWorkspaces.insert(workspace)
         scheduleLocalSync()
     }

@@ -37,6 +37,26 @@ extension WorkspaceWindowModelTests {
         await reopened.deactivate()
     }
 
+    /// Another device pinned a note in a folder this sidebar hasn't listed yet: it shows once the listing does.
+    @Test
+    func aPinArrivingBeforeItsFolderIsListedShowsOnceItIs() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try Self.notes(in: app, files: [:])
+        let window = await app.window(.internal(.notes))
+        await window.loadTree()
+        try FileManager.default.createDirectory(at: notes.appendingPathComponent("Projects"), withIntermediateDirectories: true)
+        try Data("p\n".utf8).write(to: notes.appendingPathComponent("Projects/Plan.md"))
+
+        app.services.workspaceState.setPins(["Projects/Plan.md"], in: .internal(.notes))
+        window.refreshPinnedPaths()
+        await window.load("")
+
+        try await waitUntil { window.pinnedFiles().map(\.relativePath) == ["Projects/Plan.md"] }
+        #expect(!window.isExpanded("Projects"))
+        await window.deactivate()
+    }
+
     @Test
     func aPinComesBackWithItsTrashedNoteUndoneAndItsFolderStaysClosed() async throws {
         let app = TestApp()

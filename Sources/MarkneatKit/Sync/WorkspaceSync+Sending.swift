@@ -172,6 +172,8 @@ extension WorkspaceSync {
             reconcileSettings()
         case .placement:
             reconcilePlacements()
+        case .pin:
+            queuePins()
         case .workspace:
             if let workspace = id.zone.workspace, registry.workspace(workspace)?.name != base.name {
                 transport.enqueue([.save(id)])
@@ -197,7 +199,7 @@ extension WorkspaceSync {
             return .init(name: SyncPayloads.decode(SyncPayloads.Workspace.self, from: record.payload)?.name)
         case .settings:
             return .init(digest: SyncPayloads.settingsDigest(of: record.payload))
-        case .placement:
+        case .placement, .pin:
             return .init(digest: SyncDigest.of(record.payload))
         case .tombstone:
             return .init()
