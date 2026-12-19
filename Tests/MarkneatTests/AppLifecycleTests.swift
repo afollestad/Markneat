@@ -101,6 +101,22 @@ struct AppLifecycleTests {
         await window.deactivate()
     }
 
+    /// As when background time is refused or runs out before backgrounding reaches sync.
+    @Test
+    func stoppingFollowingFilesAtOnceStopsSyncsToo() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let syncMonitor = RecordingMonitor()
+        let sync = try await startSync(in: app, monitor: syncMonitor)
+        defer { sync.stop() }
+
+        app.services.lifecycle.stopFollowingFiles()
+        #expect(syncMonitor.isSuspended)
+        #expect(sync.movePresenter == nil)
+        app.services.lifecycle.enterForeground()
+        try await waitUntil { !syncMonitor.isSuspended && sync.movePresenter != nil }
+    }
+
     @Test
     func aFolderWatchedAnewInTheBackgroundWaitsForTheForeground() async throws {
         let monitors = MonitorMaker()

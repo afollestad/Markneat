@@ -56,7 +56,7 @@ public final class WorkspaceSync {
     static let localChangeDelay: Duration = .seconds(2)
 
     @ObservationIgnored var monitor: (any WorkspaceChangeMonitor)?
-    /// Hears of moves made under the workspaces' folder while sync runs (`startHearingMoves`).
+    /// Hears of moves made under the workspaces' folder while sync runs, outside the background (`startHearingMoves`).
     @ObservationIgnored var movePresenter: WorkspaceMovePresenter?
     @ObservationIgnored var hearingMoves: Task<Void, Never>?
     /// Counts the moves heard (`itemMoved`), which arrive in their own time, for a test to await.

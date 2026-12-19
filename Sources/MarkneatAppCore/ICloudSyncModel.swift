@@ -166,6 +166,10 @@ package final class ICloudSyncModel {
         await sync?.enterBackground()
     }
 
+    package func stopFollowingFiles() {
+        sync?.stopFollowingFiles()
+    }
+
     package func enterForeground() {
         guard let sync else {
             return

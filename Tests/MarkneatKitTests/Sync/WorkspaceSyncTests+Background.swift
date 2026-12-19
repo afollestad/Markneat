@@ -18,6 +18,7 @@ extension WorkspaceSyncTests {
         try phone.write("# Trip\n", "Trip.md")
         await phone.sync.enterBackground()
         #expect(monitor.isSuspended)
+        #expect(phone.sync.movePresenter == nil)
         await macA.sync()
         #expect(macA.read("Trip.md") == "# Trip\n")
 
@@ -26,6 +27,11 @@ extension WorkspaceSyncTests {
         await phone.sync.enterForeground()
         #expect(!monitor.isSuspended)
         #expect(phone.read("Trip.md") == "# Trip\n\nPacked.\n")
+
+        // Moves are heard again.
+        let heard = phone.sync.movesHeard
+        _ = try FileOperations(trash: phone.profile.trash).rename(phone.folder().appendingPathComponent("Trip.md"), to: "Lisbon")
+        try await waitUntil { phone.sync.movesHeard > heard }
     }
 
     @Test

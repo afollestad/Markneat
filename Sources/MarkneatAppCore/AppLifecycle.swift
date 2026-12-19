@@ -41,10 +41,11 @@ package final class AppLifecycle {
         }
     }
 
-    /// `enterBackground()`'s last step, at once.
+    /// `enterBackground()`'s last step, and sync's own, at once.
     package func stopFollowingFiles() {
         services.windows.models.forEach { $0.suspendWatching() }
         services.sessions.sessions.forEach { $0.suspendPresenting() }
+        services.iCloud.stopFollowingFiles()
     }
 
     package func enterForeground() {

@@ -51,13 +51,13 @@ extension WorkspaceSync {
     }
 
     /// The app went to the background, where iOS suspends it unasked: what changed here goes now, rather than after
-    /// `localChangeDelay` or at the next launch, and the change monitor stops presenting until `enterForeground()`.
+    /// `localChangeDelay` or at the next launch, and sync presents nothing until `enterForeground()`.
     /// Everything is compared, since the monitor may not yet have reported the saves just made.
     public func enterBackground() async {
         guard isRunning else {
             return
         }
-        monitor?.suspend()
+        stopFollowingFiles()
         scheduledSync?.cancel()
         scheduledSync = nil
         dirtyWorkspaces.formUnion(registry.workspaces.map(\.id))
@@ -69,12 +69,23 @@ extension WorkspaceSync {
         flush()
     }
 
+    /// Stops presenting at once, until `enterForeground()`, so file coordination never waits on a suspended app: also for
+    /// when background time runs out before `enterBackground()` reaches it. Moves made meanwhile are Markneat's own, which
+    /// it tells `itemMoved(from:to:)` as it makes them: no other app reaches an iOS or watchOS device's workspaces.
+    public func stopFollowingFiles() {
+        monitor?.suspend()
+        stopHearingMoves()
+    }
+
     /// Back from the background: the monitor's rescan compares what changed meanwhile, then a sync fetches.
     public func enterForeground() async {
         guard isRunning else {
             return
         }
         monitor?.resume()
+        if movePresenter == nil {
+            startHearingMoves()
+        }
         await syncNow()
     }
 
