@@ -13,49 +13,59 @@ public struct SharingDocuments: Sendable {
     }
 }
 
+/// What the share sheet offers for a note (`WorkspaceSync.shareSheetOffer`), which the app puts on the sheet's
+/// `NSItemProvider`.
+public struct ShareSheetOffer: Sendable {
+    public enum Share: Sendable {
+        case existing(CKShare)
+        /// Made once the person picks how to share it, as making it may copy images and sync.
+        case new(@Sendable () async throws -> CKShare)
+    }
+
+    public let share: Share
+    /// Whether the people it reaches may only view, as the owner of a note shared with this account read-only chose.
+    public let isViewOnly: Bool
+    /// Whether they may invite others, which only this account's own shares allow; a received note's leaves the
+    /// sheet's default.
+    public let lettingParticipantsInvite: Bool
+}
+
 extension WorkspaceSync {
-    /// Puts the note at `path`'s share on `provider` for the system's share sheet: the share it has, fetched now so the
-    /// sheet manages it, or one made once the person picks how to share it, as making it may copy images and sync.
-    /// `documents` runs just before that. A note shared with this account offers its owner's share, which only one who
-    /// may invite gets this far (`sharingAvailability(ofNoteAt:in:)`).
-    public func registerShare(
+    /// The share sheet's offer for the note at `path`: the share it has, fetched now so the sheet manages it, or one made
+    /// once the person picks how to share it. `documents` runs just before that. A note shared with this account offers
+    /// its owner's share, which only one who may invite gets this far (`sharingAvailability(ofNoteAt:in:)`).
+    public func shareSheetOffer(
         ofNoteAt path: String,
         in workspace: WorkspaceID,
-        on provider: NSItemProvider,
         through service: CloudKitShareService,
         documents: @escaping @MainActor @Sendable () async -> SharingDocuments
-    ) async throws {
+    ) async throws -> ShareSheetOffer {
         do {
-            try await register(ofNoteAt: path, in: workspace, on: provider, through: service, documents: documents)
+            return try await offer(ofNoteAt: path, in: workspace, through: service, documents: documents)
         } catch {
             SyncLog.logger.error("Couldn't find a note's share: \(CloudKitRecords.logReason(error), privacy: .public)")
             throw error
         }
     }
 
-    private func register(
+    private func offer(
         ofNoteAt path: String,
         in workspace: WorkspaceID,
-        on provider: NSItemProvider,
         through service: CloudKitShareService,
         documents: @escaping @MainActor @Sendable () async -> SharingDocuments
-    ) async throws {
+    ) async throws -> ShareSheetOffer {
         if let received = receivedNote(at: path, in: workspace) {
             // Whom it reaches and what they may do are its owner's: one who may only view invites others to view.
-            let permissions: CKSharingParticipantPermissionOption = received.isReadOnly ? .readOnly : .any
-            let options = CKAllowedSharingOptions(allowedParticipantPermissionOptions: permissions, allowedParticipantAccessOptions: .any)
-            provider.registerCKShare(try await service.receivedShare(received.share), container: service.container, allowedSharingOptions: options)
-            return
+            let share = try await service.receivedShare(received.share)
+            return ShareSheetOffer(share: .existing(share), isViewOnly: received.isReadOnly, lettingParticipantsInvite: false)
         }
-        let options = CKAllowedSharingOptions(allowedParticipantPermissionOptions: .any, allowedParticipantAccessOptions: .any)
-        options.allowsParticipantsToInviteOthers = true
         if let share = try await knownShare(at: path, in: workspace, through: service.prepareShare) {
-            provider.registerCKShare(share, container: service.container, allowedSharingOptions: options)
-            return
+            return ShareSheetOffer(share: .existing(share), isViewOnly: false, lettingParticipantsInvite: true)
         }
-        provider.registerCKShare(container: service.container, allowedSharingOptions: options) { [self] in
+        let make: @Sendable () async throws -> CKShare = { [self] in
             try await share(path, in: workspace, holding: await documents(), through: service)
         }
+        return ShareSheetOffer(share: .new(make), isViewOnly: false, lettingParticipantsInvite: true)
     }
 
     private func share(

@@ -24,7 +24,7 @@ final class MobileServices {
         }
         #endif
         // The group the widgets read too, so the two can't disagree.
-        guard let group = WidgetEnvironment.main?.appGroup, let profile = AppStorageProfile.appGroup(group) else {
+        guard let group = WidgetEnvironment.main?.appGroup, let profile = AppStorageProfile.appGroup(group, systemTrash: SystemTrash()) else {
             fatalError("No App Group to open; check MarkneatAppGroup and MarkneatURLScheme in iOS/project.yml, and the entitlements.")
         }
         let mobile = MobileServices(profile: profile)

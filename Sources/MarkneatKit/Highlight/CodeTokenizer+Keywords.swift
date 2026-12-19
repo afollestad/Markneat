@@ -74,15 +74,15 @@ struct KeywordSet: Sendable {
         return true
     }
 
-    /// FNV-1a over the units, in plain `Int` arithmetic.
+    /// FNV-1a over the units, in `UInt64`: a watch's `Int` has 32 bits, too few for FNV's 64-bit constants.
     private static func hash(_ units: [UInt16], from start: Int, to end: Int, foldsCase: Bool) -> Int {
-        var hash = -3_750_763_034_362_895_579
+        var hash: UInt64 = 0xCBF2_9CE4_8422_2325
         var position = start
         while position < end {
-            hash = (hash ^ Int(folded(units[position], foldsCase))) &* 1_099_511_628_211
+            hash = (hash ^ UInt64(folded(units[position], foldsCase))) &* 0x100_0000_01B3
             position += 1
         }
-        return hash
+        return Int(truncatingIfNeeded: hash)
     }
 
     private static func folded(_ unit: UInt16, _ foldsCase: Bool) -> UInt16 {

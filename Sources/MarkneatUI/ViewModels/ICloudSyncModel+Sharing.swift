@@ -14,19 +14,6 @@ extension ICloudSyncModel {
         return sync.sharingAvailability(ofNoteAt: path, in: id)
     }
 
-    /// Puts the share of the note at `path` on `provider` (`WorkspaceSync.registerShare`).
-    func registerShare(
-        ofNoteAt path: String,
-        in workspace: WorkspaceID,
-        on provider: NSItemProvider,
-        documents: @escaping @MainActor @Sendable () async -> SharingDocuments
-    ) async throws {
-        guard let sync, let shareService else {
-            return
-        }
-        try await sync.registerShare(ofNoteAt: path, in: workspace, on: provider, through: shareService, documents: documents)
-    }
-
     /// Whom the note at `path` in `workspace` is shared with, when this person shares it.
     func sharedAudience(of path: String, in workspace: WorkspaceRef) -> ShareAudience? {
         guard case .internal(let id) = workspace else {

@@ -4,7 +4,7 @@ import Foundation
 /// Restore or Delete Now until `purgeExpired()` removes them after `keptFor`.
 ///
 /// Items outside `ownRoot`, as in a folder picked in Files, go to their provider's Trash first (`provider`), where the
-/// Files app can put them back, and come here only when it has none.
+/// Files app can put them back, and come here only when it has none or the system has no Trash (watchOS).
 public struct RecentlyDeletedTrash: FileTrashing {
     public struct Item: Identifiable, Hashable, Sendable {
         public let id: UUID
@@ -23,10 +23,10 @@ public struct RecentlyDeletedTrash: FileTrashing {
 
     public let directory: URL
     private let ownRoot: URL
-    private let provider: any FileTrashing
+    private let provider: (any FileTrashing)?
     private let now: @Sendable () -> Date
 
-    public init(directory: URL, ownRoot: URL, provider: any FileTrashing, now: @escaping @Sendable () -> Date = Date.init) {
+    public init(directory: URL, ownRoot: URL, provider: (any FileTrashing)?, now: @escaping @Sendable () -> Date = Date.init) {
         self.directory = directory
         self.ownRoot = ownRoot
         self.provider = provider
@@ -42,7 +42,7 @@ public struct RecentlyDeletedTrash: FileTrashing {
     /// folders they empty go, as Restore makes them again, but one another item waits to go back into.
     public func trash(_ note: URL, with companions: [URL]) throws -> TrashedItem? {
         let relative = WorkspacePaths.relativePath(of: note, in: ownRoot)
-        if relative == nil {
+        if relative == nil, let provider {
             do {
                 return try provider.trash(note, with: companions)
             } catch {

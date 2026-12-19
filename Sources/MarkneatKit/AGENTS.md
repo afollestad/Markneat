@@ -1,7 +1,7 @@
 ## MarkneatKit
 
 - **Import neither AppKit nor SwiftUI.** Anything that needs `NSImage`, `NSFont`, or a view lives in `MarkneatEditorCore`, `MarkneatEditor`, or the app; Kit takes plain values (paths, strings, sRGB components) instead.
-- **Keep Kit building for iOS (`scripts/ios/build.sh`) without `#if os`:** put a Mac-only API in `MarkneatKitMac` and have the app pass Kit its result, as `SyncMachine` does for sync.
+- **Keep Kit building for iOS (`scripts/ios/build.sh`) and watchOS (`xcodebuild build -scheme MarkneatKit -destination generic/platform=watchOS`) without `#if os`:** put a Mac-only API in `MarkneatKitMac` and have the app pass Kit its result, as `SyncMachine` does for sync. Mark what watchOS lacks `@available(watchOS, unavailable)`, or leave the call to the app when its SDK omits it (`ShareSheetOffer`).
 - **Never import `FoundationModels` here:** the Quick Look extensions link Kit. The model runs in the app, behind `DocumentSummarizer` (`Sources/MarkneatUI/ViewModels/SystemModelSummarizer.swift`).
 - Inject the file system, clock, and other machine state that tests must not touch (`Tests/AGENTS.md`).
 - Run the edit benchmark after changing edits, find, or saving here (`Sources/MarkneatEditor/AGENTS.md`).

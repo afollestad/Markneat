@@ -22,7 +22,7 @@ let mainActorByDefault: [SwiftSetting] = upcomingFeatures + [.defaultIsolation(M
 
 let package = Package(
     name: "Markneat",
-    platforms: [.macOS(.v26), .iOS(.v26)],
+    platforms: [.macOS(.v26), .iOS(.v26), .watchOS(.v26)],
     products: [
         .executable(name: "Markneat", targets: ["Markneat"]),
         .library(name: "MarkneatKit", targets: ["MarkneatKit"]),

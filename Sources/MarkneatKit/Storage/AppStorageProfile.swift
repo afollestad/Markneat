@@ -14,24 +14,28 @@ public struct AppStorageProfile: @unchecked Sendable {
     public let isEphemeral: Bool
     /// Deletions wait in Markneat's own Recently Deleted (`RecentlyDeletedTrash`), for a container with no Trash.
     private(set) var keepsRecentlyDeleted = false
+    /// The system's Trash, which watchOS lacks (`SystemTrash`), so an App Group's app hands it in.
+    private var systemTrash: (any FileTrashing)?
     /// Where the widgets' snapshot goes (`WidgetSnapshotFile`); `nil` for a profile that must leave the build's widgets
     /// alone.
     public private(set) var widgetSnapshotURL: URL?
 
     /// Scoped by bundle identifier, so "Markneat Dev" (`com.afollestad.markneat.debug`) keeps its own Application Support
     /// folder and preferences domain beside the release build's.
+    @available(watchOS, unavailable)
     public static var production: AppStorageProfile {
         AppStorageProfile(
             applicationSupportDirectory: userApplicationSupportDirectory.appendingPathComponent(bundleIdentifier, isDirectory: true),
             preferences: UserDefaults.standard,
             isEphemeral: false,
+            systemTrash: SystemTrash(),
             widgetSnapshotURL: WidgetEnvironment.main?.snapshotURL
         )
     }
 
-    /// An iOS build's storage, in its App Group's container and preferences, which its extensions can share; `nil` when
-    /// the build isn't entitled to the group.
-    public static func appGroup(_ identifier: String) -> AppStorageProfile? {
+    /// An iOS or watchOS build's storage, in its App Group's container and preferences, which its extensions can share;
+    /// `nil` when the build isn't entitled to the group.
+    public static func appGroup(_ identifier: String, systemTrash: (any FileTrashing)?) -> AppStorageProfile? {
         guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier),
               let preferences = UserDefaults(suiteName: identifier) else {
             return nil
@@ -41,6 +45,7 @@ public struct AppStorageProfile: @unchecked Sendable {
             preferences: preferences,
             isEphemeral: false,
             keepsRecentlyDeleted: true,
+            systemTrash: systemTrash,
             widgetSnapshotURL: WidgetSnapshotFile.url(inContainer: container)
         )
     }
@@ -69,6 +74,7 @@ public struct AppStorageProfile: @unchecked Sendable {
     /// Another "Mac" on this one, for trying sync (`DEVELOPMENT.md`, iCloud): its own folder and preferences suite beside
     /// the build's, so it syncs as a device of its own. Two copies over one profile would share what each last synced
     /// (`Sync/`), each taking the other's changes as its own.
+    @available(watchOS, unavailable)
     public static func device(_ number: Int) -> AppStorageProfile {
         let name = deviceName(number)
         guard let preferences = UserDefaults(suiteName: name) else {
@@ -77,7 +83,8 @@ public struct AppStorageProfile: @unchecked Sendable {
         return AppStorageProfile(
             applicationSupportDirectory: userApplicationSupportDirectory.appendingPathComponent(name, isDirectory: true),
             preferences: preferences,
-            isEphemeral: false
+            isEphemeral: false,
+            systemTrash: SystemTrash()
         )
     }
 
@@ -164,10 +171,10 @@ public struct AppStorageProfile: @unchecked Sendable {
     public var trash: any FileTrashing {
         if isEphemeral {
             DirectoryTrash(directory: applicationSupportDirectory.appendingPathComponent("Trash", isDirectory: true))
-        } else if keepsRecentlyDeleted {
-            recentlyDeleted
+        } else if !keepsRecentlyDeleted, let systemTrash {
+            systemTrash
         } else {
-            SystemTrash()
+            recentlyDeleted
         }
     }
 
@@ -176,7 +183,7 @@ public struct AppStorageProfile: @unchecked Sendable {
         RecentlyDeletedTrash(
             directory: applicationSupportDirectory.appendingPathComponent("Recently Deleted", isDirectory: true),
             ownRoot: applicationSupportDirectory,
-            provider: SystemTrash()
+            provider: systemTrash
         )
     }
 

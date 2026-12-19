@@ -32,6 +32,7 @@ extension FileTrashing {
     }
 }
 
+@available(watchOS, unavailable)
 public struct SystemTrash: FileTrashing {
     public init() {}
 

@@ -105,6 +105,17 @@ struct RecentlyDeletedTrashTests {
     }
 
     @Test
+    func withoutAProviderAnItemOutsideItsOwnRootWaitsHere() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: nil)
+        let picked = try folder.write("a", to: "Picked/Note.md")
+
+        try trash.trash(picked)
+        #expect(trash.items().map(\.original.path) == [picked.path])
+    }
+
+    @Test
     func purgingRemovesWhatWaitedPastItsTime() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
@@ -122,7 +133,7 @@ struct RecentlyDeletedTrashTests {
         #expect(after.items().map(\.name) == ["New.md"])
     }
 
-    private func recentlyDeleted(in folder: TemporaryFolder, provider: any FileTrashing, now: Date = Date()) -> RecentlyDeletedTrash {
+    private func recentlyDeleted(in folder: TemporaryFolder, provider: (any FileTrashing)?, now: Date = Date()) -> RecentlyDeletedTrash {
         RecentlyDeletedTrash(
             directory: folder.url.appendingPathComponent("Recently Deleted"),
             ownRoot: folder.url.appendingPathComponent("Own"),
