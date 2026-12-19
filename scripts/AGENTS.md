@@ -18,4 +18,4 @@
 
 - **Generate the Xcode project through `generate_ios_project` (`scripts/lib/ios.sh`) before every `xcodebuild` call:** it sets the package name the app reaches the package's `package` declarations under.
 - Pass `ios_build_settings` (`scripts/lib/ios.sh`, which says why) to every `xcodebuild` that builds.
-- Run tests and snapshots only on the simulators `ios_simulator <name> test` makes; the baselines are tied to those devices and `ios_test_runtime`.
+- Run tests and snapshots only on the simulators `ios_simulator <name> test` and `watch_simulator <name> test` make; the baselines are tied to those devices and their `ios_test_runtime` or `watch_test_runtime`.

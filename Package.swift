@@ -144,7 +144,7 @@ let package = Package(
             path: "Tests/MarkneatTestSupport",
             swiftSettings: upcomingFeatures
         ),
-        // The snapshot settings both apps' test targets share; each hosts views its own way. Never give it one of the apps'
+        // The snapshot settings the apps' test targets share; each hosts views its own way. Never give it one of the apps'
         // modules (`iOS/AGENTS.md`).
         .target(
             name: "MarkneatSnapshotSupport",

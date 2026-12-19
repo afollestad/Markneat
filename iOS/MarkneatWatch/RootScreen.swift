@@ -30,7 +30,7 @@ struct RootScreen: View {
         // A sheet rather than an alert: SwiftUI replaces a sheet as its item changes, but drops an alert presented while
         // the one before is still going away, as the next question in a queue would be.
         .sheet(item: Binding(get: { system.question }, set: { _ in })) { question in
-            QuestionView(question: question) { system.answer(question, with: $0) }
+            QuestionSheet(question: question) { system.answer(question, with: $0) }
         }
         .onChange(of: system.link) {
             if let link = system.link {
@@ -51,33 +51,5 @@ struct RootScreen: View {
         case .stopped: "Sync stopped."
         case .failed(let reason): reason
         }
-    }
-}
-
-/// A `WatchQuestion`, which only its buttons answer.
-private struct QuestionView: View {
-    let question: WatchQuestion
-    let answer: (Bool) -> Void
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                Text(question.message)
-                    .font(.headline)
-                if let detail = question.detail {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(question.choices) { choice in
-                    Button(choice.title, role: choice.role) {
-                        answer(choice.answer)
-                    }
-                }
-            }
-            .multilineTextAlignment(.center)
-        }
-        .interactiveDismissDisabled()
-        .toolbarVisibility(.hidden, for: .navigationBar)
     }
 }

@@ -126,6 +126,9 @@ jobs:
       - name: Build the watch app
         run: ./scripts/watch/build.sh
 
+      - name: Build the watch tests
+        run: ./scripts/watch/test.sh --build-only
+
       # Tarred, because an artifact drops the executable bits the simulator needs. No simulator runs device builds.
       - name: Pack test products
         run: tar -C .build/ios/Build --exclude 'Products/Debug-watchos' -cf .build/ios-test-products.tar Products
@@ -149,14 +152,23 @@ jobs:
 
   # One simulator per runner, with nothing compiling beside it: a booted simulator alone can saturate a runner.
   ios:
-    name: iOS (${{ matrix.device }})
+    name: Simulator (${{ matrix.device }})
     needs: ios-build
     runs-on: xcode-27
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        device: [iphone, ipad]
+        include:
+          - device: iphone
+            app: ios
+            platform: iOS
+          - device: ipad
+            app: ios
+            platform: iOS
+          - device: watch
+            app: watch
+            platform: watchOS
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
 
@@ -180,11 +192,11 @@ jobs:
       - name: Setup
         run: ./scripts/setup.sh
 
-      - name: Install the snapshots' iOS runtime
+      - name: Install the snapshots' runtime
         run: |
-          version=$(bash -c 'source scripts/lib/common.sh && source scripts/lib/ios.sh && ios_test_runtime "$1"' _ ${{ matrix.device }})
-          if ! xcrun simctl list runtimes | grep -q "^iOS $version "; then
-            xcodebuild -downloadPlatform iOS -buildVersion "$version"
+          version=$(bash -c 'source scripts/lib/common.sh && source scripts/lib/ios.sh && source scripts/lib/watch.sh && "$1_test_runtime" "$2"' _ ${{ matrix.app }} ${{ matrix.device }})
+          if ! xcrun simctl list runtimes | grep -q "^${{ matrix.platform }} $version "; then
+            xcodebuild -downloadPlatform ${{ matrix.platform }} -buildVersion "$version"
           fi
 
       - name: Download test products
@@ -198,7 +210,7 @@ jobs:
 
       - name: Test
         timeout-minutes: 12
-        run: ./scripts/ios/test.sh --without-building --device ${{ matrix.device }}
+        run: ./scripts/${{ matrix.app }}/test.sh --without-building --device ${{ matrix.device }}
 
       # A booted simulator keeps the runner saturated, which stalls the uploads and cleanup after it past the timeout.
       - name: Shut down the simulator
@@ -210,10 +222,10 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
-          name: ios-logs-${{ matrix.device }}
+          name: ${{ matrix.app }}-logs-${{ matrix.device }}
           path: |
             .build/logs
-            .build/ios-snapshot-failures
+            .build/${{ matrix.app }}-snapshot-failures
           if-no-files-found: ignore
           include-hidden-files: true
           retention-days: 7

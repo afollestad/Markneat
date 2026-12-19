@@ -187,6 +187,24 @@ targets:
           MARKNEAT_APP_GROUP: group.com.afollestad.markneat
           MARKNEAT_URL_SCHEME: markneat
           CODE_SIGN_ENTITLEMENTS: MarkneatWatch/MarkneatWatch.entitlements
+  MarkneatWatchTests:
+    type: bundle.unit-test
+    platform: watchOS
+    sources:
+      - path: MarkneatWatchTests
+        excludes: ["**/__Snapshots__"]
+    # Only what the app doesn't link (`iOS/AGENTS.md`).
+    dependencies:
+      - target: MarkneatWatch
+      - package: Markneat
+        product: MarkneatSnapshotSupport
+      - package: Markneat
+        product: MarkneatTestSupport
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "4"
+        PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.watchtests
   MarkneatMobileTests:
     type: bundle.unit-test
     platform: iOS
@@ -217,3 +235,6 @@ schemes:
     build:
       targets:
         MarkneatWatch: all
+        MarkneatWatchTests: [test]
+    test:
+      targets: [MarkneatWatchTests]

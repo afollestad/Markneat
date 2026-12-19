@@ -12,14 +12,29 @@ watch_device_type() {
   esac
 }
 
-# The UDID of `Markneat <device type>` for `watch_device_type`'s name `$1` (`markneat_simulator`).
+# The watchOS version a device's snapshot baselines were recorded on; re-record them after changing it.
+watch_test_runtime() {
+  case "$1" in
+    watch) echo 27.0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# The UDID of `Markneat <device type>` for `watch_device_type`'s name `$1`, or for tests (`watch_simulator <name> test`)
+# `Markneat Test <device type>` on its `watch_test_runtime` (`markneat_simulator`).
 watch_simulator() {
-  local device_type
+  local device_type test_runtime=""
   device_type=$(watch_device_type "$1") || {
     echo "error: unknown simulator \"$1\" (watch or ultra)" >&2
     return 1
   }
-  markneat_simulator watchOS "$device_type" ""
+  if [ -n "${2:-}" ]; then
+    test_runtime=$(watch_test_runtime "$1") || {
+      echo "error: the $device_type has no snapshot baselines to test against" >&2
+      return 1
+    }
+  fi
+  markneat_simulator watchOS "$device_type" "$test_runtime"
 }
 
 # The debug app the scripts build for the simulator.

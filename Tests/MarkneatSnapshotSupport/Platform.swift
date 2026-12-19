@@ -15,6 +15,16 @@ extension SnapshotColor {
         NSColor(srgbRed: red, green: green, blue: blue, alpha: 1)
     }
 }
+#elseif os(watchOS)
+import UIKit
+
+package typealias SnapshotColor = UIColor
+
+extension SnapshotColor {
+    static func srgb(red: CGFloat, green: CGFloat, blue: CGFloat) -> UIColor {
+        UIColor(red: red, green: green, blue: blue, alpha: 1)
+    }
+}
 #else
 import UIKit
 
