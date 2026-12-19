@@ -55,6 +55,8 @@ Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcod
 | `Sources/Markneat` | The Mac app: lifecycle, menus, the Mac-only services (`MacServices`: updates, printing, the default Markdown app), and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS app |
 | `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, which `./scripts/desktop/build.sh` puts inside the Mac app |
+| `Sources/MarkneatWidgets`, `Sources/MarkneatWidgetIntents` | Both apps' widgets and New Note control, and the workspace choice and `NewNoteIntent` they share with the apps |
+| `Sources/MarkneatWidgetsExtension` | The widget extension's entry point, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS app |
 | `iOS` | The iOS app (`MarkneatMobile`: its scenes and the iOS services), its tests and their snapshot baselines, and `project.yml` |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/desktop/benchmark.sh` runs |
 | `Resources` | The app's `Info.plist` and each extension's, the Icon Composer app icon, and the accent color |
@@ -159,7 +161,7 @@ iCloud workspaces and settings sync through CloudKit, in the private database of
 4. Make a macOS App Development profile for `com.afollestad.markneat.debug` with your Apple Development certificate and this Mac, and download it into `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (or point `DEBUG_PROVISIONING_PROFILE` at it).
 5. For releases, make a Developer ID profile for `com.afollestad.markneat` with your Developer ID certificate; `./scripts/desktop/build.sh --release` with `CODESIGN_IDENTITY` set requires it as `PROVISIONING_PROFILE`, at least 30 days from expiring, and the release workflow takes it from a secret ([RELEASING.md](RELEASING.md#provisioning-profile)).
 
-`./scripts/desktop/build.sh` checks a profile with `scripts/lib/provisioning_profile.py` before embedding it and signing with `Config/Entitlements/`: macOS won't open an app that claims an iCloud or push entitlement its profile doesn't grant. A build signed with a team certificate also claims the widgets' App Group, which the profile must allow too; an ad hoc build gets no group, and its widgets stay empty. A debug build syncs with CloudKit's Development environment, a release with Production.
+`./scripts/desktop/build.sh` checks a profile with `scripts/lib/provisioning_profile.py` before embedding it and signing with `Config/Entitlements/`: macOS won't open an app that claims an iCloud or push entitlement its profile doesn't grant. A build signed with a team certificate also claims the widgets' App Group, which the profile must allow too; an ad hoc build gets no group, so its notes widgets say to open Markneat, and the New Note widget makes no note. A debug build syncs with CloudKit's Development environment, a release with Production.
 
 The schema forms in Development as Markneat Dev saves records. Canaries and releases sync with Production, which needs the schema deployed first ([RELEASING.md](RELEASING.md#cloudkit-schema)); Production never drops a field, so names stay fixed once deployed.
 
@@ -195,6 +197,15 @@ Tests share through a fake cloud (`Tests/MarkneatKitTests/Sync/Support/SyncTestS
 
 Where real iCloud differs, make the fake match (`lossArrives`, `deliversChildrenFirst`) and add a case to `SharingScenarioTests.catalog`.
 
+## Widgets
+
+Recent Notes, Pinned Notes, and New Note widgets, Lock Screen widgets on iOS, and a New Note control. The app writes `widgets.json` into its App Group (`WidgetPublisher`) and reloads them; the extension only reads it. A row or New Note opens a `markneat://` link (`markneat-dev://` from a debug build) that `WorkspaceRouter.openLink` follows, and the control's `NewNoteIntent` runs in the app, so the app carries App Intents metadata as well as the extension.
+
+- **The Mac build:** `./scripts/desktop/build.sh` bundles the extension as it does Quick Look's, giving it the app's URL scheme and App Group (only a team-signed build has one; see iCloud), and makes the App Intents metadata SwiftPM doesn't.
+- **Trying them on the Mac:** `./scripts/desktop/run.sh -b`, then Edit Widgets from the desktop's menu, or Edit Controls in Control Center. A rebuild drops the extension's registration until the app opens again, and can take placed widgets with it; `pluginkit -a .build/app/debug/Markneat.app/Contents/PlugIns/MarkneatWidgetsExtension.appex` registers it without opening. The gallery can show an older render for a while.
+- **On iOS:** `./scripts/ios/run.sh`, then add them from the Home Screen's or Lock Screen's edit mode, or Control Center's.
+- **Dev beside a release:** Markneat Dev's are listed apart (`com.afollestad.markneat.debug.widgets`), and open the dev build. Demo copies carry no extensions or App Intents, so they add no second New Note.
+
 ## App data
 
 Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so a debug build's is apart from a release build's:
@@ -209,7 +220,7 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 | `Updates/` | A downloaded update waiting to install (`Staged/`, `staged-update.json`), and the install helper's scripts and logs |
 | `Sync/` | Per iCloud account, in a folder named by a digest of it: what each item last synced as, a file per zone (`Zones/`), text files' agreed contents for merging (`Bases/`), and the copy of the workspaces taken before its first sync (`Backup/`); which account synced last (`account`); and files on their way in or out (`Staging/`) |
 
-The iOS app keeps the same files in its App Group's container (`group.com.afollestad.markneat`, or `.debug` for the debug build), under `Library/Application Support/`, with deleted items waiting in `Recently Deleted/` and no `Updates/`.
+The Mac app writes the widgets' `widgets.json`, each workspace's recent and pinned notes with their summaries, into its App Group's container instead: `~/Library/Group Containers/<team>.<bundle ID>/Library/Application Support/`. The iOS app keeps all of these files, `widgets.json` too, in its App Group's container (`group.com.afollestad.markneat`, or `.debug` for the debug build), under `Library/Application Support/`, with deleted items waiting in `Recently Deleted/` and no `Updates/`.
 
 Settings live in the bundle ID's preferences domain, or on iOS the App Group's. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten, except `summaries.json`, which is deleted: the model writes it all again.
 

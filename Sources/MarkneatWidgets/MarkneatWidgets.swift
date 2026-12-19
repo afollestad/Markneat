@@ -3,6 +3,8 @@ import MarkneatWidgetIntents
 import SwiftUI
 import WidgetKit
 
+// The system keeps a placed widget or control by its `kind`, so renaming one removes it.
+
 public struct RecentNotesWidget: Widget {
     public init() {}
 
