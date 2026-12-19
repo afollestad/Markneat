@@ -27,9 +27,10 @@ package struct FrontMatterHeader<Field: View>: View {
         (size * EditorMetrics.frontMatterNewFieldWidth).rounded()
     }
 
-    /// What a value keeps clear at its trailing end: room for its input's box, drawn outside the input.
-    private var valueInset: CGFloat {
-        (size * EditorMetrics.frontMatterInputOutset.width).rounded()
+    /// How far an input's text sits in from its box's sides; an editable header's text shown without one sits in as far,
+    /// so it stays put as the box comes and goes. A read-only header's never boxes, so its text lines up with the pills.
+    private var inputInset: CGFloat {
+        content.isEditable ? (size * EditorMetrics.frontMatterInputOutset.width).rounded() : 0
     }
 
     private var detailFont: PlatformFont {
@@ -63,7 +64,6 @@ package struct FrontMatterHeader<Field: View>: View {
                             // Fixed, as a flexible input would take the width a Grid probes it with.
                             input(.newField, text: "", placeholder: "Name", label: "New field name", width: newFieldWidth)
                             input(.newFieldValue, text: "", placeholder: "Value", label: "New field value")
-                                .padding(.trailing, valueInset)
                             removeButton(help: "Discard this field", label: "Discard new field", action: actions.discardField)
                         }
                     }
@@ -71,6 +71,7 @@ package struct FrontMatterHeader<Field: View>: View {
             }
             if content.isEditable {
                 buttons
+                    .padding(.top, (size * EditorMetrics.frontMatterGapAboveButtons).rounded() - rowGap)
             }
             Divider()
                 .padding(.top, (size * EditorMetrics.frontMatterDividerGap).rounded() - rowGap)
@@ -106,7 +107,7 @@ package struct FrontMatterHeader<Field: View>: View {
             }
             if content.addsTag {
                 TagPill(theme: content.theme, font: tagFont) {
-                    input(.newTag, text: "", placeholder: "Tag", label: "New tag", width: content.newTagWidth)
+                    input(.newTag, text: "", placeholder: EditorTheme.frontMatterNewTagPlaceholder, label: "New tag", width: content.newTagWidth)
                 }
             } else if content.isEditable {
                 Button(action: actions.addTag) {
@@ -135,6 +136,7 @@ package struct FrontMatterHeader<Field: View>: View {
                 .foregroundStyle(.secondary)
                 // As wide as the new field's input, so the values stay put as one opens, and as a name no wider lands.
                 .frame(minWidth: newFieldWidth, alignment: .leading)
+                .padding(.horizontal, inputInset)
                 .contextMenu {
                     if content.isEditable {
                         Button("Remove Field") {
@@ -156,11 +158,11 @@ package struct FrontMatterHeader<Field: View>: View {
                         .font(Font(row.isFixed ? content.theme.codeFont : content.theme.bodyFont))
                         .foregroundStyle(row.isFixed ? HierarchicalShapeStyle.secondary : .primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, inputInset)
                 } else {
                     input(.value(row.id), text: row.value, placeholder: "Value", label: row.id.key)
                 }
             }
-            .padding(.trailing, valueInset)
             if content.isEditable {
                 removeButton(help: "Remove this field", label: "Remove field \(row.id.key)") {
                     actions.removeField(row.id)
@@ -181,7 +183,7 @@ package struct FrontMatterHeader<Field: View>: View {
         }
         .buttonStyle(.borderless)
         .font(Font(detailFont))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(Color(platform: content.theme.accent))
     }
 
     private func removeButton(help: String, label: String, action: @escaping () -> Void) -> some View {
@@ -238,6 +240,7 @@ private struct FrontMatterInputBox<Field: View>: View {
         let outset = EditorMetrics.frontMatterInputOutset
         let across = (theme.pointsPerEm * outset.width).rounded()
         return field(spec) { isEditing = $0 }
+            .padding(.horizontal, across)
             .overlay {
                 if isEditing || spec.text.isEmpty {
                     RoundedRectangle(cornerRadius: across)
@@ -245,7 +248,6 @@ private struct FrontMatterInputBox<Field: View>: View {
                             isEditing ? Color(platform: theme.accent) : Color(platform: .tertiaryLabelColor).opacity(0.6),
                             lineWidth: isEditing ? 1.5 : 1
                         )
-                        .padding(.horizontal, -across)
                         .padding(.vertical, -(theme.pointsPerEm * outset.height).rounded())
                         .allowsHitTesting(false)
                 }
@@ -264,7 +266,7 @@ private struct TagPill<Label: View>: View {
 
     var body: some View {
         let size = theme.pointsPerEm
-        let height = (size * EditorMetrics.frontMatterTagHeight).rounded()
+        let height = theme.frontMatterTagHeight
         let content = HStack(spacing: (size * EditorMetrics.frontMatterTagSpacing).rounded()) {
             label
         }

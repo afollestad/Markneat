@@ -239,6 +239,11 @@ func drawing(into context: CGContext, as view: NSView?, _ draw: () -> Void) {
     draw()
     NSGraphicsContext.restoreGraphicsState()
 }
+
+extension EditorTheme {
+    /// Sized for a pointer: the header's tag pills are a finger's size on iOS.
+    nonisolated static let sizesForTouch = false
+}
 #else
 @_exported import UIKit
 
@@ -480,21 +485,8 @@ func drawing(into context: CGContext, as view: UIView?, _ draw: () -> Void) {
         UIGraphicsPopContext()
     }
 }
+
+extension EditorTheme {
+    nonisolated static let sizesForTouch = true
+}
 #endif
-
-// Spelled once for both: each platform's own returns optionals where the other's doesn't.
-extension PlatformFont {
-    nonisolated static func make(_ descriptor: PlatformFontDescriptor, size: CGFloat) -> PlatformFont? {
-        PlatformFont(descriptor: descriptor, size: size)
-    }
-
-    nonisolated var family: String? {
-        familyName
-    }
-}
-
-extension PlatformFontDescriptor {
-    nonisolated func withTraits(_ traits: SymbolicTraits) -> PlatformFontDescriptor? {
-        withSymbolicTraits(traits)
-    }
-}

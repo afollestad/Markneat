@@ -52,3 +52,31 @@ extension SnapshotTests {
         try assertMobileSnapshot(MarkdownEditorView(inputs), named: colorScheme == .dark ? "dark" : nil, colorScheme: colorScheme)
     }
 }
+
+extension SnapshotTests {
+    /// Every state of the tags and fields: saved, adding, and with nothing added yet.
+    @Test func frontMatterHeaderStates() throws {
+        let theme = EditorTheme(textSize: 15, accent: .systemPink)
+        let fields = try #require(FrontMatterFields(reading: "---\ntitle: Garden\ntags: [plans, spring]\n---"))
+        let saved = FrontMatterHeaderContent(fields: fields, isEditable: true, theme: theme)
+        var adding = saved
+        adding.addsTag = true
+        adding.addsField = true
+        adding.newTagWidth = theme.frontMatterNewTagWidth(for: "")
+        var opened = FrontMatterHeaderContent(pendingWithTheme: theme)
+        opened.addsField = true
+
+        try assertMobileSnapshot(
+            VStack(spacing: 40) {
+                ForEach(Array([saved, adding, opened].enumerated()), id: \.offset) { _, content in
+                    FrontMatterHeader(content: content, actions: FrontMatterHeaderActions()) { field, onEditing in
+                        FrontMatterTextField(spec: field, actions: FrontMatterHeaderActions(), onEditing: onEditing)
+                    }
+                }
+            }
+            .padding(.horizontal, EditorMetrics.columnMargin)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .padding(.top, 80)
+        )
+    }
+}

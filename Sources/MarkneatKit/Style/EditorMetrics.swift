@@ -60,11 +60,12 @@ public enum EditorMetrics {
     public static let footnoteRise: CGFloat = 0.33
     /// The least space between a footnote's marker and its text where the note shows in place, in em.
     public static let footnoteMarkerGap: CGFloat = 0.5
-    /// The front matter header's gaps, in em: between tag pills (across and down), below the tags, between rows, between
-    /// a row's name and value, and above its divider.
+    /// The front matter header's gaps, in em: between tag pills (across and down), below the tags, between rows, above
+    /// its buttons, between a row's name and value, and above its divider.
     public static let frontMatterTagGap: CGFloat = 0.35
     public static let frontMatterGapBelowTags: CGFloat = 0.7
     public static let frontMatterRowGap: CGFloat = 0.45
+    public static let frontMatterGapAboveButtons: CGFloat = 0.7
     public static let frontMatterColumnGap: CGFloat = 1.2
     public static let frontMatterDividerGap: CGFloat = 0.6
     /// The text size of the header's buttons, then of its tag pills, in em.
@@ -74,12 +75,14 @@ public enum EditorMetrics {
     public static let frontMatterTagHeight: CGFloat = 1.5
     public static let frontMatterTagInset: CGFloat = 0.6
     public static let frontMatterTagSpacing: CGFloat = 0.25
-    /// The least width of the input a new tag is typed in, in em: it grows with what's typed.
-    public static let frontMatterNewTagLeastWidth: CGFloat = 3.5
+    /// A tag pill's text size and height, in em, for a finger rather than a pointer.
+    public static let frontMatterTouchTagScale: CGFloat = 0.94
+    public static let frontMatterTouchTagHeight: CGFloat = 1.9
     /// The width of the input a new field is named in, and the least of the names' column, in em.
     public static let frontMatterNewFieldWidth: CGFloat = 5
-    /// How far an input's box reaches past its field on each side, and its corners' radius, in em: outside its frame, so
-    /// the rows stay put as the box comes and goes.
+    /// How far an input's box reaches past its field on each side, and its corners' radius, in em: beside it within the
+    /// column, so the box's edge lines up with the pills', and above and below it outside its frame, so the rows stay put
+    /// as the box comes and goes.
     public static let frontMatterInputOutset = CGSize(width: 0.3, height: 0.12)
 
     /// The gap, in em, above a block of kind `next` that follows a block of kind `previous`.

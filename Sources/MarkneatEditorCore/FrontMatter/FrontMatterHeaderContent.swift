@@ -149,15 +149,23 @@ package enum FrontMatterInputEnd {
 }
 
 extension EditorTheme {
+    package static let frontMatterNewTagPlaceholder = "Tag"
+
     package var frontMatterTagFont: PlatformFont {
-        bodyFont.withSize((pointsPerEm * EditorMetrics.frontMatterTagScale).rounded())
+        let scale = Self.sizesForTouch ? EditorMetrics.frontMatterTouchTagScale : EditorMetrics.frontMatterTagScale
+        return bodyFont.withSize((pointsPerEm * scale).rounded())
     }
 
-    /// How wide the new tag's input stands holding `text`: from its least width, as wide as `text` and the caret after it.
+    package var frontMatterTagHeight: CGFloat {
+        (pointsPerEm * (Self.sizesForTouch ? EditorMetrics.frontMatterTouchTagHeight : EditorMetrics.frontMatterTagHeight)).rounded()
+    }
+
+    /// How wide the new tag's input stands holding `text`: as wide as its placeholder, or as `text` once that's wider, so
+    /// its pill hugs it as a saved tag's does.
     package func frontMatterNewTagWidth(for text: String) -> CGFloat {
-        let least = (pointsPerEm * EditorMetrics.frontMatterNewTagLeastWidth).rounded()
-        let typed = (text as NSString).size(withAttributes: [.font: frontMatterTagFont]).width
-        // An input insets its text by a few points each side.
-        return max(least, (typed + 8).rounded(.up))
+        let width = { (text: String) in (text as NSString).size(withAttributes: [.font: self.frontMatterTagFont]).width }
+        // Room for the caret, and on the Mac for the cell's own insets; UIKit's field insets its text by none.
+        let slack: CGFloat = Self.sizesForTouch ? 2 : 8
+        return (max(width(Self.frontMatterNewTagPlaceholder), width(text)) + slack).rounded(.up)
     }
 }
