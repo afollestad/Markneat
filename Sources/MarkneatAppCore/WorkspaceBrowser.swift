@@ -88,13 +88,13 @@ package final class WorkspaceBrowser {
             return
         }
         isActive = false
+        services.windows.unregister(self)
         monitor?.stop()
         monitor = nil
         searching?.cancel()
         fileIndexQueue.forget()
         tagIndex?.stop()
         await tagIndex?.flush()
-        services.windows.unregister(self)
         rootAccess = nil
     }
 
@@ -210,15 +210,27 @@ package final class WorkspaceBrowser {
         }
     }
 
-    /// Lists every folder above `paths` that isn't listed yet, parents first, taken up together: each `updateTree` starts
-    /// a listing of the folders still missing. One that can't be listed stays as it was.
+    /// Lists `folder` and the folders above it that aren't listed yet, once the root is: a folder shown again after the
+    /// tree started over (`rootMoved()`), or gone, which stays unlisted.
+    package func reveal(_ folder: String) async {
+        await showing?.value
+        await loadFolders(WorkspacePaths.ancestors(of: folder) + [folder])
+    }
+
+    /// Lists every folder above `paths` that isn't listed yet, parents first.
     private func loadFolders(above paths: some Sequence<String>) async {
+        await loadFolders(paths.flatMap(WorkspacePaths.ancestors(of:)))
+    }
+
+    /// Lists every one of `folders` that isn't listed yet, parents first, taken up together: each `updateTree` starts a
+    /// listing of the folders still missing. One that can't be listed stays as it was.
+    private func loadFolders(_ folders: some Sequence<String>) async {
         guard var listed = tree else {
             return
         }
         var listings: [FileTreeListing] = []
         // A folder's path sorts before those inside it.
-        for folder in Set(paths.flatMap(WorkspacePaths.ancestors(of:))).sorted() where !listed.isLoaded(folder) {
+        for folder in Set(folders).sorted() where !listed.isLoaded(folder) {
             guard let request = listed.request(for: folder), let listing = try? await FileTreeLister.listInBackground(request) else {
                 continue
             }

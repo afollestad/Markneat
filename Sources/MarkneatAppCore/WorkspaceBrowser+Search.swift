@@ -130,6 +130,11 @@ extension WorkspaceBrowser {
         return files
     }
 
+    /// Whether every file's tags are read, before which the filter lists nothing.
+    package var hasReadTags: Bool {
+        tagIndex?.isComplete == true
+    }
+
     package func filterTags() -> [TagCount] {
         tagIndex?.catalog(including: tagFilters) ?? []
     }

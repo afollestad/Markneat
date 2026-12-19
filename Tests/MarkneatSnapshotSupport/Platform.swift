@@ -20,6 +20,11 @@ import UIKit
 
 package typealias SnapshotColor = UIColor
 
+extension SnapshotAccent {
+    /// The watch is dark only, and lacks dynamic colors.
+    package static let color = variants.dark
+}
+
 extension SnapshotColor {
     static func srgb(red: CGFloat, green: CGFloat, blue: CGFloat) -> UIColor {
         UIColor(red: red, green: green, blue: blue, alpha: 1)

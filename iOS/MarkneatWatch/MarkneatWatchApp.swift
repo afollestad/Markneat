@@ -9,7 +9,7 @@ struct MarkneatWatchApp: App {
     var body: some Scene {
         WindowGroup {
             if let watch = WatchServices.shared {
-                RootScreen(services: watch.services, system: watch.system)
+                RootScreen(watch: watch)
                     .onOpenURL { watch.services.router.openLink($0) }
             }
         }

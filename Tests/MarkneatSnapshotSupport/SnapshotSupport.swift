@@ -20,9 +20,9 @@ package var snapshotRecordMode: SnapshotTestingConfiguration.Record? {
 }
 
 extension View {
-    /// The locale, time zone, direction, and appearance every baseline is captured in, with animations off. The Mac's and
-    /// iOS's test targets add the accent (`SnapshotAccent.color`), as this library links none of the apps' modules
-    /// (`iOS/AGENTS.md`); the watch's tests take their host app's.
+    /// The locale, time zone, direction, and appearance every baseline is captured in, with animations off. Each app's
+    /// test target adds the accent (`SnapshotAccent.color`), as this library links none of the apps' modules
+    /// (`iOS/AGENTS.md`).
     package func snapshotEnvironment(_ colorScheme: ColorScheme) -> some View {
         transaction { $0.animation = nil }
             .environment(\.locale, Locale(identifier: "en_US_POSIX"))

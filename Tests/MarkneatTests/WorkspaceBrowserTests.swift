@@ -234,6 +234,26 @@ struct WorkspaceBrowserTests {
         await browser.deactivate()
     }
 
+    @Test
+    func aFolderShownAgainListsOnceTheRenamedWorkspaceDoes() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        try notes(in: app, ["Trips/Portugal/Lisbon.md"])
+        let browser = await browse(app)
+        await browser.reveal("Trips/Portugal")
+        #expect(browser.items(in: "Trips/Portugal").map(\.name) == ["Lisbon.md"])
+
+        #expect(app.services.renameICloudWorkspace(.notes, to: "Renamed") == nil)
+
+        #expect(browser.root?.lastPathComponent == "Renamed")
+        #expect(!browser.isLoaded("Trips/Portugal"))
+        await browser.reveal("Trips/Portugal")
+        #expect(browser.items(in: "Trips/Portugal").map(\.name) == ["Lisbon.md"])
+        await browser.reveal("Trips/Spain")
+        #expect(!browser.isLoaded("Trips/Spain"))
+        await browser.deactivate()
+    }
+
     /// A browser for the Notes workspace, activated and listed.
     private func browse(_ app: TestApp) async -> WorkspaceBrowser {
         let browser = WorkspaceBrowser(workspace: .internal(.notes), services: app.services)

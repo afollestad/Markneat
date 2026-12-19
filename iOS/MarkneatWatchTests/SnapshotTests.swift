@@ -1,3 +1,4 @@
+import MarkneatKit
 @testable import MarkneatWatch
 import SwiftUI
 import Testing
@@ -13,5 +14,22 @@ struct SnapshotTests {
             ]
         ) { _ in }
         try assertWatchSnapshot(QuestionContent(question: question) { _ in })
+    }
+
+    @Test func noteRow() throws {
+        try assertWatchSnapshot(
+            NoteRowContent(
+                name: "Groceries.md",
+                excerpt: "Bread, coffee, and lemons for the weekend away",
+                tasks: TaskProgress(done: 1, total: 3),
+                tags: ["home", "errands"]
+            )
+        )
+    }
+
+    @Test func noteRowWithALongNameAlone() throws {
+        try assertWatchSnapshot(
+            NoteRowContent(name: "Notes from the planning meeting about the spring trip.md", excerpt: nil, tasks: .none, tags: [])
+        )
     }
 }

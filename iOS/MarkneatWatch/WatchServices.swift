@@ -25,6 +25,7 @@ final class WatchServices {
 
     let services: AppServices
     let system: WatchSystem
+    let browsing: WorkspaceBrowsing
 
     init(profile: AppStorageProfile, system: WatchSystem = WatchSystem()) {
         self.system = system
@@ -46,6 +47,7 @@ final class WatchServices {
             // watchOS has no on-device model: rows show their excerpts.
             summarizer: UnavailableSummarizer()
         )
+        browsing = WorkspaceBrowsing(services: services)
         // Before sync can trash anything: with no system Trash, the files it deletes stay in Recently Deleted until this.
         profile.recentlyDeleted.purgeExpired()
         services.onOrphanedEdits = { [services] session, access in

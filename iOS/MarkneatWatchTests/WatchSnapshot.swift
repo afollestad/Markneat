@@ -20,6 +20,7 @@ func assertWatchSnapshot<V: View>(
             .padding(.vertical, 8)
             .background(.black)
             .snapshotEnvironment(.dark)
+            .tint(Color(uiColor: SnapshotAccent.color))
     )
     renderer.scale = 2
     let image = try #require(
