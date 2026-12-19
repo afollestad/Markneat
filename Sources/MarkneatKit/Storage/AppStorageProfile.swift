@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatWidgetData
 
 /// Where Markneat keeps everything it writes for itself. Every such path derives from this profile, so the test suites
 /// and the dev build never touch the release build's data.
@@ -13,6 +14,9 @@ public struct AppStorageProfile: @unchecked Sendable {
     public let isEphemeral: Bool
     /// Deletions wait in Markneat's own Recently Deleted (`RecentlyDeletedTrash`), for a container with no Trash.
     private(set) var keepsRecentlyDeleted = false
+    /// Where the widgets' snapshot goes (`WidgetSnapshotFile`); `nil` for a profile that must leave the build's widgets
+    /// alone.
+    public private(set) var widgetSnapshotURL: URL?
 
     /// Scoped by bundle identifier, so "Markneat Dev" (`com.afollestad.markneat.debug`) keeps its own Application Support
     /// folder and preferences domain beside the release build's.
@@ -20,7 +24,8 @@ public struct AppStorageProfile: @unchecked Sendable {
         AppStorageProfile(
             applicationSupportDirectory: userApplicationSupportDirectory.appendingPathComponent(bundleIdentifier, isDirectory: true),
             preferences: UserDefaults.standard,
-            isEphemeral: false
+            isEphemeral: false,
+            widgetSnapshotURL: WidgetEnvironment.main?.snapshotURL
         )
     }
 
@@ -35,7 +40,8 @@ public struct AppStorageProfile: @unchecked Sendable {
             applicationSupportDirectory: container.appendingPathComponent("Library/Application Support", isDirectory: true),
             preferences: preferences,
             isEphemeral: false,
-            keepsRecentlyDeleted: true
+            keepsRecentlyDeleted: true,
+            widgetSnapshotURL: WidgetSnapshotFile.url(inContainer: container)
         )
     }
 
@@ -51,7 +57,12 @@ public struct AppStorageProfile: @unchecked Sendable {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("MarkneatTests", isDirectory: true)
             .appendingPathComponent(profileID, isDirectory: true)
-        return AppStorageProfile(applicationSupportDirectory: directory, preferences: MemoryPreferences(), isEphemeral: true)
+        return AppStorageProfile(
+            applicationSupportDirectory: directory,
+            preferences: MemoryPreferences(),
+            isEphemeral: true,
+            widgetSnapshotURL: directory.appendingPathComponent("widgets.json")
+        )
     }
 
     #if DEBUG

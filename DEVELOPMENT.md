@@ -47,6 +47,7 @@ Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcod
 | Path | Holds |
 |---|---|
 | `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, their search, and the sidebar's summaries and tags, moving files with their links, HTML export, settings, open documents, iCloud sync and sharing; it builds for iOS too |
+| `Sources/MarkneatWidgetData` | What the apps and their widgets share: the snapshot of each workspace's recent and pinned notes, the links that open a note or make one, and the App Group and URL scheme they read from Info.plist |
 | `Sources/MarkneatKitMac` | What only the Mac app runs: the updater, the FSEvents workspace monitor, and the iCloud entitlement and provisioning profile checks |
 | `Sources/MarkneatEditorCore` | What both apps' editors share: the block list's engine (state, tiling, commits, typing, undo, and the keys, as `EditorCommand`s) and `EditorController`, rendering blocks, measuring and estimating their heights, tables, pagination, images, rich-text copies, the link card and slash menu, and source mode's controller and coloring; it builds for iOS too |
 | `Sources/MarkneatEditor` | The Mac's block-list editor views (TextKit 1 per block), source mode's text view, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |

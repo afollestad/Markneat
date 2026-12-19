@@ -26,6 +26,7 @@ let package = Package(
     products: [
         .executable(name: "Markneat", targets: ["Markneat"]),
         .library(name: "MarkneatKit", targets: ["MarkneatKit"]),
+        .library(name: "MarkneatWidgetData", targets: ["MarkneatWidgetData"]),
         .library(name: "MarkneatEditorCore", targets: ["MarkneatEditorCore"]),
         .library(name: "MarkneatUI", targets: ["MarkneatUI"]),
         .library(name: "MarkneatSnapshotSupport", targets: ["MarkneatSnapshotSupport"]),
@@ -36,9 +37,15 @@ let package = Package(
         .package(url: "https://github.com/pointfreeco/swift-snapshot-testing.git", exact: "1.19.7")
     ],
     targets: [
+        // What the apps and their widget extension share: Foundation only, as the extension links it alone.
+        .target(
+            name: "MarkneatWidgetData",
+            swiftSettings: upcomingFeatures
+        ),
         .target(
             name: "MarkneatKit",
             dependencies: [
+                "MarkneatWidgetData",
                 .product(name: "cmark-gfm", package: "swift-cmark"),
                 .product(name: "cmark-gfm-extensions", package: "swift-cmark")
             ],
@@ -115,7 +122,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MarkneatKitTests",
-            dependencies: ["MarkneatKit", "MarkneatTestSupport"],
+            dependencies: ["MarkneatKit", "MarkneatWidgetData", "MarkneatTestSupport"],
             resources: [.copy("Fixtures")],
             swiftSettings: upcomingFeatures
         ),
