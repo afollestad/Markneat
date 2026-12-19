@@ -25,3 +25,4 @@ DerivedData/
 
 # Generated from iOS/project.yml
 iOS/MarkneatMobile/Info.plist
+iOS/MarkneatQuickLookPreview/Info.plist

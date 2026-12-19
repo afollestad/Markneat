@@ -1,10 +1,16 @@
-import AppKit
 import MarkneatKit
-import QuickLookUI
 import UniformTypeIdentifiers
+#if canImport(AppKit)
+import AppKit
+import QuickLookUI
+#else
+import QuickLook
+import UIKit
+#endif
 
 /// Quick Look's preview of a Markdown file: the note as an exported page shows it (`PreviewPage`), which Quick Look
-/// renders itself, so the extension hosts no view. `Resources/MarkneatQuickLookPreview-Info.plist` names this class.
+/// renders itself, so the extension hosts no view. `Resources/MarkneatQuickLookPreview-Info.plist` names this class
+/// for both apps' extensions: the iOS one builds this file in `iOS/project.yml`.
 final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     func providePreview(for request: QLFilePreviewRequest) async throws -> QLPreviewReply {
         let url = request.fileURL
@@ -22,27 +28,46 @@ final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     /// margins, at a page's proportions.
     private static let contentSize = CGSize(width: 860, height: 1_100)
 
-    /// The app's accent as it resolves in the light and dark appearances, from the catalog `scripts/desktop/build.sh`
-    /// gives each extension; the style sheet's own red if that fails.
+    /// The app's accent as it resolves in the light and dark appearances, from the catalog `scripts/desktop/build.sh` and
+    /// `iOS/project.yml` give each extension; the style sheet's own red if that fails. Resolved here as
+    /// `ExportStyle.Accent.init(_:)` resolves a theme's accent, in `MarkneatEditorCore`, which this target doesn't link.
     private static let accent: ExportStyle.Accent = {
-        guard let color = NSColor(named: "AccentColor") else {
+        #if canImport(AppKit)
+        let color = NSColor(named: "AccentColor")
+        #else
+        let color = UIColor(named: "AccentColor")
+        #endif
+        guard let color, let light = hex(color, dark: false), let dark = hex(color, dark: true) else {
             return .fallback
         }
-        return ExportStyle.Accent(light: hex(color, in: .aqua), dark: hex(color, in: .darkAqua))
+        return ExportStyle.Accent(light: light, dark: dark)
     }()
 
-    /// `color` in `appearance`, as `#rrggbb`: as `ExportStyle.Accent.init(_:)` resolves a theme's accent for an export,
-    /// in `MarkneatEditorCore`, which this target doesn't link.
-    private static func hex(_ color: NSColor, in appearance: NSAppearance.Name) -> String {
+    #if canImport(AppKit)
+    /// `color` in the light or dark appearance, as `#rrggbb`.
+    private static func hex(_ color: NSColor, dark: Bool) -> String? {
         var resolved: NSColor?
-        NSAppearance(named: appearance)?.performAsCurrentDrawingAppearance {
+        NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
             resolved = color.usingColorSpace(.sRGB)
         }
         guard let resolved else {
-            return ExportStyle.Accent.fallbackHex
+            return nil
         }
         return ExportStyle.Accent.hex(red: resolved.redComponent, green: resolved.greenComponent, blue: resolved.blueComponent)
     }
+    #else
+    /// `color` in the light or dark appearance, as `#rrggbb`.
+    private static func hex(_ color: UIColor, dark: Bool) -> String? {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        let resolved = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light))
+        guard resolved.getRed(&red, green: &green, blue: &blue, alpha: nil) else {
+            return nil
+        }
+        return ExportStyle.Accent.hex(red: red, green: green, blue: blue)
+    }
+    #endif
 
     /// `page`'s images as Quick Look takes them, by the identifier the page's `cid:` addresses name. One that can't be
     /// read is left out, and shows as its alternative text.

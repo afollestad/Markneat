@@ -1,8 +1,8 @@
 ## iOS App
 
 - `Sources/MarkneatUI/Views/AGENTS.md` holds the SwiftUI rules that bind the views here too.
-- **Change `project.yml`, never the generated `MarkneatMobile.xcodeproj` or `MarkneatMobile/Info.plist`;** both are rewritten on every script run.
-- **Link the package's libraries into the app only:** a module the test bundle links too makes Xcode build the package as frameworks, which warns and fails `scripts/ios/test.sh`.
+- **Change `project.yml`, never the generated `MarkneatMobile.xcodeproj` or the `Info.plist` in `MarkneatMobile/` or `MarkneatQuickLookPreview/`;** all are rewritten on every script run.
+- **Never link the test bundle to a package library the app links too:** Xcode then builds the package as frameworks, which warns and fails `scripts/ios/test.sh`.
 - Shared logic is tested once, on the Mac; `MarkneatMobileTests` covers only the iOS app's own code, under `Tests/AGENTS.md`'s rules.
 - Record snapshot baselines only through `./scripts/ios/snapshots.sh`.
 - **Make a test's window key only when the test fails without it:** on an iPad with a hardware keyboard, a key window holding the keyboard leaves its shortcuts bar standing after it hides, and the next snapshot makes room for it.

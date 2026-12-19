@@ -32,6 +32,7 @@ targets:
     dependencies:
       - package: Markneat
         products: [MarkneatKit, MarkneatEditorCore, MarkneatUI]
+      - target: MarkneatQuickLookPreview
     # `generate_ios_project` adds the Mac app's versions and Markdown type, from `Resources/Info.plist`.
     info:
       path: MarkneatMobile/Info.plist
@@ -68,6 +69,31 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat
           MARKNEAT_DISPLAY_NAME: Markneat
           CODE_SIGN_ENTITLEMENTS: MarkneatMobile/MarkneatMobile.entitlements
+  # The Mac's preview extension, built from its own source and named as its SwiftPM target, the module its plist's
+  # `NSExtensionPrincipalClass` names; `generate_ios_project` adds the versions and `NSExtension` from the Mac's plists.
+  MarkneatQuickLookPreview:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ../Sources/MarkneatQuickLookPreview
+      - path: ../Resources/Assets.xcassets
+        buildPhase: resources
+    dependencies:
+      - package: Markneat
+        product: MarkneatKit
+    info:
+      path: MarkneatQuickLookPreview/Info.plist
+      properties:
+        CFBundleDisplayName: Markneat Preview
+    settings:
+      base:
+        # The SwiftPM target's isolation, which `Package.swift` doesn't make main-actor.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.debug.quicklook-preview
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.quicklook-preview
   MarkneatMobileTests:
     type: bundle.unit-test
     platform: iOS

@@ -16,18 +16,30 @@ generate_ios_project() {
   package_name=$(basename "$repo_root" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_]/_/g')
   MARKNEAT_PACKAGE_NAME=$package_name xcodegen generate --quiet --spec "$repo_root/iOS/project.yml"
 
-  # The Mac app's Info.plist holds the versions and the Markdown type's extensions for both apps.
-  local plist="$repo_root/iOS/MarkneatMobile/Info.plist" key
-  for key in CFBundleShortVersionString CFBundleVersion UTImportedTypeDeclarations; do
-    plutil -remove "$key" "$plist" >/dev/null 2>&1 || true
-    plutil -insert "$key" -xml "$(plutil -extract "$key" xml1 -o - "$repo_root/Resources/Info.plist")" "$plist"
-  done
+  # The Mac's plists hold the versions and the Markdown type's extensions for both apps, and the preview's extension
+  # point and types for both previews.
+  local app_plist="$repo_root/iOS/MarkneatMobile/Info.plist" preview_plist="$repo_root/iOS/MarkneatQuickLookPreview/Info.plist"
+  copy_plist_key CFBundleShortVersionString "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist"
+  copy_plist_key CFBundleVersion "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist"
+  copy_plist_key UTImportedTypeDeclarations "$repo_root/Resources/Info.plist" "$app_plist"
+  copy_plist_key NSExtension "$repo_root/Resources/MarkneatQuickLookPreview-Info.plist" "$preview_plist"
 
   # A generated project has no resolved versions of its own, so Xcode would resolve the package's unpinned transitive
   # dependencies afresh; it takes the package's instead.
   local resolved="$ios_project/project.xcworkspace/xcshareddata/swiftpm"
   mkdir -p "$resolved"
   cp "$repo_root/Package.resolved" "$resolved/Package.resolved"
+}
+
+# Copies key `$1` from plist `$2` into each plist after it, replacing what's there.
+copy_plist_key() {
+  local key=$1 source=$2 value plist
+  shift 2
+  value=$(plutil -extract "$key" xml1 -o - "$source")
+  for plist in "$@"; do
+    plutil -remove "$key" "$plist" >/dev/null 2>&1 || true
+    plutil -insert "$key" -xml "$value" "$plist"
+  done
 }
 
 # The simulators the scripts run on, by the name `run.sh` takes; tests and snapshots run on the iPhone and the iPad.
@@ -103,13 +115,15 @@ ios_simulator_app="$ios_derived_data/Build/Products/Debug-iphonesimulator/$ios_s
 # Installs a copy of `ios_simulator_app` on simulator `$1` as "Markneat", under `demo_bundle_id` (scripts/lib/demo.sh,
 # sourced too), replacing the last one with its saved windows, so a demo leaves the dev build running and its state
 # alone, and an iPad's status bar names the app as people see it. The copy claims no document types, so Files never
-# offers it to open a real file, which a demo would edit, and no share links, which would reach it without a scene.
+# offers it to open a real file, which a demo would edit, and no share links, which would reach it without a scene. It
+# carries no extensions: theirs would no longer sit under its identifier, which `simctl install` refuses.
 # Re-identifying breaks the signature, so it's signed again ad hoc, which a simulator accepts.
 install_ios_demo_app() {
   local udid=$1 copy="$repo_root/.build/demo/ios/$ios_scheme.app"
   rm -rf "$copy"
   mkdir -p "$(dirname "$copy")" "$logs_dir"
   ditto "$ios_simulator_app" "$copy"
+  rm -rf "$copy/PlugIns"
   /usr/libexec/PlistBuddy \
     -c "Set :CFBundleIdentifier $demo_bundle_id" \
     -c "Set :CFBundleDisplayName Markneat" \

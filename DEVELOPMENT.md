@@ -52,8 +52,8 @@ Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcod
 | `Sources/MarkneatEditor` | The Mac's block-list editor views (TextKit 1 per block), source mode's text view, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
 | `Sources/MarkneatUI` | What both apps' windows share: the workspace window's, document's, Settings', and iCloud's view models, the services they reach, the menu catalog, the SwiftUI views both apps show, and the demo workspace; it builds for iOS too |
 | `Sources/Markneat` | The Mac app: lifecycle, menus, the Mac-only services (`MacServices`: updates, printing, the default Markdown app), and views |
-| `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/desktop/build.sh` puts inside the app |
-| `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, likewise |
+| `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS app |
+| `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, which `./scripts/desktop/build.sh` puts inside the Mac app |
 | `iOS` | The iOS app (`MarkneatMobile`: its scenes and the iOS services), its tests and their snapshot baselines, and `project.yml` |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/desktop/benchmark.sh` runs |
 | `Resources` | The app's `Info.plist` and each extension's, the Icon Composer app icon, and the accent color |
@@ -142,9 +142,10 @@ Two app extensions inside the app (`Contents/PlugIns`) show Markdown files in Fi
 - **The thumbnail** is `DocumentThumbnail` in `MarkneatEditor`: the first page of the print layout on a small sheet, with placeholders for its images.
 
 - **Trying the preview:** macOS registers the extensions when the app opens, so `./scripts/desktop/run.sh -b`, then press Space on a file in Finder or run `qlmanage -p note.md`. A rebuild replaces the bundle, which drops the registration until the app opens again.
+- **On iOS** the preview is a target in `iOS/project.yml` over the same source, its plist made from the Mac's by `generate_ios_project`. Try it with `./scripts/ios/run.sh`, then tap a Markdown file in Files. iOS has no thumbnail extension.
 - **Trying the thumbnail:** macOS picks what makes a file type's thumbnails the first time it needs one after you log in, and keeps to it until you log out; for Markdown that's its own plain-text thumbnail unless Markneat's extension is registered by then. So open the app, log out and back in without rebuilding, then look at Markdown files in Finder's icon view. `qlmanage -t` never asks an extension.
 - **Dev beside a release:** Markneat Dev's extensions have their own identifiers (`com.afollestad.markneat.debug.quicklook-preview` and `…quicklook-thumbnail`), so with a released Markneat installed too, macOS picks between them. `pluginkit -m -p com.apple.quicklook.preview` lists the previews, `pluginkit -e ignore -i com.afollestad.markneat.quicklook-preview` leaves the dev build's, and `-e default` undoes that.
-- **What they may read:** both are sandboxed with no network access. The preview may read the whole disk, so it can show the images beside a note; the thumbnail reads only the file it's handed. Quick Look's web view runs a page's scripts and loads whatever it names, so the preview's page holds none of a note's own HTML: an HTML block shows as the editor shows it.
+- **What they may read:** on the Mac both are sandboxed with no network access, and an iOS extension always has the network. The Mac's preview may read the whole disk, so it can show the images beside a note; the thumbnail reads only the file it's handed. Quick Look's web view runs a page's scripts and loads whatever it names, so the preview's page holds none of a note's own HTML: an HTML block shows as the editor shows it.
 - **Privacy prompts:** the preview reading an image in a folder macOS guards, such as Documents or iCloud Drive, makes it ask once, as Markneat, unless Markneat already has that folder; the note itself never asks. Finder makes thumbnails for files nobody chose, so the thumbnail reads no images and never asks.
 
 ## iCloud
