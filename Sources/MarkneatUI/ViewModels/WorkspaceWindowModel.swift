@@ -202,6 +202,8 @@ package final class WorkspaceWindowModel {
     /// The file switch under way, which the next one waits for, and a count that lets only the latest go ahead.
     @ObservationIgnored var switching: Task<Void, Never>?
     @ObservationIgnored var switchGeneration = 0
+    /// The root's listing, then each request the router made of the window (`carryOut(_:)`), which waits its turn.
+    @ObservationIgnored var showing: Task<Void, Never>?
     /// How many switches are asked for and not yet done: while any is, the file open is the one being left.
     @ObservationIgnored var switchesUnderway = 0
     /// Paths Markneat is renaming or moving itself right now, so the session's move notice, which can arrive first, isn't
@@ -302,8 +304,9 @@ package final class WorkspaceWindowModel {
         showsSource = state.showsSource
         showsOutline = state.showsOutline
         tagFilters = state.tagFilters
-        let file = services.router.takePendingSelection(for: workspace) ?? state.selectedFile
-        return startShowingRoot(selecting: file)
+        let request = services.router.takePendingRequest(for: workspace)
+        startShowingRoot(selecting: request == nil ? state.selectedFile : nil)
+        return request.map(carryOut) ?? showing
     }
 
     /// Called as the window closes. Edits that won't save stay with the app, which asks about them (`AppLifecycle`).
@@ -377,8 +380,7 @@ package final class WorkspaceWindowModel {
 
     /// Lists the root, watches it, and reveals `file`. Unless `keepingSearch` (the same folder, moved), the search field
     /// empties: results found under another folder name paths that may not be there.
-    @discardableResult
-    private func startShowingRoot(selecting file: String?, keepingSearch: Bool = false) -> Task<Void, Never>? {
+    private func startShowingRoot(selecting file: String?, keepingSearch: Bool = false) {
         monitor?.stop()
         monitor = nil
         forgetFileIndex()
@@ -393,7 +395,7 @@ package final class WorkspaceWindowModel {
             tree = nil
             treeRevision += 1
             Task { await previousTags?.flush() }
-            return nil
+            return
         }
         tree = FileTree(root: root)
         treeRevision += 1
@@ -406,7 +408,7 @@ package final class WorkspaceWindowModel {
         if !searchQuery.isEmpty {
             searchQueryChanged()
         }
-        return Task { [tags = tagIndex] in
+        showing = Task { [tags = tagIndex] in
             // The index before keeps its tags in the same file; the rows show them from their first listing.
             await previousTags?.flush()
             await tags?.load()
@@ -463,10 +465,6 @@ package final class WorkspaceWindowModel {
         self.tree = tree
         treeRevision += 1
         refreshPinnedPaths()
-    }
-
-    func node(at path: String) -> FileTreeNode? {
-        tree?.children(of: WorkspacePaths.parent(of: path))?.first { $0.relativePath == path }
     }
 
     /// Lists `folder` off the main actor, unless its parent isn't listed yet.

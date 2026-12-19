@@ -31,13 +31,19 @@ targets:
         buildPhase: resources
     dependencies:
       - package: Markneat
-        products: [MarkneatKit, MarkneatEditorCore, MarkneatUI]
+        products: [MarkneatKit, MarkneatWidgetData, MarkneatEditorCore, MarkneatUI]
       - target: MarkneatQuickLookPreview
     # `generate_ios_project` adds the Mac app's versions and Markdown type, from `Resources/Info.plist`.
     info:
       path: MarkneatMobile/Info.plist
       properties:
         CFBundleDisplayName: $(MARKNEAT_DISPLAY_NAME)
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes: [$(MARKNEAT_URL_SCHEME)]
+        # `WidgetEnvironment` reads these, and the group must be the one the entitlements name.
+        MarkneatAppGroup: group.$(PRODUCT_BUNDLE_IDENTIFIER)
+        MarkneatURLScheme: $(MARKNEAT_URL_SCHEME)
         CFBundleDocumentTypes:
           - CFBundleTypeName: Markdown Document
             CFBundleTypeRole: Editor
@@ -64,10 +70,12 @@ targets:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.debug
           MARKNEAT_DISPLAY_NAME: Markneat Dev
+          MARKNEAT_URL_SCHEME: markneat-dev
           CODE_SIGN_ENTITLEMENTS: MarkneatMobile/MarkneatMobileDebug.entitlements
         Release:
           PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat
           MARKNEAT_DISPLAY_NAME: Markneat
+          MARKNEAT_URL_SCHEME: markneat
           CODE_SIGN_ENTITLEMENTS: MarkneatMobile/MarkneatMobile.entitlements
   # The Mac's preview extension, built from its own source and named as its SwiftPM target, the module its plist's
   # `NSExtensionPrincipalClass` names; `generate_ios_project` adds the versions and `NSExtension` from the Mac's plists.

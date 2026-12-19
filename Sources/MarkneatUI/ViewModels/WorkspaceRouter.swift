@@ -1,5 +1,6 @@
 import Foundation
 import MarkneatKit
+import MarkneatWidgetData
 
 /// Turns every way of opening something into "show this workspace, with this file selected": launch, Finder, the Open
 /// panel, Open Recent, iCloud workspaces, and the Dock.
@@ -14,12 +15,14 @@ package final class WorkspaceRouter {
     private unowned let services: AppServices
     private var opener: WindowOpener?
     private var queued: [WorkspaceRef] = []
-    /// Files to select once a workspace's window is up, by workspace.
-    private var pendingSelections: [WorkspaceRef: String] = [:]
+    /// What each workspace's window does once it's up.
+    private var pending: [WorkspaceRef: WindowRequest] = [:]
     /// What `workspace(forWindow:)` gave windows that haven't come up yet, as iOS restores several at once.
     private var arriving: Set<WorkspaceRef> = []
     /// Whether launch brought something to open, which then replaces the restored window set.
     private(set) var receivedOpenRequest = false
+    /// The scheme of the links `openLink(_:)` follows; `nil` without widgets to make them.
+    var linkScheme = WidgetEnvironment.main?.urlScheme
 
     init(services: AppServices) {
         self.services = services
@@ -34,15 +37,19 @@ package final class WorkspaceRouter {
 
     /// Opens `workspace`'s window, or brings it forward, and selects `file` (a path relative to its root) there.
     package func show(_ workspace: WorkspaceRef, selecting file: String? = nil) {
+        show(workspace, then: file.map(WindowRequest.select))
+    }
+
+    private func show(_ workspace: WorkspaceRef, then request: WindowRequest?) {
         if let model = services.windows.model(for: workspace) {
-            if let file {
-                model.reveal(file)
+            if let request {
+                model.carryOut(request)
             }
             services.windows.focus(model)
             return
         }
-        if let file {
-            pendingSelections[workspace] = file
+        if let request {
+            pending[workspace] = request
         }
         if let opener {
             opener(workspace)
@@ -51,21 +58,55 @@ package final class WorkspaceRouter {
         }
     }
 
-    /// The file a new window for `workspace` should select, handed over once as the window comes up.
-    func takePendingSelection(for workspace: WorkspaceRef) -> String? {
+    /// What a new window for `workspace` should do, handed over once as the window comes up.
+    func takePendingRequest(for workspace: WorkspaceRef) -> WindowRequest? {
         arriving.remove(workspace)
-        return pendingSelections.removeValue(forKey: workspace)
+        return pending.removeValue(forKey: workspace)
     }
 
     /// Opens what Finder, the Open panel, or a drop on the Dock icon hands over. Anything inside a workspace with an open
     /// window, or inside an iCloud workspace, is revealed there; any other folder opens as a workspace, and any other
-    /// Markdown file opens its folder with the file selected.
+    /// Markdown file opens its folder with the file selected. Other URLs are links (`openLink(_:)`).
     package func open(_ urls: [URL]) {
-        receivedOpenRequest = true
         for url in urls {
-            let (workspace, file) = destination(for: url)
-            show(workspace, selecting: file)
+            if url.isFileURL {
+                receivedOpenRequest = true
+                let (workspace, file) = destination(for: url)
+                show(workspace, selecting: file)
+            } else {
+                openLink(url)
+            }
         }
+    }
+
+    /// Opens the note a widget's link names, or starts one at its workspace's root. Any app can open the scheme, so a
+    /// link reaches only a workspace Markneat knows, and selects only a Markdown file there.
+    package func openLink(_ url: URL) {
+        guard let link = linkScheme.flatMap({ WidgetLink(url: url, scheme: $0) }) else {
+            return
+        }
+        receivedOpenRequest = true
+        let lastUsed = WorkspaceRef.internal(services.workspaces.lastUsedID)
+        switch link {
+        case .open(let key, let path):
+            guard let workspace = knownWorkspace(key) else {
+                show(lastUsed)
+                return
+            }
+            show(workspace, selecting: MarkdownFileTypes.isMarkdown(URL(fileURLWithPath: path)) ? path : nil)
+        case .new(let key):
+            show(key.flatMap(knownWorkspace) ?? lastUsed, then: .newNote)
+        }
+    }
+
+    /// The workspace whose `WorkspaceStateStore.key(for:)` is `key`; a recent folder's follows the folder if it moved.
+    private func knownWorkspace(_ key: String) -> WorkspaceRef? {
+        let known = services.windows.models.map(\.workspace) + services.workspaces.workspaces.map { .internal($0.id) }
+        if let workspace = known.first(where: { WorkspaceStateStore.key(for: $0) == key }) {
+            return workspace
+        }
+        let folder = services.recents.folders.first { WorkspaceStateStore.key(for: .folder($0)) == key }
+        return folder?.resolved().map(WorkspaceRef.folder)
     }
 
     /// Shows the Open panel and opens what's chosen.
@@ -167,4 +208,11 @@ package final class WorkspaceRouter {
         }
         return (.folder(at: url.deletingLastPathComponent()), url.lastPathComponent)
     }
+}
+
+/// What a workspace's window does once the router opens or brings it forward.
+enum WindowRequest: Equatable {
+    case select(String)
+    /// A new note at the workspace's root, as ⌘N makes.
+    case newNote
 }

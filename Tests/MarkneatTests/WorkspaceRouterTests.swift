@@ -2,6 +2,7 @@ import Foundation
 import MarkneatKit
 import MarkneatTestSupport
 @testable import MarkneatUI
+import MarkneatWidgetData
 import Testing
 
 @testable import Markneat
@@ -42,8 +43,8 @@ struct WorkspaceRouterTests {
 
         services.router.attach { opened.append($0) }
         #expect(opened == [.internal(.notes)])
-        #expect(services.router.takePendingSelection(for: .internal(.notes)) == "Welcome.md")
-        #expect(services.router.takePendingSelection(for: .internal(.notes)) == nil)
+        #expect(services.router.takePendingRequest(for: .internal(.notes)) == .select("Welcome.md"))
+        #expect(services.router.takePendingRequest(for: .internal(.notes)) == nil)
     }
 
     @Test
@@ -101,7 +102,7 @@ struct WorkspaceRouterTests {
         app.services.router.open([file])
         app.services.router.restoreWindows()
         #expect(app.opened.workspaces == [.folder(at: folder.url)])
-        #expect(app.services.router.takePendingSelection(for: .folder(at: folder.url)) == "Note.md")
+        #expect(app.services.router.takePendingRequest(for: .folder(at: folder.url)) == .select("Note.md"))
         // The next launch reopens what this one opened, not the windows from before.
         #expect(app.services.restoreSet.windows.isEmpty)
         let window = await app.window(.folder(at: folder.url))
@@ -120,5 +121,118 @@ struct WorkspaceRouterTests {
         try await waitUntil { window.openFile == "Welcome.md" }
         #expect(app.opened.workspaces.isEmpty)
         await window.deactivate()
+    }
+
+    @Test
+    func aWidgetsNoteLinkOpensItsNoteInsteadOfTheLastWindows() throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        app.services.recents.noteOpened(.folder(at: folder.url))
+        app.services.restoreSet.windowOpened(.internal(.notes))
+        let router = app.services.router
+        router.linkScheme = "markneat-test"
+
+        router.open([link(.open(workspace: WorkspaceStateStore.key(for: .folder(at: folder.url)), path: "Trips/Plan.md"))])
+        router.restoreWindows()
+        #expect(app.opened.workspaces == [.folder(at: folder.url)])
+        #expect(router.takePendingRequest(for: .folder(at: folder.url)) == .select("Trips/Plan.md"))
+    }
+
+    @Test
+    func aWidgetsNewNoteLinkStartsANoteAtTheRootOfAClosedWorkspace() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        try notesWithPlanInTrips(app)
+        app.services.router.linkScheme = "markneat-test"
+
+        app.services.router.openLink(link(.new(workspace: WorkspaceStateStore.key(for: .internal(.notes)))))
+        #expect(app.opened.workspaces == [.internal(.notes)])
+        let window = await app.window(.internal(.notes))
+        #expect(window.openFile == "Untitled.md")
+        // The note the window last showed never opened.
+        #expect(!window.isExpanded("Trips"))
+        await window.deactivate()
+    }
+
+    @Test
+    func aWidgetsNoteLinkFollowsAFolderThatMoved() throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let old = folder.url.appendingPathComponent("Trips")
+        let moved = folder.url.appendingPathComponent("Travel")
+        try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+        app.services.recents.noteOpened(.folder(at: old))
+        let key = WorkspaceStateStore.key(for: .folder(at: old))
+        try FileManager.default.moveItem(at: old, to: moved)
+        app.services.router.linkScheme = "markneat-test"
+
+        app.services.router.openLink(link(.open(workspace: key, path: "Plan.md")))
+        #expect(app.opened.workspaces == [.folder(at: moved)])
+        #expect(app.services.router.takePendingRequest(for: .folder(at: moved)) == .select("Plan.md"))
+    }
+
+    @Test
+    func aWidgetsNewNoteLinkWaitsForAWindowStillListingItsRoot() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        try notesWithPlanInTrips(app)
+        app.services.router.linkScheme = "markneat-test"
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services)
+
+        let listing = window.activate()
+        app.services.router.openLink(link(.new(workspace: nil)))
+        await listing?.value
+        await window.showing?.value
+        #expect(window.openFile == "Untitled.md")
+        await window.deactivate()
+    }
+
+    @Test
+    func aWidgetsNewNoteLinkStartsANoteAtTheRootOfAnOpenWindow() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        try notesWithPlanInTrips(app)
+        let window = await app.window(.internal(.notes))
+        #expect(window.openFile == "Trips/Plan.md")
+        app.opened.workspaces = []
+        app.services.router.linkScheme = "markneat-test"
+
+        app.services.router.openLink(link(.new(workspace: nil)))
+        await window.showing?.value
+        #expect(window.openFile == "Untitled.md")
+        #expect(app.opened.workspaces.isEmpty)
+        await window.deactivate()
+    }
+
+    @Test
+    func widgetLinksReachOnlyKnownWorkspacesAndTheirNotes() throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let router = app.services.router
+        router.linkScheme = "markneat-test"
+
+        router.openLink(link(.open(workspace: WorkspaceStateStore.key(for: .folder(at: folder.url)), path: "Plan.md")))
+        router.openLink(link(.open(workspace: WorkspaceStateStore.key(for: .internal(.notes)), path: "Library/secrets.plist")))
+        router.openLink(try #require(URL(string: "other://open?workspace=internal:notes&path=Welcome.md")))
+        #expect(app.opened.workspaces == [.internal(.notes), .internal(.notes)])
+        #expect(router.takePendingRequest(for: .internal(.notes)) == nil)
+    }
+
+    /// Notes, its window last showing `Trips/Plan.md`: where ⌘N would put a new note, and what a window reopens.
+    private func notesWithPlanInTrips(_ app: TestApp) throws {
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.createDirectory(at: notes.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try Data().write(to: notes.appendingPathComponent("Trips/Plan.md"))
+        app.services.workspaceState.update(.internal(.notes)) { $0.selectedFile = "Trips/Plan.md" }
+    }
+
+    private func link(_ link: WidgetLink) -> URL {
+        link.url(scheme: "markneat-test")
     }
 }

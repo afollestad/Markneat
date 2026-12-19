@@ -18,8 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Share links opened before launch finished, which wait for that question.
     private var pendingInvitations: [ShareInvitation]? = []
 
-    /// Finder, the Dock icon, and `open` hand over files and folders here; before launch finishes, they also stop the
-    /// last session's windows from reopening.
+    /// Finder, the Dock icon, and `open` hand over files and folders here, and widgets their links; before launch
+    /// finishes, they also stop the last session's windows from reopening.
     func application(_ application: NSApplication, open urls: [URL]) {
         services.router.open(urls)
     }

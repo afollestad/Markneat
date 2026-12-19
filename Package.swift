@@ -75,7 +75,7 @@ let package = Package(
         // The view models and views both apps share; its one `#if os` lives in `Platform.swift`.
         .target(
             name: "MarkneatUI",
-            dependencies: ["MarkneatKit", "MarkneatEditorCore"],
+            dependencies: ["MarkneatKit", "MarkneatWidgetData", "MarkneatEditorCore"],
             exclude: guidanceFiles(in: "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
         ),

@@ -257,7 +257,7 @@ public final class WorkspaceStateStore {
         persist()
     }
 
-    nonisolated static func key(for workspace: WorkspaceRef) -> String {
+    package nonisolated static func key(for workspace: WorkspaceRef) -> String {
         switch workspace {
         case .internal(let id):
             "internal:\(id.rawValue)"

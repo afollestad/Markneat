@@ -35,6 +35,7 @@ def profile(*, distribution: bool = False, **changes: object) -> dict:
         "com.apple.developer.icloud-services": "*",
         "com.apple.developer.aps-environment": "production" if distribution else "development",
         "com.apple.developer.icloud-container-environment": "Production" if distribution else ["Production", "Development"],
+        "com.apple.security.application-groups": [f"group.{bundle_id}", "TEAM123456.*"],
     }
     entitlements.update(changes.pop("entitlements", {}))  # type: ignore[arg-type]
     result: dict = {
@@ -95,6 +96,12 @@ class ProblemsTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
         self.assertIn("assign it under iCloud", found[0])
 
+    def test_a_profile_without_app_groups_names_the_fix(self) -> None:
+        found = self.check(profile(entitlements={"com.apple.security.application-groups": ["group.com.afollestad.markneat.debug"]}))
+
+        self.assertEqual(len(found), 1)
+        self.assertIn("enable App Groups", found[0])
+
     def test_a_development_profile_cant_sign_a_release(self) -> None:
         found = self.check(profile(entitlements={"com.apple.application-identifier": "TEAM123456.com.afollestad.markneat"}),
                            distribution=True)
@@ -154,6 +161,7 @@ class ProblemsTests(unittest.TestCase):
         self.assertEqual(entitlements["com.apple.application-identifier"], "TEAM123456.com.afollestad.markneat.debug")
         self.assertEqual(entitlements["com.apple.developer.team-identifier"], "TEAM123456")
         self.assertEqual(entitlements["com.apple.developer.aps-environment"], "development")
+        self.assertEqual(entitlements["com.apple.security.application-groups"], ["TEAM123456.com.afollestad.markneat.debug"])
 
 
 class CommandTests(unittest.TestCase):

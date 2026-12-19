@@ -231,7 +231,7 @@ extension ICloudSyncModelTests {
         await app.services.router.receive(invitation(root, owner: true))
 
         #expect(app.opened.workspaces == [.internal(.notes)])
-        #expect(app.services.router.takePendingSelection(for: .internal(.notes)) == "Plan.md")
+        #expect(app.services.router.takePendingRequest(for: .internal(.notes)) == .select("Plan.md"))
         #expect(app.system.notices.isEmpty)
         sync.stop()
     }

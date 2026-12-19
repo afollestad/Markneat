@@ -90,6 +90,9 @@ private struct WorkspaceScene: View {
             }
         }
         .background { WindowTheme(theme: services.settings.settings.theme) }
+        // Any open scene takes a link, as the router picks its window: otherwise iPadOS opens a new scene for each.
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        .onOpenURL { services.router.openLink($0) }
         // The scene in front opens what the router asks for.
         .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {

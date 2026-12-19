@@ -18,6 +18,10 @@ extension WorkspaceWindowModel {
         return ""
     }
 
+    func node(at path: String) -> FileTreeNode? {
+        tree?.children(of: WorkspacePaths.parent(of: path))?.first { $0.relativePath == path }
+    }
+
     /// Creates `Untitled.md` in `folder`, or `targetFolder`, opens it with the caret in the editor, and names it after its first line
     /// as it's written (`AutoNamer`), until it's renamed by hand.
     package func newFile(in folder: String? = nil) async {
@@ -40,6 +44,27 @@ extension WorkspaceWindowModel {
         } catch {
             self.error = WorkspaceError("Couldn't Create a File", error)
         }
+    }
+
+    /// Does what the router asks of the window once the root is listed: a file revealed or a note made before then
+    /// would give way to the file the listing reveals.
+    @discardableResult
+    func carryOut(_ request: WindowRequest) -> Task<Void, Never> {
+        let previous = showing
+        let task = Task {
+            await previous?.value
+            guard isActive else {
+                return
+            }
+            switch request {
+            case .select(let file):
+                await reveal(file).value
+            case .newNote:
+                await newFile(in: "")
+            }
+        }
+        showing = task
+        return task
     }
 
     /// Creates `untitled folder` in `folder`, or `targetFolder`, and starts renaming it.

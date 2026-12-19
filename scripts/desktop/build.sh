@@ -96,11 +96,15 @@ fi
 
 if [ "$configuration" = debug ]; then
   # A separate identity keeps the dev build's preferences, Application Support folder, and privacy grants apart from the
-  # release build's. Config/CodeSigning/MarkneatDebugTCC.requirements names this identifier too.
+  # release build's, and a scheme of its own keeps a widget's links from opening the other build.
+  # Config/CodeSigning/MarkneatDebugTCC.requirements names this identifier too.
   /usr/libexec/PlistBuddy \
     -c "Set :CFBundleIdentifier com.afollestad.markneat.debug" \
     -c "Set :CFBundleDisplayName Markneat Dev" \
     -c "Set :CFBundleName Markneat Dev" \
+    -c "Set :CFBundleURLTypes:0:CFBundleURLName com.afollestad.markneat.debug" \
+    -c "Set :CFBundleURLTypes:0:CFBundleURLSchemes:0 markneat-dev" \
+    -c "Set :MarkneatURLScheme markneat-dev" \
     "$app/Contents/Info.plist"
 else
   # Ship a stripped binary; the dSYM beside the bundle symbolicates its crash reports.
@@ -167,7 +171,39 @@ certificate_hash() {
   fi
 }
 
-# Embeds profile $1 and signs the app with template $2's entitlements plus the identifiers $1 grants.
+# The team of the certificate whose SHA-1 is $1, from its subject's organizational unit; nothing when it isn't found.
+certificate_team() {
+  security find-certificate -a -Z -p 2>/dev/null |
+    awk -v hash="$(echo "$1" | tr '[:lower:]' '[:upper:]')" '
+      /^SHA-1 hash:/ { found = ($3 == hash) }
+      found && /-----BEGIN/ { pem = 1 }
+      pem { print }
+      pem && /-----END/ { exit }' |
+    openssl x509 -noout -subject -nameopt sep_multiline,sname 2>/dev/null |
+    awk -F= '$1 ~ /OU$/ { print $2; exit }' || true
+}
+
+# Gives the app the App Group its widgets read `widgets.json` from, with `MarkneatAppGroup` naming it, when certificate
+# $1 signs it; an ad hoc build gets neither (`WidgetEnvironment.snapshotURL` says why).
+share_with_widgets() {
+  if [ -z "${entitlements_file:-}" ]; then
+    local team
+    team=$(certificate_team "$1")
+    if [ -z "$team" ]; then
+      echo "note: no team found in the signing certificate, so this build's widgets show nothing" >&2
+      return
+    fi
+    entitlements_file=$(mktemp -t markneat-entitlements)
+    plutil -create xml1 "$entitlements_file"
+    /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" \
+      -c "Add :com.apple.security.application-groups:0 string $team.$app_identifier" "$entitlements_file"
+    entitlement_flags=(--entitlements "$entitlements_file")
+  fi
+  /usr/libexec/PlistBuddy -c "Add :MarkneatAppGroup string $(plist_value com.apple.security.application-groups:0 "$entitlements_file")" \
+    "$app/Contents/Info.plist"
+}
+
+# Embeds profile $1 and signs the app with template $2's entitlements plus what `signed_entitlements` adds for $1.
 use_profile() {
   entitlements_file=$(mktemp -t markneat-entitlements)
   "${profile_tool[@]}" entitlements "$1" "$2" "$entitlements_file"
@@ -213,6 +249,9 @@ if [ "$identity" != - ]; then
     "${profile_tool[@]}" check "$PROVISIONING_PROFILE" --bundle-id com.afollestad.markneat \
       --certificate "$certificate" --distribution --min-days 30 >/dev/null
     use_profile "$PROVISIONING_PROFILE" "$repo_root/Config/Entitlements/Markneat.entitlements"
+  fi
+  if [ -n "$certificate" ]; then
+    share_with_widgets "$certificate"
   fi
   # Notarization requires the hardened runtime and a secure timestamp.
   sign_extensions --options runtime --timestamp --sign "${certificate:-$identity}"
@@ -262,6 +301,9 @@ elif [ "$configuration" = debug ]; then
     else
       echo "note: no usable Markneat Dev provisioning profile, so this build can't sync with iCloud (DEVELOPMENT.md, iCloud)" >&2
     fi
+  fi
+  if [ "${debug_identity:--}" != - ]; then
+    share_with_widgets "$debug_identity"
   fi
   if ! sign_extensions --timestamp=none --sign "${debug_identity:--}" ||
     ! sign --timestamp=none --sign "${debug_identity:--}" ${entitlement_flags[@]+"${entitlement_flags[@]}"} \

@@ -1,5 +1,6 @@
 import MarkneatKit
 import MarkneatUI
+import MarkneatWidgetData
 import UIKit
 
 /// What only the iOS app has, beside the `AppServices` both apps share.
@@ -21,9 +22,9 @@ final class MobileServices {
             fatalError("The Markneat demo runs only through scripts/ios/run.sh --demo and scripts/ios/screenshots.sh, which name a scene.")
         }
         #endif
-        let group = "group." + (Bundle.main.bundleIdentifier ?? "")
-        guard let profile = AppStorageProfile.appGroup(group) else {
-            fatalError("The build isn't entitled to \(group); check iOS/MarkneatMobile's entitlements.")
+        // The group the widgets read too, so the two can't disagree.
+        guard let group = WidgetEnvironment.main?.appGroup, let profile = AppStorageProfile.appGroup(group) else {
+            fatalError("No App Group to open; check MarkneatAppGroup and MarkneatURLScheme in iOS/project.yml, and the entitlements.")
         }
         return MobileServices(profile: profile)
     }()

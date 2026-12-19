@@ -37,8 +37,9 @@ stop_demo_app() {
 }
 
 # Copies the debug app to `demo_app` as "Markneat Demo" under `demo_bundle_id`, stopping a demo already running from
-# there. The copy claims no document types, so Finder never offers it to open a real file, which a demo would edit, and
-# carries no extensions, which would register beside the dev build's under its identifiers.
+# there. The copy claims no document types, so Finder never offers it to open a real file, which a demo would edit, nor
+# the widgets' URL scheme and App Group, which are the dev build's, and carries no extensions, which would register
+# beside the dev build's under its identifiers.
 # Re-identifying breaks the signature, so the copy is signed again ad hoc; a demo needs no privacy permissions.
 prepare_demo_app() {
   stop_demo_app
@@ -51,6 +52,13 @@ prepare_demo_app() {
     -c "Set :CFBundleName Markneat Demo" \
     -c "Delete :CFBundleDocumentTypes" \
     "$demo_app/Contents/Info.plist"
+  # Each only where the build has it: an ad hoc build names no group, and one from before widgets has no scheme.
+  local key
+  for key in CFBundleURLTypes MarkneatURLScheme MarkneatAppGroup; do
+    if /usr/libexec/PlistBuddy -c "Print :$key" "$demo_app/Contents/Info.plist" >/dev/null 2>&1; then
+      /usr/libexec/PlistBuddy -c "Delete :$key" "$demo_app/Contents/Info.plist"
+    fi
+  done
   rm -rf "$demo_app/Contents/PlugIns"
   if ! codesign --force --sign - "$demo_app" 2>"$logs_dir/demo-codesign.log"; then
     cat "$logs_dir/demo-codesign.log" >&2

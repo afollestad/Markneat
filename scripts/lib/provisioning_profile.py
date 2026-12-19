@@ -39,6 +39,7 @@ TEAM_IDENTIFIER = "com.apple.developer.team-identifier"
 CONTAINERS = "com.apple.developer.icloud-container-identifiers"
 SERVICES = "com.apple.developer.icloud-services"
 PUSH = "com.apple.developer.aps-environment"
+APP_GROUPS = "com.apple.security.application-groups"
 
 
 def decode(path: Path) -> dict:
@@ -103,6 +104,9 @@ def problems(
     environments = [environments] if isinstance(environments, str) else (environments or [])
     if distribution and "Production" not in environments:
         found.append("it doesn't allow CloudKit's Production environment")
+    # Unauthorized, the group still works, but macOS then marks the app's entitlements unvalidated.
+    if not {f"{team(profile)}.*", expected_id} & set(entitlements.get(APP_GROUPS) or []):
+        found.append("it doesn't allow the widgets' App Group: enable App Groups on the App ID, save it, then regenerate the profile")
     return found
 
 
@@ -118,10 +122,12 @@ def fitting(profile: dict, certificates: list[str], **options: object) -> tuple[
 
 
 def signed_entitlements(profile: dict, template: dict) -> dict:
-    """`template` with the application and team identifiers the profile grants."""
+    """`template` with the application and team identifiers the profile grants, and the widgets' App Group, named for
+    the application identifier."""
     entitlements = dict(template)
     entitlements[APPLICATION_IDENTIFIER] = (profile.get("Entitlements") or {}).get(APPLICATION_IDENTIFIER)
     entitlements[TEAM_IDENTIFIER] = team(profile)
+    entitlements[APP_GROUPS] = [entitlements[APPLICATION_IDENTIFIER]]
     return entitlements
 
 
