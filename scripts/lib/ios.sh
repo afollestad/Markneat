@@ -3,6 +3,10 @@
 ios_project="$repo_root/iOS/MarkneatMobile.xcodeproj"
 ios_scheme=MarkneatMobile
 ios_derived_data="$repo_root/.build/ios"
+# Every build leaves out the Intel simulator slice, which no Mac building Markneat needs: a run destination narrows only
+# its own platform's architectures, so the watch app the iOS app embeds would otherwise build the whole package for
+# Intel too, even for one simulator.
+ios_build_settings=(EXCLUDED_ARCHS=x86_64)
 
 # Generates the gitignored Xcode project from iOS/project.yml. The app reaches the package's `package` declarations by
 # building under its package name, which SwiftPM derives from the checkout folder's name (lowercased, with what isn't a
@@ -19,9 +23,9 @@ generate_ios_project() {
   # The Mac's plists hold the versions and the Markdown type's extensions for both apps, and the preview's extension
   # point and types for both previews.
   local app_plist="$repo_root/iOS/MarkneatMobile/Info.plist" preview_plist="$repo_root/iOS/MarkneatQuickLookPreview/Info.plist"
-  local widgets_plist="$repo_root/iOS/MarkneatWidgetsExtension/Info.plist"
-  copy_plist_key CFBundleShortVersionString "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist" "$widgets_plist"
-  copy_plist_key CFBundleVersion "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist" "$widgets_plist"
+  local widgets_plist="$repo_root/iOS/MarkneatWidgetsExtension/Info.plist" watch_plist="$repo_root/iOS/MarkneatWatch/Info.plist"
+  copy_plist_key CFBundleShortVersionString "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist" "$widgets_plist" "$watch_plist"
+  copy_plist_key CFBundleVersion "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist" "$widgets_plist" "$watch_plist"
   copy_plist_key UTImportedTypeDeclarations "$repo_root/Resources/Info.plist" "$app_plist"
   copy_plist_key NSExtension "$repo_root/Resources/MarkneatQuickLookPreview-Info.plist" "$preview_plist"
 
@@ -65,10 +69,9 @@ ios_test_runtime() {
 
 # The UDID of the simulator `Markneat <device type>` on the newest iOS runtime installed that runs it, or for tests
 # (`ios_simulator <name> test`) `Markneat Test <device type>` on its `ios_test_runtime`, which `run.sh` never leaves
-# rotated or at another text size. Made the first time it's asked for, so a run never lands on a simulator someone else
-# set up differently.
+# rotated or at another text size.
 ios_simulator() {
-  local device_type test_runtime="" runtime name udid
+  local device_type test_runtime=""
   device_type=$(ios_device_type "$1") || {
     echo "error: unknown simulator \"$1\" (iphone, ipad, or duo)" >&2
     return 1
@@ -79,26 +82,34 @@ ios_simulator() {
       return 1
     }
   fi
+  markneat_simulator iOS "$device_type" "$test_runtime"
+}
+
+# The UDID of `Markneat <device type>` on the newest `$1` (iOS, watchOS) runtime installed that runs it, or with a
+# runtime version `$3`, `Markneat Test <device type>` on that one. Made the first time it's asked for, so a run never
+# lands on a simulator someone else set up differently.
+markneat_simulator() {
+  local platform=$1 device_type=$2 test_runtime=$3 runtime name udid
   runtime=$(xcrun simctl list runtimes --json | python3 -I -c '
 import json, sys
 runtimes = [
     r for r in json.load(sys.stdin)["runtimes"]
-    if r["platform"] == "iOS" and r["isAvailable"]
+    if r["platform"] == sys.argv[3] and r["isAvailable"]
     and any(t["name"] == sys.argv[2] for t in r.get("supportedDeviceTypes", []))
 ]
 if sys.argv[1]:
     runtimes = [r for r in runtimes if r["version"] == sys.argv[1]]
 runtimes.sort(key=lambda r: [int(part) for part in r["version"].split(".")])
 print(runtimes[-1]["identifier"] if runtimes else "")
-' "$test_runtime" "$device_type")
+' "$test_runtime" "$device_type" "$platform")
   if [ -z "$runtime" ] && [ -n "$test_runtime" ]; then
-    echo "error: iOS $test_runtime isn't installed; install it with xcodebuild -downloadPlatform iOS -buildVersion $test_runtime" >&2
+    echo "error: $platform $test_runtime isn't installed; install it with xcodebuild -downloadPlatform $platform -buildVersion $test_runtime" >&2
     return 1
   elif [ -z "$runtime" ]; then
-    echo "error: no iOS simulator runtime installed runs the $device_type; add one in Xcode ▸ Settings ▸ Components" >&2
+    echo "error: no $platform simulator runtime installed runs the $device_type; add one in Xcode ▸ Settings ▸ Components" >&2
     return 1
   fi
-  name="Markneat ${2:+Test }$device_type"
+  name="Markneat ${test_runtime:+Test }$device_type"
   udid=$(xcrun simctl list devices --json | python3 -I -c '
 import json, sys
 devices = json.load(sys.stdin)["devices"].get(sys.argv[1], [])
@@ -118,15 +129,15 @@ ios_simulator_app="$ios_derived_data/Build/Products/Debug-iphonesimulator/$ios_s
 # alone, and an iPad's status bar names the app as people see it. The copy claims no document types, so Files never
 # offers it to open a real file, which a demo would edit; no share or widget links, which would reach it without a
 # scene; and names no App Group, though its binary still claims the dev build's. It carries no App Intents, which would
-# list a second New Note beside the dev build's, and no extensions: theirs would no longer sit under its identifier,
-# which `simctl install` refuses.
+# list a second New Note beside the dev build's, and no extensions or watch app: theirs would no longer sit under its
+# identifier, which `simctl install` refuses.
 # Re-identifying breaks the signature, so it's signed again ad hoc, which a simulator accepts.
 install_ios_demo_app() {
   local udid=$1 copy="$repo_root/.build/demo/ios/$ios_scheme.app"
   rm -rf "$copy"
   mkdir -p "$(dirname "$copy")" "$logs_dir"
   ditto "$ios_simulator_app" "$copy"
-  rm -rf "$copy/PlugIns" "$copy/Metadata.appintents"
+  rm -rf "$copy/PlugIns" "$copy/Watch" "$copy/Metadata.appintents"
   /usr/libexec/PlistBuddy \
     -c "Set :CFBundleIdentifier $demo_bundle_id" \
     -c "Set :CFBundleDisplayName Markneat" \

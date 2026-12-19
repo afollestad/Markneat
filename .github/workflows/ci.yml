@@ -122,9 +122,13 @@ jobs:
       - name: Build tests
         run: ./scripts/ios/test.sh --build-only
 
-      # Tarred, because an artifact drops the executable bits the simulator needs.
+      # Here rather than a job of its own: the iOS build already compiled the watch app it embeds, for the simulator.
+      - name: Build the watch app
+        run: ./scripts/watch/build.sh
+
+      # Tarred, because an artifact drops the executable bits the simulator needs. No simulator runs device builds.
       - name: Pack test products
-        run: tar -C .build/ios/Build -cf .build/ios-test-products.tar Products
+        run: tar -C .build/ios/Build --exclude 'Products/Debug-watchos' -cf .build/ios-test-products.tar Products
 
       - name: Upload test products
         uses: actions/upload-artifact@v7

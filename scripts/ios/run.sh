@@ -63,7 +63,7 @@ bundle_id() {
 
 generate_ios_project
 build=(xcodebuild build -project "$ios_project" -scheme "$ios_scheme" -configuration Debug
-  -derivedDataPath "$ios_derived_data")
+  -derivedDataPath "$ios_derived_data" "${ios_build_settings[@]}")
 
 if [ "$target" = device ]; then
   devices=$(mktemp -t markneat-devices)

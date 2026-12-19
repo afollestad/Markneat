@@ -14,7 +14,8 @@
 - **Give the app iCloud and push entitlements only beside a profile `scripts/lib/provisioning_profile.py` checked:** macOS won't launch an app whose profile doesn't cover what it claims.
 - Run both Python suites `./scripts/desktop/test.sh` runs (it skips them when filtered) after changing `scripts/lib/provisioning_profile.py`, its test fixtures, or `Config/Entitlements/`: `scripts/ci`'s tests import the fixtures too.
 
-### iOS
+### iOS and watchOS
 
 - **Generate the Xcode project through `generate_ios_project` (`scripts/lib/ios.sh`) before every `xcodebuild` call:** it sets the package name the app reaches the package's `package` declarations under.
+- Pass `ios_build_settings` (`scripts/lib/ios.sh`, which says why) to every `xcodebuild` that builds.
 - Run tests and snapshots only on the simulators `ios_simulator <name> test` makes; the baselines are tied to those devices and `ios_test_runtime`.

@@ -3,6 +3,7 @@ name: MarkneatMobile
 options:
   deploymentTarget:
     iOS: "26.0"
+    watchOS: "26.0"
   createIntermediateGroups: true
 packages:
   Markneat:
@@ -34,6 +35,7 @@ targets:
         products: [MarkneatKit, MarkneatWidgetData, MarkneatWidgetIntents, MarkneatEditorCore, MarkneatAppCore, MarkneatUI]
       - target: MarkneatQuickLookPreview
       - target: MarkneatWidgetsExtension
+      - target: MarkneatWatch
     # `generate_ios_project` adds the Mac app's versions and Markdown type, from `Resources/Info.plist`.
     info:
       path: MarkneatMobile/Info.plist
@@ -136,6 +138,55 @@ targets:
           MARKNEAT_APP_GROUP: group.com.afollestad.markneat
           MARKNEAT_URL_SCHEME: markneat
           CODE_SIGN_ENTITLEMENTS: MarkneatWidgetsExtension/MarkneatWidgetsExtension.entitlements
+  # The watch app, which the iOS app carries and installs, and which then runs and syncs on its own.
+  MarkneatWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - MarkneatWatch
+      - path: ../Resources/Assets.xcassets
+        buildPhase: resources
+      - path: ../Resources/AppIcon.icon
+        buildPhase: resources
+    dependencies:
+      - package: Markneat
+        products: [MarkneatKit, MarkneatWidgetData, MarkneatWidgetIntents, MarkneatAppCore]
+    # `generate_ios_project` adds the Mac app's versions.
+    info:
+      path: MarkneatWatch/Info.plist
+      properties:
+        CFBundleDisplayName: $(MARKNEAT_DISPLAY_NAME)
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes: [$(MARKNEAT_URL_SCHEME)]
+        # The iOS app's group, as its entitlements name it: the watch's complications read it as the iOS widgets do.
+        MarkneatAppGroup: $(MARKNEAT_APP_GROUP)
+        MarkneatURLScheme: $(MARKNEAT_URL_SCHEME)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: $(MARKNEAT_COMPANION_ID)
+        WKRunsIndependentlyOfCompanionApp: true
+        UIBackgroundModes: [remote-notification]
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "4"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        Debug:
+          # watchOS requires a companion's identifier as this one's prefix.
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.debug.watchkitapp
+          MARKNEAT_COMPANION_ID: com.afollestad.markneat.debug
+          MARKNEAT_DISPLAY_NAME: Markneat Dev
+          MARKNEAT_APP_GROUP: group.com.afollestad.markneat.debug
+          MARKNEAT_URL_SCHEME: markneat-dev
+          CODE_SIGN_ENTITLEMENTS: MarkneatWatch/MarkneatWatchDebug.entitlements
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.watchkitapp
+          MARKNEAT_COMPANION_ID: com.afollestad.markneat
+          MARKNEAT_DISPLAY_NAME: Markneat
+          MARKNEAT_APP_GROUP: group.com.afollestad.markneat
+          MARKNEAT_URL_SCHEME: markneat
+          CODE_SIGN_ENTITLEMENTS: MarkneatWatch/MarkneatWatch.entitlements
   MarkneatMobileTests:
     type: bundle.unit-test
     platform: iOS
@@ -162,3 +213,7 @@ schemes:
         MarkneatMobileTests: [test]
     test:
       targets: [MarkneatMobileTests]
+  MarkneatWatch:
+    build:
+      targets:
+        MarkneatWatch: all

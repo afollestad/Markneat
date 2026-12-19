@@ -49,7 +49,7 @@ if [ "$mode" = build ]; then
   # A test run on another machine finds what this builds by its `.xctestrun`, so leave no stale one beside it.
   rm -f "$products"/*.xctestrun
   run_filtered ios-build-for-testing xcodebuild build-for-testing -project "$ios_project" -scheme "$ios_scheme" \
-    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_derived_data"
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_derived_data" "${ios_build_settings[@]}"
   if grep -Eq '^ *warnings: [1-9]' "$logs_dir/ios-build-for-testing.toon" 2>/dev/null; then
     echo "The build emitted warnings; fix them (see warnings[] above)." >&2
     exit 1
@@ -152,7 +152,7 @@ if [ "$mode" = prebuilt ]; then
     -resultBundlePath "$results" ${only_testing[@]+"${only_testing[@]}"} || status=$?
 else
   run_filtered ios-test xcodebuild test -project "$ios_project" -scheme "$ios_scheme" "${destinations[@]}" \
-    -derivedDataPath "$ios_derived_data" -resultBundlePath "$results" ${only_testing[@]+"${only_testing[@]}"} || status=$?
+    -derivedDataPath "$ios_derived_data" "${ios_build_settings[@]}" -resultBundlePath "$results" ${only_testing[@]+"${only_testing[@]}"} || status=$?
 fi
 
 # The result bundle counts what xcsift doesn't: a run with no tests or a skipped one, which would otherwise pass quietly,

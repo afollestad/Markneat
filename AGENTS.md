@@ -48,6 +48,10 @@ Read the nearest `AGENTS.md` before editing; `find . -name AGENTS.md -not -path 
 
 - Build: `./scripts/ios/build.sh`. Run: `./scripts/ios/run.sh [--demo [scene]] [iphone|ipad|duo | --device [name]]`. Test: `./scripts/ios/test.sh [filter ...]`. Snapshots: `./scripts/ios/snapshots.sh <verify|record> [filter ...]`.
 
+### Apple Watch
+
+- Build: `./scripts/watch/build.sh`. Run: `./scripts/watch/run.sh [watch|ultra | --device [name or UDID]]`.
+
 ## Lint
 
 - **Never downgrade a lint rule, and never add a `swiftlint:disable` without a comment stating why the rule doesn't apply there.** Every violation is an error.

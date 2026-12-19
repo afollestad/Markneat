@@ -6,7 +6,7 @@ The Mac app is a pure Swift package: `Package.swift` is the whole project, with 
 
 - A Mac with Apple silicon, running macOS 26 or later
 - [Homebrew](https://brew.sh/), which `./scripts/setup.sh` uses to install `swiftlint`, `xcsift`, and `xcodegen`
-- Xcode 26 or later (27 for the iOS app), opened once to accept its license, then selected with `sudo xcode-select -s /Applications/Xcode.app` after installing Homebrew: Homebrew's installer selects the Command Line Tools when it installs them, and they lack the `actool` that `./scripts/desktop/build.sh` runs
+- Xcode 26 or later (27, with its watchOS platform, for the iOS app, which carries the watch app), opened once to accept its license, then selected with `sudo xcode-select -s /Applications/Xcode.app` after installing Homebrew: Homebrew's installer selects the Command Line Tools when it installs them, and they lack the `actool` that `./scripts/desktop/build.sh` runs
 
 ## Commands
 
@@ -42,6 +42,15 @@ Always launch through `./scripts/desktop/run.sh` rather than `swift run`: only t
 
 Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests, snapshots, and screenshots, on the iOS version that device's baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it). Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts first.
 
+### Apple Watch
+
+| Command | Does |
+|---|---|
+| `./scripts/watch/build.sh` | Builds the watch app for the watchOS Simulator and for devices, whose `Int` has 32 bits; any warning fails the build |
+| `./scripts/watch/run.sh [watch\|ultra \| --device [name or UDID]]` | Builds the debug watch app and launches it on a simulator (the Series 12 by default) or on a paired Apple Watch |
+
+The watch app is a target of the iOS project, which carries it, so these scripts regenerate it as the iOS ones do. Xcode pairs a watch only when it asks: open Device Hub ▸ File ▸ Pair Nearby Device…, then on the watch choose Settings ▸ Privacy & Security ▸ Developer Mode and pair with the Mac, entering the code it shows. `run.sh --device` registers the watch with the team the first time.
+
 ## Layout
 
 | Path | Holds |
@@ -58,7 +67,7 @@ Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcod
 | `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, which `./scripts/desktop/build.sh` puts inside the Mac app |
 | `Sources/MarkneatWidgets`, `Sources/MarkneatWidgetIntents` | Both apps' widgets and New Note control, and the workspace choice and `NewNoteIntent` they share with the apps |
 | `Sources/MarkneatWidgetsExtension` | The widget extension's entry point, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS app |
-| `iOS` | The iOS app (`MarkneatMobile`: its scenes and the iOS services), its tests and their snapshot baselines, and `project.yml` |
+| `iOS` | The iOS app (`MarkneatMobile`: its scenes and the iOS services), its tests and their snapshot baselines, the watch app (`MarkneatWatch`), and `project.yml` |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/desktop/benchmark.sh` runs |
 | `Resources` | The app's `Info.plist` and each extension's, the Icon Composer app icon, and the accent color |
 | `Config` | The debug build's signing requirement, and the entitlements `./scripts/desktop/build.sh` signs with: the app's for iCloud, and each extension's sandbox |
@@ -227,7 +236,7 @@ Settings live in the bundle ID's preferences domain, or on iOS the App Group's. 
 
 ## CI
 
-`.github/workflows/ci.yml` runs two jobs on GitHub-hosted macOS runners for every pull request and push to `main`. `desktop` runs `setup.sh`, `lint.sh`, `desktop/build.sh`, and `desktop/test.sh`, then fails if they changed the checkout; `ios` runs `setup.sh` and `ios/build.sh`, installs the iOS version the snapshot baselines were recorded on when the runner lacks it, and runs `ios/test.sh`. `desktop/test.sh` fails there too when a test process ended early, which `swift test`'s exit status can hide. A failed or cancelled `desktop` run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`; `ios` uploads `.build/logs` and `.build/ios-snapshot-failures`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
+`.github/workflows/ci.yml` runs on GitHub-hosted macOS runners for every pull request and push to `main`. `desktop` runs `setup.sh`, `lint.sh`, `desktop/build.sh`, and `desktop/test.sh`, then fails if they changed the checkout. `ios-build` runs `setup.sh`, `ios/build.sh`, `ios/test.sh --build-only`, and `watch/build.sh`, then hands the test products to an `ios` job per simulator, which installs the iOS version that device's baselines were recorded on when the runner lacks it and runs `ios/test.sh` there. `desktop/test.sh` fails there too when a test process ended early, which `swift test`'s exit status can hide. A failed or cancelled `desktop` run lists the tests that started and never ended, and uploads `.build/logs` and `.build/snapshot-failures`; `ios-build` uploads `.build/logs`, and `ios` those and `.build/ios-snapshot-failures`. Every test must pass there unattended: no network, nothing from your Mac's state, and no wall-clock timing.
 
 ## Releases
 

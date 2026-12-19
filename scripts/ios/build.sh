@@ -23,7 +23,7 @@ xcsift_flags+=(-q)
 generate_ios_project
 # For the simulator, which needs no signing setup, so a Mac-only API in what the app links fails here and in CI.
 run_filtered ios-build xcodebuild build -project "$ios_project" -scheme "$ios_scheme" \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_derived_data"
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath "$ios_derived_data" "${ios_build_settings[@]}"
 # Any warning fails the build: `test.sh` reuses what this compiled, so its own gate never sees these.
 if grep -Eq '^ *warnings: [1-9]' "$logs_dir/ios-build.toon" 2>/dev/null; then
   echo "The build emitted warnings; fix them (see warnings[] above)." >&2

@@ -95,7 +95,7 @@ done
 generate_ios_project
 # Both simulators run the one build, made for the first.
 run_filtered ios-screenshots-build xcodebuild build -project "$ios_project" -scheme "$ios_scheme" -configuration Debug \
-  -derivedDataPath "$ios_derived_data" -destination "id=${udids[0]}"
+  -derivedDataPath "$ios_derived_data" -destination "id=${udids[0]}" "${ios_build_settings[@]}"
 
 # 9:41 on January 9, as Apple shows its devices. A date makes the iPad show it rather than today's; given with this Mac's
 # offset on that day, it reads 9:41 in the simulator's time zone, which is this Mac's. simctl takes only ISO 8601 with
