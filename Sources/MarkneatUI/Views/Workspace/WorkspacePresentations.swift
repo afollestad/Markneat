@@ -4,9 +4,12 @@ import SwiftUI
 /// A workspace window's sheets, confirmations, and alerts.
 package struct WorkspacePresentations: ViewModifier {
     @Bindable var model: WorkspaceWindowModel
+    /// False where the sidebar's rows ask it themselves: from here, an iPhone's popover points at the whole screen.
+    let asksAboutTrash: Bool
 
-    package init(model: WorkspaceWindowModel) {
+    package init(model: WorkspaceWindowModel, asksAboutTrash: Bool = true) {
         self.model = model
+        self.asksAboutTrash = asksAboutTrash
     }
 
     package func body(content: Content) -> some View {
@@ -16,10 +19,10 @@ package struct WorkspacePresentations: ViewModifier {
             }
             .confirmationDialog(
                 confirmationTitle,
-                isPresented: Binding(get: { model.confirmation != nil }, set: { if !$0 { model.confirmation = nil } }),
+                isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { model.confirmation = nil } }),
                 // iPhone hides the title otherwise, and with it the name of what's asked about.
                 titleVisibility: .visible,
-                presenting: model.confirmation
+                presenting: confirmation
             ) { confirmation in
                 WorkspaceConfirmationActions(confirmation: confirmation, model: model)
             } message: { confirmation in
@@ -50,8 +53,15 @@ package struct WorkspacePresentations: ViewModifier {
             }
     }
 
+    private var confirmation: WorkspaceConfirmation? {
+        if case .moveToTrash = model.confirmation, !asksAboutTrash {
+            return nil
+        }
+        return model.confirmation
+    }
+
     private var confirmationTitle: String {
-        switch model.confirmation {
+        switch confirmation {
         case .deleteICloudWorkspace(let id):
             "Delete “\(model.iCloudWorkspaces.first { $0.id == id }?.name ?? "")”?"
         case .discardUnsavedEdits(let file, _, _):

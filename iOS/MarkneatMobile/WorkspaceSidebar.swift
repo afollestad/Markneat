@@ -234,6 +234,7 @@ private struct FolderRow: View, Equatable {
             SidebarItemMenu(node: node, folder: node.relativePath, model: model)
         }
         .itemSwipeActions(node.relativePath, model: model)
+        .modifier(TrashConfirmation(path: node.relativePath, model: model))
     }
 
     private func toggle() {
@@ -273,6 +274,7 @@ private struct FileRow: View, Equatable {
         }
         .modifier(FileMenu(node: node, summary: summary, tags: tags, model: model))
         .itemSwipeActions(node.relativePath, model: model)
+        .modifier(TrashConfirmation(path: node.relativePath, model: model))
         .pinSwipeAction(node, model: model)
     }
 }
@@ -311,6 +313,29 @@ private struct FileMenu: ViewModifier {
             }
         } else {
             content.contextMenu { menu }
+        }
+    }
+}
+
+/// The window's question about sending a row to the Trash (`WorkspacePresentations`), pointing at the row.
+private struct TrashConfirmation: ViewModifier {
+    let path: String
+    let model: WorkspaceWindowModel
+
+    func body(content: Content) -> some View {
+        let question = model.confirmation == .moveToTrash(path) ? model.trashQuestion(path) : nil
+        content.confirmationDialog(
+            question?.title ?? "",
+            isPresented: Binding(get: { question != nil }, set: { if !$0, question != nil { model.confirmation = nil } }),
+            titleVisibility: .visible,
+            presenting: question
+        ) { question in
+            Button(question.action, role: .destructive) {
+                Task { await model.moveToTrash(path) }
+            }
+            Button("Cancel", role: .cancel) { model.cancelConfirmation() }
+        } message: { question in
+            Text(question.message)
         }
     }
 }

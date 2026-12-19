@@ -35,7 +35,7 @@ struct WorkspaceScreen: View {
         } detail: {
             DocumentDetail(model: model)
         }
-        .modifier(WorkspacePresentations(model: model))
+        .modifier(WorkspacePresentations(model: model, asksAboutTrash: false))
         .sheet(isPresented: $settings.isShown) {
             SettingsSheet(model: model.services.settingsWindow, opening: settings.page)
         }
