@@ -160,6 +160,23 @@ extension SnapshotTests {
         #expect(editor.view.canvas.selectionDisplay?.isActivated == false)
     }
 
+    @Test func theCaretGoesAsTheCanvasLetsGoOfTheKeyboard() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n", caretAt: DocumentPosition(index: 0, offset: 1))
+        let display = try #require(editor.view.canvas.selectionDisplay)
+        func caretShows() -> Bool {
+            let cursor = display.cursorView
+            return cursor.window != nil && !cursor.isHidden && cursor.alpha > 0
+        }
+        display.layoutManagedSubviews()
+        try #require(caretShows())
+
+        _ = editor.view.canvas.resignFirstResponder()
+
+        #expect(!caretShows())
+    }
+
     @Test func noCaretShowsWhileTheHeaderHasTheKeyboard() throws {
         let editor = try Editor()
         defer { editor.close() }
