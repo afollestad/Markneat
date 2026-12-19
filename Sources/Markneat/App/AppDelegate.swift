@@ -1,6 +1,8 @@
 import AppKit
 import MarkneatKit
 import MarkneatUI
+import MarkneatWidgetData
+import MarkneatWidgetIntents
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -45,6 +47,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        NewNoteRequests.handler = { [services] key in
+            services.router.follow(.new(workspace: key))
+        }
         followSummaryHolds()
         followThemeSetting()
     }

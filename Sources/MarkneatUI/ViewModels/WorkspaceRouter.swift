@@ -79,12 +79,16 @@ package final class WorkspaceRouter {
         }
     }
 
-    /// Opens the note a widget's link names, or starts one at its workspace's root. Any app can open the scheme, so a
-    /// link reaches only a workspace Markneat knows, and selects only a Markdown file there.
+    /// Follows `url` if it's one of the widgets' links.
     package func openLink(_ url: URL) {
-        guard let link = linkScheme.flatMap({ WidgetLink(url: url, scheme: $0) }) else {
-            return
+        if let link = linkScheme.flatMap({ WidgetLink(url: url, scheme: $0) }) {
+            follow(link)
         }
+    }
+
+    /// Opens the note `link` names, or starts one at its workspace's root. Any app can open the scheme, so a link reaches
+    /// only a workspace Markneat knows, and selects only a Markdown file there.
+    package func follow(_ link: WidgetLink) {
         receivedOpenRequest = true
         let lastUsed = WorkspaceRef.internal(services.workspaces.lastUsedID)
         switch link {

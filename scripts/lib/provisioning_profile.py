@@ -156,7 +156,7 @@ def verify_app(app: Path, *, expected_team: str, template: dict, extensions: dic
     """Why a release bundle's entitlements or profile aren't exactly what it should ship with; empty when they are.
 
     `extensions` is each app extension's own entitlements by its name: the bundle must carry exactly those extensions,
-    each signed with exactly those, which need no profile.
+    each signed with exactly those, which need no profile (`shared_entitlements`).
     """
     profile_path = app / "Contents" / "embedded.provisionprofile"
     if not profile_path.is_file():
@@ -188,9 +188,17 @@ def verify_app(app: Path, *, expected_team: str, template: dict, extensions: dic
             found.append(f"the app carries no {name}.appex")
         elif name not in extensions:
             found.append(f"{name}.appex has no entitlements file to be checked against")
-        elif (actual := code_entitlements(shipped[name])) != extensions[name]:
-            found.append(f"{name}.appex's entitlements are {actual}, expected exactly {extensions[name]}")
+        elif (actual := code_entitlements(shipped[name])) != (wanted := shared_entitlements(extensions[name], expected)):
+            found.append(f"{name}.appex's entitlements are {actual}, expected exactly {wanted}")
     return found
+
+
+def shared_entitlements(extension: dict, app: dict) -> dict:
+    """An extension's entitlements as signed beside `app`'s: an empty App Group list in its file stands for the app's,
+    which `scripts/desktop/build.sh` fills in the same way."""
+    if extension.get(APP_GROUPS) != []:
+        return extension
+    return {**extension, APP_GROUPS: app.get(APP_GROUPS)}
 
 
 def extension_entitlements(directory: Path) -> dict[str, dict]:

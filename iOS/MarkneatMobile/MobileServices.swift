@@ -1,6 +1,7 @@
 import MarkneatKit
 import MarkneatUI
 import MarkneatWidgetData
+import MarkneatWidgetIntents
 import UIKit
 
 /// What only the iOS app has, beside the `AppServices` both apps share.
@@ -28,6 +29,9 @@ final class MobileServices {
         }
         let mobile = MobileServices(profile: profile)
         mobile.services.widgets?.start()
+        NewNoteRequests.handler = { [services = mobile.services] key in
+            services.router.follow(.new(workspace: key))
+        }
         return mobile
     }()
 

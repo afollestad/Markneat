@@ -81,7 +81,8 @@ done
 # Exactly the iCloud and push entitlements sync needs, Production's, granted by a Developer ID profile made for this
 # certificate and lasting at least 30 days more (an app whose profile expires stops opening, updater included), and
 # the widgets' App Group; nothing else, such as get-task-allow or a hardened runtime exception, and nothing on the
-# helpers. Each extension in `Config/Extensions` is there with exactly its own entitlements, and no other is.
+# helpers. Each extension in `Config/Extensions` is there with exactly its own entitlements (`shared_entitlements`), and
+# no other is.
 config="$(dirname "$0")/../../Config"
 python3 -I "$(dirname "$0")/../lib/provisioning_profile.py" verify-app "$app_path" --team "$APPLE_TEAM_ID" \
   --template "$config/Entitlements/Markneat.entitlements" --extensions "$config/Extensions" --min-days 30

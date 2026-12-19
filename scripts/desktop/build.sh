@@ -10,13 +10,14 @@ usage() {
 # that way also needs PROVISIONING_PROFILE. Otherwise releases sign ad hoc, and debug builds sign with
 # DEBUG_CODESIGN_IDENTITY (`-` for ad hoc), else an Apple Development identity, else ad hoc.
 configuration=debug
-build_flags=()
+# Named because the App Intents step below reads Swift Build's intermediates, and older toolchains default to another.
+build_flags=(--build-system swiftbuild)
 for arg in "$@"; do
   case "$arg" in
     --release)
       configuration=release
       # Releases ship for Apple silicon only, whatever Mac builds them; Markneat doesn't support Intel Macs.
-      build_flags=(--arch arm64)
+      build_flags+=(--arch arm64)
       ;;
     --no-xcsift)
       use_xcsift=false
@@ -38,7 +39,7 @@ bin_path=$("${swift_build[@]}" --show-bin-path)
 # The app extensions the bundle carries in `Contents/PlugIns`. SwiftPM builds no bundles, so each is an executable
 # product, made into `<product>.appex` below from `Resources/<product>-Info.plist` and signed with
 # `Config/Extensions/<product>.entitlements`.
-extensions=(MarkneatQuickLookPreview MarkneatQuickLookThumbnail)
+extensions=(MarkneatQuickLookPreview MarkneatQuickLookThumbnail MarkneatWidgetsExtension)
 for extension in "${extensions[@]}"; do
   run_filtered "build-$extension" swift build -c "$configuration" --product "$extension" ${build_flags[@]+"${build_flags[@]}"}
 done
@@ -151,6 +152,48 @@ for extension in "${extensions[@]}"; do
   fi
 done
 
+# The App Intents metadata Xcode would make: SwiftPM makes none, and without it Edit Widget offers no workspaces and
+# Control Center no New Note. The intents library's comes first, then merges into the app's and the widgets', each
+# bundle's from the const values its last build wrote, which its output file map names: a renamed source's stay behind.
+intermediates="${bin_path%/Products/*}/Intermediates.noindex/$app_name.build/$(basename "$bin_path")"
+# Each output of kind $1 that Swift Build's output file map $2 lists, one per line.
+build_outputs() {
+  python3 -I -c 'import json, sys
+for outputs in json.load(open(sys.argv[2])).values():
+    if sys.argv[1] in outputs:
+        print(outputs[sys.argv[1]])' "$1" "$2"
+}
+intents_metadata() {
+  local module=$1 build=$2 output="$extension_assets/$3" identifier=$4 binary=$5 static_list=$6
+  local objects="$intermediates/$build/Objects-normal/arm64"
+  mkdir -p "$output"
+  build_outputs const-values "$objects/$module-OutputFileMap.json" >"$output.const"
+  : >"$output.empty"
+  if ! xcrun appintentsmetadataprocessor --toolchain-dir "$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain" \
+    --module-name "$module" --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" \
+    --xcode-version "$(xcodebuild -version | awk '/Build version/ { print $3 }')" --platform-family macOS \
+    --deployment-target 26.0 --target-triple arm64-apple-macos26.0 --bundle-identifier "$identifier" \
+    --output "$output" --binary-file "$binary" --source-file-list "$objects/$module.SwiftFileList" \
+    --metadata-file-list "$output.empty" --static-metadata-file-list "$static_list" --swift-const-vals-list "$output.const" \
+    --compile-time-extraction --deployment-aware-processing --no-app-shortcuts-localization >"$logs_dir/intents-$3.log" 2>&1; then
+    cat "$logs_dir/intents-$3.log" >&2
+    exit 1
+  fi
+}
+: >"$extension_assets/none.list"
+# The library has no binary of its own; any of its objects stands in.
+intents_objects="$intermediates/MarkneatWidgetIntents-t.build/Objects-normal/arm64"
+intents_object=$(build_outputs object "$intents_objects/MarkneatWidgetIntents-OutputFileMap.json")
+intents_metadata MarkneatWidgetIntents MarkneatWidgetIntents-t.build intents "" "${intents_object%%$'\n'*}" "$extension_assets/none.list"
+echo "$extension_assets/intents/Metadata.appintents/extract.actionsdata" >"$extension_assets/intents.list"
+widgets_appex="$app/Contents/PlugIns/MarkneatWidgetsExtension.appex"
+intents_metadata "$app_name" "$app_name-p.build" app "$app_identifier" "$bin_path/$app_name" "$extension_assets/intents.list"
+intents_metadata MarkneatWidgetsExtension MarkneatWidgetsExtension-p.build widgets \
+  "$(plist_value CFBundleIdentifier "$widgets_appex/Contents/Info.plist")" "$bin_path/MarkneatWidgetsExtension" \
+  "$extension_assets/intents.list"
+ditto "$extension_assets/app/Metadata.appintents" "$app/Contents/Resources/Metadata.appintents"
+ditto "$extension_assets/widgets/Metadata.appintents" "$widgets_appex/Contents/Resources/Metadata.appintents"
+
 # iCloud sync: macOS honors the iCloud and push entitlements only when the embedded provisioning profile allows them,
 # and won't launch an app that claims one its profile doesn't. So a profile is checked first
 # (`scripts/lib/provisioning_profile.py`), then embedded with its entitlements, or neither goes on.
@@ -220,15 +263,35 @@ sign() {
   fi
 }
 
-# Signs each extension with its own entitlements and the identity and options given, which are the app's. Call it before
+# The entitlements extension $1 signs with: its file's, where an empty App Group stands for the app's, which depends on
+# the team signing it; the extension then names it and the app's link scheme as the app does (`WidgetEnvironment`).
+extension_entitlements() {
+  local file="$repo_root/Config/Extensions/$1.entitlements"
+  if ! /usr/libexec/PlistBuddy -c "Print :com.apple.security.application-groups" "$file" >/dev/null 2>&1; then
+    echo "$file"
+    return
+  fi
+  local shared="$extension_assets/$1.entitlements" plist="$app/Contents/PlugIns/$1.appex/Contents/Info.plist" group
+  cp "$file" "$shared"
+  /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$shared"
+  /usr/libexec/PlistBuddy -c "Add :MarkneatURLScheme string $(plist_value MarkneatURLScheme "$app/Contents/Info.plist")" "$plist"
+  if group=$(plist_value MarkneatAppGroup "$app/Contents/Info.plist" 2>/dev/null); then
+    /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" \
+      -c "Add :com.apple.security.application-groups:0 string $group" "$shared"
+    /usr/libexec/PlistBuddy -c "Add :MarkneatAppGroup string $group" "$plist"
+  fi
+  echo "$shared"
+}
+
+# Signs each extension with its entitlements and the identity and options given, which are the app's. Call it before
 # signing the app, whose signature seals the extensions' as it finds them.
 sign_extensions() {
-  local extension
+  local extension entitlements
   for extension in "${extensions[@]}"; do
     # `|| return`: where a caller tests this function's result, bash doesn't stop it at a failure, and the next
     # extension's success would hide one.
-    sign "$@" --entitlements "$repo_root/Config/Extensions/$extension.entitlements" \
-      "$app/Contents/PlugIns/$extension.appex" || return
+    entitlements=$(extension_entitlements "$extension") || return
+    sign "$@" --entitlements "$entitlements" "$app/Contents/PlugIns/$extension.appex" || return
   done
 }
 

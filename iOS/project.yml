@@ -31,8 +31,9 @@ targets:
         buildPhase: resources
     dependencies:
       - package: Markneat
-        products: [MarkneatKit, MarkneatWidgetData, MarkneatEditorCore, MarkneatUI]
+        products: [MarkneatKit, MarkneatWidgetData, MarkneatWidgetIntents, MarkneatEditorCore, MarkneatUI]
       - target: MarkneatQuickLookPreview
+      - target: MarkneatWidgetsExtension
     # `generate_ios_project` adds the Mac app's versions and Markdown type, from `Resources/Info.plist`.
     info:
       path: MarkneatMobile/Info.plist
@@ -102,6 +103,39 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.debug.quicklook-preview
         Release:
           PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.quicklook-preview
+  # The Mac's widget extension, from its own source; `generate_ios_project` adds the versions.
+  MarkneatWidgetsExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ../Sources/MarkneatWidgetsExtension
+      - path: ../Resources/Assets.xcassets
+        buildPhase: resources
+    dependencies:
+      - package: Markneat
+        products: [MarkneatWidgetData, MarkneatWidgetIntents, MarkneatWidgets]
+    info:
+      path: MarkneatWidgetsExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Markneat Widgets
+        MarkneatAppGroup: $(MARKNEAT_APP_GROUP)
+        MarkneatURLScheme: $(MARKNEAT_URL_SCHEME)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.debug.widgets
+          MARKNEAT_APP_GROUP: group.com.afollestad.markneat.debug
+          MARKNEAT_URL_SCHEME: markneat-dev
+          CODE_SIGN_ENTITLEMENTS: MarkneatWidgetsExtension/MarkneatWidgetsExtensionDebug.entitlements
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.widgets
+          MARKNEAT_APP_GROUP: group.com.afollestad.markneat
+          MARKNEAT_URL_SCHEME: markneat
+          CODE_SIGN_ENTITLEMENTS: MarkneatWidgetsExtension/MarkneatWidgetsExtension.entitlements
   MarkneatMobileTests:
     type: bundle.unit-test
     platform: iOS
@@ -118,6 +152,8 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        # Xcode runs its App Intents steps on this bundle too, and they fail on one with no identifier.
+        PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.tests
 schemes:
   MarkneatMobile:
     build:

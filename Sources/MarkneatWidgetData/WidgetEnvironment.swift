@@ -31,6 +31,11 @@ public struct WidgetEnvironment: Equatable, Sendable {
             .map(WidgetSnapshotFile.url(inContainer:))
     }
 
+    /// What the app last wrote; `nil` before it has.
+    public func loadSnapshot() -> WidgetSnapshot? {
+        snapshotURL.map(WidgetSnapshotFile.init(url:))?.load()
+    }
+
     static let appGroupKey = "MarkneatAppGroup"
     static let urlSchemeKey = "MarkneatURLScheme"
 }

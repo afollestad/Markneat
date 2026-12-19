@@ -248,6 +248,8 @@ class VerifyAppTests(unittest.TestCase):
             (macos / "MarkneatHelper").write_bytes(Path("/bin/cat").read_bytes())
             (macos / "MarkneatHelper").chmod(0o755)
             self.codesign(macos / "MarkneatHelper", helper_entitlements, directory)
+        entitlements = {**tool.signed_entitlements(embedded, self.TEMPLATE), **(extra or {})}
+        entitlements.pop(without or "", None)
         # Inside out, as the build signs: the app's signature seals its extensions'.
         for name, extension in (self.EXTENSIONS if extensions is None else extensions).items():
             appex = app / "Contents" / "PlugIns" / f"{name}.appex"
@@ -259,9 +261,7 @@ class VerifyAppTests(unittest.TestCase):
             }))
             (appex / "Contents" / "MacOS" / name).write_bytes(Path("/bin/cat").read_bytes())
             (appex / "Contents" / "MacOS" / name).chmod(0o755)
-            self.codesign(appex, extension, directory)
-        entitlements = {**tool.signed_entitlements(embedded, self.TEMPLATE), **(extra or {})}
-        entitlements.pop(without or "", None)
+            self.codesign(appex, tool.shared_entitlements(extension, entitlements), directory)
         self.codesign(app, entitlements, directory)
         return app
 
@@ -332,6 +332,17 @@ class VerifyAppTests(unittest.TestCase):
 
                 self.assertEqual(len(found), 1, found)
                 self.assertIn(f"{name}.appex's entitlements are", found[0])
+
+    def test_the_widgets_share_exactly_the_apps_group(self) -> None:
+        widgets = self.EXTENSIONS["MarkneatWidgetsExtension"]
+        self.assertEqual(widgets.get(tool.APP_GROUPS), [])
+        without = {key: value for key, value in widgets.items() if key != tool.APP_GROUPS}
+        for changed in (without, {**widgets, tool.APP_GROUPS: ["TEAM123456.com.afollestad.other"]}):
+            with self.subTest(entitlements=changed), tempfile.TemporaryDirectory() as directory:
+                found = self.verify(self.make_app(Path(directory), extensions={**self.EXTENSIONS, "MarkneatWidgetsExtension": changed}))
+
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("TEAM123456.com.afollestad.markneat", found[0])
 
     def test_a_missing_or_unknown_extension_fails(self) -> None:
         name = next(iter(self.EXTENSIONS))

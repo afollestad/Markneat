@@ -27,6 +27,8 @@ let package = Package(
         .executable(name: "Markneat", targets: ["Markneat"]),
         .library(name: "MarkneatKit", targets: ["MarkneatKit"]),
         .library(name: "MarkneatWidgetData", targets: ["MarkneatWidgetData"]),
+        .library(name: "MarkneatWidgetIntents", targets: ["MarkneatWidgetIntents"]),
+        .library(name: "MarkneatWidgets", targets: ["MarkneatWidgets"]),
         .library(name: "MarkneatEditorCore", targets: ["MarkneatEditorCore"]),
         .library(name: "MarkneatUI", targets: ["MarkneatUI"]),
         .library(name: "MarkneatSnapshotSupport", targets: ["MarkneatSnapshotSupport"]),
@@ -37,9 +39,20 @@ let package = Package(
         .package(url: "https://github.com/pointfreeco/swift-snapshot-testing.git", exact: "1.19.7")
     ],
     targets: [
-        // What the apps and their widget extension share: Foundation only, as the extension links it alone.
+        // What the apps and their widget extension share, which keeps the extension off Kit: Foundation only.
         .target(
             name: "MarkneatWidgetData",
+            swiftSettings: upcomingFeatures
+        ),
+        .target(
+            name: "MarkneatWidgetIntents",
+            dependencies: ["MarkneatWidgetData"],
+            swiftSettings: upcomingFeatures
+        ),
+        // The widgets, apart from the extension's entry point, so tests can host their views.
+        .target(
+            name: "MarkneatWidgets",
+            dependencies: ["MarkneatWidgetData", "MarkneatWidgetIntents"],
             swiftSettings: upcomingFeatures
         ),
         .target(
@@ -81,7 +94,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "Markneat",
-            dependencies: ["MarkneatKit", "MarkneatKitMac", "MarkneatEditorCore", "MarkneatEditor", "MarkneatUI"],
+            dependencies: [
+                "MarkneatKit", "MarkneatKitMac", "MarkneatEditorCore", "MarkneatEditor", "MarkneatUI", "MarkneatWidgetData",
+                "MarkneatWidgetIntents"
+            ],
             exclude: guidanceFiles(in: "App", "ViewModels", "Views"),
             swiftSettings: mainActorByDefault
         ),
@@ -96,6 +112,14 @@ let package = Package(
         .executableTarget(
             name: "MarkneatQuickLookThumbnail",
             dependencies: ["MarkneatKit", "MarkneatEditorCore", "MarkneatEditor"],
+            swiftSettings: upcomingFeatures + [.unsafeFlags(["-application-extension"])],
+            linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-application_extension"])]
+        ),
+        // The widget extension `scripts/desktop/build.sh` embeds, which links neither Kit nor the editor: WidgetKit ends an
+        // extension past a few tens of megabytes.
+        .executableTarget(
+            name: "MarkneatWidgetsExtension",
+            dependencies: ["MarkneatWidgets", "MarkneatWidgetIntents"],
             swiftSettings: upcomingFeatures + [.unsafeFlags(["-application-extension"])],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-e", "-Xlinker", "_NSExtensionMain", "-Xlinker", "-application_extension"])]
         ),
@@ -154,7 +178,9 @@ let package = Package(
                 "MarkneatKit",
                 "MarkneatKitMac",
                 "MarkneatTestSupport",
-                "MarkneatSnapshotSupport"
+                "MarkneatSnapshotSupport",
+                "MarkneatWidgets",
+                "MarkneatWidgetIntents"
             ],
             exclude: guidanceFiles(in: "Snapshots") + ["Snapshots/__Snapshots__"],
             swiftSettings: mainActorByDefault

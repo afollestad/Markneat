@@ -19,8 +19,9 @@ generate_ios_project() {
   # The Mac's plists hold the versions and the Markdown type's extensions for both apps, and the preview's extension
   # point and types for both previews.
   local app_plist="$repo_root/iOS/MarkneatMobile/Info.plist" preview_plist="$repo_root/iOS/MarkneatQuickLookPreview/Info.plist"
-  copy_plist_key CFBundleShortVersionString "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist"
-  copy_plist_key CFBundleVersion "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist"
+  local widgets_plist="$repo_root/iOS/MarkneatWidgetsExtension/Info.plist"
+  copy_plist_key CFBundleShortVersionString "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist" "$widgets_plist"
+  copy_plist_key CFBundleVersion "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist" "$widgets_plist"
   copy_plist_key UTImportedTypeDeclarations "$repo_root/Resources/Info.plist" "$app_plist"
   copy_plist_key NSExtension "$repo_root/Resources/MarkneatQuickLookPreview-Info.plist" "$preview_plist"
 
@@ -116,15 +117,16 @@ ios_simulator_app="$ios_derived_data/Build/Products/Debug-iphonesimulator/$ios_s
 # sourced too), replacing the last one with its saved windows, so a demo leaves the dev build running and its state
 # alone, and an iPad's status bar names the app as people see it. The copy claims no document types, so Files never
 # offers it to open a real file, which a demo would edit; no share or widget links, which would reach it without a
-# scene; and names no App Group, though its binary still claims the dev build's. It carries no extensions: theirs
-# would no longer sit under its identifier, which `simctl install` refuses.
+# scene; and names no App Group, though its binary still claims the dev build's. It carries no App Intents, which would
+# list a second New Note beside the dev build's, and no extensions: theirs would no longer sit under its identifier,
+# which `simctl install` refuses.
 # Re-identifying breaks the signature, so it's signed again ad hoc, which a simulator accepts.
 install_ios_demo_app() {
   local udid=$1 copy="$repo_root/.build/demo/ios/$ios_scheme.app"
   rm -rf "$copy"
   mkdir -p "$(dirname "$copy")" "$logs_dir"
   ditto "$ios_simulator_app" "$copy"
-  rm -rf "$copy/PlugIns"
+  rm -rf "$copy/PlugIns" "$copy/Metadata.appintents"
   /usr/libexec/PlistBuddy \
     -c "Set :CFBundleIdentifier $demo_bundle_id" \
     -c "Set :CFBundleDisplayName Markneat" \

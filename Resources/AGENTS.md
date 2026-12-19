@@ -6,6 +6,6 @@
 - **Keep `MarkneatURLScheme` equal to the scheme `CFBundleURLTypes` registers,** and change the debug build's in `scripts/desktop/build.sh` with them: widgets build their links from it, and the app takes only those.
 - Leave icon and accent keys out of `Info.plist`; `scripts/desktop/build.sh` merges them from actool's output.
 - Keep the Markdown extensions under `UTImportedTypeDeclarations` equal to `MarkdownFileTypes.extensions` (`Sources/MarkneatKit/IO/MarkdownFileTypes.swift`), which decides what the sidebar and search treat as Markdown.
-- Keep the minimum macOS version in step across `LSMinimumSystemVersion`, the `Package.swift` platforms, and actool's `--minimum-deployment-target` in `scripts/desktop/build.sh`.
+- Keep the minimum macOS version in step across `LSMinimumSystemVersion`, the `Package.swift` platforms, and in `scripts/desktop/build.sh` actool's `--minimum-deployment-target` and the App Intents processor's `--deployment-target` and `--target-triple`.
 - **Never hand-edit `AccentColor.colorset`;** rerun `./scripts/accent-from-icon.sh` after an icon change.
-- `generate_ios_project` (`scripts/lib/ios.sh`) copies `CFBundleShortVersionString` and `CFBundleVersion` from `Info.plist` into the iOS app and its preview extension, `UTImportedTypeDeclarations` into the app, and `MarkneatQuickLookPreview-Info.plist`'s `NSExtension` into the extension: keep them valid on iOS.
+- `generate_ios_project` (`scripts/lib/ios.sh`) copies `CFBundleShortVersionString` and `CFBundleVersion` from `Info.plist` into the iOS app and its extensions, `UTImportedTypeDeclarations` into the app, and `MarkneatQuickLookPreview-Info.plist`'s `NSExtension` into the preview extension: keep them valid on iOS.
