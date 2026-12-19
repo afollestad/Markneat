@@ -55,6 +55,7 @@ package enum MenuCommand: CaseIterable {
     case save
     case rename
     case revealInFinder
+    case pinNote
     case moveToTrash
     case importFolder
     case exportWorkspace
@@ -122,6 +123,7 @@ package enum MenuCommand: CaseIterable {
         switch self {
         case .toggleSource: "Show Rendered"
         case .toggleOutline: "Hide Outline"
+        case .pinNote: "Unpin Note"
         default: nil
         }
     }
@@ -141,6 +143,7 @@ package enum MenuCommand: CaseIterable {
         case .save: "Save"
         case .rename: "Rename…"
         case .revealInFinder: PlatformWords.revealAction
+        case .pinNote: "Pin Note"
         case .moveToTrash: PlatformWords.trashAction + "…"
         case .importFolder: "Import Folder into iCloud Workspace…"
         case .exportWorkspace: "Export Workspace…"

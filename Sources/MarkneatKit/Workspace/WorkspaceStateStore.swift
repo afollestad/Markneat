@@ -65,7 +65,11 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
 @MainActor
 @Observable
 public final class WorkspaceStateStore {
-    public private(set) var states: [String: WorkspaceViewState]
+    public private(set) var states: [String: WorkspaceViewState] {
+        didSet { pins = states.mapValues(\.pinnedFiles) }
+    }
+    /// Each workspace's pins as `states` holds them, read unobserved.
+    @ObservationIgnored private var pins: [String: Set<String>] = [:]
     @ObservationIgnored private let file: StoredJSON<[String: WorkspaceViewState]>
     /// How many times the file has been written, which tests count.
     @ObservationIgnored private(set) var writes = 0
@@ -73,6 +77,7 @@ public final class WorkspaceStateStore {
     public init(fileURL: URL) {
         file = StoredJSON(url: fileURL)
         states = file.load() ?? [:]
+        pins = states.mapValues(\.pinnedFiles)
     }
 
     public func state(for workspace: WorkspaceRef) -> WorkspaceViewState {
@@ -111,6 +116,12 @@ public final class WorkspaceStateStore {
 
     public func allowRemoteImages(_ path: String, in workspace: WorkspaceRef) {
         update(workspace) { $0.remoteImageFiles.insert(path) }
+    }
+
+    /// `workspace`'s pins, read without observing `states`: a view reading them would redraw at every write to any
+    /// workspace's state.
+    public func unobservedPins(in workspace: WorkspaceRef) -> Set<String> {
+        pins[Self.key(for: workspace)] ?? []
     }
 
     public func isPinned(_ path: String, in workspace: WorkspaceRef) -> Bool {

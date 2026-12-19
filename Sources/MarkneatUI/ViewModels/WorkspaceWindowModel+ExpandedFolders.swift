@@ -27,11 +27,12 @@ extension WorkspaceWindowModel {
         services.workspaceState.update(workspace) { $0.expandedFolders = expanded }
     }
 
-    /// Lists the root and every expanded folder not listed yet, parents first.
+    /// Lists the root and every expanded folder not listed yet, parents first, then the pinned notes' folders.
     func loadTree() async {
         await load("")
         for folder in expandedFolders.sorted() where tree?.isLoaded(folder) == false {
             await load(folder)
         }
+        await loadPinnedFolders()
     }
 }

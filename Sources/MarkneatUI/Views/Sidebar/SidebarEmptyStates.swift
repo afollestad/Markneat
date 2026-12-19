@@ -23,7 +23,7 @@ package struct SidebarEmptyStates: View {
                 title: "Can't Read This Folder",
                 message: PlatformWords.unreadableFolder
             )
-        } else if model.tree?.isLoaded("") == true, model.children(of: "").isEmpty {
+        } else if model.tree?.isLoaded("") == true, model.children(of: "").isEmpty, model.pinnedFiles().isEmpty {
             EmptyState(
                 systemImage: "doc.text",
                 title: "No Markdown Files",

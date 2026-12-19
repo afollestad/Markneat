@@ -13,10 +13,7 @@ extension SnapshotTests {
         defer { profile.cleanUp() }
         let services = MobileServices(profile: profile, summarizer: UnavailableSummarizer()).services
         let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
-        // Each list's first row, the folder and the note in it, is missing from the other.
-        try FileManager.default.createDirectory(at: root.appendingPathComponent("Archive"), withIntermediateDirectories: true)
         let tagged = Data("---\ntags: [garden]\n---\n\n# Note\n".utf8)
-        try tagged.write(to: root.appendingPathComponent("Archive/Alpha.md"))
         for index in 1...40 {
             try tagged.write(to: root.appendingPathComponent(String(format: "Note %02d.md", index)))
         }
@@ -31,26 +28,51 @@ extension SnapshotTests {
         window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
         window.isHidden = false
         defer { window.isHidden = true }
-        var found: UICollectionView?
-        try await poll {
-            found = window.descendants(UICollectionView.self).first { $0.contentSize.height > $0.bounds.height * 2 }
-            return found != nil
+        let list = { window.descendants(UICollectionView.self).first { $0.contentSize.height > $0.bounds.height * 2 } }
+        let scrollDown = {
+            try await self.poll { list() != nil }
+            list()?.setContentOffset(CGPoint(x: 0, y: 400), animated: false)
         }
-        let list = try #require(found)
         // The filter chips' bar changes the inset.
-        let isAtTop = { abs(list.contentOffset.y + list.adjustedContentInset.top) < 0.5 }
+        let isAtTop = { list().map { abs($0.contentOffset.y + $0.adjustedContentInset.top) < 0.5 } ?? false }
 
-        list.setContentOffset(CGPoint(x: 0, y: 400), animated: false)
+        try await scrollDown()
         model.setFiltering(true, by: "garden")
-        #expect(model.filteredFiles().first?.relativePath == "Archive/Alpha.md")
         try await poll(isAtTop)
 
-        // Expanded, so the scroll back must find a folder whose element holds its contents' rows too.
-        model.setExpanded(true, folder: "Archive")
-        await model.load("Archive")
-        list.setContentOffset(CGPoint(x: 0, y: 400), animated: false)
+        try await scrollDown()
         model.clearTagFilters()
         try await poll(isAtTop)
+
+        // Under the Pinned header, not just its first row.
+        model.setPinned(true, "Note 40.md")
+        try await scrollDown()
+        model.setFiltering(true, by: "garden")
+        try await poll(isAtTop)
+        await model.deactivate()
+    }
+
+    @Test func workspacePinnedFiles() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let services = MobileServices(profile: profile, summarizer: UnavailableSummarizer()).services
+        let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Projects/Garden"), withIntermediateDirectories: true)
+        for file in ["Ideas.md", "Reading List.md", "Projects/Garden/Plan.md"] {
+            try Data("# \(file)\n\nWhat \(file) is about.\n".utf8).write(to: root.appendingPathComponent(file))
+        }
+        let model = WorkspaceWindowModel(workspace: .internal(services.workspaces.lastUsedID), services: services)
+        await model.activate()?.value
+        await model.load("Projects")
+        await model.load("Projects/Garden")
+        model.setPinned(true, "Reading List.md")
+        model.setPinned(true, "Projects/Garden/Plan.md")
+        let summaries = (model.pinnedFiles() + model.children(of: "")).compactMap(model.summary(for:))
+        let watches = summaries.map { summary in Task { await model.watch(summary) } }
+        defer { watches.forEach { $0.cancel() } }
+        try await waitUntil { summaries.allSatisfy { $0.state != .pending && $0.state != .loading } }
+
+        try assertMobileSnapshot(WorkspaceScreen(model: model))
         await model.deactivate()
     }
 

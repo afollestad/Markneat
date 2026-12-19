@@ -111,7 +111,7 @@ final class SidebarDragController {
     }
 
     func layout() -> SidebarDragLayout {
-        SidebarDragLayout.make(children: model.children(of:), isExpanded: model.isExpanded)
+        SidebarDragLayout.make(pinned: model.pinnedFiles(), children: model.children(of:), isExpanded: model.isExpanded)
     }
 
     private func canDrag(_ path: String) -> Bool {

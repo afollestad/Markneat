@@ -120,32 +120,56 @@ private struct FileList: View {
     @Environment(\.appAccent) private var accent
 
     var body: some View {
-        ScrollViewReader { proxy in
-            // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
-            List(selection: Binding(get: { model.selectedNote }, set: { model.select($0) })) {
-                if model.tagFilters.isEmpty {
+        // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
+        List(selection: Binding(get: { model.selectedNote }, set: { model.select($0) })) {
+            if model.tagFilters.isEmpty {
+                PinnedSections(filtered: false, model: model) {
                     FolderContents(folder: "", depth: 0, model: model)
-                } else {
-                    ForEach(model.filteredFiles()) { node in
+                }
+            } else {
+                PinnedSections(filtered: true, model: model) {
+                    ForEach(model.filteredFiles(pinned: false)) { node in
                         FileRow(node: node, depth: 0, folder: WorkspacePaths.parent(of: node.relativePath), model: model)
                     }
                 }
             }
-            .listStyle(.sidebar)
-            // The files and each set of notes the tag filters list share a list, which would keep the offset of the one before.
-            .onChange(of: model.tagFilterKeys) {
-                let first = model.tagFilters.isEmpty ? model.children(of: "").first : model.filteredFiles().first
-                if let first {
-                    proxy.scrollTo(first.id, anchor: .top)
+        }
+        .listStyle(.sidebar)
+        // A list of its own for the files and each set of notes the tag filters list, starting at the top: a shared one
+        // keeps the offset of the one before, and `scrollTo`, which reaches rows only, leaves the Pinned header above.
+        .id(model.tagFilterKeys)
+        // The open note's fill, and the keyboard's focus ring around it: opaque, so the two meet without a seam.
+        .tint(Color(accent).mix(with: Color(.systemBackground), by: 0.75))
+        .overlay {
+            if model.tagFilters.isEmpty {
+                SidebarEmptyStates(model: model)
+            } else {
+                SidebarFilteredEmptyStates(model: model)
+            }
+        }
+    }
+}
+
+/// The Mac's `SidebarPinnedSections`, with this app's rows.
+private struct PinnedSections<Rest: View>: View {
+    let filtered: Bool
+    let model: WorkspaceWindowModel
+    @ViewBuilder let rest: Rest
+
+    var body: some View {
+        let pinned = filtered ? model.filteredFiles(pinned: true) : model.pinnedFiles()
+        let hasRest = !(filtered ? model.filteredFiles(pinned: false) : model.children(of: "")).isEmpty
+        if pinned.isEmpty {
+            rest
+        } else {
+            Section("Pinned") {
+                ForEach(pinned) { node in
+                    FileRow(node: node, depth: 0, folder: WorkspacePaths.parent(of: node.relativePath), model: model)
                 }
             }
-            // The open note's fill, and the keyboard's focus ring around it: opaque, so the two meet without a seam.
-            .tint(Color(accent).mix(with: Color(.systemBackground), by: 0.75))
-            .overlay {
-                if model.tagFilters.isEmpty {
-                    SidebarEmptyStates(model: model)
-                } else {
-                    SidebarFilteredEmptyStates(model: model)
+            if hasRest {
+                Section("Notes") {
+                    rest
                 }
             }
         }
@@ -249,6 +273,7 @@ private struct FileRow: View, Equatable {
         }
         .modifier(FileMenu(node: node, summary: summary, tags: tags, model: model))
         .itemSwipeActions(node.relativePath, model: model)
+        .pinSwipeAction(node, model: model)
     }
 }
 
@@ -399,6 +424,20 @@ private struct StemLayout: Layout {
 private let iconInset: CGFloat = 11
 
 extension View {
+    fileprivate func pinSwipeAction(_ node: FileTreeNode, model: WorkspaceWindowModel) -> some View {
+        swipeActions(edge: .leading) {
+            if node.kind == .markdown {
+                let isPinned = model.isPinned(node.relativePath)
+                Button {
+                    model.setPinned(!isPinned, node.relativePath)
+                } label: {
+                    Label(model.pinTitle(for: node.relativePath), systemImage: isPinned ? "pin.slash" : "pin")
+                }
+                .tint(.orange)
+            }
+        }
+    }
+
     /// Delete isn't `.destructive`: that role animates the row away before the question it asks is answered.
     fileprivate func itemSwipeActions(_ path: String, model: WorkspaceWindowModel) -> some View {
         swipeActions {

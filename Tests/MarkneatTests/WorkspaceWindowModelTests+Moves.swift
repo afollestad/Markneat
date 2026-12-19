@@ -443,7 +443,7 @@ extension WorkspaceWindowModelTests {
 
     /// Every shown row, in the list's order, 28pt apart with 16pt frames.
     static func geometry(_ window: WorkspaceWindowModel) -> SidebarDragGeometry {
-        let layout = SidebarDragLayout.make(children: window.children(of:), isExpanded: window.isExpanded)
+        let layout = SidebarDragLayout.make(pinned: window.pinnedFiles(), children: window.children(of:), isExpanded: window.isExpanded)
         var rows: [String: CGRect] = [:]
         for (index, row) in layout.rows.enumerated() {
             rows[row.path] = CGRect(x: 10, y: CGFloat(index) * 28 + 6, width: 240, height: 16)

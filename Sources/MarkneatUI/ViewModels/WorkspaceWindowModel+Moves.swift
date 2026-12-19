@@ -350,10 +350,10 @@ extension WorkspaceWindowModel {
             if let openFile {
                 moveOpenFile(to: Self.moved(openFile, from: path, to: landed))
             }
-            await load(WorkspacePaths.parent(of: path))
+            await loadMoved(from: path, to: landed)
             await reopenIfLeftBehind()
         }
-        await reveal(folder: WorkspacePaths.parent(of: landed))
+        await reveal(folder: WorkspacePaths.parent(of: landed), opening: !services.workspaceState.isPinned(landed, in: workspace))
         // A moved folder's open subfolders are listed under their new paths.
         await loadTree()
     }

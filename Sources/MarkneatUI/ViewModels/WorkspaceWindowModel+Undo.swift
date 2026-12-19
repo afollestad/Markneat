@@ -485,7 +485,8 @@ extension WorkspaceWindowModel {
         tagIndex?.itemsCameBack(fileIndex?.files.filter { $0 == path || $0.hasPrefix(path + "/") } ?? [])
         expandedFolders.formUnion(marks.expanded)
         persistExpandedFolders()
-        await reveal(folder: WorkspacePaths.parent(of: path))
+        // A pinned note shows in the Pinned section instead.
+        await reveal(folder: WorkspacePaths.parent(of: path), opening: !services.workspaceState.isPinned(path, in: workspace))
         selectedPath = path
         await loadTree()
         if let url = try? place(of: path), MarkdownFileTypes.isMarkdownFile(at: url) {

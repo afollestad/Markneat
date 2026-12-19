@@ -154,6 +154,7 @@ private struct FileCommands: View {
             }
         }
         .disabled(window?.selectedPath == nil && window?.openFile == nil)
+        PinNoteCommand(window: window)
         Button(window?.trashTitle(for: window?.selectedPath) ?? MenuCommand.moveToTrash.title) {
             if let path = window?.selectedPath {
                 window?.confirmMoveToTrash(path)
@@ -165,6 +166,20 @@ private struct FileCommands: View {
 
     private func save() async {
         await window?.saveOpenFile()
+    }
+}
+
+private struct PinNoteCommand: View {
+    let window: WorkspaceWindowModel?
+
+    var body: some View {
+        let path = window?.pinCommandPath
+        Button(window?.pinTitle(for: path) ?? MenuCommand.pinNote.title) {
+            if let path, let window {
+                window.setPinned(!window.isPinned(path), path)
+            }
+        }
+        .disabled(path == nil)
     }
 }
 

@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+import Synchronization
 import Testing
 
 @testable import MarkneatKit
@@ -24,6 +26,22 @@ struct WorkspaceStateStoreTests {
 
         reloaded.update(notes) { $0.selectedFile = nil }
         #expect(reloaded.states[WorkspaceStateStore.key(for: notes)] == nil)
+    }
+
+    @Test
+    func unobservedPinsFollowEveryWriteWithoutTellingTheReader() throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let store = WorkspaceStateStore(fileURL: profile.workspaceStateURL)
+        store.setPinned(true, "Plan.md", in: notes)
+        let reloaded = WorkspaceStateStore(fileURL: profile.workspaceStateURL)
+        #expect(reloaded.unobservedPins(in: notes) == ["Plan.md"])
+
+        let told = Mutex(false)
+        _ = withObservationTracking { reloaded.unobservedPins(in: notes) } onChange: { told.withLock { $0 = true } }
+        reloaded.itemMoved(from: "Plan.md", to: "Trips/Plan.md", in: notes)
+        #expect(reloaded.unobservedPins(in: notes) == ["Trips/Plan.md"])
+        #expect(!told.withLock { $0 })
     }
 
     @Test

@@ -202,7 +202,7 @@ extension WorkspaceWindowModel {
         if let openFile {
             moveOpenFile(to: Self.moved(openFile, from: path, to: newPath))
         }
-        await load(WorkspacePaths.parent(of: path))
+        await loadMoved(from: path, to: newPath)
         // A renamed folder's open subfolders are listed under their new paths.
         await loadTree()
         return newPath
@@ -326,10 +326,10 @@ extension WorkspaceWindowModel {
 
     // MARK: - Helpers
 
-    /// Expands `folder` and the folders above it, listing each.
-    func reveal(folder: String) async {
+    /// Expands `folder` and the folders above it unless `opening` is false, listing each.
+    func reveal(folder: String, opening: Bool = true) async {
         let folders = folder.isEmpty ? [] : WorkspacePaths.ancestors(of: folder) + [folder]
-        for path in folders where !isExpanded(path) {
+        for path in folders where opening && !isExpanded(path) {
             setExpanded(true, folder: path)
         }
         for path in [""] + folders {

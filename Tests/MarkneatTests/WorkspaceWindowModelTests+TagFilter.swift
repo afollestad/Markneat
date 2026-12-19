@@ -36,6 +36,48 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
+    func pinnedMatchesListApartByName() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = try await taggedWindow(app)
+        window.setFiltering(true, by: "japan")
+        window.setPinned(true, "Trips/Kyoto.md")
+        #expect(window.filteredFiles(pinned: true).map(\.relativePath) == ["Trips/Kyoto.md"])
+        #expect(window.filteredFiles(pinned: false).map(\.relativePath) == ["Recipes/Miso.md"])
+
+        window.setFiltering(false, by: "japan")
+        window.setFiltering(true, by: "travel")
+        window.setPinned(true, "Lisbon.md")
+        #expect(window.filteredFiles(pinned: true).map(\.relativePath) == ["Trips/Kyoto.md", "Lisbon.md"])
+        #expect(window.filteredFiles(pinned: false).isEmpty)
+        await window.deactivate()
+    }
+
+    @Test
+    func aPinnedMatchStaysPinnedAsItsRenamed() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = try await taggedWindow(app)
+        window.setFiltering(true, by: "japan")
+        window.setPinned(true, "Trips/Kyoto.md")
+        // Each state the list could draw, as the main actor is free at each of the rename's suspensions.
+        var shown: Set<[[String]]> = []
+        let sampling = Task { @MainActor in
+            while !Task.isCancelled {
+                shown.insert([true, false].map { window.filteredFiles(pinned: $0).map(\.relativePath) })
+                await Task.yield()
+            }
+        }
+
+        window.beginRename("Trips/Kyoto.md")
+        await window.endRename("Trips/Kyoto.md", to: "Osaka")
+        sampling.cancel()
+        await sampling.value
+        #expect(shown == [[["Trips/Kyoto.md"], ["Recipes/Miso.md"]], [["Trips/Osaka.md"], ["Recipes/Miso.md"]]])
+        await window.deactivate()
+    }
+
+    @Test
     func theFilterListsNotesCarryingEveryTagPickedAndPersists() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

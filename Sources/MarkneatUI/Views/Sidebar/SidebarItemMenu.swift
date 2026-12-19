@@ -23,11 +23,26 @@ package struct SidebarItemMenu: View {
         if model.canReveal {
             Button(MenuCommand.revealInFinder.title) { model.revealInFinder(node.relativePath) }
         }
+        if node.kind == .markdown {
+            Divider()
+            SidebarPinButton(path: node.relativePath, model: model)
+        }
         Divider()
         SidebarTransferMenu(path: node.relativePath, copying: false, model: model)
         SidebarTransferMenu(path: node.relativePath, copying: true, model: model)
         Divider()
         Button(model.trashTitle(for: node.relativePath)) { model.confirmMoveToTrash(node.relativePath) }
+    }
+}
+
+private struct SidebarPinButton: View {
+    let path: String
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        Button(model.pinTitle(for: path)) {
+            model.setPinned(!model.isPinned(path), path)
+        }
     }
 }
 

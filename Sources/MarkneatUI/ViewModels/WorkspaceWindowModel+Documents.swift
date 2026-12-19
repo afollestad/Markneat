@@ -23,15 +23,17 @@ extension WorkspaceWindowModel {
         Task { await open(path) }
     }
 
-    /// Selects `path` and opens it if it's a Markdown file, expanding the folders above it first. A file the sidebar
-    /// doesn't list (in a hidden folder, say) still opens; one that's gone from disk is forgotten instead.
+    /// Selects `path` and opens it if it's a Markdown file, expanding the folders above it first, unless it's pinned and
+    /// shows in the Pinned section. A file the sidebar doesn't list (in a hidden folder, say) still opens; one that's
+    /// gone from disk is forgotten instead.
     @discardableResult
     func reveal(_ path: String) -> Task<Void, Never> {
         Task {
+            let opensFolders = !isPinned(path)
             for folder in WorkspacePaths.ancestors(of: path) {
                 await load(WorkspacePaths.parent(of: folder))
                 // A hidden folder isn't in the sidebar to open; its file opens anyway, below.
-                if node(at: folder) != nil, !isExpanded(folder) {
+                if opensFolders, node(at: folder) != nil, !isExpanded(folder) {
                     setExpanded(true, folder: folder)
                 }
                 await load(folder)
@@ -401,6 +403,10 @@ extension WorkspaceWindowModel {
         let oldRealPath = openFileRealPath
         openFileRealPath = FileTreeLister.realPath(of: url)
         services.workspaceState.itemMoved(from: old, to: path, in: workspace)
+        if services.workspaceState.isPinned(path, in: workspace) {
+            // The monitor's listing may have landed before the pin moved, leaving the copy on the old path.
+            Task { await loadMovedOpenFile(from: old, to: path) }
+        }
         services.iCloud.itemMoved(from: old, to: path, in: workspace, made: false)
         // Moved by another app too: its editor's tags and task count follow it.
         tagIndex?.itemMoved(from: old, to: path)

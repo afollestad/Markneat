@@ -61,8 +61,8 @@ struct SidebarRowName: View {
                 return true
             }
             let parent = WorkspacePaths.parent(of: path)
-            // A list of notes, under the tag filters, doesn't list their folders.
-            guard !parent.isEmpty, model.showsTree else {
+            // A list of notes, under the tag filters or pinned, doesn't show their folders.
+            guard !parent.isEmpty, model.showsTree, !model.isPinned(path) else {
                 return false
             }
             model.select(parent)

@@ -7,7 +7,7 @@ struct SidebarFilteredFiles: View {
     let model: WorkspaceWindowModel
 
     var body: some View {
-        ForEach(model.filteredFiles()) { node in
+        ForEach(model.filteredFiles(pinned: false)) { node in
             SidebarFileRow(
                 node: node,
                 depth: 0,

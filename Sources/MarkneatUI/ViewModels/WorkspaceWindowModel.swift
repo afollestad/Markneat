@@ -20,6 +20,9 @@ package final class WorkspaceWindowModel {
     /// Set when the root couldn't be listed, as when macOS hasn't given Markneat access to it.
     package private(set) var rootUnreadable = false
     var expandedFolders: Set<String> = []
+    /// `WorkspaceViewState.pinnedFiles`, copied as the tree changes (`refreshPinnedPaths()`), so a pin that moved with
+    /// its note never names a path the tree doesn't list yet, which would show it in its old folder meanwhile.
+    package internal(set) var pinnedPaths: Set<String> = []
     package var selectedPath: String?
     /// The file open in the editor, which a folder selection leaves in place.
     package var openFile: String?
@@ -212,9 +215,11 @@ package final class WorkspaceWindowModel {
     @ObservationIgnored var rootRealPath: String?
     /// A folder workspace's access (`AppServices.open(_:)`), held while the window shows it.
     @ObservationIgnored private var rootAccess: FolderAccess?
-    /// Each folder's visible rows, kept until the tree or Show All Files changes.
+    /// Each folder's visible rows, kept until the tree, Show All Files, or the pins change.
     @ObservationIgnored private var childrenCache: [String: CachedRows] = [:]
-    @ObservationIgnored private var treeRevision = 0
+    /// The Pinned section's rows, kept until the tree or the pins change (`pinnedFiles()`).
+    @ObservationIgnored var pinnedFilesCache: PinnedFiles?
+    @ObservationIgnored private(set) var treeRevision = 0
 
     package init(workspace: WorkspaceRef, services: AppServices) {
         self.workspace = workspace
@@ -292,6 +297,7 @@ package final class WorkspaceWindowModel {
         }
         let state = services.workspaceState.state(for: workspace)
         expandedFolders = state.expandedFolders
+        pinnedPaths = state.pinnedFiles
         columnVisibility = state.showsSidebar ? .all : .detailOnly
         showsSource = state.showsSource
         showsOutline = state.showsOutline
@@ -431,30 +437,32 @@ package final class WorkspaceWindowModel {
 
     // MARK: - Tree
 
-    /// `folder`'s rows, filtered by Show All Files.
+    /// `folder`'s rows, filtered by Show All Files, without the pinned notes the Pinned section lists instead.
     package func children(of folder: String) -> [FileTreeNode] {
-        // Both observable inputs are read before the cache, so a view reading rows still updates when either changes.
+        // Every observable input is read before the cache, so a view reading rows still updates when any changes.
         let showsAllFiles = services.settings.settings.showsAllFiles
+        let pinned = pinnedPaths
         guard var tree else {
             return []
         }
-        if let cached = childrenCache[folder], cached.revision == treeRevision, cached.showsAllFiles == showsAllFiles {
+        if let cached = childrenCache[folder], cached.revision == treeRevision, cached.showsAllFiles == showsAllFiles, cached.pinned == pinned {
             return cached.rows
         }
         tree.showsAllFiles = showsAllFiles
-        let rows = tree.children(of: folder) ?? []
-        childrenCache[folder] = CachedRows(revision: treeRevision, showsAllFiles: showsAllFiles, rows: rows)
+        let rows = (tree.children(of: folder) ?? []).filter { $0.kind != .markdown || !pinned.contains($0.relativePath) }
+        childrenCache[folder] = CachedRows(revision: treeRevision, showsAllFiles: showsAllFiles, pinned: pinned, rows: rows)
         return rows
     }
 
     /// Changes the tree, which every cached row list depends on.
-    private func updateTree(_ change: (inout FileTree) -> Void) {
+    func updateTree(_ change: (inout FileTree) -> Void) {
         guard var tree else {
             return
         }
         change(&tree)
         self.tree = tree
         treeRevision += 1
+        refreshPinnedPaths()
     }
 
     func node(at path: String) -> FileTreeNode? {
@@ -486,5 +494,6 @@ package final class WorkspaceWindowModel {
 private struct CachedRows {
     let revision: Int
     let showsAllFiles: Bool
+    let pinned: Set<String>
     let rows: [FileTreeNode]
 }

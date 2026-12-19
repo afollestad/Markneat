@@ -48,9 +48,13 @@ struct SidebarView: View {
                 dragHost(
                     List(selection: selection) {
                         if model.tagFilters.isEmpty {
-                            SidebarFolderContents(folder: "", depth: 0, model: model)
+                            SidebarPinnedSections(filtered: false, model: model) {
+                                SidebarFolderContents(folder: "", depth: 0, model: model)
+                            }
                         } else {
-                            SidebarFilteredFiles(model: model)
+                            SidebarPinnedSections(filtered: true, model: model) {
+                                SidebarFilteredFiles(model: model)
+                            }
                         }
                     }
                     .listStyle(.sidebar)

@@ -131,3 +131,39 @@ extension View {
             .sidebarDragSource(path, drag: drag, isEnabled: isEnabled)
     }
 }
+
+/// The pinned notes under a Pinned header, then `rest` under a Notes header; `rest` alone while nothing's pinned, as
+/// a section even without a header would give the table rows of its own.
+struct SidebarPinnedSections<Rest: View>: View {
+    /// Whether `rest` is the notes the tag filters list, rather than the tree.
+    let filtered: Bool
+    let model: WorkspaceWindowModel
+    @ViewBuilder let rest: Rest
+
+    var body: some View {
+        let pinned = filtered ? model.filteredFiles(pinned: true) : model.pinnedFiles()
+        let hasRest = !(filtered ? model.filteredFiles(pinned: false) : model.children(of: "")).isEmpty
+        if pinned.isEmpty {
+            rest
+        } else {
+            Section("Pinned") {
+                ForEach(pinned) { node in
+                    SidebarFileRow(
+                        node: node,
+                        depth: 0,
+                        summary: model.summary(for: node),
+                        tags: model.tags(for: node),
+                        mark: model.sharedMark(for: node),
+                        folder: WorkspacePaths.parent(of: node.relativePath),
+                        model: model
+                    )
+                }
+            }
+            if hasRest {
+                Section("Notes") {
+                    rest
+                }
+            }
+        }
+    }
+}
