@@ -8,6 +8,7 @@ import Testing
 
 /// What iCloud sync asks of the app's windows and documents.
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct AppSyncHostTests {
     @Test
     func aFileWithEditsNotYetSavedWaits() async throws {
@@ -116,5 +117,27 @@ struct AppSyncHostTests {
 
         window.setPinned(false, "Hello.md")
         #expect(sync.store?.state.pinnedPaths["notes"] == nil)
+    }
+
+    @Test
+    func aChangeSyncHearsUpdatesASummaryNoWindowShows() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = AppSyncHost(services: app.services)
+        let summaries = app.services.summaries
+        let url = try #require(app.services.workspaces.directory(for: .notes)).appendingPathComponent("Plan.md")
+        try Data("Old line here.\n".utf8).write(to: url)
+        let summary = summaries.summary(forFileAt: FileTreeLister.realPath(of: url))
+        let watch = summaries.beginWatching(summary)
+        defer { watch.end() }
+        await summaries.settled()
+        #expect(summary.state == .text("Old line here."))
+
+        try Data("New line here.\n".utf8).write(to: url)
+        host.filesChanged([WorkspaceFileEvent(path: FileTreeLister.realPath(of: url), flags: .modified)])
+        await app.clock.waitForSleepers(1)
+        app.clock.advance(by: .seconds(10))
+
+        try await waitUntil { summary.state == .text("New line here.") }
     }
 }

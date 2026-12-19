@@ -1,9 +1,9 @@
 import Foundation
 import Synchronization
 
-/// The sidebar's one-line summaries of Markdown files, for every window: read only for rows that show, kept by real
-/// path, the model's across launches too (`SummaryStore`), and read again once a changed file has gone `quietPeriod`
-/// without another change.
+/// The sidebar's one-line summaries of Markdown files, for every window and the widgets: read only for files they show,
+/// kept by real path, the model's across launches too (`SummaryStore`), and read again once a changed file has gone
+/// `quietPeriod` without another change.
 ///
 /// A row shows what's kept at once, without touching the disk, then a check reads the file again only if `stat` says
 /// it changed. Checks run one at a time on a dispatch queue (`Sources/MarkneatKit/AGENTS.md`), files not yet read first.
@@ -112,7 +112,11 @@ public final class DocumentSummaries {
         guard node.kind == .markdown else {
             return nil
         }
-        let path = node.realPath
+        return summary(forFileAt: node.realPath)
+    }
+
+    /// The summary of the Markdown file at real path `path`, as a row's, for a note no row may be showing.
+    public func summary(forFileAt path: String) -> FileSummary {
         adopt(path)
         touch(path)
         if let summary = live[path]?.summary {
@@ -128,11 +132,10 @@ public final class DocumentSummaries {
     }
 
     /// Checks `summary`'s file, then again after it changes, until the returned watch ends.
-    func beginWatching(_ summary: FileSummary) -> SummaryWatch {
+    public func beginWatching(_ summary: FileSummary) -> SummaryWatch {
         watchers[summary.path, default: 0] += 1
-        if watchers[summary.path] == 1 {
-            request(summary.path)
-        }
+        // Every watch, not just the first: a file another watch held may have changed while no window's monitor heard.
+        request(summary.path)
         return SummaryWatch(summaries: self, summary: summary)
     }
 
@@ -163,7 +166,7 @@ public final class DocumentSummaries {
         touch(path)
     }
 
-    /// A window's batch of change events: a shown file checks again once it has gone `quietPeriod` without changing, and a
+    /// A batch of change events: a shown file checks again once it has gone `quietPeriod` without changing, and a
     /// file that went away is forgotten.
     public func filesChanged(_ events: [WorkspaceFileEvent]) {
         // Matched by each file's folders against the batch's paths: a checkout's thousands of events times every kept

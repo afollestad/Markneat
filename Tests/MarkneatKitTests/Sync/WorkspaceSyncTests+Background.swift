@@ -29,6 +29,23 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func theHostHearsWhatTheMonitorHears() async throws {
+        let monitor = SuspendingMonitor()
+        let phone = SyncTestMac(cloud: cloud, name: "iPhone", monitorFactory: { _, report in
+            monitor.report = report
+            return monitor
+        })
+        defer { phone.cleanUp() }
+        await phone.start()
+        let events = [WorkspaceFileEvent(path: "/w/Trip.md", flags: .modified)]
+        let report = try #require(monitor.report)
+
+        report(events)
+
+        #expect(phone.host.heard == [events])
+    }
+
+    @Test
     func theBackgroundWaitsForASyncUnderWay() async throws {
         await syncBoth()
         var leaving: Task<String?, Never>?
@@ -49,8 +66,10 @@ extension WorkspaceSyncTests {
     }
 }
 
+@MainActor
 private final class SuspendingMonitor: WorkspaceChangeMonitor {
     private(set) var isSuspended = false
+    var report: (@MainActor ([WorkspaceFileEvent]) -> Void)?
 
     func stop() {}
 

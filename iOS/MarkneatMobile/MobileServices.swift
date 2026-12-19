@@ -26,7 +26,9 @@ final class MobileServices {
         guard let group = WidgetEnvironment.main?.appGroup, let profile = AppStorageProfile.appGroup(group) else {
             fatalError("No App Group to open; check MarkneatAppGroup and MarkneatURLScheme in iOS/project.yml, and the entitlements.")
         }
-        return MobileServices(profile: profile)
+        let mobile = MobileServices(profile: profile)
+        mobile.services.widgets?.start()
+        return mobile
     }()
 
     let services: AppServices

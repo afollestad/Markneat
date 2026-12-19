@@ -233,6 +233,7 @@ public final class WorkspaceSync {
         }
         monitor = monitorFactory?(registry.directory) { [weak self] events in
             self?.filesChanged(events)
+            self?.host?.filesChanged(events)
         }
         startHearingMoves()
         transport.delegate = self

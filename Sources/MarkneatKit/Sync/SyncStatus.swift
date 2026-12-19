@@ -47,4 +47,6 @@ public protocol WorkspaceSyncHost: AnyObject {
     func pinnedPaths(in id: WorkspaceID) -> Set<String>
     /// Sync changed the workspace's pinned notes.
     func pinnedPathsChanged(_ paths: Set<String>, in id: WorkspaceID)
+    /// What sync's monitor heard change under the workspaces' folder, where a workspace no window shows has no other.
+    func filesChanged(_ events: [WorkspaceFileEvent])
 }

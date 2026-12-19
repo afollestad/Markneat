@@ -124,8 +124,13 @@ extension WorkspaceWindowModel {
 
     /// By name as Finder sorts, then by folder.
     private static func pinnedOrder(_ lhs: FileTreeNode, _ rhs: FileTreeNode) -> Bool {
-        switch lhs.name.localizedStandardCompare(rhs.name) {
-        case .orderedSame: lhs.relativePath.localizedStandardCompare(rhs.relativePath) == .orderedAscending
+        pinnedOrder(lhs.relativePath, rhs.relativePath)
+    }
+
+    /// The Pinned section's order, of paths relative to the root.
+    static func pinnedOrder(_ lhs: String, _ rhs: String) -> Bool {
+        switch (lhs as NSString).lastPathComponent.localizedStandardCompare((rhs as NSString).lastPathComponent) {
+        case .orderedSame: lhs.localizedStandardCompare(rhs) == .orderedAscending
         case let order: order == .orderedAscending
         }
     }

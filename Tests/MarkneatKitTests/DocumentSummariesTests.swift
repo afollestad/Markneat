@@ -48,6 +48,23 @@ struct DocumentSummariesTests {
     }
 
     @Test
+    func aRowChecksAFileAnotherWatchHolds() async throws {
+        let summaries = makeSummaries()
+        reader.set("/w/A.md", text: "Hello.")
+        let summary = try #require(summaries.summary(for: node("A.md")))
+        let held = summaries.beginWatching(summary)
+        await summaries.settled()
+
+        reader.set("/w/A.md", text: "Goodbye.")
+        let row = summaries.beginWatching(summary)
+        await summaries.settled()
+
+        #expect(summary.state == .text("Goodbye."))
+        row.end()
+        held.end()
+    }
+
+    @Test
     func aKeptSummaryShowsAtOnceAndIsCheckedOnlyByStamp() async throws {
         let summaries = makeSummaries()
         reader.set("/w/A.md", text: "Hello.")

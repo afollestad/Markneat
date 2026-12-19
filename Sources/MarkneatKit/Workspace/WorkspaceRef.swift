@@ -50,11 +50,13 @@ public struct FolderLocation: Codable, Hashable, Sendable {
 
     /// Where the folder is now, and its access held: wherever the bookmark leads, then its path, which an iOS build can
     /// reach only through the bookmark's scope. `nil` when the folder can't be found, or only inside a Trash: a folder
-    /// moved there was deleted, not moved, and reopening it would edit files in the Trash.
-    public func open() -> (location: FolderLocation, access: FolderAccess)? {
+    /// moved there was deleted, not moved, and reopening it would edit files in the Trash. Without `mounting`, a folder
+    /// on a server that isn't mounted isn't found either, rather than the server mounted for it.
+    public func open(mounting: Bool = true) -> (location: FolderLocation, access: FolderAccess)? {
         var isStale = false
+        let options: URL.BookmarkResolutionOptions = mounting ? [.withoutUI] : [.withoutUI, .withoutMounting]
         if !bookmark.isEmpty,
-           let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], relativeTo: nil, bookmarkDataIsStale: &isStale) {
+           let url = try? URL(resolvingBookmarkData: bookmark, options: options, relativeTo: nil, bookmarkDataIsStale: &isStale) {
             let access = FolderAccess(url)
             if FileManager.default.fileExists(atPath: url.path), !url.isInTrash {
                 let canonical = url.canonicalFilePath

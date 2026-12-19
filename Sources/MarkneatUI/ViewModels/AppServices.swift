@@ -1,6 +1,8 @@
 import Foundation
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatWidgetData
+import WidgetKit
 
 /// Everything the app's windows share, made once at launch with what differs by platform handed in by each app.
 @MainActor
@@ -35,6 +37,11 @@ package final class AppServices {
     package private(set) lazy var lifecycle = AppLifecycle(services: self)
     /// The Settings window's model, one for the app, so the toolbar gear and the menu can pick its page.
     package private(set) lazy var settingsWindow = SettingsModel(services: self)
+    package private(set) lazy var widgets: WidgetPublisher? = profile.widgetSnapshotURL.map { url in
+        WidgetPublisher(services: self, file: WidgetSnapshotFile(url: url), clock: ContinuousClock()) {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
     /// iCloud sync, for Settings ▸ iCloud and the sidebar; it never runs over a test or demo profile, so a test swaps in
     /// one over a stubbed sync.
     package lazy var iCloud: ICloudSyncModel = {

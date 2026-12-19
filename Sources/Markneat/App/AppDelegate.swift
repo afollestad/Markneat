@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.registerForRemoteNotifications()
         }
         services.iCloud.start()
+        services.widgets?.start()
         services.onOrphanedEdits = { [services] session, access in
             Task { await services.lifecycle.resolveOrphaned(session, holding: access) }
         }

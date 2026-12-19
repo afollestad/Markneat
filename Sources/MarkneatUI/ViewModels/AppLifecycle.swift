@@ -68,6 +68,7 @@ package final class AppLifecycle {
     private func flush() async {
         await services.sessions.flushAll()
         await services.summaries.flush()
+        await services.widgets?.flush()
     }
 
     /// A window closed over edits that couldn't be saved: asks what to do for as long as they stay unsaved, doing what

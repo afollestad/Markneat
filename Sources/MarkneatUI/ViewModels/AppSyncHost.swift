@@ -43,4 +43,8 @@ final class AppSyncHost: WorkspaceSyncHost {
         services.workspaceState.setPins(paths, in: .internal(id))
         services.windows.model(for: .internal(id))?.refreshPinnedPaths()
     }
+
+    func filesChanged(_ events: [WorkspaceFileEvent]) {
+        services.summaries.filesChanged(events)
+    }
 }

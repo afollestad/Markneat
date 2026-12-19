@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// One Markdown file's line in the sidebar, which its row observes alone (`DocumentSummaries.summary(for:)`).
+/// One Markdown file's line in the sidebar and the widgets, observed apart from every other's (`DocumentSummaries.summary(for:)`).
 @MainActor
 @Observable
 public final class FileSummary {
@@ -27,9 +27,9 @@ public final class FileSummary {
     }
 }
 
-/// A row's hold on a summary while it shows (`DocumentSummaries.beginWatching(_:)`).
+/// A hold on a summary while a row or a widget shows it (`DocumentSummaries.beginWatching(_:)`).
 @MainActor
-final class SummaryWatch {
+public final class SummaryWatch {
     private weak var summaries: DocumentSummaries?
     private let summary: FileSummary
     private var isEnded = false
@@ -39,7 +39,7 @@ final class SummaryWatch {
         self.summary = summary
     }
 
-    func end() {
+    public func end() {
         guard !isEnded else {
             return
         }

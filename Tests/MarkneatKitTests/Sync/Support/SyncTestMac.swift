@@ -212,4 +212,10 @@ final class TestSyncHost: WorkspaceSyncHost {
     func pinnedPathsChanged(_ paths: Set<String>, in id: WorkspaceID) {
         pins[id] = paths
     }
+
+    private(set) var heard: [[WorkspaceFileEvent]] = []
+
+    func filesChanged(_ events: [WorkspaceFileEvent]) {
+        heard.append(events)
+    }
 }
