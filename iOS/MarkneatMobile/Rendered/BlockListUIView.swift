@@ -11,6 +11,7 @@ final class BlockListUIView: UIScrollView {
     let tapFilter = TapFilter()
     private let imageTapFilter = ImageTapFilter()
     let handleFilter = HandleFilter()
+    let itemSwipeFilter = ItemSwipeFilter()
     let find = RenderedFind()
     lazy var findInteraction = UIFindInteraction(sessionDelegate: find)
     /// Where a pointer hovers over the canvas (an iPad's trackpad), in the window, so the handle follows the blocks that
@@ -53,6 +54,7 @@ final class BlockListUIView: UIScrollView {
         handleFilter.list = self
         press.delegate = handleFilter
         addGestureRecognizer(press)
+        addItemSwipes()
         canvas.addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hovered(_:))))
         addInteraction(UIDropInteraction(delegate: self))
         find.list = self

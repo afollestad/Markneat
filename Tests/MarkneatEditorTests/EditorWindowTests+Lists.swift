@@ -110,6 +110,30 @@ extension EditorWindowTests {
         #expect(long.markdown.hasSuffix("  - item 300\n"))
     }
 
+    /// A swipe takes the item it lands on, wherever the caret is, or every selected item when the selection holds it.
+    @Test
+    func aSwipeShiftsTheItemUnderItOrTheSelectionHoldingIt() {
+        let editing = Editing("1. a\n2. b\n3. c\n4. d\n\nPara\n")
+        defer { editing.close() }
+        let engine = editing.list.engine
+        editing.place(4, 1)
+        #expect(engine.shiftItems(atLeaf: 1, outward: false))
+        #expect(editing.markdown == "1. a\n   1. b\n2. c\n3. d\n\nPara\n")
+        #expect(editing.caret == DocumentPosition(index: 4, offset: 1))
+        #expect(!engine.shiftItems(atLeaf: 0, outward: false))
+        #expect(!engine.shiftItems(atLeaf: 4, outward: false))
+
+        engine.selectBlocks(BlockSelection(anchor: 2, focus: 3))
+        #expect(engine.shiftItems(atLeaf: 3, outward: false))
+        #expect(editing.markdown == "1. a\n   1. b\n   2. c\n   3. d\n\nPara\n")
+        #expect(engine.blockSelection?.range == 2..<4)
+
+        engine.selectBlocks(BlockSelection(anchor: 4, focus: 4))
+        #expect(engine.shiftItems(atLeaf: 3, outward: true))
+        #expect(editing.markdown == "1. a\n   1. b\n   2. c\n2. d\n\nPara\n")
+        #expect(engine.blockSelection?.range == 4..<5)
+    }
+
     /// Items apart change apart: an ordered list's numbers follow in each place, as a fresh view would show them, not
     /// only in the last place changed.
     @Test

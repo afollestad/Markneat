@@ -135,4 +135,29 @@ extension SnapshotTests {
         view.moveHandleDrag(to: CGPoint(x: start.x, y: top + 30))
         #expect(abs(view.autoscrollSpeed(try #require(view.handleDrag)) - (HandleDrag.edge - 30)) < 0.01)
     }
+
+    /// A swipe moves the item under it a level, leaving the keyboard down, and does nothing off an item or read-only.
+    @Test func aSwipeOnAnItemMovesItALevel() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("- a\n- b\n\nPara\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let view = editor.view
+        _ = view.canvas.resignFirstResponder()
+        let geometry = view.engine.columnGeometry()
+        func point(ofLeaf leaf: Int) -> CGPoint {
+            CGPoint(x: view.canvas.bounds.midX, y: view.engine.blockTop(ofLeaf: leaf, geometry) + 4)
+        }
+
+        view.swiped(at: point(ofLeaf: 1), outward: false)
+        #expect(editor.markdown == "- a\n  - b\n\nPara\n")
+        #expect(!view.canvas.isFirstResponder)
+        view.swiped(at: point(ofLeaf: 2), outward: false)
+        #expect(editor.markdown == "- a\n  - b\n\nPara\n")
+        view.swiped(at: point(ofLeaf: 1), outward: true)
+        #expect(editor.markdown == "- a\n- b\n\nPara\n")
+
+        view.engine.isEditable = false
+        view.swiped(at: point(ofLeaf: 1), outward: false)
+        #expect(editor.markdown == "- a\n- b\n\nPara\n")
+    }
 }

@@ -162,6 +162,15 @@ extension BlockListEngine {
         return changed
     }
 
+    /// A swipe on leaf `leaf`: its item, or every selected item when the list's selection takes it in, as Tab would.
+    /// Returns whether any item moved.
+    @discardableResult
+    package func shiftItems(atLeaf leaf: Int, outward: Bool) -> Bool {
+        let selected = selection != nil || blockSelection != nil ? selectedLeaves() : nil
+        let range = selected.flatMap { $0.contains(leaf) ? $0 : nil } ?? leaf..<(leaf + 1)
+        return shiftItems(in: range, outward: outward)
+    }
+
     /// Format ▸ Indent or Outdent: the items of the selected blocks, the list's selection, or the caret's block.
     package func shiftSelectedItems(outward: Bool) {
         guard let range = selectedLeaves(), shiftItems(in: range, outward: outward) else {
