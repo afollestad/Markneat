@@ -101,7 +101,7 @@ struct BrowserScreen: View {
     @ViewBuilder
     private var filtered: some View {
         let files = browser.filteredFiles()
-        Section(browser.tagFilters.map { "#\($0)" }.joined(separator: " ")) {
+        Section {
             ForEach(files) { NodeRow(browser: browser, node: $0) { action = $0 } }
             if !browser.hasReadTags {
                 ProgressView()
@@ -109,6 +109,9 @@ struct BrowserScreen: View {
                 Text("No notes carry every tag filtered by.")
                     .foregroundStyle(.secondary)
             }
+        } header: {
+            TagPillsFlow(tags: browser.tagFilters, title: "Filtered by")
+                .textCase(nil)
         }
         more
     }
@@ -134,7 +137,12 @@ struct BrowserScreen: View {
     private var searchResults: some View {
         ForEach(browser.searchResults) { result in
             NavigationLink(value: BrowserPlace.note(result.path)) {
-                SearchResultRow(result: result)
+                NoteRowContent(
+                    name: (result.path as NSString).lastPathComponent,
+                    excerpt: result.matches.first?.preview,
+                    tasks: .none,
+                    tags: []
+                )
             }
         }
         if browser.isSearching {
@@ -160,24 +168,6 @@ struct BrowserScreen: View {
             RecentlyDeletedScreen(services: services)
         case .settings:
             SettingsScreen(iCloud: services.iCloud)
-        }
-    }
-}
-
-/// A search result: the note, and its first match.
-private struct SearchResultRow: View {
-    let result: WorkspaceSearchResult
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(NoteRowContent.title(of: (result.path as NSString).lastPathComponent))
-                .lineLimit(2)
-            if let match = result.matches.first {
-                Text(match.preview)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
         }
     }
 }

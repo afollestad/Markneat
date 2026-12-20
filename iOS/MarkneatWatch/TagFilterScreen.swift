@@ -10,8 +10,7 @@ struct TagFilterScreen: View {
             let tags = browser.filterTags()
             ForEach(tags) { tag in
                 Toggle(isOn: Binding(get: { browser.isFiltering(by: tag.name) }, set: { browser.setFiltering($0, by: tag.name) })) {
-                    Text("#\(tag.name)")
-                    Text("\(tag.count) \(tag.count == 1 ? "note" : "notes")")
+                    TagFilterLabel(name: tag.name, count: tag.count)
                 }
             }
             if tags.isEmpty, !browser.hasReadTags {
@@ -24,5 +23,22 @@ struct TagFilterScreen: View {
             }
         }
         .navigationTitle("Tags")
+    }
+}
+
+/// A tag's pill and how many notes carry it, apart from its `Toggle`, for snapshots.
+struct TagFilterLabel: View {
+    let name: String
+    let count: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            TagPill(text: name)
+            Text("\(count) \(count == 1 ? "note" : "notes")")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, NoteRowContent.verticalInset)
+        .accessibilityElement(children: .combine)
     }
 }

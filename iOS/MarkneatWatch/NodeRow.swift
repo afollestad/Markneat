@@ -45,7 +45,7 @@ struct NodeRow: View {
     }
 }
 
-/// A note's title, excerpt, tasks, and tags, apart from the models, for snapshots.
+/// A note's title, excerpt, tasks, and tags, apart from the models.
 struct NoteRowContent: View {
     let name: String
     let excerpt: String?
@@ -69,13 +69,16 @@ struct NoteRowContent: View {
                     .accessibilityLabel("\(tasks.done) of \(tasks.total) \(tasks.total == 1 ? "task" : "tasks") done")
             }
             if !tags.isEmpty {
-                Text(tags.map { "#\($0)" }.joined(separator: " "))
+                TagPillsLine(tags: tags)
                     .font(.footnote)
-                    .foregroundStyle(.tint)
-                    .lineLimit(1)
+                    .padding(.top, 2)
             }
         }
+        .padding(.vertical, Self.verticalInset)
     }
+
+    /// The list's own row inset leaves a row's last line, and a pill's fill, close to the card's edge.
+    static let verticalInset: CGFloat = 4
 
     /// The watch lists only Markdown files and folders, so a note's extension says nothing.
     static func title(of name: String) -> String {

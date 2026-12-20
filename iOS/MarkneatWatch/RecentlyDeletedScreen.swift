@@ -22,6 +22,7 @@ struct RecentlyDeletedScreen: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+                .padding(.vertical, NoteRowContent.verticalInset)
                 .swipeActions(edge: .leading) {
                     Button("Restore", systemImage: "arrow.uturn.backward") { Task { await model.restore(item) } }
                         .tint(.accentColor)

@@ -74,8 +74,7 @@ struct FrontMatterContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if !frontMatter.tags.isEmpty {
-                Text(frontMatter.tags.map { "#" + $0 }.joined(separator: " "))
-                    .foregroundStyle(.tint)
+                TagPillsFlow(tags: frontMatter.tags)
             }
             ForEach(frontMatter.fields.indices, id: \.self) { index in
                 let field = frontMatter.fields[index]

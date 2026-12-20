@@ -27,6 +27,31 @@ struct SnapshotTests {
         )
     }
 
+    @Test func noteRowsWithMoreTagsThanFit() throws {
+        try assertWatchSnapshot(
+            VStack(alignment: .leading, spacing: 12) {
+                NoteRowContent(
+                    name: "Lisbon.md",
+                    excerpt: nil,
+                    tasks: .none,
+                    tags: ["travel", "food", "portugal", "spring", "family", "trains", "beaches", "coffee"]
+                )
+                NoteRowContent(name: "Reading.md", excerpt: nil, tasks: .none, tags: ["books-to-read-before-the-summer-holidays", "lists"])
+            }
+        )
+    }
+
+    @Test func tagFilter() throws {
+        try assertWatchSnapshot(
+            VStack(alignment: .leading, spacing: 12) {
+                TagPillsFlow(tags: ["travel", "food", "portugal", "books-to-read-before-the-summer-holidays", "family"])
+                TagFilterLabel(name: "travel", count: 4)
+                TagFilterLabel(name: "food", count: 1)
+                TagFilterLabel(name: "books-to-read-before-the-summer-holidays", count: 1)
+            }
+        )
+    }
+
     @Test func noteRowWithALongNameAlone() throws {
         try assertWatchSnapshot(
             NoteRowContent(name: "Notes from the planning meeting about the spring trip.md", excerpt: nil, tasks: .none, tags: [])
