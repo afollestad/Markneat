@@ -51,10 +51,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NewNoteRequests.handler = { [services] key in
             services.router.follow(.new(workspace: key))
         }
-        // Sync's monitor hears the note: a Mac app isn't suspended.
-        NewNoteWithTextRequests.handler = { [services] text, key throws(NoteWritingError) in
-            try await services.writeNote(text, inWorkspace: key).note
-        }
         followSummaryHolds()
         followThemeSetting()
     }

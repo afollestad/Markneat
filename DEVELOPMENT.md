@@ -68,7 +68,7 @@ The watch app is a target of the iOS project, which carries it, so these scripts
 | `Sources/Markneat` | The Mac app: lifecycle, menus, the Mac-only services (`MacServices`: updates, printing, the default Markdown app), and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS app |
 | `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, which `./scripts/desktop/build.sh` puts inside the Mac app |
-| `Sources/MarkneatWidgets`, `Sources/MarkneatWidgetIntents` | The apps' widgets, complications, and New Note control, and the workspace choice and intents they share with the apps (`NewNoteIntent`, and Siri's `NewNoteWithTextIntent`) |
+| `Sources/MarkneatWidgets`, `Sources/MarkneatWidgetIntents` | The apps' widgets, complications, and New Note control, and the workspace choice and `NewNoteIntent` they share with the apps |
 | `Sources/MarkneatWidgetsExtension` | The widget extension's entry point, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS and watch apps |
 | `iOS` | The iOS app (`MarkneatMobile`: its scenes and the iOS services) and the watch app (`MarkneatWatch`), their tests and snapshot baselines, and `project.yml` |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/desktop/benchmark.sh` runs |
@@ -222,7 +222,6 @@ Recent Notes, Pinned Notes, and New Note widgets, Lock Screen widgets on iOS, co
 - **Trying them on the Mac:** `./scripts/desktop/run.sh -b`, then Edit Widgets from the desktop's menu, or Edit Controls in Control Center. A rebuild drops the extension's registration until the app opens again, and can take placed widgets with it; `pluginkit -a .build/app/debug/Markneat.app/Contents/PlugIns/MarkneatWidgetsExtension.appex` registers it without opening. The gallery can show an older render for a while.
 - **On iOS:** `./scripts/ios/run.sh`, then add them from the Home Screen's or Lock Screen's edit mode, or Control Center's.
 - **On Apple Watch:** `./scripts/watch/run.sh`, then add them from a face's edit mode, the Smart Stack's, or Control Center's. A face offers one of each per workspace once the app has written `widgets.json`, and its list can lag behind for a few minutes. watchOS refreshes the app a few times an hour while a complication is on the face (`BackgroundRefresh`), which syncs and reads the listed notes again.
-- **Siri and Shortcuts:** each app's `MarkneatShortcuts` gives `NewNoteWithTextIntent` its phrases (“New note in Markneat Dev”), which also list it in Shortcuts and Spotlight. It runs in the app, in the background on iOS and watchOS, which then send the note with the background time the system grants. Try it in the iOS Simulator's Shortcuts app, under Apps; the watch simulator has none.
 - **Dev beside a release:** Markneat Dev's are listed apart (`com.afollestad.markneat.debug.widgets`), and open the dev build. Demo copies carry no extensions or App Intents, so they add no second New Note.
 
 ## App data

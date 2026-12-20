@@ -35,23 +35,6 @@ extension WorkspaceSyncTests {
     }
 
     @Test
-    func aChangeTheSuspendedMonitorMissesGoesWhenSent() async throws {
-        let monitor = SuspendingMonitor()
-        let phone = SyncTestMac(cloud: cloud, name: "iPhone", monitorFactory: { _, _ in monitor })
-        defer { phone.cleanUp() }
-        await phone.start()
-        await syncBoth()
-        await phone.sync()
-        await phone.sync.enterBackground()
-
-        try phone.write("Buy milk\n", "Buy milk.md")
-        await phone.sync.sendChanges(in: .notes)
-
-        await macA.sync()
-        #expect(macA.read("Buy milk.md") == "Buy milk\n")
-    }
-
-    @Test
     func theHostHearsWhatTheMonitorHears() async throws {
         let monitor = SuspendingMonitor()
         let phone = SyncTestMac(cloud: cloud, name: "iPhone", monitorFactory: { _, report in

@@ -33,11 +33,6 @@ final class MobileServices {
         NewNoteRequests.handler = { [services = mobile.services] key in
             services.router.follow(.new(workspace: key))
         }
-        NewNoteWithTextRequests.handler = { [mobile] text, key throws(NoteWritingError) in
-            let written = try await mobile.services.writeNote(text, inWorkspace: key)
-            mobile.sendChanges(in: written.workspace)
-            return written.note
-        }
         return mobile
     }()
 
@@ -84,7 +79,11 @@ final class MobileServices {
         observers = [
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [services] _ in
                 Task { @MainActor in
-                    let task = BackgroundTask("Saving", for: services)
+                    let task = BackgroundTask {
+                        services.lifecycle.stopFollowingFiles()
+                        // Sync may still be sending, past where it writes what it holds only in memory.
+                        services.iCloud.flush()
+                    }
                     await services.lifecycle.enterBackground()
                     task.end()
                 }
@@ -98,29 +97,14 @@ final class MobileServices {
     }
 }
 
-extension MobileServices {
-    /// Sends what changed in `workspace` with the time iOS grants: Siri's note may come with the app in the background,
-    /// which iOS suspends once the intent ends.
-    func sendChanges(in workspace: WorkspaceRef) {
-        let task = BackgroundTask("Sending", for: services)
-        Task { [services] in
-            await services.iCloud.sendChanges(in: workspace)
-            task.end()
-        }
-    }
-}
-
 private final class BackgroundTask {
     private var id = UIBackgroundTaskIdentifier.invalid
 
-    /// The time iOS grants a backgrounded app before suspending it. Should it run out first, Markneat stops following files
-    /// and sync writes what it holds only in memory.
-    init(_ name: String, for services: AppServices) {
+    /// The time iOS grants a backgrounded app before suspending it, `expiring` run as it runs out.
+    init(expiring: @escaping () -> Void) {
         // Left running out of time, iOS ends the app rather than suspending it.
-        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
-            services.lifecycle.stopFollowingFiles()
-            // Sync may still be sending, past where it writes what it holds only in memory.
-            services.iCloud.flush()
+        id = UIApplication.shared.beginBackgroundTask(withName: "Saving") { [weak self] in
+            expiring()
             self?.end()
         }
     }
