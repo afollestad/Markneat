@@ -7,9 +7,7 @@ import SwiftUI
 package enum PlatformWords {
     #if os(macOS)
     static let device = "Mac"
-    /// Where a deletion goes, mid-sentence.
-    static let trash = "the Trash"
-    static let trashAction = "Move to Trash"
+    static let trashWords = TrashWords.trash
     static let revealAction = "Reveal in Finder"
     /// Where a deleted workspace can come back from, as in “Move it to the Trash here too, \(…)”.
     static let putBackHint = "where Finder can put it back"
@@ -23,17 +21,9 @@ package enum PlatformWords {
     static let syncedSettings = "Appearance, spelling, and Show All Files. Text size, column width, and update checks stay "
         + "with each device."
 
-    static func trashTitle(_ name: String) -> String {
-        "Move “\(name)” to the Trash?"
-    }
-
-    static func trashFailure(_ name: String) -> String {
-        "Couldn't Move “\(name)” to the Trash"
-    }
     #else
     static let device = UIDevice.current.model
-    static let trash = "Recently Deleted"
-    static let trashAction = "Delete"
+    static let trashWords = TrashWords.recentlyDeleted
     static let revealAction = "Show in Files"
     static let putBackHint = "where you can restore it"
     /// No keyboard is sure to be there to change it.
@@ -52,14 +42,14 @@ package enum PlatformWords {
     static let workspaceWindows: String? = nil
     static let syncedSettings = "Appearance and spelling. Text size and column width stay with each device."
 
-    static func trashTitle(_ name: String) -> String {
-        "Delete “\(name)”?"
-    }
+    #endif
+
+    static var trash: String { trashWords.trash }
+    static var trashAction: String { trashWords.action }
 
     static func trashFailure(_ name: String) -> String {
-        "Couldn't Delete “\(name)”"
+        trashWords.failure(name)
     }
-    #endif
 }
 
 enum PlatformMetrics {

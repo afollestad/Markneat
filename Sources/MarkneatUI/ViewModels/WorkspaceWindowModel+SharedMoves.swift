@@ -53,42 +53,17 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// The workspace's notes, for links in them to follow an item from `old` to `new`, the open ones saved first; never
-    /// one another person shares (`sharedNotesKept`).
+    /// `AppServices.notesToFollowLinksIn`, once what's typed in the windows reaches their notes.
     func notesToFollowLinksIn(from old: URL? = nil, to new: URL? = nil) async -> [URL]? {
         guard let root else {
             return nil
         }
         await saveOpenNotes()
-        let kept = sharedNotesKept(from: old, to: new)
-        // Walked afresh, not the window's list (`fileIndex`), which lags the disk by a moment: a note written just
-        // before would be missed.
-        return await WorkspaceFileIndex.crawl(root).files.map { WorkspacePaths.url(of: $0, in: root) }
-            .filter { !kept.contains($0.standardizedFileURL.path.lowercased()) }
+        return await services.notesToFollowLinksIn(root, from: old, to: new)
     }
 
-    /// The paths, lowercased, of the notes other people share with this account, whose links stay as written
-    /// (`WorkspaceSync.moveSharedNote`): where sync has them, and moved from `old` to `new`, which it may not have heard
-    /// of yet. Not one renamed from `old` to `new`, or whose file it is, which renames it for everyone too.
     func sharedNotesKept(from old: URL? = nil, to new: URL? = nil) -> Set<String> {
-        guard let sync = services.iCloud.sync else {
-            return []
-        }
-        var kept = Set(sync.sharedNoteFiles().map { $0.standardizedFileURL.path.lowercased() })
-        guard let old, let new else {
-            return kept
-        }
-        let (source, target) = (old.standardizedFileURL.path.lowercased(), new.standardizedFileURL.path.lowercased())
-        for path in kept where path.hasPrefix(source + "/") {
-            kept.insert(target + path.dropFirst(source.count))
-        }
-        let renamed = old.deletingLastPathComponent().standardizedFileURL == new.deletingLastPathComponent().standardizedFileURL
-        guard renamed, (try? new.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true else {
-            return kept
-        }
-        let note = sync.sharedNote(holding: new) ?? sync.sharedNote(holding: old) ?? new
-        kept.remove(note.standardizedFileURL.path.lowercased())
-        return kept
+        services.sharedNotesKept(from: old, to: new)
     }
 
     /// `request`, leaving the notes other people share as they are (`sharedNotesKept`); but a copy of one, the person's
@@ -119,30 +94,18 @@ extension WorkspaceWindowModel {
             "Couldn't Move “\(item.lastPathComponent)”",
             message: holdsNote
                 ? "“\(name)”, which is shared with you, takes its files with it. Move that note on its own."
-                : Self.linksInto(item, from: name)
+                : AppServices.linksInto(item, from: name)
         )
         return true
     }
 
-    /// Whether the folder at `path` holds files of a note another person shares with this account but not the note,
-    /// which links into it where it is, as no other Mac would see it renamed; says why.
+    /// Whether renaming the folder at `path` is refused (`AppServices.renameRefusal(ofFolder:root:)`), saying why.
     func refusesRenaming(_ path: String) -> Bool {
-        guard let root else {
+        guard let root, let refusal = services.renameRefusal(ofFolder: path, root: root) else {
             return false
         }
-        let item = WorkspacePaths.url(of: path, in: root)
-        guard (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true,
-              let note = services.iCloud.sync?.sharedNote(holding: item),
-              !note.standardizedFileURL.path.lowercased().hasPrefix(item.standardizedFileURL.path.lowercased() + "/") else {
-            return false
-        }
-        error = WorkspaceError("Couldn't Rename “\(item.lastPathComponent)”", message: Self.linksInto(item, from: note.lastPathComponent))
+        error = refusal
         return true
-    }
-
-    private static func linksInto(_ item: URL, from note: String) -> String {
-        let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-        return "“\(note)”, which is shared with you, links \(isFolder ? "into" : "to") it where it is."
     }
 
     /// Moves the shared note back from where `move` took it, as near where it was as it goes now; where it went.
@@ -204,7 +167,7 @@ extension WorkspaceWindowModel {
         let rewrites = services.sessions.rewrites
         let images = moved.files.filter { $0.key.standardizedFileURL != note.standardizedFileURL }.sorted { $0.key.path < $1.key.path }
         let landed = moved.landed
-        return await Self.onFileQueue {
+        return await FileWork.onQueue {
             let own = LinkFollower.follow(
                 from: note, to: landed, in: notes, carried: true, rewrites: rewrites, root: root, leaving: histories
             )

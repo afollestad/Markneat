@@ -70,27 +70,12 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Whether renaming `path` is refused, as a note another person shares that can't change here or one of its files,
-    /// telling the person why: the share would refuse it, and the rewrite of the note's links with it.
+    /// Whether renaming `path` is refused (`AppServices.renameRefusal(ofReceived:in:root:)`), telling the person why.
     func refusesRenamingReceived(_ path: String) -> Bool {
-        guard let root else {
+        guard let root, let refusal = services.renameRefusal(ofReceived: path, in: workspace, root: root) else {
             return false
         }
-        var note = path
-        if receivedNote(at: path) == nil {
-            let item = WorkspacePaths.url(of: path, in: root)
-            // Folders are `refusesRenaming`'s: one holding the whole note moves it only here.
-            guard (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory != true,
-                  let holder = services.iCloud.sync?.sharedNote(holding: item).flatMap({ WorkspacePaths.relativePath(of: $0, in: root) }) else {
-                return false
-            }
-            note = holder
-        }
-        guard let lock = receivedNote(at: note)?.shareLock else {
-            return false
-        }
-        let owner = note == path ? "" : "It belongs to “\(((note as NSString).lastPathComponent as NSString).deletingPathExtension)”. "
-        error = WorkspaceError("Can't Rename “\((path as NSString).lastPathComponent)”", message: owner + lock.message())
+        error = refusal
         return true
     }
 
@@ -109,12 +94,8 @@ extension WorkspaceWindowModel {
                 return false
             }
         }
-        for note in notes {
-            let realPath = FileTreeLister.realPath(of: WorkspacePaths.url(of: note, in: root))
-            if services.iCloud.leaveSharedNote(at: note, in: workspace) {
-                services.summaries.itemTrashed(at: realPath)
-                forgetItem(note)
-            }
+        for note in services.leaveSharedNotes(at: path, in: workspace, root: root) {
+            forgetItem(note)
         }
         // Leaving takes the folders it empties too.
         var folder = WorkspacePaths.parent(of: notes[0])

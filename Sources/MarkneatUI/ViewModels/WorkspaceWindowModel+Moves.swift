@@ -202,7 +202,7 @@ extension WorkspaceWindowModel {
         request.unsavedNotes = await saveOpenNotes(beforeMoving: request.item, copying: copying)
         request.earlier = landings?.moved ?? [:]
         do {
-            let outcome = try await Self.onFileQueue { [request] in try AssetAwareMover.transfer(request) }
+            let outcome = try await FileWork.onQueue { [request] in try AssetAwareMover.transfer(request) }
             landings?.record(request, landedAt: outcome.destination)
             return outcome
         } catch {

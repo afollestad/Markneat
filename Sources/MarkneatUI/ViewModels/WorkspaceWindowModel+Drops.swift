@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatAppCore
 import MarkneatKit
 
 /// The item a sidebar drag carries on the pasteboard once it leaves the list (`SidebarPasteboard`), which the sidebar it
@@ -295,7 +296,7 @@ extension WorkspaceWindowModel {
         let rewrites = services.sessions.rewrites
         let unrestored: [URL]
         do {
-            unrestored = try await Self.onFileQueue { try files.undo(undo, rewrites: rewrites) }
+            unrestored = try await FileWork.onQueue { try files.undo(undo, rewrites: rewrites) }
         } catch {
             await reopen(closing)
             throw error

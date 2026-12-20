@@ -203,12 +203,9 @@ extension WorkspaceWindowModel {
         guard let root, let notes = await notesToFollowLinksIn(from: old, to: new) else {
             return LinkFollower.Outcome()
         }
-        let rewrites = services.sessions.rewrites
-        return await Self.onFileQueue {
-            LinkFollower.follow(
-                from: old, to: new, in: notes, carried: carried, rewrites: rewrites, root: root, leaving: histories, progress: progress
-            )
-        }
+        return await services.followLinks(
+            from: old, to: new, in: notes, root: root, carried: carried, leaving: histories, progress: progress
+        )
     }
 
     /// Puts back the links that followed an item from `old` to `new`, once it's back at `old`, the open notes saved
@@ -220,26 +217,7 @@ extension WorkspaceWindowModel {
         await saveOpenNotes()
         let rewrites = services.sessions.rewrites
         let root = root
-        return await Self.onFileQueue { LinkFollower.undoing(followed, from: old, to: new, rewrites: rewrites, root: root) }
-    }
-
-    /// Runs `work`, which reads many of the workspace's notes, on a dispatch queue rather than as a task: a read stuck on
-    /// a slow volume holds its thread, and Swift's shared ones are few (`Sources/MarkneatKit/AGENTS.md`).
-    static func onFileQueue<Result: Sendable>(_ work: @escaping @Sendable () -> Result) async -> Result {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: work())
-            }
-        }
-    }
-
-    /// `onFileQueue`, for `work` that throws.
-    static func onFileQueue<Result: Sendable>(_ work: @escaping @Sendable () throws -> Result) async throws -> Result {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Swift.Result { try work() })
-            }
-        }
+        return await FileWork.onQueue { LinkFollower.undoing(followed, from: old, to: new, rewrites: rewrites, root: root) }
     }
 
     // MARK: - Move to Trash
@@ -266,8 +244,8 @@ extension WorkspaceWindowModel {
         let root = root
         let marks = services.workspaceState.marks(within: path, in: workspace)
         let realPath = FileTreeLister.realPath(of: url)
-        // Finding a note's own images reads the workspace's notes (`onFileQueue`).
-        let trashed = try await Self.onFileQueue { try files.moveToTrash(url, root: root, unsaved: unsaved) }
+        // Finding a note's own images reads the workspace's notes (`FileWork.onQueue`).
+        let trashed = try await FileWork.onQueue { try files.moveToTrash(url, root: root, unsaved: unsaved) }
         services.summaries.itemTrashed(at: realPath)
         forgetItem(path)
         await reloadFolders(of: trashed.map { Array($0.companions.keys) } ?? [], beside: path)
@@ -379,8 +357,8 @@ extension WorkspaceWindowModel {
         let rewrites = services.sessions.rewrites
         var unrestored: [URL]
         do {
-            // Putting a moved note's wiki links back reads the workspace (`onFileQueue`).
-            unrestored = try await Self.onFileQueue { try files.undo(undo, rewrites: rewrites) }
+            // Putting a moved note's wiki links back reads the workspace (`FileWork.onQueue`).
+            unrestored = try await FileWork.onQueue { try files.undo(undo, rewrites: rewrites) }
         } catch {
             // Refused, everything stays where it is.
             await reopen(closing)

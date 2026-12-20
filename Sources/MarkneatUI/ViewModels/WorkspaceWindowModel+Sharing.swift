@@ -9,20 +9,9 @@ extension WorkspaceWindowModel {
         services.iCloud.sharedAudience(of: node.relativePath, in: workspace)
     }
 
-    /// What moving `path` to the Trash asks instead of whether to, when it holds notes this person shares: whether to stop
-    /// sharing them, which is all sync would ask next.
+    /// What moving `path` to the Trash asks instead of whether to (`AppServices.trashStopsSharing`).
     func trashStopsSharing(_ path: String) -> (message: String, detail: String)? {
-        let shared = services.iCloud.sharedNotes(at: path, in: workspace)
-        guard let first = shared.first else {
-            return nil
-        }
-        if shared.count == 1, first.key.lowercased() == path.lowercased() {
-            return (ICloudSyncModel.stopSharingMessage(note: path, audience: first.value),
-                    "Moving it to \(PlatformWords.trash) removes it for everyone it's shared with.")
-        }
-        let removes = shared.count == 1 ? "its shared note for everyone it's" : "its shared notes for everyone they're"
-        return (ICloudSyncModel.stopSharingMessage(notes: shared.count, in: (path as NSString).lastPathComponent),
-                "It and everything in it move to \(PlatformWords.trash), which removes \(removes) shared with.")
+        services.trashStopsSharing(path, in: workspace, words: PlatformWords.trashWords)
     }
 
     /// Shows the share sheet over the open note, saved first, at `anchor`.
