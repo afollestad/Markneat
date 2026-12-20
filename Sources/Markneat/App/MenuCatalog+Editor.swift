@@ -179,6 +179,10 @@ enum EditorContextMenu {
         for command in MenuCommand.listCommands {
             blockStyle.submenu?.addItem(command.contextMenuItem())
         }
+        blockStyle.submenu?.addItem(.separator())
+        for command in MenuCommand.nestingCommands {
+            blockStyle.submenu?.addItem(command.contextMenuItem())
+        }
         let insert = NSMenuItem(title: "Insert", action: nil, keyEquivalent: "")
         insert.submenu = NSMenu(title: "Insert")
         // Link… shows ⌘K once, beside the styles.

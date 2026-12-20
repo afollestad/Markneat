@@ -65,6 +65,8 @@ package struct StyleMenu: View {
             EditorCommandButtons(window: model, commands: MenuCommand.blockStyleCommands + [.inlineCode], route: route)
             Divider()
             EditorCommandButtons(window: model, commands: MenuCommand.listCommands, route: route)
+            Divider()
+            EditorCommandButtons(window: model, commands: MenuCommand.nestingCommands, route: route)
         } label: {
             Label("Style", systemImage: "textformat")
         }
@@ -142,7 +144,7 @@ package struct FormatMenuItems<Extra: View>: View {
             }
             EditorCommandButtons(window: window, commands: MenuCommand.listCommands, route: route)
             Divider()
-            EditorCommandButtons(window: window, commands: [.indent, .outdent], route: route)
+            EditorCommandButtons(window: window, commands: MenuCommand.nestingCommands, route: route)
             Divider()
             EditorCommandButtons(window: window, commands: [.moveBlockUp, .moveBlockDown], route: route)
             Divider()

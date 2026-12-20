@@ -80,7 +80,8 @@ enum EditorEditMenu {
     static func items() -> [UIMenuElement] {
         let blockStyle = UIMenu(title: "Block Style", children: [
             UIMenu(options: .displayInline, children: MenuCommand.blockStyleCommands.map(\.editorCommand)),
-            UIMenu(options: .displayInline, children: MenuCommand.listCommands.map(\.editorCommand))
+            UIMenu(options: .displayInline, children: MenuCommand.listCommands.map(\.editorCommand)),
+            UIMenu(options: .displayInline, children: MenuCommand.nestingCommands.map(\.editorCommand))
         ])
         // Link… shows once, beside the styles.
         let insert = UIMenu(title: "Insert", children: MenuCommand.insertCommands.filter { $0 != .link }.map(\.editorCommand))
