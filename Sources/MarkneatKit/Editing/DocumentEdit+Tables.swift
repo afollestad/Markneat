@@ -36,6 +36,21 @@ public enum TableCommand: Int, Sendable, CaseIterable {
         }
     }
 
+    public var symbolName: String {
+        switch self {
+        case .addRowAbove: "arrow.up.to.line"
+        case .addRowBelow: "arrow.down.to.line"
+        case .addColumnBefore: "arrow.left.to.line"
+        case .addColumnAfter: "arrow.right.to.line"
+        case .deleteRow: "minus.rectangle"
+        case .deleteColumn: "minus.square"
+        case .deleteTable: "trash"
+        case .alignLeft: "text.alignleft"
+        case .alignCenter: "text.aligncenter"
+        case .alignRight: "text.alignright"
+        }
+    }
+
     /// Whether it sets a column's alignment, which depends on the column the caret is in.
     public var alignsColumn: Bool {
         alignment != nil

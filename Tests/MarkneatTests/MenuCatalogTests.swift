@@ -1,4 +1,6 @@
+import AppKit
 import MarkneatEditor
+import MarkneatKit
 @testable import MarkneatUI
 import ObjectiveC
 import SwiftUI
@@ -11,6 +13,15 @@ struct MenuCatalogTests {
     func everyShortcutHasOneHome() {
         let shortcuts = MenuCommand.allCases.compactMap(\.shortcut)
         #expect(Set(shortcuts).count == shortcuts.count)
+    }
+
+    /// A name SF Symbols lacks shows no icon, and nothing else fails.
+    @Test
+    func everyFormatInsertAndTableCommandHasASymbolThatExists() {
+        let commands = MenuCommand.inlineCommands + MenuCommand.blockStyleCommands + MenuCommand.listCommands
+            + MenuCommand.nestingCommands + MenuCommand.insertCommands + [.moveBlockUp, .moveBlockDown, .exitCodeBlock]
+        let names = commands.map { $0.symbol ?? "\($0) has none" } + TableCommand.allCases.map(\.symbolName)
+        #expect(names.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }.isEmpty)
     }
 
     @Test

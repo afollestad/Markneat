@@ -306,7 +306,7 @@ private struct TableCommands: View {
 
     var body: some View {
         let validatingIn = menus.isTracking ? window?.hostWindow : nil
-        Menu("Table") {
+        Menu("Table", systemImage: "tablecells") {
             TableMenuItems { $0.sendToEditor() } isValid: { command in validatingIn.map { command.isValid(in: $0) } ?? true }
         }
         .disabled(window?.takesRenderedCommands != true)

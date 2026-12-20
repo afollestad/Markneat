@@ -11,6 +11,35 @@ extension MenuCommand {
         .insertTags, .insertFootnote
     ]
 
+    /// The SF Symbol every menu shows beside a Format or Insert command; nil for the others.
+    package var symbol: String? {
+        switch self {
+        case .bold: "bold"
+        case .italic: "italic"
+        case .underline: "underline"
+        case .strikethrough: "strikethrough"
+        case .inlineCode: "curlybraces"
+        case .paragraph: "paragraphsign"
+        case .heading1, .heading2, .heading3, .heading4, .heading5, .heading6: "\(headingLevel ?? 1).square"
+        case .codeBlock: InsertCommand.codeBlock.symbolName
+        case .bulletedList: "list.bullet"
+        case .numberedList: "list.number"
+        case .taskList: InsertCommand.taskList.symbolName
+        case .quote: InsertCommand.quote.symbolName
+        case .indent: "increase.indent"
+        case .outdent: "decrease.indent"
+        case .moveBlockUp: "arrow.up"
+        case .moveBlockDown: "arrow.down"
+        case .exitCodeBlock: "return"
+        default:
+            if case .insert(let command) = formatCommand {
+                command.symbolName
+            } else {
+                nil
+            }
+        }
+    }
+
     /// The Format or Insert command source mode takes for this one, or nil when it isn't one.
     package var formatCommand: FormatCommand? {
         switch self {

@@ -49,3 +49,13 @@ extension NSTextView {
         return ["Spelling", "Grammar", "Proofreading"].contains { name.contains($0) }
     }
 }
+
+extension NSMenuItem {
+    /// Shows the SF Symbol `name` beside the title; from macOS 27 AppKit hides an item's image unless it asks otherwise.
+    package func showSymbol(_ name: String?) {
+        image = name.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+        if #available(macOS 27, *) {
+            preferredImageVisibility = .visible
+        }
+    }
+}

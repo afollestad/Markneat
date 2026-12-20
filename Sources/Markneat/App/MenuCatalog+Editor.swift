@@ -68,6 +68,7 @@ extension MenuCommand {
     func contextMenuItem(showingShortcut: Bool = true) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: editorAction?.selector, keyEquivalent: "")
         item.tag = editorAction?.tag ?? 0
+        item.showSymbol(symbol)
         if showingShortcut, let shortcut {
             item.keyEquivalent = String(shortcut.key)
             item.keyEquivalentModifierMask = shortcut.modifierFlags
@@ -172,6 +173,7 @@ enum EditorContextMenu {
     static func items() -> [NSMenuItem] {
         let blockStyle = NSMenuItem(title: "Block Style", action: nil, keyEquivalent: "")
         blockStyle.submenu = NSMenu(title: "Block Style")
+        blockStyle.showSymbol("textformat")
         for command in MenuCommand.blockStyleCommands {
             blockStyle.submenu?.addItem(command.contextMenuItem())
         }
@@ -185,6 +187,7 @@ enum EditorContextMenu {
         }
         let insert = NSMenuItem(title: "Insert", action: nil, keyEquivalent: "")
         insert.submenu = NSMenu(title: "Insert")
+        insert.showSymbol("text.badge.plus")
         // Link… shows ⌘K once, beside the styles.
         for command in MenuCommand.insertCommands where command != .link {
             insert.submenu?.addItem(command.contextMenuItem())

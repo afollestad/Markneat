@@ -18,6 +18,7 @@ extension TextBlockView {
     /// A table row's Table ▸ submenu: Format ▸ Table's commands (`TableCommand`).
     static func tableMenuItem() -> NSMenuItem {
         let item = NSMenuItem(title: "Table", action: nil, keyEquivalent: "")
+        item.showSymbol("tablecells")
         let submenu = NSMenu(title: "Table")
         for (index, group) in TableCommand.menuGroups.enumerated() {
             if index > 0 {
@@ -26,6 +27,7 @@ extension TextBlockView {
             for command in group {
                 let entry = NSMenuItem(title: command.title, action: #selector(tableCommand(_:)), keyEquivalent: "")
                 entry.tag = EditorCommandTag.of(command)
+                entry.showSymbol(command.symbolName)
                 submenu.addItem(entry)
             }
         }

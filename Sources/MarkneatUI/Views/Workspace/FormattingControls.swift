@@ -106,18 +106,16 @@ package struct InlineFormatButtons: View {
         self.route = route
     }
 
-    private static let formats: [(command: MenuCommand, symbol: String)] = [
-        (.bold, "bold"), (.italic, "italic"), (.underline, "underline"), (.strikethrough, "strikethrough")
-    ]
+    private static let formats: [MenuCommand] = [.bold, .italic, .underline, .strikethrough]
 
     package var body: some View {
-        ForEach(Self.formats, id: \.command) { format in
+        ForEach(Self.formats, id: \.self) { command in
             Button {
-                route.send(format.command)
+                route.send(command)
             } label: {
-                Label(format.command.title, systemImage: format.symbol)
+                Label(command.title, systemImage: command.symbol ?? "")
             }
-            .help(format.command.title)
+            .help(command.title)
         }
     }
 }
@@ -139,7 +137,7 @@ package struct FormatMenuItems<Extra: View>: View {
         Group {
             EditorCommandButtons(window: window, commands: [.bold, .italic, .underline, .strikethrough, .inlineCode], route: route)
             Divider()
-            Menu("Block Style") {
+            Menu("Block Style", systemImage: "textformat") {
                 EditorCommandButtons(window: window, commands: MenuCommand.blockStyleCommands, route: route)
             }
             EditorCommandButtons(window: window, commands: MenuCommand.listCommands, route: route)
@@ -151,6 +149,7 @@ package struct FormatMenuItems<Extra: View>: View {
             EditorCommandButtons(window: window, commands: [.exitCodeBlock], route: route)
             extra
         }
+        .labelStyle(.titleAndIcon)
         .disabled(window?.takesEditorCommands != true)
     }
 }
@@ -190,12 +189,13 @@ package struct TableMenuItems: View {
                 Divider()
             }
             ForEach(TableCommand.menuGroups[group], id: \.self) { command in
-                Button(command.title) {
+                Button(command.title, systemImage: command.symbolName) {
                     send(command)
                 }
                 .disabled(!isValid(command))
             }
         }
+        .labelStyle(.titleAndIcon)
     }
 }
 
@@ -228,11 +228,19 @@ private struct EditorCommandButtons: View {
     var body: some View {
         let isValid = route.validator()
         ForEach(commands, id: \.self) { command in
-            Button(command.title) {
+            Button {
                 route.send(command)
+            } label: {
+                if let symbol = command.symbol {
+                    Label(command.title, systemImage: symbol)
+                } else {
+                    Text(command.title)
+                }
             }
             .menuShortcut(command)
             .disabled(window?.takes(command) != true || isValid.map { !$0(command) } ?? false)
         }
+        // A Mac menu shows only a label's title otherwise.
+        .labelStyle(.titleAndIcon)
     }
 }
