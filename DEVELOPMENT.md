@@ -1,6 +1,6 @@
 # Developing Markneat
 
-The Mac app is a pure Swift package: `Package.swift` is the whole project, with no Xcode project. The iOS app is an Xcode project that `./scripts/setup.sh` and the iOS scripts generate from `iOS/project.yml` with XcodeGen, over the same package. Scripts in `scripts/` set up, build, run, test, and lint both.
+The Mac app is a pure Swift package: `Package.swift` is the whole project, with no Xcode project. The iOS app, which carries the Apple Watch app, is an Xcode project that `./scripts/setup.sh` and the iOS and watch scripts generate from `iOS/project.yml` with XcodeGen, over the same package. Scripts in `scripts/` set up, build, run, test, and lint all three.
 
 ## Requirements
 
@@ -40,19 +40,19 @@ Always launch through `./scripts/desktop/run.sh` rather than `swift run`: only t
 | `./scripts/ios/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the iPhone and iPad snapshot baselines |
 | `./scripts/ios/screenshots.sh [-o <dir>] [iphone\|ipad ...] [scene ...]` | Captures each demo scene on the iPhone and iPad simulators in light and dark, for the website |
 
-Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests, snapshots, and screenshots, on the iOS version that device's baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it). Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts first.
+Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests, snapshots, and screenshots, on the iOS version that device's baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it). Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts, and register the App IDs (iCloud, steps 1 and 2), first.
 
 ### Apple Watch
 
 | Command | Does |
 |---|---|
-| `./scripts/watch/build.sh` | Builds the watch app for the watchOS Simulator and for devices, whose `Int` has 32 bits; any warning fails the build |
+| `./scripts/watch/build.sh` | Builds the watch app for the watchOS Simulator and for devices, where older watches' `Int` has 32 bits; any warning fails the build |
 | `./scripts/watch/run.sh [--demo [scene]] [watch\|ultra \| --device [name or UDID]]` | Builds the debug watch app and launches it on a simulator (the Series 12 by default) or on a paired Apple Watch; `--demo` opens a demo scene instead, on a simulator |
 | `./scripts/watch/test.sh [--build-only \| --without-building] [--device watch] [filter ...]` | Runs the watch app's tests on the Series 12 simulator, failing as `ios/test.sh` does |
 | `./scripts/watch/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the watch's snapshot baselines, which are dark only |
 | `./scripts/watch/screenshots.sh [-o <dir>] [scene ...]` | Captures each of the watch's demo scenes on the Series 12 simulator, for the website |
 
-The watch app is a target of the iOS project, which carries it, so these scripts regenerate it as the iOS ones do, and make their simulators the same way: `Markneat Test Apple Watch Series 12 (46mm)` runs the tests on the watchOS version its baselines were recorded on (`watch_test_runtime` in `scripts/lib/watch.sh`). Xcode pairs a watch only when it asks: open Device Hub ▸ File ▸ Pair Nearby Device…, then on the watch choose Settings ▸ Privacy & Security ▸ Developer Mode and pair with the Mac, entering the code it shows. `run.sh --device` registers the watch with the team the first time.
+The watch app is a target of the iOS project, which carries it, so these scripts regenerate it as the iOS ones do, and make their simulators the same way: `Markneat Test Apple Watch Series 12 (46mm)` runs the tests on the watchOS version its baselines were recorded on (`watch_test_runtime` in `scripts/lib/watch.sh`). Xcode pairs a watch only when it asks: open Device Hub ▸ File ▸ Pair Nearby Device…, then on the watch choose Settings ▸ Privacy & Security ▸ Developer Mode and pair with the Mac, entering the code it shows. `run.sh --device` signs as the iOS app does, and registers the watch with the team the first time; register the watch's App IDs before that (iCloud, steps 1 and 2).
 
 ## Layout
 
@@ -152,7 +152,7 @@ Memory counts what the process has allocated and not freed: its footprint, also 
 
 ## Debug builds
 
-Debug builds of both apps are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug`, so they keep their own preferences and data apart from a release build. On the Mac they check GitHub for updates but never download or install one, and `./scripts/desktop/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
+Debug builds of every app are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug` (the watch's adds `.watchkitapp`), so they keep their own preferences and data apart from a release build. On the Mac they check GitHub for updates but never download or install one, and `./scripts/desktop/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
 
 ## Quick Look
 
@@ -173,7 +173,7 @@ Two app extensions inside the app (`Contents/PlugIns`) show Markdown files in Fi
 iCloud workspaces and settings sync through CloudKit, in the private database of the container `iCloud.com.afollestad.markneat`, with every field end-to-end encrypted. A shared note stays in its owner's private database, and reaches the people it's shared with through their shared database. CloudKit needs an entitlement only a provisioning profile grants, so set these up once in the [Apple Developer portal](https://developer.apple.com/account/resources):
 
 1. Under Identifiers, register the iCloud container `iCloud.com.afollestad.markneat`.
-2. Register the App IDs `com.afollestad.markneat` and `com.afollestad.markneat.debug`. On each, enable iCloud (CloudKit, assigned to that container) and Push Notifications, and App Groups: the iOS app's `group.com.afollestad.markneat` and `group.com.afollestad.markneat.debug`, registered under Identifiers, and on the Mac the widgets' `<team>.*`, which the portal adds to its profiles itself.
+2. Register the App IDs `com.afollestad.markneat` and `com.afollestad.markneat.debug`, and the watch app's, each of those plus `.watchkitapp`. On each, enable iCloud (CloudKit, assigned to that container) and Push Notifications, and App Groups: the iOS and watch apps' `group.com.afollestad.markneat` and `group.com.afollestad.markneat.debug`, registered under Identifiers, and on the Mac the widgets' `<team>.*`, which the portal adds to its profiles itself. Register the iOS and watch widgets' IDs too, each app's plus `.widgets`, with only the App Group: a device build registers a missing ID itself but may leave the container and group off it.
 3. Under Devices, add this Mac (its Provisioning UDID is in System Information ▸ Hardware).
 4. Make a macOS App Development profile for `com.afollestad.markneat.debug` with your Apple Development certificate and this Mac, and download it into `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (or point `DEBUG_PROVISIONING_PROFILE` at it).
 5. For releases, make a Developer ID profile for `com.afollestad.markneat` with your Developer ID certificate; `./scripts/desktop/build.sh --release` with `CODESIGN_IDENTITY` set requires it as `PROVISIONING_PROFILE`, at least 30 days from expiring, and the release workflow takes it from a secret ([RELEASING.md](RELEASING.md#provisioning-profile)).
@@ -239,9 +239,9 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 | `Updates/` | A downloaded update waiting to install (`Staged/`, `staged-update.json`), and the install helper's scripts and logs |
 | `Sync/` | Per iCloud account, in a folder named by a digest of it: what each item last synced as, a file per zone (`Zones/`), text files' agreed contents for merging (`Bases/`), and the copy of the workspaces taken before its first sync (`Backup/`); which account synced last (`account`); and files on their way in or out (`Staging/`) |
 
-The Mac app writes the widgets' `widgets.json`, each workspace's recent and pinned notes with their summaries, into its App Group's container instead: `~/Library/Group Containers/<team>.<bundle ID>/Library/Application Support/`. The iOS app keeps all of these files, `widgets.json` too, in its App Group's container (`group.com.afollestad.markneat`, or `.debug` for the debug build), under `Library/Application Support/`, with deleted items waiting in `Recently Deleted/` and no `Updates/`.
+The Mac app writes the widgets' `widgets.json`, each workspace's recent and pinned notes with their summaries, into its App Group's container instead: `~/Library/Group Containers/<team>.<bundle ID>/Library/Application Support/`. The iOS app keeps all of these files, `widgets.json` too, in its App Group's container (`group.com.afollestad.markneat`, or `.debug` for the debug build), under `Library/Application Support/`, with deleted items waiting in `Recently Deleted/` and no `Updates/`. The watch app does the same in its own container of that group, on the watch.
 
-Settings live in the bundle ID's preferences domain, or on iOS the App Group's. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten, except `summaries.json`, which is deleted: the model writes it all again.
+Settings live in the bundle ID's preferences domain, or on iOS and watchOS the App Group's. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten, except `summaries.json`, which is deleted: the model writes it all again.
 
 ## CI
 

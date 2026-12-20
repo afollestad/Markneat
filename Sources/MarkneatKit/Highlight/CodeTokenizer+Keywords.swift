@@ -74,7 +74,7 @@ struct KeywordSet: Sendable {
         return true
     }
 
-    /// FNV-1a over the units, in `UInt64`: a watch's `Int` has 32 bits, too few for FNV's 64-bit constants.
+    /// FNV-1a over the units, in `UInt64`: older watches' `Int` has 32 bits, too few for FNV's 64-bit constants.
     private static func hash(_ units: [UInt16], from start: Int, to end: Int, foldsCase: Bool) -> Int {
         var hash: UInt64 = 0xCBF2_9CE4_8422_2325
         var position = start

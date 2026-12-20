@@ -22,14 +22,14 @@
   </picture>
 </p>
 
-The iPhone and iPad app is coming to the App Store. More screenshots are at [markneat.af.codes](https://markneat.af.codes).
+The iPhone and iPad app, with its Apple Watch app, is coming to the App Store. More screenshots are at [markneat.af.codes](https://markneat.af.codes).
 
 ## Features
 
 - **Write in a rendered view.** Headings, lists, tables, images, footnotes, and highlighted code look finished as you type, and Markdown you type, like `# ` or `**bold**`, turns into formatting. The Markdown source is one switch away (⌘/ on the Mac).
 - **Edit without the Markdown.** The toolbar, the Format and Insert menus, and a slash menu (`/`) style text and add blocks. Tables, images, and lists are edited in place, front matter shows as fields and tags, and any block drags anywhere.
 - **Keep your files as they are.** Markneat edits plain Markdown files in place and saves every part you didn't touch exactly as it was. Images you add are copied into an `assets` folder beside the file, unless they're already in its folder or one inside it.
-- **Work in folders or iCloud.** Open any folder of Markdown files as a workspace, from your Mac or the Files app, or keep notes in iCloud workspaces that sync, end-to-end encrypted, to your other devices. Move or rename a note in Markneat, and its images keep showing and links to it from the same workspace follow it. Delete one, and the images only it shows go with it, and come back when you undo that. On iPhone and iPad, deleted notes wait in Recently Deleted for 30 days, and come back with their images.
+- **Work in folders or iCloud.** Open any folder of Markdown files as a workspace, from your Mac or the Files app, or keep notes in iCloud workspaces that sync, end-to-end encrypted, to your other devices. Move or rename a note in Markneat, and its images keep showing and links to it from the same workspace follow it. Delete one, and the images only it shows go with it, and come back when you undo that. On iPhone, iPad, and Apple Watch, deleted notes wait in Recently Deleted for 30 days, and come back with their images.
 - **Share notes.** Share a note in an iCloud workspace, with its images, through iCloud: with the people you invite or anyone with the link, to view or to edit. Opening a link puts the note in the iCloud workspace you pick, where everyone's edits reach it, and renaming it renames it for everyone. Leaving a shared note, or its owner no longer sharing it with you, moves it to the trash. Under a shared note, the status bar says whom it's shared with or by and who edited it last; tap or click it for everyone's access and the latest edits. Share also sends a copy of the file, or exports it.
     - The people you share a note with get the names of the folders it's in, though Markneat doesn't show them. Its name goes unencrypted to Apple, as the share's title, and a note anyone with the link can open isn't end-to-end encrypted. The names of the people on a share, and on a note you own, the email address or phone number each person was invited at, are kept on your devices to show in the status bar. Your edits to a shared note carry your name: the one iCloud gives you, or on a Mac where it gives none, as it often doesn't to a note's owner, your Mac account's full name. The others on the note see it where iCloud gives them no name for you, as for a Managed Apple Account, and in the names of conflict copies.
 - **Find anything.** Quick Open, search across a workspace, a filter for notes by their tags, Find and Replace, an outline of the headings, and under each note's name in the sidebar, a line Apple Intelligence writes about it on your device (or its first sentence), how many of its tasks are done, and its tags. Pin the notes you come back to, and they sit above the others in the sidebar, pinned on your other devices too in an iCloud workspace.
@@ -38,13 +38,14 @@ The iPhone and iPad app is coming to the App Store. More screenshots are at [mar
 - **Accessible and fast.** Writing Tools work across paragraphs and VoiceOver across the whole document, and large files open quickly and scroll smoothly.
 - **Widgets and Siri.** Your recent or pinned notes in a workspace you choose, and a button for a new note, on the desktop and the Home Screen; your latest note and a New Note button on the Lock Screen; and a New Note control for Control Center. A locked iPhone or iPad hides the notes' summaries. Say “New note in Markneat” to Siri, or use New Note with Text in Shortcuts, to make a note of what you say.
 - **Preview without opening.** Quick Look shows Markdown files formatted when you press Space in Finder, or tap one in the Files app on iPhone and iPad. A preview runs nothing in the file and loads nothing from the web; to show images in a folder such as Documents, macOS may first ask to let Markneat read it.
+- **On Apple Watch,** Markneat keeps its own copy of your iCloud workspaces: read a note, tick off its tasks, add a line or edit one, start a note, and search or filter by tag. Complications put your recent or pinned notes and a New Note button on a watch face.
 - **On the Mac,** Finder shows a file's first page as its icon, from the next time you log in after installing Markneat; grammar can be checked as you type; and Markneat installs its own updates when you choose.
 
 On first launch, Markneat adds a Welcome note to its Notes workspace, with shortcuts and tips.
 
 ## Requirements
 
-A Mac with Apple silicon running macOS 26 or later, or an iPhone or iPad running iOS 26 or iPadOS 26 or later.
+A Mac with Apple silicon running macOS 26 or later, or an iPhone or iPad running iOS 26 or iPadOS 26 or later. The watch app needs an Apple Watch running watchOS 26 or later, paired with an iPhone.
 
 ## Build from source
 
@@ -56,7 +57,7 @@ Building needs Homebrew and Xcode 26 or later, prepared as [DEVELOPMENT.md](DEVE
 ./scripts/desktop/run.sh
 ```
 
-`./scripts/desktop/run.sh -b` builds and runs in one step. The iPhone and iPad app needs Xcode 27: `./scripts/ios/run.sh` builds it and runs it on a simulator. Either build is "Markneat Dev", which keeps its settings and iCloud workspaces apart from a released Markneat. See [DEVELOPMENT.md](DEVELOPMENT.md) for tests and everything else about working on Markneat.
+`./scripts/desktop/run.sh -b` builds and runs in one step. The iPhone and iPad app and the Apple Watch app need Xcode 27: `./scripts/ios/run.sh` and `./scripts/watch/run.sh` build one and run it on a simulator. Each build is "Markneat Dev", which keeps its settings and iCloud workspaces apart from a released Markneat. See [DEVELOPMENT.md](DEVELOPMENT.md) for tests and everything else about working on Markneat.
 
 ## License
 

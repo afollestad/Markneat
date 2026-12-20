@@ -24,7 +24,7 @@ xcsift_flags+=(-q)
 generate_ios_project
 run_filtered watch-build xcodebuild build -project "$ios_project" -scheme "$watch_scheme" \
   -destination 'generic/platform=watchOS Simulator' -derivedDataPath "$ios_derived_data" "${ios_build_settings[@]}"
-# A watch's `Int` has 32 bits (arm64_32), which only a device build compiles for, so code that overflows it fails here.
+# Older watches' `Int` has 32 bits (arm64_32), which only a device build compiles for, so code that overflows it fails here.
 run_filtered watch-device-build xcodebuild build -project "$ios_project" -scheme "$watch_scheme" \
   -destination 'generic/platform=watchOS' -derivedDataPath "$ios_derived_data" "${ios_build_settings[@]}" CODE_SIGNING_ALLOWED=NO
 # Any warning fails the build, as `scripts/ios/build.sh` does.
