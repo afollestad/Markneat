@@ -36,7 +36,7 @@ The iPhone and iPad app is coming to the App Store. More screenshots are at [mar
 - **Print and export.** Print, or export a PDF or a web page that looks as the file does.
 - **Make it yours.** Light and dark themes, fonts, line spacing, column width, and text size, with spelling checked as you type.
 - **Accessible and fast.** Writing Tools work across paragraphs and VoiceOver across the whole document, and large files open quickly and scroll smoothly.
-- **Widgets.** Your recent or pinned notes in a workspace you choose, and a button for a new note, on the desktop and the Home Screen; your latest note and a New Note button on the Lock Screen; and a New Note control for Control Center. A locked iPhone or iPad hides the notes' summaries.
+- **Widgets and Siri.** Your recent or pinned notes in a workspace you choose, and a button for a new note, on the desktop and the Home Screen; your latest note and a New Note button on the Lock Screen; and a New Note control for Control Center. A locked iPhone or iPad hides the notes' summaries. Say “New note in Markneat” to Siri, or use New Note with Text in Shortcuts, to make a note of what you say.
 - **Preview without opening.** Quick Look shows Markdown files formatted when you press Space in Finder, or tap one in the Files app on iPhone and iPad. A preview runs nothing in the file and loads nothing from the web; to show images in a folder such as Documents, macOS may first ask to let Markneat read it.
 - **On the Mac,** Finder shows a file's first page as its icon, from the next time you log in after installing Markneat; grammar can be checked as you type; and Markneat installs its own updates when you choose.
 

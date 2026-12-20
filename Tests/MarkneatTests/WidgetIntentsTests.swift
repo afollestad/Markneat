@@ -1,8 +1,10 @@
+import MarkneatTestSupport
 import MarkneatWidgetData
 @testable import MarkneatWidgetIntents
 import Testing
 
-@Suite(.timeLimit(.minutes(1)))
+// Serialized: the request handlers are process-wide.
+@Suite(.serialized, .timeLimit(.minutes(1)))
 struct WidgetIntentsTests {
     @Test
     func theWorkspaceChoicesAreLastUsedThenTheAppsOwn() {
@@ -39,5 +41,39 @@ struct WidgetIntentsTests {
         NewNoteRequests.request(nil)
 
         #expect(made == ["internal:notes", nil])
+    }
+
+    @Test
+    @MainActor
+    func aNoteWithTextWaitsForTheAppToBeReady() async throws {
+        defer { NewNoteWithTextRequests.handler = nil }
+        let writing = Task { try await NewNoteWithTextRequests.write("Buy milk", in: "internal:notes") }
+        try await waitUntil { !NewNoteWithTextRequests.waiting.isEmpty }
+
+        NewNoteWithTextRequests.handler = { text, key in WrittenNote(name: text, workspace: key ?? "") }
+
+        #expect(try await writing.value == WrittenNote(name: "Buy milk", workspace: "internal:notes"))
+    }
+
+    @Test
+    @MainActor
+    func theIntentHandsItsTextAndWorkspaceToTheAppButNotBlankText() async throws {
+        defer { NewNoteWithTextRequests.handler = nil }
+        var asked: [String] = []
+        NewNoteWithTextRequests.handler = { text, key in
+            asked.append("\(text) in \(key ?? "last used")")
+            return WrittenNote(name: text, workspace: "Notes")
+        }
+        let intent = NewNoteWithTextIntent()
+        intent.text = "Buy milk"
+        intent.workspace = WorkspaceEntity(id: "internal:notes", name: "Notes")
+
+        _ = try await intent.perform()
+        intent.workspace = .lastUsed
+        _ = try await intent.perform()
+        intent.text = " \n"
+        await #expect(throws: (any Error).self) { try await intent.perform() }
+
+        #expect(asked == ["Buy milk in internal:notes", "Buy milk in last used"])
     }
 }

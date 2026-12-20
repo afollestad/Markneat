@@ -93,18 +93,18 @@ package final class WorkspaceRouter {
         let lastUsed = WorkspaceRef.internal(services.workspaces.lastUsedID)
         switch link {
         case .open(let key, let path):
-            guard let workspace = knownWorkspace(key) else {
+            guard let workspace = self.workspace(forKey: key) else {
                 show(lastUsed)
                 return
             }
             show(workspace, selecting: MarkdownFileTypes.isMarkdown(URL(fileURLWithPath: path)) ? path : nil)
         case .new(let key):
-            show(key.flatMap(knownWorkspace) ?? lastUsed, then: .newNote)
+            show(key.flatMap(workspace(forKey:)) ?? lastUsed, then: .newNote)
         }
     }
 
     /// The workspace whose `WorkspaceStateStore.key(for:)` is `key`; a recent folder's follows the folder if it moved.
-    private func knownWorkspace(_ key: String) -> WorkspaceRef? {
+    package func workspace(forKey key: String) -> WorkspaceRef? {
         let known = services.windows.models.map(\.workspace) + services.workspaces.workspaces.map { .internal($0.id) }
         if let workspace = known.first(where: { WorkspaceStateStore.key(for: $0) == key }) {
             return workspace

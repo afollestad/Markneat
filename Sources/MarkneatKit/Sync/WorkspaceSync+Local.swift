@@ -60,7 +60,20 @@ extension WorkspaceSync {
         stopFollowingFiles()
         scheduledSync?.cancel()
         scheduledSync = nil
-        dirtyWorkspaces.formUnion(registry.workspaces.map(\.id))
+        await send(registry.workspaces.map(\.id))
+    }
+
+    /// Compares `workspace` and sends what changed there now, returning once it's gone: for a change made while the app
+    /// may be suspended any moment, which the suspended monitor wouldn't report.
+    public func sendChanges(in workspace: WorkspaceID) async {
+        guard isRunning else {
+            return
+        }
+        await send([workspace])
+    }
+
+    private func send(_ workspaces: [WorkspaceID]) async {
+        dirtyWorkspaces.formUnion(workspaces)
         await reconcileDirtyWorkspaces()
         if needsLocalSync {
             // A sync under way may have begun before these changes were compared.

@@ -89,7 +89,7 @@ let package = Package(
         // The services, sync, router, and lifecycle the apps share, apart from the editor, which watchOS can't build.
         .target(
             name: "MarkneatAppCore",
-            dependencies: ["MarkneatKit", "MarkneatWidgetData"],
+            dependencies: ["MarkneatKit", "MarkneatWidgetData", "MarkneatWidgetIntents"],
             exclude: guidanceFiles(in: ""),
             swiftSettings: mainActorByDefault
         ),

@@ -152,8 +152,8 @@ for extension in "${extensions[@]}"; do
   fi
 done
 
-# The App Intents metadata Xcode would make: SwiftPM makes none, and without it Edit Widget offers no workspaces and
-# Control Center no New Note. The intents library's comes first, then merges into the app's and the widgets', each
+# The App Intents metadata Xcode would make: SwiftPM makes none, and without it Edit Widget offers no workspaces,
+# Control Center no New Note, and Siri no phrases. The intents library's comes first, then merges into the app's and the widgets', each
 # bundle's from the const values its last build wrote, which its output file map names: a renamed source's stay behind.
 intermediates="${bin_path%/Products/*}/Intermediates.noindex/$app_name.build/$(basename "$bin_path")"
 # Each output of kind $1 that Swift Build's output file map $2 lists, one per line.

@@ -21,6 +21,11 @@ final class WatchServices {
         NewNoteRequests.handler = { [services = watch.services] key in
             services.router.follow(.new(workspace: key))
         }
+        NewNoteWithTextRequests.handler = { [watch] text, key throws(NoteWritingError) in
+            let written = try await watch.services.writeNote(text, inWorkspace: key)
+            watch.holdingTime("Sending") { await watch.services.iCloud.sendChanges(in: written.workspace) }
+            return written.note
+        }
         return watch
     }()
 

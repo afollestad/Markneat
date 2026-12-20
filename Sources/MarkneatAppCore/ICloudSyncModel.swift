@@ -198,6 +198,15 @@ package final class ICloudSyncModel {
         await sync.syncAndWait()
     }
 
+    /// `WorkspaceSync.sendChanges(in:)`, after the launch's sync if sync is still starting.
+    package func sendChanges(in workspace: WorkspaceRef) async {
+        guard let sync, isOn, case .internal(let id) = workspace else {
+            return
+        }
+        await starting?.value
+        await sync.sendChanges(in: id)
+    }
+
     /// Writes what sync keeps, before the app may end: as the Mac app quits, or as iOS's background time runs out.
     package func flush() {
         sync?.flush()
