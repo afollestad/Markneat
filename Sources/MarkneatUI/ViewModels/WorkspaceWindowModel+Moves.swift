@@ -280,27 +280,11 @@ extension WorkspaceWindowModel {
         return nil
     }
 
-    /// Says which notes still lead where they did: `moved` ones the item carried, and `linking` ones elsewhere in the
-    /// workspace whose links to it, named `item`, didn't follow (`followLinks`).
+    /// Says which notes still lead where they did (`WorkspaceError.unrewritten`), after `followLinks`.
     func reportUnrewritten(_ moved: [URL], linking: [URL] = [], to item: String) {
-        var parts: [String] = []
-        if !moved.isEmpty {
-            parts.append("Links or images in \(Self.names(moved)) still point where they did before: Markneat couldn't rewrite them "
-                + "safely, as when a note is locked or too large. Check them in their new place.")
+        if let unrewritten = WorkspaceError.unrewritten(moved, linking: linking, to: item) {
+            error = unrewritten
         }
-        if !linking.isEmpty {
-            parts.append("Links in \(Self.names(linking)) may not lead where they should now that “\(item)” changed: Markneat "
-                + "couldn't rewrite them safely, as when a note is locked or another file shares the name.")
-        }
-        guard !parts.isEmpty else {
-            return
-        }
-        error = WorkspaceError("Some Links Weren't Updated", message: parts.joined(separator: " "))
-    }
-
-    /// `urls`' names, quoted, for an alert.
-    static func names(_ urls: [URL]) -> String {
-        urls.map { "“\($0.lastPathComponent)”" }.joined(separator: ", ")
     }
 
     /// Saves the open file if it's `path` or inside it, so what goes is what's shown; closes it instead when it's

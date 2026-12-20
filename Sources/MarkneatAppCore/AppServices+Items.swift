@@ -3,12 +3,15 @@ import MarkneatKit
 
 /// What changing a workspace's items asks, refuses, and carries along, the same on every device.
 extension AppServices {
-    /// What moving `path` to the trash asks first. `isFolder` for a folder itself, not a link to one, which goes alone.
-    package func trashQuestion(_ path: String, isFolder: Bool, in workspace: WorkspaceRef, words: TrashWords) -> TrashQuestion {
-        let name = (path as NSString).lastPathComponent
+    /// What moving `path` to the trash asks first, calling it `name` (unless given, its file's name, or a note's stem when
+    /// leaving it). `isFolder` for a folder itself, not a link to one, which goes alone.
+    package func trashQuestion(
+        _ path: String, named name: String? = nil, isFolder: Bool, in workspace: WorkspaceRef, words: TrashWords
+    ) -> TrashQuestion {
+        let fileName = (path as NSString).lastPathComponent
         if iCloud.receivedNote(at: path, in: workspace) != nil {
             return TrashQuestion(
-                title: "Leave “\((name as NSString).deletingPathExtension)”?",
+                title: "Leave “\(name ?? (fileName as NSString).deletingPathExtension)”?",
                 message: "It moves to \(words.trash) on all your devices, and changes to it stop reaching you. You can't undo this.",
                 action: "Leave"
             )
@@ -23,11 +26,11 @@ extension AppServices {
             return TrashQuestion(title: stopsSharing.message, message: stopsSharing.detail + leaves, action: "Stop Sharing")
         }
         let message = if isFolder {
-            "It and everything in it move to \(words.trash)." + (leaving == 0 ? " \(words.undo)" : leaves + " \(words.undoRest)")
+            "It and everything in it move to \(words.trash)." + (leaving == 0 ? " \(words.undoThere)" : leaves + " \(words.undoRest)")
         } else {
             words.undo
         }
-        return TrashQuestion(title: words.title(name), message: message, action: words.action)
+        return TrashQuestion(title: words.title(name ?? fileName), message: message, action: words.action)
     }
 
     /// What moving `path` to the trash asks instead of whether to, when it holds notes this person shares: whether to stop
@@ -164,7 +167,8 @@ package struct TrashWords: Sendable {
     /// The watch has no undo.
     package static let watch = TrashWords(
         trash: "Recently Deleted", action: "Delete", titleVerb: "Delete", titleEnd: "",
-        undo: "You can restore it from Recently Deleted.", undoRest: "You can restore the rest from Recently Deleted."
+        undo: "You can restore it from Recently Deleted.", undoThere: "You can restore it from there.",
+        undoRest: "You can restore the rest from there."
     )
 
     /// Where a deletion goes, mid-sentence.
@@ -173,7 +177,9 @@ package struct TrashWords: Sendable {
     private let titleVerb: String
     private let titleEnd: String
     package var undo = "You can undo this."
-    /// `undo`, after a sentence on what deleting leaves for good.
+    /// `undo`, after a sentence naming `trash`.
+    package var undoThere = "You can undo this."
+    /// `undoThere`, after a sentence on what deleting leaves for good.
     package var undoRest = "You can undo this for the rest."
 
     package func title(_ name: String) -> String {

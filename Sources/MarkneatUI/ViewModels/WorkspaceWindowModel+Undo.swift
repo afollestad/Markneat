@@ -391,11 +391,11 @@ extension WorkspaceWindowModel {
     func reportUnrestored(_ moved: [URL], linking: [URL] = [], to item: String) {
         var parts: [String] = []
         if !moved.isEmpty {
-            parts.append("Links or images in \(Self.names(moved)) may not lead where they did before the move: they, or the images "
+            parts.append("Links or images in \(WorkspaceError.names(moved)) may not lead where they did before the move: they, or the images "
                 + "they show, changed as it went back. Check them, and the images beside where they were.")
         }
         if !linking.isEmpty {
-            parts.append("Links in \(Self.names(linking)) still lead to where “\(item)” was before the undo: they changed, or went, "
+            parts.append("Links in \(WorkspaceError.names(linking)) still lead to where “\(item)” was before the undo: they changed, or went, "
                 + "as it was undone, or another file shares the name. Check them.")
         }
         guard !parts.isEmpty else {

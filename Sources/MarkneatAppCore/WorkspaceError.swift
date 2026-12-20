@@ -29,6 +29,26 @@ package struct WorkspaceError: Identifiable, Equatable {
             + "is locked or too large.")
     }
 
+    /// For a move or rename of `item` that left links or images in the `moved` notes, and links to it in `linking`, as
+    /// they were (`LinkFollower`); `nil` when it left none.
+    package static func unrewritten(_ moved: [URL], linking: [URL], to item: String) -> WorkspaceError? {
+        var parts: [String] = []
+        if !moved.isEmpty {
+            parts.append("Links or images in \(names(moved)) still point where they did before: Markneat couldn't rewrite them "
+                + "safely, as when a note is locked or too large. Check them in their new place.")
+        }
+        if !linking.isEmpty {
+            parts.append("Links in \(names(linking)) may not lead where they should now that “\(item)” changed: Markneat "
+                + "couldn't rewrite them safely, as when a note is locked or another file shares the name.")
+        }
+        return parts.isEmpty ? nil : WorkspaceError("Some Links Weren't Updated", message: parts.joined(separator: " "))
+    }
+
+    /// `urls`' names, quoted, for an alert.
+    package static func names(_ urls: [URL]) -> String {
+        urls.map { "“\($0.lastPathComponent)”" }.joined(separator: ", ")
+    }
+
     private static func describe(_ error: any Error) -> String {
         switch error {
         case FileOperationError.emptyName:

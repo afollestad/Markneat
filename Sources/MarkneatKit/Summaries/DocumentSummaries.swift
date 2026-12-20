@@ -218,7 +218,8 @@ public final class DocumentSummaries {
         path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
-    /// Markneat made the file at `url`, empty: its row is one line from the start, rather than holding one for a read.
+    /// Markneat made the file at `url`: its row is one line from the start, rather than holding one for a read, and any text
+    /// it was made with is read next.
     public func fileCreated(at url: URL) {
         let path = FileTreeLister.realPath(of: url)
         // Adopted to be replaced, or the line kept for the path would be written back once this entry moves away.

@@ -18,6 +18,7 @@ struct BrowserScreen: View {
     let browsing: WorkspaceBrowsing
     let services: AppServices
     @State private var places: [BrowserPlace] = []
+    @State private var action: FileAction?
 
     var body: some View {
         @Bindable var browser = browser
@@ -46,7 +47,11 @@ struct BrowserScreen: View {
                     }
                     .accessibilityLabel(browser.tagFilters.isEmpty ? "Filter by Tag" : "Filtering by Tag")
                 }
+                if browser.showsFolders {
+                    NewItemButtons(folder: "") { action = $0 }
+                }
             }
+            .fileActions($action, browser: browser) { places.append(.note($0)) }
             .navigationDestination(for: BrowserPlace.self) { place in
                 destination(place)
             }
@@ -56,8 +61,8 @@ struct BrowserScreen: View {
             case .select(let path):
                 places = [.note(path)]
             case .newNote:
-                // No new-note screen yet: the root shows.
                 places = []
+                action = .newNote("")
             case nil:
                 break
             }
@@ -73,18 +78,18 @@ struct BrowserScreen: View {
         let pinned = browser.pinnedFiles()
         if !pinned.isEmpty {
             Section("Pinned") {
-                ForEach(pinned) { NodeRow(browser: browser, node: $0) }
+                ForEach(pinned) { NodeRow(browser: browser, node: $0) { action = $0 } }
             }
         }
         let recent = browser.recentFiles()
         if !recent.isEmpty {
             Section("Recent") {
-                ForEach(recent) { NodeRow(browser: browser, node: $0) }
+                ForEach(recent) { NodeRow(browser: browser, node: $0) { action = $0 } }
             }
         }
         let items = browser.items(in: "")
         Section(pinned.isEmpty && recent.isEmpty ? "" : "Notes") {
-            ForEach(items) { NodeRow(browser: browser, node: $0) }
+            ForEach(items) { NodeRow(browser: browser, node: $0) { action = $0 } }
             if items.isEmpty, pinned.isEmpty, browser.isLoaded(""), !browser.rootUnreadable {
                 Text("No notes yet.")
                     .foregroundStyle(.secondary)
@@ -97,7 +102,7 @@ struct BrowserScreen: View {
     private var filtered: some View {
         let files = browser.filteredFiles()
         Section(browser.tagFilters.map { "#\($0)" }.joined(separator: " ")) {
-            ForEach(files) { NodeRow(browser: browser, node: $0) }
+            ForEach(files) { NodeRow(browser: browser, node: $0) { action = $0 } }
             if !browser.hasReadTags {
                 ProgressView()
             } else if files.isEmpty {
@@ -144,7 +149,7 @@ struct BrowserScreen: View {
     private func destination(_ place: BrowserPlace) -> some View {
         switch place {
         case .folder(let path):
-            FolderScreen(browser: browser, folder: path)
+            FolderScreen(browser: browser, folder: path) { places.append(.note($0)) }
         case .note(let path):
             NoteScreen(browser: browser, path: path) { places.append(.note($0)) }
         case .tags:

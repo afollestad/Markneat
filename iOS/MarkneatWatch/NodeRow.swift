@@ -2,12 +2,24 @@ import MarkneatAppCore
 import MarkneatKit
 import SwiftUI
 
-/// A folder or a note in a list, which opens it, and pins a note from a swipe.
+/// A folder or a note in a list, which opens it, renames or deletes it from a swipe, and pins a note.
 struct NodeRow: View {
     let browser: WorkspaceBrowser
     let node: FileTreeNode
+    let act: (FileAction) -> Void
 
     var body: some View {
+        row
+            // Not `.destructive`, which takes the row away before the question is answered.
+            .swipeActions(edge: .trailing) {
+                Button("Delete", systemImage: "trash") { act(.delete(node.relativePath)) }
+                    .tint(.red)
+                Button("Rename", systemImage: "pencil") { act(.rename(node)) }
+            }
+    }
+
+    @ViewBuilder
+    private var row: some View {
         if node.kind == .folder {
             NavigationLink(value: BrowserPlace.folder(node.relativePath)) {
                 Label(node.name, systemImage: "folder")

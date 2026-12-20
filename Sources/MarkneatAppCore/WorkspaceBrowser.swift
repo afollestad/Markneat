@@ -50,6 +50,9 @@ package final class WorkspaceBrowser {
     /// The latest listing of the folders above the Pinned and Recent notes (`listNotesFolders()`).
     @ObservationIgnored private var listingNotes: Task<Void, Never>?
     @ObservationIgnored var filteredFilesCache: BrowserFilteredFiles?
+    /// The paths being renamed now, whose marks the gone-file check keeps until `WorkspaceStateStore.itemMoved` carries
+    /// them.
+    @ObservationIgnored var renamingFrom: Set<String> = []
 
     package init(workspace: WorkspaceRef, services: AppServices) {
         self.workspace = workspace
@@ -159,18 +162,22 @@ package final class WorkspaceBrowser {
     }
 
     /// Forgets the marks this device keeps on files gone while nothing watched, or gone since.
-    private func checkMarkedFiles() {
+    @discardableResult
+    func checkMarkedFiles() -> Task<Void, Never>? {
         let workspace = workspace
         let marked = services.workspaceState.markedFiles(in: workspace)
         guard let root, !marked.isEmpty else {
-            return
+            return nil
         }
-        Task { [weak self] in
+        return Task { [weak self] in
             let gone = await GoneFiles.among(marked, under: root)
-            guard let self, !gone.isEmpty, self.root == root else {
+            guard let self, self.root == root else {
                 return
             }
-            services.workspaceState.forgetMarks(of: gone, in: workspace)
+            let forgotten = gone.filter { path in !renamingFrom.contains { path == $0 || path.hasPrefix($0 + "/") } }
+            if !forgotten.isEmpty {
+                services.workspaceState.forgetMarks(of: forgotten, in: workspace)
+            }
         }
     }
 
@@ -190,6 +197,11 @@ package final class WorkspaceBrowser {
         let items = (tree.children(of: folder) ?? []).filter { $0.kind != .markdown || !pinned.contains($0.relativePath) }
         itemsCache[folder] = CachedItems(revision: revision, pinned: pinned, items: items)
         return items
+    }
+
+    /// The item at `path`, once its folder is listed: pinned or not.
+    func node(at path: String) -> FileTreeNode? {
+        tree?.children(of: WorkspacePaths.parent(of: path))?.first { $0.relativePath == path }
     }
 
     package func isLoaded(_ folder: String) -> Bool {
@@ -315,8 +327,13 @@ package final class WorkspaceBrowser {
     /// Lists `path` first under Recent, from a folder the browser may not have listed (a search's).
     func noteOpened(_ path: String) {
         services.workspaceState.fileOpened(path, in: workspace)
+        refreshNotePaths()
+    }
+
+    /// Takes up the store's pins and recent notes, once an item they may list moved or went.
+    func refreshNotePaths() {
         recentPaths = services.workspaceState.state(for: workspace).recentFiles
-        listNotesFolders()
+        refreshPinnedPaths()
     }
 
     /// Hands over what the router asked for, once.

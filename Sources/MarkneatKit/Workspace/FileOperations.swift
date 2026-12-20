@@ -34,8 +34,28 @@ public struct FileOperations: Sendable {
         return url
     }
 
+    /// Creates a note of `text`, trimmed, in `folder`, named after its first line as ⌘N's notes come to be (`AutoNamer`).
+    public func createNote(in folder: URL, text: String) throws -> URL {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let markdown = trimmed.isEmpty ? "" : trimmed + "\n"
+        let stem = AutoNamer.stem(for: MarkdownParser.parse(SourceBuffer(markdown)))
+        let url = FileNames.unique(stem: stem, pathExtension: "md", in: folder)
+        try CoordinatedFiles.create(url) { try Data(markdown.utf8).write(to: $0, options: .withoutOverwriting) }
+        return url
+    }
+
     public func createFolder(in folder: URL) throws -> URL {
         let url = FileNames.unique(stem: Self.untitledFolderName, pathExtension: "", in: folder)
+        try CoordinatedFiles.makeFolder(url, intermediates: false)
+        return url
+    }
+
+    /// Creates a folder named `name` in `folder`, which takes the names `rename(_:to:)` does.
+    public func createFolder(in folder: URL, named name: String) throws -> URL {
+        let url = folder.appendingPathComponent(try Self.validated(name), isDirectory: true)
+        guard !FileNames.isTaken(url, excluding: nil) else {
+            throw FileOperationError.nameTaken
+        }
         try CoordinatedFiles.makeFolder(url, intermediates: false)
         return url
     }
@@ -45,16 +65,7 @@ public struct FileOperations: Sendable {
     /// A Markdown file stays one: a name without a Markdown extension gets the file's own appended, so typing a bare
     /// title in the sidebar never turns a note into a file Markneat no longer lists.
     public func rename(_ url: URL, to name: String) throws -> URL {
-        var name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else {
-            throw FileOperationError.emptyName
-        }
-        guard !name.contains("/"), !name.contains(":") else {
-            throw FileOperationError.invalidCharacter
-        }
-        guard !name.hasPrefix(".") else {
-            throw FileOperationError.hiddenName
-        }
+        var name = try Self.validated(name)
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         if !isFolder, MarkdownFileTypes.isMarkdown(url), !MarkdownFileTypes.isMarkdown(URL(fileURLWithPath: name)) {
             name += ".\(url.pathExtension)"
@@ -179,5 +190,22 @@ public struct FileIdentity: Sendable, Equatable {
             return false
         }
         return file == other.file || created != nil && created == other.created
+    }
+}
+
+extension FileOperations {
+    /// `name`, trimmed, unless it's one an item can't take.
+    private static func validated(_ name: String) throws -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            throw FileOperationError.emptyName
+        }
+        guard !name.contains("/"), !name.contains(":") else {
+            throw FileOperationError.invalidCharacter
+        }
+        guard !name.hasPrefix(".") else {
+            throw FileOperationError.hiddenName
+        }
+        return name
     }
 }

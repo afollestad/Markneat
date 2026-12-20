@@ -18,6 +18,40 @@ struct FileOperationsTests {
     }
 
     @Test
+    func createsANoteNamedAfterItsFirstLine() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let operations = FileOperations(trash: DirectoryTrash(directory: folder.url.appendingPathComponent(".trash")))
+
+        let note = try operations.createNote(in: folder.url, text: "  # Trip: Lisbon\nBook the hotel\n\n")
+        #expect(note.lastPathComponent == "Trip Lisbon.md")
+        #expect(try contents(of: note) == "# Trip: Lisbon\nBook the hotel\n")
+        #expect(try operations.createNote(in: folder.url, text: "Trip Lisbon").lastPathComponent == "Trip Lisbon 2.md")
+        #expect(try operations.createNote(in: folder.url, text: "```\ncode\n```").lastPathComponent == "Untitled.md")
+        let empty = try operations.createNote(in: folder.url, text: " \n")
+        #expect(empty.lastPathComponent == "Untitled 2.md")
+        #expect(try contents(of: empty) == "")
+    }
+
+    @Test
+    func createsAFolderByItsName() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let operations = FileOperations(trash: DirectoryTrash(directory: folder.url.appendingPathComponent(".trash")))
+        try folder.write("", to: "Taken.md")
+
+        #expect(try operations.createFolder(in: folder.url, named: " Trips ").lastPathComponent == "Trips")
+        #expect(throws: FileOperationError.nameTaken) { try operations.createFolder(in: folder.url, named: "trips") }
+        #expect(throws: FileOperationError.nameTaken) { try operations.createFolder(in: folder.url, named: "Taken.md") }
+        #expect(throws: FileOperationError.invalidCharacter) { try operations.createFolder(in: folder.url, named: "a/b") }
+        #expect(throws: FileOperationError.hiddenName) { try operations.createFolder(in: folder.url, named: ".hidden") }
+        #expect(throws: FileOperationError.emptyName) { try operations.createFolder(in: folder.url, named: " ") }
+        var isFolder: ObjCBool = false
+        #expect(FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("Trips").path, isDirectory: &isFolder))
+        #expect(isFolder.boolValue)
+    }
+
+    @Test
     func renameValidatesAndKeepsMarkdownFilesMarkdown() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

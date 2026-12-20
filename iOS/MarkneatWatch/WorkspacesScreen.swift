@@ -35,9 +35,9 @@ struct WorkspacesScreen: View {
         .sheet(item: $naming) { naming in
             switch naming {
             case .create:
-                NameSheet(title: "New Workspace", name: "") { browsing.create(named: $0) }
+                NameSheet(title: "New Workspace", name: "") { browsing.create(named: $0).map(SheetResult.refused) ?? .done }
             case .rename(let workspace):
-                NameSheet(title: "Rename", name: workspace.name) { browsing.rename(workspace.id, to: $0) }
+                NameSheet(title: "Rename", name: workspace.name) { browsing.rename(workspace.id, to: $0).map(SheetResult.refused) ?? .done }
             }
         }
     }
@@ -52,32 +52,5 @@ struct WorkspacesScreen: View {
             case .rename(let workspace): workspace.id.rawValue
             }
         }
-    }
-}
-
-/// A name to type, saved by `save`, which returns why it couldn't.
-private struct NameSheet: View {
-    let title: String
-    @State var name: String
-    let save: (String) -> String?
-    @State private var error: String?
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        List {
-            TextField("Name", text: $name)
-            if let error {
-                Text(error)
-                    .foregroundStyle(.red)
-            }
-            Button("Save") {
-                error = save(name.trimmingCharacters(in: .whitespacesAndNewlines))
-                if error == nil {
-                    dismiss()
-                }
-            }
-            .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .navigationTitle(title)
     }
 }
