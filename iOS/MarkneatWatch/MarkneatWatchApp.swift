@@ -46,6 +46,11 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
     }
 
     func applicationDidBecomeActive() {
+        #if DEBUG
+        if let services = WatchServices.shared?.services {
+            DemoLaunch.current?.markShown(in: services)
+        }
+        #endif
         guard isInBackground, let services = WatchServices.shared?.services else {
             return
         }

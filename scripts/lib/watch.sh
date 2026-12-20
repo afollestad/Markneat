@@ -39,3 +39,31 @@ watch_simulator() {
 
 # The debug app the scripts build for the simulator.
 watch_simulator_app="$ios_derived_data/Build/Products/Debug-watchsimulator/$watch_scheme.app"
+
+# Installs a copy of `watch_simulator_app` on simulator `$1` as "Markneat", under `demo_bundle_id` (scripts/lib/demo.sh,
+# sourced too), replacing the last one, as `install_ios_demo_app` does, for the same reasons: no URL scheme, App Group,
+# App Intents, or extensions. It runs as a watch-only app, since a companion's identifier must prefix its own, and
+# watchOS refuses `WKWatchOnly` beside `WKRunsIndependentlyOfCompanionApp`.
+install_watch_demo_app() {
+  local udid=$1 copy="$repo_root/.build/demo/watch/$watch_scheme.app"
+  rm -rf "$copy"
+  mkdir -p "$(dirname "$copy")" "$logs_dir"
+  ditto "$watch_simulator_app" "$copy"
+  rm -rf "$copy/PlugIns" "$copy/Metadata.appintents"
+  /usr/libexec/PlistBuddy \
+    -c "Set :CFBundleIdentifier $demo_bundle_id" \
+    -c "Set :CFBundleDisplayName Markneat" \
+    -c "Delete :CFBundleURLTypes" \
+    -c "Delete :MarkneatURLScheme" \
+    -c "Delete :MarkneatAppGroup" \
+    -c "Delete :WKCompanionAppBundleIdentifier" \
+    -c "Delete :WKRunsIndependentlyOfCompanionApp" \
+    -c "Add :WKWatchOnly bool true" \
+    "$copy/Info.plist"
+  if ! codesign --force --sign - "$copy" 2>"$logs_dir/watch-demo-codesign.log"; then
+    cat "$logs_dir/watch-demo-codesign.log" >&2
+    return 1
+  fi
+  xcrun simctl uninstall "$udid" "$demo_bundle_id" >/dev/null 2>&1 || true
+  xcrun simctl install "$udid" "$copy"
+}

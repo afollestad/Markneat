@@ -1,13 +1,13 @@
 ---
 name: update-site-images
-description: Regenerate markneat.af.codes' images on the `gh-pages` branch (Mac and iOS screenshots, sidebar crops, export renders, icons, link preview) and the README's picture of the three apps from `main`'s demo mode, and publish them. Use when asked to re-shoot, refresh, or update the site's or README's screenshots or images.
+description: Regenerate markneat.af.codes' images on the `gh-pages` branch (Mac, iOS, and watch screenshots, sidebar crops, export renders, icons, link preview) and the README's picture of the apps from `main`'s demo mode, and publish them. Use when asked to re-shoot, refresh, or update the site's or README's screenshots or images.
 ---
 
 # Update the site's images
 
 The site is the orphan `gh-pages` branch. Its `AGENTS.md` (Images, Link preview) owns what each image must match: sizes, alt text, names other sites load, and when the link preview needs re-rendering. This skill holds the steps.
 
-Capture with `main` clean, since both `screenshots.sh` scripts build the working tree. Edit the site in a gh-pages worktree, so `main`'s checkout stays put: reuse the one `git worktree list` shows, such as `DEVELOPMENT.md`'s `../Markneat-site`, or add one in the scratch folder (`git worktree add <scratch>/markneat-site gh-pages`).
+Capture with `main` clean, since every `screenshots.sh` script builds the working tree. Edit the site in a gh-pages worktree, so `main`'s checkout stays put: reuse the one `git worktree list` shows, such as `DEVELOPMENT.md`'s `../Markneat-site`, or add one in the scratch folder (`git worktree add <scratch>/markneat-site gh-pages`).
 
 Commands marked "on `main`" run in `main`'s checkout, and the captures stay in its `.build/screenshots/`; every other command runs in the worktree. Keep in-between files in the scratch folder: the worktree publishes whatever it commits, and won't be removed while it holds untracked files.
 
@@ -36,9 +36,14 @@ Before capturing or exporting, check that the system accent is Multicolor (`defa
    cwebp -quiet -lossless -z 9 -alpha_q 100 -crop 0 0 1260 1204 -resize 900 860 <showcase-ipad>.png -o images/ios/sidebar-<theme>.webp
    ```
 
+## Watch screenshots
+
+1. Tell the user before capturing: the script relaunches the "Markneat" demo copy on the test watch simulator. On `main`, `./scripts/watch/screenshots.sh` writes 416x496 PNGs with transparent corners to `.build/screenshots/watch/<notes|showcase>.png`. They're dark only, like every watch app, and the clock shows the time they were taken: watchOS takes no status bar override.
+2. Encode each at full size with the window screenshots' `cwebp` line into `images/watch/<scene>.webp`.
+
 ## README picture
 
-`main`'s `docs/images/devices-{light,dark}.webp` show the Mac, iPad and iPhone `showcase` captures together, laid out by `devices.html` beside this file. For each theme, copy that file into a scratch folder with the full-size sRGB Mac capture as `mac.png` and the iOS captures as `ipad.png` and `iphone.png`, render it, and encode it on `main`:
+`main`'s `docs/images/devices-{light,dark}.webp` show the Mac, watch, iPad and iPhone `showcase` captures together, laid out by `devices.html` beside this file. For each theme, copy that file into a scratch folder with the Mac capture as `mac.png`, the iOS captures as `ipad.png` and `iphone.png`, and the watch's as `watch.png`, render it, and encode it on `main`. The site's `images/` captures serve when only another device changed, decoded with `dwebp`; otherwise use the full-size sRGB captures:
 
 ```sh
 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new <scheme> --force-device-scale-factor=1 \

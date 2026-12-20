@@ -18,7 +18,7 @@
 <p align="center">
   <picture>
     <source srcset="docs/images/devices-dark.webp" media="(prefers-color-scheme: dark)">
-    <img src="docs/images/devices-light.webp" alt="Markneat on a Mac, an iPad, and an iPhone, each showing the same travel note with an illustration of maple trees, and the Mac and iPad showing the workspace's notes in a sidebar." width="880" height="590">
+    <img src="docs/images/devices-light.webp" alt="Markneat on a Mac, an Apple Watch, an iPad, and an iPhone, each showing the same travel note, the Mac, iPad, and iPhone with its illustration of maple trees, and the Mac and iPad showing the workspace's notes in a sidebar." width="880" height="590">
   </picture>
 </p>
 

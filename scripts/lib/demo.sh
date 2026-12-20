@@ -1,10 +1,11 @@
 # Demo launches for each app's run.sh --demo and screenshots.sh; source it after common.sh, don't execute it.
 
-# Every `DemoScene` (Sources/MarkneatAppCore/Demo/DemoSeed.swift), in the order the screenshots.sh scripts capture them; the
-# first is `run.sh --demo`'s default. `DemoModeTests` checks that the two lists match.
+# The Mac's and iOS's `DemoScene`s (Sources/MarkneatAppCore/Demo/DemoSeed.swift), and the watch's, each in the order its
+# screenshots.sh captures them; the first is `run.sh --demo`'s default. `DemoModeTests` checks that these match the app's.
 demo_scenes=(showcase editing tables source)
+watch_demo_scenes=(notes showcase)
 
-# Both apps' demo copy's bundle identifier (`DemoLaunch.bundleIdentifier`), so a demo keeps its state out of the dev
+# Every app's demo copy's bundle identifier (`DemoLaunch.bundleIdentifier`), so a demo keeps its state out of the dev
 # build's, and runs beside it.
 demo_bundle_id=com.afollestad.markneat.shots
 # `DemoMode.windowSize`, in points. scripts/desktop/screenshots.sh checks every capture against it, so a debug build
@@ -16,10 +17,15 @@ demo_app="$repo_root/.build/demo/$app_name.app"
 demo_storage="$(getconf DARWIN_USER_TEMP_DIR)MarkneatDemo"
 demo_executable_pattern="^$(printf '%s' "$demo_app/Contents/MacOS/$app_name" | sed 's/[][\.*^$+?(){}|]/\\&/g')"
 
+# Whether `$1` is one of the scenes after it, else one of `demo_scenes`.
 is_demo_scene() {
-  local scene
-  for scene in "${demo_scenes[@]}"; do
-    if [ "$scene" = "$1" ]; then
+  local wanted=$1 scene
+  shift
+  if [ $# -eq 0 ]; then
+    set -- "${demo_scenes[@]}"
+  fi
+  for scene in "$@"; do
+    if [ "$scene" = "$wanted" ]; then
       return 0
     fi
   done

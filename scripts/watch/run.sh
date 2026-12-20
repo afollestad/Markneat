@@ -3,18 +3,23 @@ set -euo pipefail
 source "$(dirname "$0")/../lib/common.sh"
 source "$repo_root/scripts/lib/ios.sh"
 source "$repo_root/scripts/lib/watch.sh"
+source "$repo_root/scripts/lib/demo.sh"
 
 usage() {
   cat <<USAGE >&2
-Usage: ./scripts/watch/run.sh [--no-xcsift] [watch|ultra | --device [name or UDID]]
+Usage: ./scripts/watch/run.sh [--no-xcsift] [--demo [scene]] [watch|ultra | --device [name or UDID]]
 
 Builds the debug watch app and launches it on a simulator (watch by default), or with --device on a paired Apple Watch:
 the one named, else the only one paired.
+
+--demo opens a copy of it on the simulator, "Markneat", in a demo scene (${watch_demo_scenes[*]};
+${watch_demo_scenes[0]} by default) over throwaway storage; the dev build and its data are left as they were.
 USAGE
 }
 
 target=watch
 device_name=
+demo_scene=
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-xcsift)
@@ -22,6 +27,13 @@ while [ $# -gt 0 ]; do
       ;;
     --device)
       target=device
+      ;;
+    --demo)
+      demo_scene=${watch_demo_scenes[0]}
+      if [ $# -gt 1 ] && is_demo_scene "$2" "${watch_demo_scenes[@]}"; then
+        demo_scene=$2
+        shift
+      fi
       ;;
     watch|ultra)
       target=$1
@@ -40,6 +52,10 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ -n "$demo_scene" ] && [ "$target" = device ]; then
+  echo "error: --demo and --device can't be combined" >&2
+  exit 1
+fi
 xcsift_flags+=(-q)
 
 bundle_id() {
@@ -86,6 +102,12 @@ udid=$(watch_simulator "$target")
 run_filtered watch-run-build "${build[@]}" -destination "id=$udid"
 xcrun simctl boot "$udid" 2>/dev/null || true
 open -b com.apple.dt.Devices
+if [ -n "$demo_scene" ]; then
+  install_watch_demo_app "$udid"
+  xcrun simctl launch --terminate-running-process "$udid" "$demo_bundle_id" -DemoScene "$demo_scene" >/dev/null
+  echo "Launched the $demo_scene demo on $(watch_device_type "$target")."
+  exit 0
+fi
 xcrun simctl install "$udid" "$watch_simulator_app"
 xcrun simctl launch --terminate-running-process "$udid" "$(bundle_id "$watch_simulator_app")" >/dev/null
 echo "Launched $watch_scheme on $(watch_device_type "$target")."

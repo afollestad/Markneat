@@ -3,7 +3,7 @@ import Foundation
 import MarkneatKit
 
 /// The scenes each app's `screenshots.sh` captures and `run.sh --demo` opens.
-/// `scripts/lib/demo.sh` lists them too (`demo_scenes`), and `DemoModeTests` keeps the two lists the same.
+/// `scripts/lib/demo.sh` lists them too (`demo_scenes`, `watch_demo_scenes`), and `DemoModeTests` keeps the lists the same.
 package enum DemoScene: String, CaseIterable {
     /// `Travel/Kyoto.md` rendered: its front matter, headings, styled text, lists and task boxes, a quote, highlighted
     /// code, a divider, and centered HTML.
@@ -15,18 +15,26 @@ package enum DemoScene: String, CaseIterable {
     /// `Travel/Kyoto.md` in source mode: front matter, headings, emphasis, links, an image, inline code, lists, tasks,
     /// a quote, a table, a code block, a divider, and HTML.
     case source
+    /// The watch's list of the Notes workspace: its Pinned and Recent notes, then its folders and notes.
+    case notes
+
+    /// The Mac's and iOS's, in the order their `screenshots.sh` capture them.
+    package nonisolated static let editorScenes: [DemoScene] = [.showcase, .editing, .tables, .source]
+    /// The watch's.
+    package nonisolated static let watchScenes: [DemoScene] = [.notes, .showcase]
 
     /// The file the scene opens, in the Notes workspace.
-    var shownFile: String {
+    package var shownFile: String? {
         switch self {
         case .showcase, .editing, .source: "Travel/Kyoto.md"
         case .tables: "Travel/Itinerary.md"
+        case .notes: nil
         }
     }
 }
 
-/// Fills the Notes workspace with a lived-in set of notes and opens the scene's file. Every value is fixed, so the light
-/// and dark captures of a scene match and one description fits both.
+/// Fills the Notes workspace with a lived-in set of notes and opens the scene's file, if it has one. Every value is fixed,
+/// so the light and dark captures of a scene match and one description fits both.
 @MainActor
 package enum DemoSeed {
     package static func seed(_ scene: DemoScene, into services: AppServices) throws {
@@ -39,8 +47,13 @@ package enum DemoSeed {
         try write(DemoImage.garden(), to: DemoNotes.gardenImage, in: root)
         services.workspaceState.update(.internal(.notes)) { state in
             state.selectedFile = scene.shownFile
-            state.expandedFolders = Set(WorkspacePaths.ancestors(of: scene.shownFile))
+            state.expandedFolders = Set(scene.shownFile.map(WorkspacePaths.ancestors) ?? [])
             state.showsSource = scene == .source
+            // Only here: the other scenes' sidebars, which the site crops, show no Pinned section.
+            if scene == .notes {
+                state.pinnedFiles = ["Travel/Kyoto.md", "Reading List.md"]
+                state.recentFiles = ["Recipes/Miso Soup.md", "Travel/Itinerary.md", "Journal/2026-11-09.md"]
+            }
         }
     }
 

@@ -50,7 +50,7 @@ Read the nearest `AGENTS.md` before editing; `find . -name AGENTS.md -not -path 
 
 ### Apple Watch
 
-- Build: `./scripts/watch/build.sh`. Run: `./scripts/watch/run.sh [watch|ultra | --device [name or UDID]]`. Test: `./scripts/watch/test.sh [filter ...]`. Snapshots: `./scripts/watch/snapshots.sh <verify|record> [filter ...]`.
+- Build: `./scripts/watch/build.sh`. Run: `./scripts/watch/run.sh [--demo [scene]] [watch|ultra | --device [name or UDID]]`. Test: `./scripts/watch/test.sh [filter ...]`. Snapshots: `./scripts/watch/snapshots.sh <verify|record> [filter ...]`.
 
 ## Lint
 

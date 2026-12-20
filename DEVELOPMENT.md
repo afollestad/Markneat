@@ -47,9 +47,10 @@ Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcod
 | Command | Does |
 |---|---|
 | `./scripts/watch/build.sh` | Builds the watch app for the watchOS Simulator and for devices, whose `Int` has 32 bits; any warning fails the build |
-| `./scripts/watch/run.sh [watch\|ultra \| --device [name or UDID]]` | Builds the debug watch app and launches it on a simulator (the Series 12 by default) or on a paired Apple Watch |
+| `./scripts/watch/run.sh [--demo [scene]] [watch\|ultra \| --device [name or UDID]]` | Builds the debug watch app and launches it on a simulator (the Series 12 by default) or on a paired Apple Watch; `--demo` opens a demo scene instead, on a simulator |
 | `./scripts/watch/test.sh [--build-only \| --without-building] [--device watch] [filter ...]` | Runs the watch app's tests on the Series 12 simulator, failing as `ios/test.sh` does |
 | `./scripts/watch/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the watch's snapshot baselines, which are dark only |
+| `./scripts/watch/screenshots.sh [-o <dir>] [scene ...]` | Captures each of the watch's demo scenes on the Series 12 simulator, for the website |
 
 The watch app is a target of the iOS project, which carries it, so these scripts regenerate it as the iOS ones do, and make their simulators the same way: `Markneat Test Apple Watch Series 12 (46mm)` runs the tests on the watchOS version its baselines were recorded on (`watch_test_runtime` in `scripts/lib/watch.sh`). Xcode pairs a watch only when it asks: open Device Hub ▸ File ▸ Pair Nearby Device…, then on the watch choose Settings ▸ Privacy & Security ▸ Developer Mode and pair with the Mac, entering the code it shows. `run.sh --device` registers the watch with the team the first time.
 
@@ -92,7 +93,7 @@ MARKNEAT_FUZZ_SEEDS=200 ./scripts/desktop/test.sh DocumentEditFuzzTests
 
 ## Demo mode and screenshots
 
-Debug builds of both apps have a demo mode for the website's screenshots: a lived-in Notes workspace with one file open. It runs as a copy of the debug app with its own bundle ID (`com.afollestad.markneat.shots`), over throwaway storage that every demo launch wipes, so it runs beside the dev build and never reads or changes your settings, or your workspaces unless you open one in it. On the Mac the copy is "Markneat Demo", at a fixed 1280×800 window; on iOS it's "Markneat", installed afresh on the simulator for each `run.sh --demo` and `screenshots.sh` run.
+Debug builds of every app have a demo mode for the website's screenshots: a lived-in Notes workspace, most scenes with one file open. It runs as a copy of the debug app with its own bundle ID (`com.afollestad.markneat.shots`), over throwaway storage that every demo launch wipes, so it runs beside the dev build and never reads or changes your settings, or your workspaces unless you open one in it. On the Mac the copy is "Markneat Demo", at a fixed 1280×800 window; on iOS and the watch it's "Markneat", installed afresh on the simulator for each `run.sh --demo` and `screenshots.sh` run.
 
 | Scene | Shows |
 |---|---|
@@ -100,6 +101,7 @@ Debug builds of both apps have a demo mode for the website's screenshots: a live
 | `editing` | `Travel/Kyoto.md` rendered, its photo showing the outline and handle that resize it |
 | `tables` | `Travel/Itinerary.md` rendered: tables aligned, styled, and wrapping in their columns |
 | `source` | `Travel/Kyoto.md` in source mode: front matter, headings, emphasis, links, an image, inline code, lists, tasks, a quote, a table, and a code block |
+| `notes` | The watch's only: the workspace's list, with Pinned and Recent notes above its folders |
 
 - `./scripts/desktop/run.sh --demo [scene]` opens a scene to look around in, following your system's appearance.
 - `./scripts/desktop/screenshots.sh` captures every scene, or those named, in light and dark, as `.build/screenshots/<scene>-<light|dark>.png`: the window alone at 2×, with transparent corners and no shadow. Each capture brings the demo to the front, with its editor holding the keyboard but no caret, and waits for the window to settle. It needs a Retina display, a screen larger than the window, Screen Recording access for your terminal, and the system accent color set to Multicolor. The run turns off "Allow wallpaper tinting in windows" (System Settings ▸ Appearance) until it ends.
@@ -107,9 +109,12 @@ Debug builds of both apps have a demo mode for the website's screenshots: a live
 - `./scripts/ios/run.sh --demo [scene] [iphone|ipad|duo]` opens a scene on a simulator, following its appearance.
 - `./scripts/ios/screenshots.sh` builds the debug app and captures every scene, or those named, on the tests' iPhone and iPad simulators, or the one named, in light and dark, as `.build/screenshots/ios/<scene>-<iphone|ipad>-<light|dark>.png`: the screen at full resolution with transparent corners, and the status bar at 9:41 with full signal and battery. A simulator it boots, it shuts down again.
 
-To add a scene, add a case to `DemoScene` (`Sources/MarkneatAppCore/Demo/DemoSeed.swift`) and to `demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the two lists match and that each scene opens its file. Run `scripts/desktop/screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
+- `./scripts/watch/run.sh --demo [scene]` opens `notes` or `showcase` on a simulator.
+- `./scripts/watch/screenshots.sh` builds the debug watch app and captures both, or those named, on the tests' Series 12 simulator, as `.build/screenshots/watch/<scene>.png`: the screen at full resolution with transparent corners, dark as every watch app is. watchOS takes no status bar override, so the clock shows the Mac's time.
 
-The website, [markneat.af.codes](https://markneat.af.codes), is this repository's `gh-pages` branch, which shares no history with `main`. Edit it in a worktree beside this checkout (`git worktree add ../Markneat-site gh-pages`); `.agents/skills/update-site-images/SKILL.md` says how these captures become its images, and the README's picture of the three apps. Pushing the branch publishes the site.
+To add a scene, add a case to `DemoScene` (`Sources/MarkneatAppCore/Demo/DemoSeed.swift`), to its `editorScenes` or `watchScenes`, and to `demo_scenes` or `watch_demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the lists match and that each Mac and iOS scene opens its file. Run `scripts/desktop/screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
+
+The website, [markneat.af.codes](https://markneat.af.codes), is this repository's `gh-pages` branch, which shares no history with `main`. Edit it in a worktree beside this checkout (`git worktree add ../Markneat-site gh-pages`); `.agents/skills/update-site-images/SKILL.md` says how these captures become its images, and the README's picture of the apps. Pushing the branch publishes the site.
 
 ## Benchmarks
 

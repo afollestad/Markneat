@@ -12,6 +12,21 @@ final class WatchServices {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else {
             return nil
         }
+        #if DEBUG
+        if let demo = DemoLaunch.current {
+            let watch = WatchServices(profile: .demo())
+            demo.prepare(watch.services)
+            // The browser takes it as it starts, as it would a complication's link.
+            if let file = demo.scene.shownFile {
+                watch.services.router.show(.internal(.notes), selecting: file)
+            }
+            return watch
+        }
+        // Opened any other way, the demo copy would run as an ordinary app over an App Group it has no claim to.
+        if Bundle.main.bundleIdentifier == DemoLaunch.bundleIdentifier {
+            fatalError("The Markneat demo runs only through scripts/watch/run.sh --demo and scripts/watch/screenshots.sh, which name a scene.")
+        }
+        #endif
         // The iOS app's group, which this watch holds a container of its own for, so the complications read the same.
         guard let group = WidgetEnvironment.main?.appGroup, let profile = AppStorageProfile.appGroup(group, systemTrash: nil) else {
             fatalError("No App Group to open; check MarkneatAppGroup and MarkneatURLScheme in iOS/project.yml, and the entitlements.")

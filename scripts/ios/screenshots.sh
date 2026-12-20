@@ -102,48 +102,6 @@ run_filtered ios-screenshots-build xcodebuild build -project "$ios_project" -sch
 # fractional seconds, and the iPad names the wrong weekday whatever the year.
 status_time=$(python3 -I -c 'import datetime; print(datetime.datetime(2024, 1, 9, 9, 41).astimezone().isoformat(timespec="milliseconds"))')
 
-is_booted() {
-  xcrun simctl list devices --json | python3 -I -c '
-import json, sys
-devices = [d for runtime in json.load(sys.stdin)["devices"].values() for d in runtime]
-sys.exit(0 if any(d["udid"] == sys.argv[1] and d["state"] == "Booted" for d in devices) else 1)
-' "$1"
-}
-
-# Captures simulator `$1`'s screen to `$2` once the app, process `$3`, is in front, which it says by writing
-# `$4`, and stops changing the screen: two captures a second apart that match pixel for pixel. Gives up after 30
-# seconds, or when the app has quit, so neither a crash nor the home screen ever passes for a scene.
-capture_settled() {
-  local udid=$1 destination=$2 pid=$3 shown=$4
-  local previous="$work_dir/previous.png" current="$work_dir/current.png" attempt
-  rm -f "$previous"
-  for attempt in $(seq 1 30); do
-    sleep 1
-    if ! kill -0 "$pid" 2>/dev/null; then
-      echo "error: the app quit before its capture; see the simulator's crash logs" >&2
-      return 1
-    fi
-    if [ ! -f "$shown" ]; then
-      continue
-    fi
-    if ! xcrun simctl io "$udid" screenshot --type=png --mask=alpha "$current" >"$work_dir/io.log" 2>&1; then
-      cat "$work_dir/io.log" >&2
-      return 1
-    fi
-    if [ -f "$previous" ] && [ "$("$work_dir/screenshot-diff" "$previous" "$current")" = same ]; then
-      mv "$current" "$destination"
-      return 0
-    fi
-    mv "$current" "$previous"
-  done
-  if [ ! -f "$shown" ]; then
-    echo "error: the app never came to the front" >&2
-  else
-    echo "error: the screen never settled" >&2
-  fi
-  return 1
-}
-
 for index in "${!devices[@]}"; do
   device=${devices[$index]}
   udid=${udids[$index]}

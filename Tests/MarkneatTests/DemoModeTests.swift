@@ -14,20 +14,35 @@ import Testing
 @MainActor
 struct DemoModeTests {
     /// Launch restores the seeded workspace, which opens the scene's file with its folders open in the sidebar.
-    @Test(arguments: DemoScene.allCases)
+    @Test(arguments: DemoScene.editorScenes)
     func eachSceneOpensItsFile(_ scene: DemoScene) async throws {
         let app = TestApp()
         defer { app.cleanUp() }
         try DemoSeed.seed(scene, into: app.services)
+        let file = try #require(scene.shownFile)
 
         app.services.router.restoreWindows()
         #expect(app.opened.workspaces == [.internal(.notes)])
         let window = await app.window(.internal(.notes))
-        #expect(window.openFile == scene.shownFile)
-        #expect(window.selectedPath == scene.shownFile)
-        #expect(WorkspacePaths.ancestors(of: scene.shownFile).allSatisfy(window.isExpanded))
+        #expect(window.openFile == file)
+        #expect(window.selectedPath == file)
+        #expect(WorkspacePaths.ancestors(of: file).allSatisfy(window.isExpanded))
         try await waitUntil { window.document?.isTextLoaded == true }
         await window.deactivate()
+    }
+
+    @Test
+    func theWatchsNotesSceneListsPinnedAndRecentNotes() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        try DemoSeed.seed(.notes, into: app.services)
+
+        let browser = WorkspaceBrowser(workspace: .internal(.notes), services: app.services)
+        await browser.activate()?.value
+        try await waitUntil { browser.pinnedFiles().count == 2 && browser.recentFiles().count == 3 }
+        #expect(browser.pinnedFiles().map(\.relativePath) == ["Travel/Kyoto.md", "Reading List.md"])
+        #expect(browser.recentFiles().map(\.relativePath) == ["Recipes/Miso Soup.md", "Travel/Itinerary.md", "Journal/2026-11-09.md"])
+        await browser.deactivate()
     }
 
     /// Every image the notes reference is there and decodes, or the rendered scenes show broken images.
@@ -96,8 +111,14 @@ struct DemoModeTests {
             return String(line.dropFirst(variable.count + 1))
         }
 
-        let scenes = try value(of: "demo_scenes").trimmingCharacters(in: CharacterSet(charactersIn: "()")).split(separator: " ").map(String.init)
-        #expect(scenes == DemoScene.allCases.map(\.rawValue))
+        func scenes(_ variable: String) throws -> [DemoScene] {
+            try value(of: variable).trimmingCharacters(in: CharacterSet(charactersIn: "()")).split(separator: " ").map { name in
+                try #require(DemoScene(rawValue: String(name)))
+            }
+        }
+        #expect(try scenes("demo_scenes") == DemoScene.editorScenes)
+        #expect(try scenes("watch_demo_scenes") == DemoScene.watchScenes)
+        #expect(Set(DemoScene.editorScenes + DemoScene.watchScenes) == Set(DemoScene.allCases))
         #expect(try value(of: "demo_bundle_id") == DemoLaunch.bundleIdentifier)
         #expect(try value(of: "demo_window_size") == "\(Int(DemoMode.windowSize.width))x\(Int(DemoMode.windowSize.height))")
     }

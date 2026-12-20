@@ -61,5 +61,13 @@ package struct DemoLaunch {
             fatalError("Couldn't seed the demo workspace: \(error)")
         }
     }
+
+    /// Tells the iOS and watch `screenshots.sh` the app is in front, which they wait for: a fresh install may still show
+    /// the home screen.
+    @MainActor
+    package func markShown(in services: AppServices) {
+        let marker = services.profile.applicationSupportDirectory.appendingPathComponent("shown")
+        FileManager.default.createFile(atPath: marker.path, contents: nil)
+    }
 }
 #endif
