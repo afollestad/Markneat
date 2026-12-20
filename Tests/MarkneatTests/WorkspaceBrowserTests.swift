@@ -82,7 +82,7 @@ struct WorkspaceBrowserTests {
         let paths = (1...6).map { "Folder \($0)/Note \($0).md" }
         try notes(in: app, paths)
         let first = await browse(app)
-        paths.forEach(first.open)
+        paths.forEach { first.open($0) }
         await first.deactivate()
         let browser = await browse(app)
         #expect(browser.recentFiles().count == WorkspaceBrowser.recentLimit)
@@ -100,7 +100,7 @@ struct WorkspaceBrowserTests {
         let paths = (1...6).map { "Folder \($0)/Note \($0).md" }
         let root = try notes(in: app, paths)
         let first = await browse(app)
-        paths.forEach(first.open)
+        paths.forEach { first.open($0) }
         await first.deactivate()
         try FileManager.default.removeItem(at: root.appendingPathComponent("Folder 5/Note 5.md"))
 
@@ -255,19 +255,19 @@ struct WorkspaceBrowserTests {
     }
 
     /// A browser for the Notes workspace, activated and listed.
-    private func browse(_ app: TestApp) async -> WorkspaceBrowser {
+    func browse(_ app: TestApp) async -> WorkspaceBrowser {
         let browser = WorkspaceBrowser(workspace: .internal(.notes), services: app.services)
         await browser.activate()?.value
         return browser
     }
 
     @discardableResult
-    private func notes(in app: TestApp, _ paths: [String]) throws -> URL {
+    func notes(in app: TestApp, _ paths: [String]) throws -> URL {
         try notes(in: app, Dictionary(uniqueKeysWithValues: paths.map { ($0, "# \($0)\n") }))
     }
 
     @discardableResult
-    private func notes(in app: TestApp, _ files: [String: String]) throws -> URL {
+    func notes(in app: TestApp, _ files: [String: String]) throws -> URL {
         let root = try #require(app.services.workspaces.directory(for: .notes))
         for (path, text) in files {
             let url = root.appendingPathComponent(path)

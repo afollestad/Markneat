@@ -94,6 +94,11 @@ extension HTMLDisplay {
     /// Whether `text` reads right to left, as `dir="auto"` decides: by its first letter (Hebrew's and Arabic's among the
     /// right-to-left ones) or direction mark, past digits, which have none of their own (Arabic-Indic too).
     static func readsRightToLeft(_ text: String) -> Bool {
+        firstLetterReadsRightToLeft(text) ?? false
+    }
+
+    /// As `readsRightToLeft`, `nil` when no letter or mark decides it.
+    static func firstLetterReadsRightToLeft(_ text: String) -> Bool? {
         for scalar in text.unicodeScalars {
             switch scalar.value {
             case 0x200F, 0x061C:
@@ -106,7 +111,7 @@ extension HTMLDisplay {
                 }
             }
         }
-        return false
+        return nil
     }
 
     /// Hebrew through Arabic Extended-A, their presentation forms, and the right-to-left scripts past the BMP.

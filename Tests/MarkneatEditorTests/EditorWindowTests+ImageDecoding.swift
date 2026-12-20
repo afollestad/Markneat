@@ -233,7 +233,7 @@ extension EditorWindowTests {
             }
         }
         // More reads than Swift has threads: read on them, they'd hold every one, as long as the reads let through at
-        // once (`ImageDecoder.maxReadsAtOnce`, the core count) are as many as Swift's threads.
+        // once (`ImageReads.maxReadsAtOnce`, the core count) are as many as Swift's threads.
         try await waitUntil { started.count > 0 }
         let ranWhileReading = Tally()
         Task.detached {
@@ -248,7 +248,7 @@ extension EditorWindowTests {
     /// No more files are read at once than the Mac has cores; the rest wait their turn, holding no thread.
     @Test
     func readsTakeTurns() async throws {
-        let reads = 3 * ImageDecoder.maxReadsAtOnce
+        let reads = 3 * ImageReads.maxReadsAtOnce
         let gate = DispatchSemaphore(value: 0)
         let reading = ReadCount()
         let started = Tally()
@@ -269,12 +269,12 @@ extension EditorWindowTests {
                 }
             }
         }
-        try await waitUntil { started.count >= ImageDecoder.maxReadsAtOnce }
+        try await waitUntil { started.count >= ImageReads.maxReadsAtOnce }
         for _ in 0..<reads {
             gate.signal()
         }
         try await waitUntil { ended.count == reads }
-        #expect(reading.most == ImageDecoder.maxReadsAtOnce)
+        #expect(reading.most == ImageReads.maxReadsAtOnce)
     }
 
     /// A vector image has no header to read its size from; one too large to parse on the main actor in a frame is

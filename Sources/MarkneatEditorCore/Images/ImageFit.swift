@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatKit
 
 /// The room a block gives an image, for decoding it no larger than it shows: its written size, the line's width, and
 /// the display's pixels a point. Its side comes once the image's own size is known, which for a web image is only as
@@ -60,7 +61,7 @@ nonisolated package struct ImageFit: Sendable, Equatable {
             size = CGSize(width: available, height: size.height * available / size.width)
         }
         // A tag can claim any size; past this, sizes derived from it would overflow.
-        let side = { (value: CGFloat) in min(max(value.isFinite ? value.rounded() : 1, 1), ImageDecoder.maxSide) }
+        let side = { (value: CGFloat) in min(max(value.isFinite ? value.rounded() : 1, 1), ImageReads.maxSide) }
         return CGSize(width: side(size.width), height: side(size.height))
     }
 }

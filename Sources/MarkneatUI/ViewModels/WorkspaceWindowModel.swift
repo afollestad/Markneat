@@ -349,12 +349,7 @@ package final class WorkspaceWindowModel {
         }
         await document.finishEditing()
         autoNameTimer?.cancel()
-        if await releaseClosing(session) {
-            services.windows.sessionReleased(at: session.url)
-        } else {
-            services.sessions.transfer(session, from: owner, to: services.appOwner)
-            services.onOrphanedEdits?(session, rootAccess)
-        }
+        await services.letGo(session, by: owner, access: rootAccess)
         // The summaries outlive the window.
         releaseOpenFileTasks()
     }

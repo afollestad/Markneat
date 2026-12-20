@@ -240,6 +240,27 @@ struct NoteReadingTests {
     }
 
     @Test
+    func textWithNoDirectionTakesItsFirstLettersWay() {
+        let markdown = [
+            "![Tram](tram.png)", "# مرحبا", "- שלום Lisbon\n- 10:30\n-", "12 Lisbon שלום", "<p dir=\"rtl\">Lisbon</p>", "✅",
+            "מפה ![Map](map.png) iPhone"
+        ]
+        let reading = read(markdown.joined(separator: "\n\n") + "\n")
+
+        let leading: [HTMLDisplay.Direction] = [
+            .natural, .rightToLeft, .rightToLeft, .rightToLeft, .rightToLeft, .leftToRight, .rightToLeft, .leftToRight
+        ]
+        #expect(reading.blocks.map(\.direction) == leading + Array(repeating: .rightToLeft, count: 3))
+    }
+
+    @Test
+    func anEmptyFootnoteTakesTheTextsWay() {
+        let reading = read("שלום[^1]\n\n[^1]:\n")
+
+        #expect(reading.blocks.last?.direction == .rightToLeft)
+    }
+
+    @Test
     func definitionsShowNothing() throws {
         let reading = read("[ref]: https://x.example\n\nSee [it][ref].\n")
 

@@ -15,7 +15,7 @@ package final class WorkspaceBrowser {
     package private(set) var root: URL?
     /// Whether the root couldn't be listed, as when its folder is gone.
     package private(set) var rootUnreadable = false
-    package private(set) var openFile: String?
+    package internal(set) var note: NoteEditor?
     /// What the router asked for, until the screens take it (`takeRequest()`).
     package private(set) var request: WindowRequest?
     /// `WorkspaceViewState.pinnedFiles`, copied as the store's pins change (`refreshPinnedPaths()`).
@@ -39,9 +39,9 @@ package final class WorkspaceBrowser {
     /// Counts the tree's changes, which every cached list depends on.
     private var treeRevision = 0
     @ObservationIgnored let fileIndexQueue = FileIndexQueue()
-    @ObservationIgnored private var rootAccess: FolderAccess?
+    @ObservationIgnored private(set) var rootAccess: FolderAccess?
     @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
-    @ObservationIgnored private var isActive = false
+    @ObservationIgnored private(set) var isActive = false
     /// The root's first listing, and each request after it, in order.
     @ObservationIgnored private var showing: Task<Void, Never>?
     @ObservationIgnored var searching: Task<Void, Never>?
@@ -89,12 +89,17 @@ package final class WorkspaceBrowser {
         }
         isActive = false
         services.windows.unregister(self)
+        let note = note
+        self.note = nil
         monitor?.stop()
         monitor = nil
         searching?.cancel()
         fileIndexQueue.forget()
         tagIndex?.stop()
         await tagIndex?.flush()
+        if let note {
+            await letGo(note)
+        }
         rootAccess = nil
     }
 
@@ -307,16 +312,11 @@ package final class WorkspaceBrowser {
 
     // MARK: - Notes
 
-    /// Shows `path`, and lists it first under Recent, from a folder the browser may not have listed (a search's).
-    package func open(_ path: String) {
-        openFile = path
+    /// Lists `path` first under Recent, from a folder the browser may not have listed (a search's).
+    func noteOpened(_ path: String) {
         services.workspaceState.fileOpened(path, in: workspace)
         recentPaths = services.workspaceState.state(for: workspace).recentFiles
         listNotesFolders()
-    }
-
-    package func closeOpenNote() {
-        openFile = nil
     }
 
     /// Hands over what the router asked for, once.
@@ -357,17 +357,18 @@ extension WorkspaceBrowser: WorkspaceWindowing {
         return task
     }
 
-    /// The watch claims no sessions, so none is waiting for one to be let go.
+    package var openFile: String? {
+        note?.path
+    }
+
+    /// One browser shows notes at a time, so none waits for another's to be let go.
     package func fileReleased(at url: URL) {}
 
     package func closeOpenFile(trashing path: String?) async {
-        guard let openFile, let path else {
-            closeOpenNote()
+        guard let note, path.map({ note.path == $0 || note.path.hasPrefix($0 + "/") }) ?? true else {
             return
         }
-        if openFile == path || openFile.hasPrefix(path + "/") {
-            closeOpenNote()
-        }
+        await lose(note)
     }
 
     package func rootMoved() {

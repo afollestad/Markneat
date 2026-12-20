@@ -302,12 +302,12 @@ public enum AssetAwareMover {
     }
 
     /// Whether `url` is a file a note shows that may go along with it: past any symlinks, an ordinary file of a shown
-    /// type, no larger than `HTMLExporter.maxImageBytes`. Anything else a note names that way (a key, a database) stays,
+    /// type, no larger than `ImageReads.maxFileBytes`. Anything else a note names that way (a key, a database) stays,
     /// as export leaves it (`HTMLExporter.isCopyableImage`).
     static func isCopyableShownFile(_ url: URL) -> Bool {
         let file = url.resolvingSymlinksInPath()
         guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey]),
-              values.isRegularFile == true, (values.fileSize ?? .max) <= HTMLExporter.maxImageBytes, let type = values.contentType else {
+              values.isRegularFile == true, (values.fileSize ?? .max) <= ImageReads.maxFileBytes, let type = values.contentType else {
             return false
         }
         return [UTType.image, .audiovisualContent, .pdf].contains { type.conforms(to: $0) }

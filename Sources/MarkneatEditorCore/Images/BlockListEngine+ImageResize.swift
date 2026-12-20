@@ -144,7 +144,7 @@ extension BlockListEngine {
 
     /// The height `width` makes at `aspect`, within what an image can be.
     private static func height(_ width: CGFloat, _ aspect: CGFloat) -> CGFloat {
-        min(max((width * aspect).rounded(), 1), ImageDecoder.maxSide)
+        min(max((width * aspect).rounded(), 1), ImageReads.maxSide)
     }
 
     /// Gives the image `target` points at its new size, in the model. The keyboard, when the caret was in that block,

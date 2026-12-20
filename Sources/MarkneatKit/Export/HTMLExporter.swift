@@ -123,16 +123,13 @@ public enum HTMLExporter {
         return firstIdentity.isEqual(secondIdentity)
     }
 
-    /// The largest image file export copies, as the rendered view shows no larger (`ImageDecoder.maxFileBytes`).
-    static let maxImageBytes = 256 * 1_024 * 1_024
-
     /// Whether `url` is an image export may copy beside the page: past any symlinks, an ordinary file of an image type,
-    /// no larger than `maxImageBytes`. A device or a pipe would never finish reading, and any other file a document
-    /// names as an image (a key, a database) mustn't end up in a folder made for sharing.
+    /// no larger than the rendered view shows (`ImageReads.maxFileBytes`). A device or a pipe would never finish reading,
+    /// and any other file a document names as an image (a key, a database) mustn't end up in a folder made for sharing.
     static func isCopyableImage(_ url: URL) -> Bool {
         let file = url.resolvingSymlinksInPath()
         guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey]),
-              values.isRegularFile == true, (values.fileSize ?? .max) <= maxImageBytes else {
+              values.isRegularFile == true, (values.fileSize ?? .max) <= ImageReads.maxFileBytes else {
             return false
         }
         return values.contentType?.conforms(to: .image) == true

@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MarkneatKit
 import PDFKit
 
 nonisolated extension ImageDecoder {
@@ -46,6 +47,6 @@ nonisolated extension ImageDecoder {
     private static func pdfSize(_ page: CGPDFPage) -> CGSize? {
         // Within the media box, as PDFKit draws it: a crop box past it is reduced to it.
         let box = page.getBoxRect(.cropBox).intersection(page.getBoxRect(.mediaBox)).size
-        return sane(page.rotationAngle % 180 == 0 ? box : CGSize(width: box.height, height: box.width))
+        return ImageReads.sane(page.rotationAngle % 180 == 0 ? box : CGSize(width: box.height, height: box.width))
     }
 }

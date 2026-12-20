@@ -36,6 +36,7 @@ public struct ReadingBlock: Sendable, Identifiable {
     public let containers: [ReadingContainer]
     /// Where and which way an HTML block's element lays it out.
     public let alignment: HTMLDisplay.Alignment
+    /// An element's `dir`, else text's first letter's way (the last text's without one); `natural` for what isn't text.
     public let direction: HTMLDisplay.Direction
     public let content: ReadingContent
 }

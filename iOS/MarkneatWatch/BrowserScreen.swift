@@ -146,7 +146,7 @@ struct BrowserScreen: View {
         case .folder(let path):
             FolderScreen(browser: browser, folder: path)
         case .note(let path):
-            NoteScreen(browser: browser, path: path)
+            NoteScreen(browser: browser, path: path) { places.append(.note($0)) }
         case .tags:
             TagFilterScreen(browser: browser)
         case .workspaces:

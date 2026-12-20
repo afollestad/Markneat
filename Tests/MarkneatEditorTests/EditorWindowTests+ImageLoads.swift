@@ -305,7 +305,7 @@ extension EditorWindowTests {
         defer { small.remove() }
         let results = RemoteReads()
         for url in [streamed.url("a.png"), declared.url("b.png"), small.url("c.png")] {
-            Task { results.add(url.lastPathComponent, await ImageDecoder.remoteData(url, limit: 1_024)) }
+            Task { results.add(url.lastPathComponent, await ImageReads.remoteData(url, limit: 1_024)) }
         }
         try await waitUntil { results.data.count == 3 }
         #expect(results.data["a.png"] == .refused)
@@ -338,9 +338,9 @@ final class ImageLoads {
 @MainActor
 @Observable
 private final class RemoteReads {
-    private(set) var data: [String: ImageDecoder.RemoteRead] = [:]
+    private(set) var data: [String: ImageReads.RemoteRead] = [:]
 
-    func add(_ name: String, _ result: ImageDecoder.RemoteRead) {
+    func add(_ name: String, _ result: ImageReads.RemoteRead) {
         data[name] = result
     }
 }

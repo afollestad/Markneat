@@ -166,6 +166,9 @@ targets:
         WKCompanionAppBundleIdentifier: $(MARKNEAT_COMPANION_ID)
         WKRunsIndependentlyOfCompanionApp: true
         UIBackgroundModes: [remote-notification]
+        # As the iOS app's: a note's web images may be plain `http`.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "4"

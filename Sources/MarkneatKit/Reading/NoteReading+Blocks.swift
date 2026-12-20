@@ -13,6 +13,8 @@ struct BlockReader {
     /// How the next blocks lay out, as an HTML block's elements say.
     private var alignment = HTMLDisplay.Alignment.natural
     private var direction = HTMLDisplay.Direction.natural
+    /// The last text's own way, which text without a letter (a time, an emoji) keeps, as a list's items do.
+    private var textWay = HTMLDisplay.Direction.natural
 
     mutating func read(_ document: MarkdownDocument) {
         // Notes nothing names show too, after the rest; a label's later definitions don't, as in every output.
@@ -44,7 +46,7 @@ struct BlockReader {
             finishTable()
             if pendingMarks != nil {
                 // A note that says nothing yet still shows its number, as its markers do.
-                add(.paragraph(AttributedString()), leaf: nil, containers: [.item(nil)])
+                add(.paragraph(AttributedString()), leaf: nil, containers: [.item(nil)], direction: resolved([]))
             }
         }
     }
@@ -113,16 +115,17 @@ struct BlockReader {
         let text = { (text: AttributedString) in level.map { ReadingContent.heading(text, level: $0) } ?? .paragraph(text) }
         let pieces = InlineReader(footnotes: footnotes).pieces(of: content)
         guard !pieces.isEmpty else {
-            add(text(AttributedString()), leaf: leaf, containers: containers)
+            add(text(AttributedString()), leaf: leaf, containers: containers, direction: resolved([]))
             return
         }
+        let way = resolved(pieces)
         for (index, piece) in pieces.enumerated() {
             let containers = index == 0 ? containers : containers.map(\.unmarked)
             switch piece {
             case .text(let shown):
-                add(text(shown), leaf: leaf, containers: containers)
+                add(text(shown), leaf: leaf, containers: containers, direction: way)
             case .image(let image):
-                add(.image(image), leaf: leaf, containers: containers)
+                add(.image(image), leaf: leaf, containers: containers, direction: way)
             }
         }
     }
@@ -147,16 +150,39 @@ struct BlockReader {
         add(.table(ReadingTable(rows: table.rows, alignments: table.shape.alignments)), leaf: table.leaf, containers: table.containers)
     }
 
-    private mutating func add(_ content: ReadingContent, leaf: Int?, containers: [ReadingContainer]) {
+    private mutating func add(
+        _ content: ReadingContent,
+        leaf: Int?,
+        containers: [ReadingContainer],
+        direction: HTMLDisplay.Direction? = nil
+    ) {
         let block = ReadingBlock(
             id: blocks.count,
             leaf: leaf,
             containers: marking(containers),
             alignment: alignment,
-            direction: direction,
+            direction: direction ?? self.direction,
             content: content
         )
         blocks.append(block)
+    }
+
+    /// The text's way, by its first letter, where nothing says one: one for all its pieces, as the editor shows them
+    /// in one paragraph.
+    private mutating func resolved(_ pieces: [InlineReader.Piece]) -> HTMLDisplay.Direction {
+        guard direction == .natural else {
+            return direction
+        }
+        let text = pieces.map { piece in
+            guard case .text(let shown) = piece else {
+                return ""
+            }
+            return String(shown.characters)
+        }.joined()
+        if let rightToLeft = HTMLDisplay.firstLetterReadsRightToLeft(text) {
+            textWay = rightToLeft ? .rightToLeft : .leftToRight
+        }
+        return textWay
     }
 
     /// `containers` with the pending marks over its outermost, which they're then spent on.

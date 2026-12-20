@@ -1,0 +1,102 @@
+import CoreGraphics
+import MarkneatKit
+@testable import MarkneatWatch
+import SwiftUI
+import Testing
+
+extension SnapshotTests {
+    @Test func text() throws {
+        try assertBlocksSnapshot("""
+            # Lisbon
+
+            Trams with **bold**, _italic_, `code`, ~~gone~~, <u>under</u>, a note[^1] and [Porto](Porto.md).
+
+            ## Days
+
+            > A quote with **bold**
+            > > and one inside
+
+            ---
+
+            <p align="center">Centered</p>
+
+            [^1]: The footnote.
+            """)
+    }
+
+    @Test func lists() throws {
+        try assertBlocksSnapshot("""
+            1. First
+            2. Second
+               - Nested
+                 - Deeper
+                   - Deepest
+            3. Third
+
+            - [x] Packed
+            - [ ] Tickets with a name long enough to wrap
+
+            99. Ninety-nine
+            100. A hundred, wider
+            """)
+    }
+
+    @Test func rightToLeft() throws {
+        try assertBlocksSnapshot("""
+            # שלום
+
+            > ציטוט עם **הדגשה**
+
+            1. ראשון
+            2. שני
+               - [x] משימה
+
+            <p align="left">שמאל</p>
+
+            English after.
+            """)
+    }
+
+    @Test func codeTableAndFrontMatter() throws {
+        try assertBlocksSnapshot("""
+            ---
+            tags: [travel, food]
+            city: Lisbon
+            ---
+            ```swift
+            let city = "Lisbon" // a comment wider than the screen
+            for day in 1...3 { print(day) }
+            ```
+
+            | City | Days |
+            |:-----|-----:|
+            | Lisbon | 3 |
+            | Porto | **2** |
+            """)
+    }
+
+    @Test func image() throws {
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(
+            data: nil, width: 300, height: 150, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(CGColor(srgbRed: 0.2, green: 0.5, blue: 0.8, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 300, height: 150))
+        let image = try #require(context.makeImage())
+        try assertWatchSnapshot(LoadedImage(image: image, alt: "Tram"))
+    }
+
+    private func assertBlocksSnapshot(_ markdown: String, testName: String = #function, line: UInt = #line) throws {
+        let reading = NoteReading(MarkdownParser.parse(SourceBuffer(markdown + "\n")))
+        try assertWatchSnapshot(
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(reading.blocks) { block in
+                    BlockRow(block: block, note: nil, scrolls: false)
+                }
+            },
+            testName: testName,
+            line: line
+        )
+    }
+}

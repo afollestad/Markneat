@@ -1,0 +1,127 @@
+import Foundation
+import MarkneatKit
+import Observation
+
+/// The note the watch shows: its session's document read as blocks (`NoteReading`), again each time it changes, a large
+/// file's start first.
+@MainActor
+@Observable
+package final class NoteEditor {
+    /// Where it is in the workspace, which follows the file as it moves.
+    package internal(set) var path: String
+    package private(set) var reading: NoteReading?
+    package private(set) var headings: [OutlineHeading] = []
+    package private(set) var failure: DocumentLoadFailure?
+    package private(set) var allowsRemoteImages: Bool
+    /// Whether an image it shows comes from the web.
+    package private(set) var hasRemoteImages = false
+    /// Trashed, or moved out of the workspace, from here or elsewhere: it isn't opened again.
+    package internal(set) var isGone = false
+    /// The screens showing it, as one note shows on two (`WorkspaceBrowser.open(_:)`).
+    @ObservationIgnored var holders = 1
+    @ObservationIgnored private(set) var session: DocumentSession
+    @ObservationIgnored private var following: Task<Void, Never>?
+
+    init(path: String, session: DocumentSession, allowsRemoteImages: Bool) {
+        self.path = path
+        self.session = session
+        self.allowsRemoteImages = allowsRemoteImages
+    }
+
+    /// The folder its images and links resolve in.
+    package var folder: URL {
+        session.url.deletingLastPathComponent()
+    }
+
+    package var url: URL {
+        session.url
+    }
+
+    /// Deleted by another app or device, as sync does; the file may come back.
+    package var isDeleted: Bool {
+        session.isDeleted
+    }
+
+    func remoteImagesAllowed() {
+        allowsRemoteImages = true
+    }
+
+    /// Follows `session` in place of the one let go, showing what it read until the new one reads; another screen of
+    /// the note may have allowed its web images meanwhile.
+    func attach(_ session: DocumentSession, allowsRemoteImages: Bool) {
+        stop()
+        self.session = session
+        self.allowsRemoteImages = self.allowsRemoteImages || allowsRemoteImages
+        holders = 1
+    }
+
+    /// Reads the document each time it changes, calling `onMove` as its file moves, until `stop()`.
+    func start(onMove: @escaping (URL) -> Void) {
+        guard following == nil else {
+            return
+        }
+        following = Task { [weak self, session] in
+            let changes = Observations { [session] in
+                (session.phase, session.contentGeneration, session.reloadCount, session.preview != nil, session.url)
+            }
+            var lastURL = session.url
+            // The content shown, so a move alone reads nothing again.
+            var shown: (generation: Int, reloads: Int)?
+            for await (phase, generation, reloads, _, url) in changes {
+                guard let self else {
+                    return
+                }
+                if url != lastURL {
+                    lastURL = url
+                    onMove(url)
+                }
+                switch phase {
+                case .failed(let failure):
+                    self.failure = failure
+                case .ready:
+                    self.failure = nil
+                    guard let document = session.document, shown.map({ $0 != (generation, reloads) }) ?? true else {
+                        continue
+                    }
+                    shown = (generation, reloads)
+                    await show(document)
+                case .loading:
+                    if reading == nil, let preview = session.preview {
+                        await show(preview.document)
+                    }
+                case .closed:
+                    break
+                }
+            }
+        }
+    }
+
+    func stop() {
+        following?.cancel()
+        following = nil
+    }
+
+    private func show(_ document: MarkdownDocument) async {
+        let read = await Self.read(document, in: folder)
+        guard !Task.isCancelled else {
+            return
+        }
+        (reading, headings, hasRemoteImages) = (read.reading, read.headings, read.hasRemoteImages)
+    }
+
+    @concurrent
+    private static func read(_ document: MarkdownDocument, in folder: URL) async -> ReadNote {
+        let reading = NoteReading(document)
+        let headings = Array(DocumentOutline.headings(of: document).prefix(outlineLimit))
+        return ReadNote(reading: reading, headings: headings, hasRemoteImages: hasRemoteImages(reading, in: folder))
+    }
+
+    /// The outline's rows, which a bare `List` shows (`Sources/MarkneatUI/Views/AGENTS.md`).
+    nonisolated static let outlineLimit = 300
+}
+
+private struct ReadNote {
+    let reading: NoteReading
+    let headings: [OutlineHeading]
+    let hasRemoteImages: Bool
+}
