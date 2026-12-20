@@ -162,12 +162,18 @@ extension BlockListEngine {
         return changed
     }
 
-    /// A swipe on leaf `leaf`: its item, or every selected item when the list's selection takes it in, as Tab would.
-    /// Returns whether any item moved.
+    /// A swipe on leaf `leaf`: its item, or every selected item when the list's selection takes it in, as Tab would,
+    /// except that it never lifts an item out of its list: a swipe is easily made by accident, and that's hard to undo by
+    /// touch. Returns whether any item moved.
     @discardableResult
     package func shiftItems(atLeaf leaf: Int, outward: Bool) -> Bool {
         let selected = selection != nil || blockSelection != nil ? selectedLeaves() : nil
         let range = selected.flatMap { $0.contains(leaf) ? $0 : nil } ?? leaf..<(leaf + 1)
+        if outward, let document, itemStarts(in: range).contains(where: { start in
+            document.itemDepth(at: start).map { $0 == 0 || document.leaves[start].containers.frames[$0 - 1].listItem == nil } ?? false
+        }) {
+            return false
+        }
         return shiftItems(in: range, outward: outward)
     }
 

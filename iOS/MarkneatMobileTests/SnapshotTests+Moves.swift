@@ -155,6 +155,8 @@ extension SnapshotTests {
         #expect(editor.markdown == "- a\n  - b\n\nPara\n")
         view.swiped(at: point(ofLeaf: 1), outward: true)
         #expect(editor.markdown == "- a\n- b\n\nPara\n")
+        view.swiped(at: point(ofLeaf: 1), outward: true)
+        #expect(editor.markdown == "- a\n- b\n\nPara\n")
 
         view.engine.isEditable = false
         view.swiped(at: point(ofLeaf: 1), outward: false)

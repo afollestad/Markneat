@@ -132,6 +132,17 @@ extension EditorWindowTests {
         #expect(engine.shiftItems(atLeaf: 3, outward: true))
         #expect(editing.markdown == "1. a\n   1. b\n   2. c\n2. d\n\nPara\n")
         #expect(engine.blockSelection?.range == 4..<5)
+
+        // A swipe never takes an item out of its list, even beside one it would move.
+        #expect(!engine.shiftItems(atLeaf: 3, outward: true))
+        engine.selectBlocks(BlockSelection(anchor: 2, focus: 3))
+        #expect(!engine.shiftItems(atLeaf: 2, outward: true))
+        #expect(editing.markdown == "1. a\n   1. b\n   2. c\n2. d\n\nPara\n")
+
+        let quoted = Editing("> - a\n")
+        defer { quoted.close() }
+        #expect(!quoted.list.engine.shiftItems(atLeaf: 0, outward: true))
+        #expect(quoted.markdown == "> - a\n")
     }
 
     /// Items apart change apart: an ordered list's numbers follow in each place, as a fresh view would show them, not

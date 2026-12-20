@@ -1,8 +1,8 @@
 import MarkneatEditorCore
 import UIKit
 
-/// A sideways swipe on a list item moves it a level, as Tab and ⇧Tab do: toward the trailing edge in, toward the leading
-/// edge out.
+/// A sideways swipe on a list item moves it a level (`BlockListEngine.shiftItems(atLeaf:outward:)`): toward the trailing
+/// edge in, toward the leading edge out.
 extension BlockListUIView {
     func addItemSwipes() {
         itemSwipeFilter.list = self
