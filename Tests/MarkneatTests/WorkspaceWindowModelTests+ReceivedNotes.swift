@@ -8,24 +8,12 @@ import Testing
 
 /// A note another person shares with this account, placed by `placeSharedNote(in:)`: its lock, its mark, and leaving it.
 extension WorkspaceWindowModelTests {
-    private static let receivedRoot = SyncRecordID(zone: .shared(owner: "owner", workspace: .notes), name: "file-plan")
-
-    /// Says the share of `placeSharedNote(in:)`'s note lets this account view it only, or edit it too.
-    private func setReadOnly(_ isReadOnly: Bool, in sync: WorkspaceSync) throws {
-        let shared = try #require(sync.shared)
-        let share = SyncBaseStore.Share(
-            participantCount: 1, byLink: false, title: "Plan", ownerName: "Ann", isReadOnly: isReadOnly, canInvite: false
-        )
-        shared.store?.setShare(SyncRecordID(zone: Self.receivedRoot.zone, name: "share-plan"), share)
-        shared.publishReceivedNotes()
-    }
-
     @Test
     func aViewOnlySharedNoteLocksItsEditorAndRefusesRenamingUntilItsShareLetsItChange() async throws {
         let app = TestApp()
         defer { app.cleanUp() }
         let (sync, _) = try await placeSharedNote(in: app)
-        try setReadOnly(true, in: sync)
+        try setSharedNoteReadOnly(true, in: sync)
         let window = await app.window(.internal(.notes))
         window.setExpanded(true, folder: "Trips")
         await window.load("Trips")
@@ -49,7 +37,7 @@ extension WorkspaceWindowModelTests {
         #expect(window.error?.message == "It belongs to “Plan”. Ann shares this note with you to view only.")
         window.error = nil
 
-        try setReadOnly(false, in: sync)
+        try setSharedNoteReadOnly(false, in: sync)
         try await waitUntil { session.shareLock == nil }
         #expect(session.isEditable)
         #expect(window.receivedNote(at: "Trips/Plan.md").map { SharedMark.received($0).label } == "Shared by Ann")
@@ -73,7 +61,7 @@ extension WorkspaceWindowModelTests {
         document.editor.onTextChange?()
         #expect(session.hasUncommittedEdits)
 
-        try setReadOnly(true, in: sync)
+        try setSharedNoteReadOnly(true, in: sync)
         // Held, which nothing observes.
         for _ in 0..<1000 where session.heldShareLock == nil {
             await Task.yield()
@@ -92,7 +80,7 @@ extension WorkspaceWindowModelTests {
         let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
-        try setReadOnly(false, in: sync)
+        try setSharedNoteReadOnly(false, in: sync)
         try Data("# Mine\n".utf8).write(to: notes.appendingPathComponent("Mine.md"))
         let window = await app.window(.internal(.notes))
         let manager = undoable(window)
@@ -126,7 +114,7 @@ extension WorkspaceWindowModelTests {
         let app = TestApp()
         defer { app.cleanUp() }
         let (sync, notes) = try await placeSharedNote(in: app)
-        try setReadOnly(false, in: sync)
+        try setSharedNoteReadOnly(false, in: sync)
         try Data("# Mine\n".utf8).write(to: notes.appendingPathComponent("Trips/Mine.md"))
         let window = await app.window(.internal(.notes))
         let manager = undoable(window)
@@ -152,12 +140,12 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aDetachedSharedNoteIsLockedAndMarkedAsNoLongerShared() {
-        let share = SyncRecordID(zone: Self.receivedRoot.zone, name: "share-plan")
+        let share = SyncRecordID(zone: sharedNoteRoot.zone, name: "share-plan")
         let note = ReceivedNote(ownerName: "Ann", isReadOnly: false, canInvite: true, isDetached: true, share: share)
 
-        #expect(WorkspaceWindowModel.shareLock(of: note) == .detached)
+        #expect(note.shareLock == .detached)
         #expect(SharedMark.received(note).label == "No longer shared with you")
-        #expect(WorkspaceWindowModel.message(for: .viewOnly(owner: nil), startingSentence: false)
+        #expect(ShareLock.viewOnly(owner: nil).message(startingSentence: false)
             == "its owner shares this note with you to view only.")
     }
 }

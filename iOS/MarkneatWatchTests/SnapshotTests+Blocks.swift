@@ -75,6 +75,21 @@ extension SnapshotTests {
             """)
     }
 
+    @Test func editMode() throws {
+        try assertBlocksSnapshot("""
+            # Trip
+
+            Tickets for **two**.
+
+            - [ ] Tickets
+            - [x] Hotel
+
+            ```
+            code
+            ```
+            """, editing: true)
+    }
+
     @Test func image() throws {
         let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
         let context = try #require(CGContext(
@@ -87,16 +102,37 @@ extension SnapshotTests {
         try assertWatchSnapshot(LoadedImage(image: image, alt: "Tram"))
     }
 
-    private func assertBlocksSnapshot(_ markdown: String, testName: String = #function, line: UInt = #line) throws {
+    /// `editing` draws edit mode, tinting the paragraphs and headings it edits.
+    private func assertBlocksSnapshot(
+        _ markdown: String,
+        editing: Bool = false,
+        testName: String = #function,
+        line: UInt = #line
+    ) throws {
         let reading = NoteReading(MarkdownParser.parse(SourceBuffer(markdown + "\n")))
         try assertWatchSnapshot(
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(reading.blocks) { block in
-                    BlockRow(block: block, note: nil, scrolls: false)
+                    BlockRow(
+                        block: block,
+                        note: nil,
+                        toggle: editing ? { _ in } : nil,
+                        edit: editing && Self.holdsText(block) ? {} : nil,
+                        scrolls: false
+                    )
                 }
             },
             testName: testName,
             line: line
         )
+    }
+
+    private static func holdsText(_ block: ReadingBlock) -> Bool {
+        switch block.content {
+        case .paragraph, .heading:
+            true
+        default:
+            false
+        }
     }
 }

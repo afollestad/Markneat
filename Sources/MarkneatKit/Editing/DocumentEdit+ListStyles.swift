@@ -59,6 +59,14 @@ extension MarkdownDocument {
         settleLists(around: index)
     }
 
+    /// Puts the paragraph at `index` in the next item of the list right before it, with that list's bullet or numbers,
+    /// or in a bulleted list of its own; a task item when `task` isn't `nil`.
+    public mutating func continueList(at index: Int, task: Bool?) {
+        makeItem(at: index, marker: itemBeside(index, step: -1)?.marker ?? .bullet(UInt8(ascii: "-")), task: task)
+        settleOpeningParagraph(at: index)
+        settleLists(around: index)
+    }
+
     /// Gives the item the leaf at `index` is in (its innermost container) list style `style`: its list's bullets or
     /// numbers, then its own task box.
     private mutating func restyleItem(at index: Int, as style: BlockStyle) {

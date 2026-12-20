@@ -32,7 +32,7 @@ public struct ReadingBlock: Sendable, Identifiable {
     public let id: Int
     /// The index of the document's leaf it shows; `nil` for a footnote's blocks, which show no leaf of the text.
     public let leaf: Int?
-    /// The quotes and list items it sits in, outermost first.
+    /// The quotes and list items it sits in, outermost first: its leaf's container frames, one for one, come first.
     public let containers: [ReadingContainer]
     /// Where and which way an HTML block's element lays it out.
     public let alignment: HTMLDisplay.Alignment

@@ -15,12 +15,22 @@ package final class NoteEditor {
     package private(set) var allowsRemoteImages: Bool
     /// Whether an image it shows comes from the web.
     package private(set) var hasRemoteImages = false
+    /// Whether the session takes edits, with no conflict held, mirrored here for screens, as the session changes under
+    /// them.
+    package private(set) var isEditable = false
+    /// The session's, mirrored as `isEditable` is.
+    package private(set) var shareLock: ShareLock?
+    /// The session's, mirrored as `isEditable` is: a change elsewhere it holds over unsaved edits, until one is kept.
+    package private(set) var hasConflict = false
     /// Trashed, or moved out of the workspace, from here or elsewhere: it isn't opened again.
     package internal(set) var isGone = false
     /// The screens showing it, as one note shows on two (`WorkspaceBrowser.open(_:)`).
     @ObservationIgnored var holders = 1
     @ObservationIgnored private(set) var session: DocumentSession
     @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var locking: Task<Void, Never>?
+    /// The `contentGeneration` `reading` shows, whose blocks an edit names; `nil` for a large file's preview.
+    @ObservationIgnored private(set) var readGeneration: Int?
 
     init(path: String, session: DocumentSession, allowsRemoteImages: Bool) {
         self.path = path
@@ -52,28 +62,40 @@ package final class NoteEditor {
         stop()
         self.session = session
         self.allowsRemoteImages = self.allowsRemoteImages || allowsRemoteImages
+        // Its generations count from the start again: until it reads, the blocks shown are the old session's.
+        readGeneration = nil
+        isEditable = false
         holders = 1
     }
 
-    /// Reads the document each time it changes, calling `onMove` as its file moves, until `stop()`.
-    func start(onMove: @escaping (URL) -> Void) {
+    /// Reads the document each time it changes, calling `onMove` as its file moves and locking it as `shareLock` says,
+    /// until `stop()`.
+    func start(onMove: @escaping (URL) -> Void, shareLock: @escaping @MainActor @Sendable () -> ShareLock?) {
         guard following == nil else {
             return
         }
         following = Task { [weak self, session] in
             let changes = Observations { [session] in
-                (session.phase, session.contentGeneration, session.reloadCount, session.preview != nil, session.url)
+                // An edit changes `document`, which nothing else read here follows.
+                _ = session.document
+                return (
+                    session.phase, session.contentGeneration, session.reloadCount, session.preview != nil, session.url,
+                    session.isEditable, session.shareLock, session.hasConflict
+                )
             }
             var lastURL = session.url
             // The content shown, so a move alone reads nothing again.
             var shown: (generation: Int, reloads: Int)?
-            for await (phase, generation, reloads, _, url) in changes {
+            for await (phase, generation, reloads, _, url, isEditable, lock, hasConflict) in changes {
                 guard let self else {
                     return
                 }
                 if url != lastURL {
                     lastURL = url
                     onMove(url)
+                }
+                if (self.isEditable, self.shareLock, self.hasConflict) != (isEditable && !hasConflict, lock, hasConflict) {
+                    (self.isEditable, self.shareLock, self.hasConflict) = (isEditable && !hasConflict, lock, hasConflict)
                 }
                 switch phase {
                 case .failed(let failure):
@@ -84,29 +106,44 @@ package final class NoteEditor {
                         continue
                     }
                     shown = (generation, reloads)
-                    await show(document)
+                    await show(document, generation: generation)
                 case .loading:
                     if reading == nil, let preview = session.preview {
-                        await show(preview.document)
+                        await show(preview.document, generation: nil)
                     }
                 case .closed:
                     break
                 }
             }
         }
+        followLock(shareLock)
     }
 
     func stop() {
         following?.cancel()
         following = nil
+        locking?.cancel()
+        locking = nil
     }
 
-    private func show(_ document: MarkdownDocument) async {
+    private func followLock(_ shareLock: @escaping @MainActor @Sendable () -> ShareLock?) {
+        locking = Task { [weak self, session] in
+            for await lock in Observations({ shareLock() }) {
+                guard self != nil else {
+                    return
+                }
+                session.lock(lock)
+            }
+        }
+    }
+
+    private func show(_ document: MarkdownDocument, generation: Int?) async {
         let read = await Self.read(document, in: folder)
         guard !Task.isCancelled else {
             return
         }
         (reading, headings, hasRemoteImages) = (read.reading, read.headings, read.hasRemoteImages)
+        readGeneration = generation
     }
 
     @concurrent

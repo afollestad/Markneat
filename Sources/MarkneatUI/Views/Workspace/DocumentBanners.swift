@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatKit
 import SwiftUI
 
@@ -39,7 +40,7 @@ package struct DocumentBanners: View {
                     EmptyView()
                 }
             } else if let lock = session.shareLock {
-                let message = "Read-only: " + WorkspaceWindowModel.message(for: lock, startingSentence: false)
+                let message = "Read-only: " + lock.message(startingSentence: false)
                 DocumentBanner(systemImage: "lock", tint: .secondary, message: message) {
                     EmptyView()
                 }

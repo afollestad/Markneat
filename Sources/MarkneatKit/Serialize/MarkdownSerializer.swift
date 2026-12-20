@@ -35,6 +35,13 @@ public enum MarkdownSerializer {
         LeafRenderer.lines(kind: kind, content: content, safe: false, references: references).joined(separator: "\n")
     }
 
+    /// A paragraph's or heading's text, a leaf's of `kind`, as `markdown(of:as:references:)` writes it, without the
+    /// heading's markers.
+    public static func markdown(ofText text: InlineContent, as kind: LeafKind, references: ReferenceTable) -> String {
+        let context: InlineSerializer.Context = if case .heading(_, .atx) = kind { .heading } else { .paragraph }
+        return InlineSerializer(content: text, context: context, safe: false, references: references).markdown()
+    }
+
     /// The Markdown of a style that stands on one character, an image or a footnote's marker, or `nil` for any other.
     public static func markdown(ofStandIn style: InlineStyle) -> String? {
         switch style {

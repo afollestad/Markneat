@@ -48,23 +48,6 @@ extension WorkspaceWindowModel {
         path.flatMap(receivedNote(at:)) == nil ? MenuCommand.moveToTrash.title : Self.leaveSharedNoteTitle
     }
 
-    static func shareLock(of note: ReceivedNote) -> ShareLock? {
-        if note.isDetached {
-            return .detached
-        }
-        return note.isReadOnly ? .viewOnly(owner: note.ownerName) : nil
-    }
-
-    /// Why `lock` keeps a note from changing, as a sentence, or its rest (`startingSentence` false).
-    package static func message(for lock: ShareLock, startingSentence: Bool = true) -> String {
-        switch lock {
-        case .viewOnly(let owner):
-            "\(owner ?? (startingSentence ? "Its owner" : "its owner")) shares this note with you to view only."
-        case .detached:
-            "iCloud no longer lists this note as shared with you, so changes to it wouldn't reach anyone."
-        }
-    }
-
     /// Locks `document`'s session as the share of its note allows, following the share and the note's renames, for as
     /// long as it's the one open.
     func followShareLock(of document: OpenDocument) {
@@ -76,7 +59,7 @@ extension WorkspaceWindowModel {
                 guard let self, let document, self.document === document else {
                     return (false, nil)
                 }
-                return (true, openFile.flatMap(receivedNote(at:)).flatMap(Self.shareLock(of:)))
+                return (true, openFile.flatMap(receivedNote(at:))?.shareLock)
             }
             for await (isOpen, lock) in locks {
                 guard isOpen else {
@@ -103,11 +86,11 @@ extension WorkspaceWindowModel {
             }
             note = holder
         }
-        guard let lock = receivedNote(at: note).flatMap(Self.shareLock(of:)) else {
+        guard let lock = receivedNote(at: note)?.shareLock else {
             return false
         }
         let owner = note == path ? "" : "It belongs to “\(((note as NSString).lastPathComponent as NSString).deletingPathExtension)”. "
-        error = WorkspaceError("Can't Rename “\((path as NSString).lastPathComponent)”", message: owner + Self.message(for: lock))
+        error = WorkspaceError("Can't Rename “\((path as NSString).lastPathComponent)”", message: owner + lock.message())
         return true
     }
 

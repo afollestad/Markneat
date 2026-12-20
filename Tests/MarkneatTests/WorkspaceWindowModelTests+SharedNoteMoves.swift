@@ -10,40 +10,6 @@ import Testing
 /// Moving a note another person shares with this account, which goes through its share (`WorkspaceSync.moveSharedNote`),
 /// and the images brought into it.
 extension WorkspaceWindowModelTests {
-    private static let sharedRoot = SyncRecordID(zone: .shared(owner: "owner", workspace: .notes), name: "file-plan")
-
-    /// Syncs `app` over a stub with `Trips/Plan.md` placed in Notes, which "owner" shares with this account with the
-    /// image it shows (`assets/<image>.png`), as once it arrived; and `Archive`, a folder of the person's own.
-    func placeSharedNote(in app: TestApp, image name: String = "p") async throws -> (sync: WorkspaceSync, notes: URL) {
-        let sync = WorkspaceSync.stubbed(for: app, sharedTransport: StubSyncTransport())
-        app.services.iCloud = ICloudSyncModel(
-            sync: sync, settings: app.services.settings, registry: app.services.workspaces, system: app.system, profileExpiry: nil
-        )
-        let notes = try #require(app.services.workspaces.directory(for: .notes))
-        try FileManager.default.createDirectory(at: notes.appendingPathComponent("Trips/assets"), withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: notes.appendingPathComponent("Archive"), withIntermediateDirectories: true)
-        try Data("![p](assets/\(name).png)\n".utf8).write(to: notes.appendingPathComponent("Trips/Plan.md"))
-        try Data([0x89, 0x50, 0x4E, 0x47]).write(to: notes.appendingPathComponent("Trips/assets/\(name).png"))
-        app.services.iCloud.start()
-        try await waitUntil { sync.isStarted && sync.status != .syncing && sync.shared?.store != nil }
-        let shared = try #require(sync.shared)
-        let image = SyncRecordID(zone: Self.sharedRoot.zone, name: "file-p")
-        var note = SyncBaseStore.Base()
-        note.path = "Plan.md"
-        note.name = "Plan.md"
-        note.shareName = "share-plan"
-        var media = SyncBaseStore.Base()
-        media.path = "assets/\(name).png"
-        media.name = "\(name).png"
-        media.parent = Self.sharedRoot.name
-        shared.store?.setBase(Self.sharedRoot, note)
-        shared.store?.setBase(image, media)
-        shared.store?.setEntry(Self.sharedRoot, SyncBaseStore.Entry(path: "Trips/Plan.md", isFolder: false))
-        shared.store?.setEntry(image, SyncBaseStore.Entry(path: "Trips/assets/\(name).png", isFolder: false))
-        shared.setPlaced(SharePlacement(workspace: .notes, folder: "Trips"), of: Self.sharedRoot)
-        return (sync, notes)
-    }
-
     @Test
     func aSharedNoteMovesThroughItsShareWithItsImageItsLinksAsWritten() async throws {
         let app = TestApp()
@@ -61,7 +27,7 @@ extension WorkspaceWindowModelTests {
         #expect(try contents(of: mine) == "![p](Archive/assets/p.png) [plan](Archive/Plan.md)\n")
         #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/assets/p.png").path))
         #expect(!FileManager.default.fileExists(atPath: notes.appendingPathComponent("Trips/Plan.md").path))
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: .notes, folder: "Archive"))
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: .notes, folder: "Archive"))
         #expect(window.openFile == "Archive/Plan.md")
         #expect(manager.undoActionName == "Move")
         window.beginRename("Archive/Plan.md")
@@ -70,12 +36,12 @@ extension WorkspaceWindowModelTests {
         #expect(window.renaming == nil)
         #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Trips/assets/p.png").path))
         #expect(!FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/Plan.md").path))
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: .notes, folder: "Trips"))
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: .notes, folder: "Trips"))
         #expect(window.openFile == "Trips/Plan.md")
         #expect(try contents(of: mine) == "![p](Trips/assets/p.png) [plan](Trips/Plan.md)\n")
 
         await settle(window) { manager.redo() }
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: .notes, folder: "Archive"))
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: .notes, folder: "Archive"))
         #expect(try contents(of: notes.appendingPathComponent("Archive/Plan.md")) == "![p](assets/p.png)\n")
         #expect(try contents(of: mine) == "![p](Archive/assets/p.png) [plan](Archive/Plan.md)\n")
         #expect(window.error == nil)
@@ -129,7 +95,7 @@ extension WorkspaceWindowModelTests {
         #expect(window.error != nil)
         #expect(!FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive").path))
         #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Trips/Plan.md").path))
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: .notes, folder: "Trips"))
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: .notes, folder: "Trips"))
         await window.deactivate()
         sync.stop()
     }
@@ -177,11 +143,11 @@ extension WorkspaceWindowModelTests {
         try Data("own\n".utf8).write(to: notes.appendingPathComponent("Trips/Plan.md"))
 
         await settle(window) { manager.undo() }
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: .notes, folder: "Trips/Plan"))
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: .notes, folder: "Trips/Plan"))
         #expect(try contents(of: mine) == "![p](Trips/Plan/assets/p.png) [plan](Trips/Plan/Plan.md)\n")
 
         await settle(window) { manager.redo() }
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: .notes, folder: "Archive"))
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: .notes, folder: "Archive"))
         #expect(try contents(of: notes.appendingPathComponent("Trips/Plan.md")) == "own\n")
         #expect(try contents(of: mine) == "![p](Archive/assets/p.png) [plan](Archive/Plan.md)\n")
         #expect(window.error == nil)
@@ -240,7 +206,7 @@ extension WorkspaceWindowModelTests {
         try Data("own\n".utf8).write(to: notes.appendingPathComponent("Trips/Plan.md"))
         await settle(window) { manager.undo() }
 
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: .notes, folder: "Trips/Plan"))
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: .notes, folder: "Trips/Plan"))
         #expect(state.allowsRemoteImages("Trips/Plan/Plan.md", in: notesWorkspace))
         #expect(!state.allowsRemoteImages("Trips/Plan.md", in: notesWorkspace))
         await window.deactivate()
@@ -267,8 +233,8 @@ extension WorkspaceWindowModelTests {
 
         await asOneEvent(manager) { await window.transfer("Trips", into: "Archive", copying: false) }
         #expect(FileManager.default.fileExists(atPath: notes.appendingPathComponent("Archive/Trips/assets/p.png").path))
-        try await waitUntil { sync.placement(of: Self.sharedRoot)?.folder == "Archive/Trips" }
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: .notes, folder: "Archive/Trips"))
+        try await waitUntil { sync.placement(of: sharedNoteRoot)?.folder == "Archive/Trips" }
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: .notes, folder: "Archive/Trips"))
         #expect(window.error == nil)
         await window.deactivate()
         sync.stop()
@@ -299,11 +265,11 @@ extension WorkspaceWindowModelTests {
         await asOneEvent(manager) { await window.transfer("Trips/Plan.md", to: .workspace(.internal(work.id), folder: ""), copying: false) }
         #expect(try contents(of: workFolder.appendingPathComponent("Plan.md")) == "![p](assets/p.png)\n")
         #expect(FileManager.default.fileExists(atPath: workFolder.appendingPathComponent("assets/p.png").path))
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: work.id, folder: ""))
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: work.id, folder: ""))
 
         await settle(window) { manager.undo() }
         #expect(try contents(of: notes.appendingPathComponent("Trips/Plan.md")) == "![p](assets/p.png)\n")
-        #expect(sync.shared?.placed(Self.sharedRoot) == SharePlacement(workspace: .notes, folder: "Trips"))
+        #expect(sync.shared?.placed(sharedNoteRoot) == SharePlacement(workspace: .notes, folder: "Trips"))
         #expect(window.error == nil)
         await window.deactivate()
         sync.stop()

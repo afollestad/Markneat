@@ -92,11 +92,14 @@ extension WorkspaceBrowser {
 
     private func follow(_ opened: NoteEditor) {
         note = opened
+        let workspace = workspace
         opened.start { [weak self, weak opened] url in
             guard let self, let opened else {
                 return
             }
             noteMoved(opened, to: url)
+        } shareLock: { [weak self, weak opened] in
+            opened.flatMap { self?.services.iCloud.receivedNote(at: $0.path, in: workspace)?.shareLock }
         }
     }
 

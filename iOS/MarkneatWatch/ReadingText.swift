@@ -3,8 +3,12 @@ import SwiftUI
 
 /// A reading's text in SwiftUI's attributes.
 enum ReadingText {
-    static func shown(_ text: AttributedString) -> AttributedString {
+    /// `links` off shows links as text, so a tap reaches the block's gesture.
+    static func shown(_ text: AttributedString, links: Bool = true) -> AttributedString {
         var shown = text
+        if !links {
+            shown.link = nil
+        }
         for (underlined, range) in text.runs[ReadingUnderline.self] where underlined == true {
             shown[range].underlineStyle = .single
         }
