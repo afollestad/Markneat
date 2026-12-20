@@ -151,6 +151,13 @@ public final class DocumentSummaries {
         watch.end()
     }
 
+    /// Checks the files at real paths `paths` now, rather than once a monitor reports them changed, returning once no
+    /// check or model run is under way: a monitor suspended in the background reports nothing.
+    public func check(_ paths: [String]) async {
+        paths.forEach(request)
+        await settled()
+    }
+
     func endWatching(_ summary: FileSummary) {
         let path = summary.path
         guard let count = watchers[path] else {

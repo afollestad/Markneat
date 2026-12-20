@@ -25,6 +25,9 @@ package final class WidgetPublisher {
     private var watched: [String: (summary: FileSummary, watch: SummaryWatch)] = [:]
     /// The folder workspaces' access, without which an iOS build can't read their notes' summaries.
     private var accesses: [FolderAccess] = []
+    /// What the last publish wrote, whose lines stand in for notes not read yet: a launch into the background publishes
+    /// before its reads end, and may be suspended before publishing again.
+    private lazy var written: WidgetSnapshot? = file.load()
 
     init(services: AppServices, file: WidgetSnapshotFile, clock: any Clock<Duration>, reload: @escaping @MainActor () -> Void) {
         self.services = services
@@ -48,6 +51,19 @@ package final class WidgetPublisher {
             scheduled = nil
             startPublishing()
         }
+        await publishing?.value
+    }
+
+    /// Reads the listed notes again and writes what changed, returning once written: a monitor suspended in the
+    /// background reports none of their changes.
+    package func refresh() async {
+        guard isStarted else {
+            return
+        }
+        // A publish waiting finds the notes to read, as at a launch for this refresh.
+        await flush()
+        await services.summaries.check(Array(watched.keys))
+        startPublishing()
         await publishing?.value
     }
 
@@ -81,10 +97,17 @@ package final class WidgetPublisher {
             return
         }
         watch(found)
+        let before = Dictionary((written?.workspaces ?? []).map { ($0.id, $0.recent + $0.pinned) }) { first, _ in first }
         let snapshot = observing {
             WidgetSnapshot(
                 workspaces: found.map { workspace in
-                    WidgetWorkspace(id: workspace.key, name: workspace.name, recent: notes(workspace.recent), pinned: notes(workspace.pinned))
+                    let before = before[workspace.key] ?? []
+                    return WidgetWorkspace(
+                        id: workspace.key,
+                        name: workspace.name,
+                        recent: notes(workspace.recent, before: before),
+                        pinned: notes(workspace.pinned, before: before)
+                    )
                 },
                 lastUsed: WorkspaceStateStore.key(for: .internal(services.workspaces.lastUsedID))
             )
@@ -92,6 +115,7 @@ package final class WidgetPublisher {
         if (try? file.save(snapshot)) == true {
             reload()
         }
+        written = snapshot
     }
 
     /// `read`'s result, publishing again once anything it read changes.
@@ -133,9 +157,13 @@ package final class WidgetPublisher {
         }
     }
 
-    private func notes(_ found: [Found.Note]) -> [WidgetNote] {
+    private func notes(_ found: [Found.Note], before: [WidgetNote]) -> [WidgetNote] {
         found.map { note in
-            let line: String? = if case .text(let line) = watched[note.realPath]?.summary.state { line } else { nil }
+            let line: String? = switch watched[note.realPath]?.summary.state {
+            case .text(let line): line
+            case .pending: before.first { $0.path == note.path }?.summary
+            default: nil
+            }
             return WidgetNote(path: note.path, name: (note.path as NSString).lastPathComponent, summary: line)
         }
     }

@@ -18,14 +18,24 @@ public struct NewNoteWidgetView: View {
     @ViewBuilder
     private var content: some View {
         switch family {
-        #if os(iOS)
+        #if !os(macOS)
         case .accessoryCircular:
             ZStack {
                 AccessoryWidgetBackground()
                 Image(systemName: "square.and.pencil")
                     .font(.title2)
-                    .accessibilityLabel(entry.workspace.map { "New Note in \($0.name)" } ?? "New Note")
+                    .accessibilityLabel(accessibilityLabel)
             }
+        #endif
+        #if os(watchOS)
+        case .accessoryCorner:
+            Image(systemName: "square.and.pencil")
+                .font(.title2)
+                .widgetLabel("New Note")
+                .accessibilityLabel(accessibilityLabel)
+        case .accessoryInline:
+            Label("New Note", systemImage: "square.and.pencil")
+                .accessibilityLabel(accessibilityLabel)
         #endif
         default:
             VStack(alignment: .leading, spacing: 2) {
@@ -44,5 +54,9 @@ public struct NewNoteWidgetView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    private var accessibilityLabel: String {
+        entry.workspace.map { "New Note in \($0.name)" } ?? "New Note"
     }
 }

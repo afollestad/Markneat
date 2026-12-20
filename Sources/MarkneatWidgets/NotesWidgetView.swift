@@ -34,8 +34,18 @@ public enum NoteList: Sendable {
         case .pinned: "Pin notes in the sidebar to keep them here"
         }
     }
+
+    /// `emptyText` for an accessory's one line.
+    var shortEmptyText: String {
+        switch self {
+        case .recent: "No recent notes"
+        case .pinned: "No pinned notes"
+        }
+    }
 }
 
+// watchOS has no home screen families.
+#if !os(watchOS)
 /// A Recent Notes or Pinned Notes widget, for a home screen or desktop family.
 public struct NotesWidgetView: View {
     let entry: NotesEntry
@@ -143,19 +153,32 @@ public struct NotesWidgetView: View {
         entry.workspace.flatMap { list.notes(in: $0).first }.flatMap(entry.url(opening:))
     }
 }
+#endif
 
-#if os(iOS)
-/// The Lock Screen's Recent Notes: the latest note, its summary hidden while the device is locked.
-struct LatestNoteAccessoryView: View {
+#if !os(macOS)
+/// The list's first note on the Lock Screen or a watch face, its summary hidden while the device is locked or the wrist
+/// is down.
+public struct NoteAccessoryView: View {
     let entry: NotesEntry
+    let list: NoteList
 
-    var body: some View {
-        let note = entry.workspace?.recent.first
+    public init(entry: NotesEntry, list: NoteList) {
+        self.entry = entry
+        self.list = list
+    }
+
+    public var body: some View {
+        let note = entry.workspace.flatMap { list.notes(in: $0).first }
         VStack(alignment: .leading, spacing: 0) {
-            Text(note?.name ?? (entry.workspace == nil ? "Open Markneat" : "No recent notes"))
-                .font(.headline)
-                .widgetAccentable()
-                .lineLimit(1)
+            HStack(spacing: 4) {
+                Image(systemName: list.symbol)
+                    .foregroundStyle(.tint)
+                    .accessibilityLabel(list.title)
+                Text(note?.name ?? (entry.workspace == nil ? "Open Markneat" : list.shortEmptyText))
+                    .lineLimit(1)
+            }
+            .font(.headline)
+            .widgetAccentable()
             if let summary = note?.summary {
                 Text(summary)
                     .lineLimit(2)

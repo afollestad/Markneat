@@ -33,7 +33,7 @@ extension WorkspaceSync {
 
     /// `syncNow`, returning only once a sync begun since this call ends: one under way runs another after it, which this
     /// waits for.
-    func syncAndWait() async {
+    public func syncAndWait() async {
         guard isSyncing else {
             await syncNow()
             return

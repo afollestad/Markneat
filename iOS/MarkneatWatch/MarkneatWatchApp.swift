@@ -13,6 +13,9 @@ struct MarkneatWatchApp: App {
                     .onOpenURL { watch.services.router.openLink($0) }
             }
         }
+        .backgroundTask(.appRefresh(BackgroundRefresh.identifier)) {
+            await BackgroundRefresh.run()
+        }
     }
 }
 
@@ -29,6 +32,7 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
             WKApplication.shared().registerForRemoteNotifications()
         }
         services.iCloud.start()
+        BackgroundRefresh.schedule()
         // A foreground launch is still inactive here.
         if WKApplication.shared().applicationState == .background {
             enterBackground()
@@ -50,29 +54,12 @@ final class WatchAppDelegate: NSObject, WKApplicationDelegate {
     }
 
     private func enterBackground() {
-        guard !isInBackground, let services = WatchServices.shared?.services else {
+        guard !isInBackground, let watch = WatchServices.shared else {
             return
         }
         isInBackground = true
-        let finished = DispatchSemaphore(value: 0)
-        Task {
-            await services.lifecycle.enterBackground()
-            finished.signal()
-        }
-        // The activity lasts as long as its first call's block, run on a queue of its own: until the work ends.
-        ProcessInfo.processInfo.performExpiringActivity(withReason: "Saving") { expired in
-            if expired {
-                // Before returning, after which watchOS may suspend the app; the main thread isn't the one waiting.
-                DispatchQueue.main.sync {
-                    MainActor.assumeIsolated {
-                        services.lifecycle.stopFollowingFiles()
-                        // Sync may still be sending, past where it writes what it holds only in memory.
-                        services.iCloud.flush()
-                    }
-                }
-            } else {
-                finished.wait()
-            }
+        watch.holdingTime("Saving") {
+            await watch.services.lifecycle.enterBackground()
         }
     }
 }

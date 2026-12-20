@@ -24,8 +24,10 @@ generate_ios_project() {
   # point and types for both previews.
   local app_plist="$repo_root/iOS/MarkneatMobile/Info.plist" preview_plist="$repo_root/iOS/MarkneatQuickLookPreview/Info.plist"
   local widgets_plist="$repo_root/iOS/MarkneatWidgetsExtension/Info.plist" watch_plist="$repo_root/iOS/MarkneatWatch/Info.plist"
-  copy_plist_key CFBundleShortVersionString "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist" "$widgets_plist" "$watch_plist"
-  copy_plist_key CFBundleVersion "$repo_root/Resources/Info.plist" "$app_plist" "$preview_plist" "$widgets_plist" "$watch_plist"
+  local watch_widgets_plist="$repo_root/iOS/MarkneatWatchWidgetsExtension/Info.plist"
+  local versioned=("$app_plist" "$preview_plist" "$widgets_plist" "$watch_plist" "$watch_widgets_plist")
+  copy_plist_key CFBundleShortVersionString "$repo_root/Resources/Info.plist" "${versioned[@]}"
+  copy_plist_key CFBundleVersion "$repo_root/Resources/Info.plist" "${versioned[@]}"
   copy_plist_key UTImportedTypeDeclarations "$repo_root/Resources/Info.plist" "$app_plist"
   copy_plist_key NSExtension "$repo_root/Resources/MarkneatQuickLookPreview-Info.plist" "$preview_plist"
 

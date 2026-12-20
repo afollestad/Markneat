@@ -126,6 +126,39 @@ struct WidgetPublisherTests {
         let summary = try #require(try widgets.notes(in: widgets.saved()).recent.first?.summary)
         #expect(summary.contains("Pack the tent"))
     }
+
+    /// As a launch into the background publishes before its reads end.
+    @Test
+    func aNoteNotReadYetKeepsTheLineWrittenBefore() async throws {
+        let widgets = try Widgets()
+        defer { widgets.cleanUp() }
+        try Data("# Plan\n\nBuy a stove.\n".utf8).write(to: widgets.notesFolder.appendingPathComponent("Plan.md"))
+        let note = WidgetNote(path: "Plan.md", name: "Plan.md", summary: "Pack the tent.")
+        let workspace = WidgetWorkspace(id: "internal:notes", name: "Notes", recent: [note], pinned: [])
+        _ = try widgets.file.save(WidgetSnapshot(workspaces: [workspace], lastUsed: "internal:notes"))
+        widgets.state { $0.recentFiles = ["Plan.md"] }
+
+        #expect(try await widgets.notes(in: widgets.published()).recent.first?.summary == "Pack the tent.")
+        await widgets.publisher.refresh()
+        #expect(try widgets.notes(in: widgets.saved()).recent.first?.summary?.contains("Buy a stove") == true)
+    }
+
+    /// No monitor reports the change, as in the watch's background.
+    @Test
+    func aRefreshReadsTheNotesAgain() async throws {
+        let widgets = try Widgets()
+        defer { widgets.cleanUp() }
+        let url = widgets.notesFolder.appendingPathComponent("Plan.md")
+        try Data("# Plan\n\nPack the tent.\n".utf8).write(to: url)
+        widgets.state { $0.recentFiles = ["Plan.md"] }
+        await widgets.publisher.refresh()
+        #expect(try widgets.notes(in: widgets.saved()).recent.first?.summary?.contains("Pack the tent") == true)
+
+        try Data("# Plan\n\nBuy a stove and a lighter.\n".utf8).write(to: url)
+        await widgets.publisher.refresh()
+
+        #expect(try widgets.notes(in: widgets.saved()).recent.first?.summary?.contains("Buy a stove") == true)
+    }
 }
 
 /// A publisher over a test app's services, writing to its own file on its own clock.

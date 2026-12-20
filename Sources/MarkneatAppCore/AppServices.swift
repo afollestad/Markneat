@@ -38,6 +38,8 @@ package final class AppServices {
     package private(set) lazy var widgets: WidgetPublisher? = profile.widgetSnapshotURL.map { url in
         WidgetPublisher(services: self, file: WidgetSnapshotFile(url: url), clock: ContinuousClock()) {
             WidgetCenter.shared.reloadAllTimelines()
+            // A watch face lists a complication per workspace (`NotesProvider.recommendations()`).
+            WidgetCenter.shared.invalidateConfigurationRecommendations()
         }
     }
     /// iCloud sync, for Settings ▸ iCloud and the sidebar; it never runs over a test or demo profile, so a test swaps in

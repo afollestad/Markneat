@@ -11,14 +11,18 @@ public struct RecentNotesWidget: Widget {
     public var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "RecentNotes", intent: WorkspaceWidgetIntent.self, provider: NotesProvider()) { entry in
             InFamily { family in
+                #if os(watchOS)
+                NoteAccessoryView(entry: entry, list: .recent)
+                #else
                 switch family {
                 #if os(iOS)
                 case .accessoryRectangular:
-                    LatestNoteAccessoryView(entry: entry)
+                    NoteAccessoryView(entry: entry, list: .recent)
                 #endif
                 default:
                     NotesWidgetView(entry: entry, list: .recent, family: family)
                 }
+                #endif
             }
             .containerBackground(.background, for: .widget)
         }
@@ -29,6 +33,8 @@ public struct RecentNotesWidget: Widget {
 
     #if os(iOS)
     private static let families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular]
+    #elseif os(watchOS)
+    private static let families: [WidgetFamily] = [.accessoryRectangular]
     #else
     private static let families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
     #endif
@@ -40,14 +46,24 @@ public struct PinnedNotesWidget: Widget {
     public var body: some WidgetConfiguration {
         AppIntentConfiguration(kind: "PinnedNotes", intent: WorkspaceWidgetIntent.self, provider: NotesProvider()) { entry in
             InFamily { family in
+                #if os(watchOS)
+                NoteAccessoryView(entry: entry, list: .pinned)
+                #else
                 NotesWidgetView(entry: entry, list: .pinned, family: family)
+                #endif
             }
             .containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Pinned Notes")
         .description("The notes you pinned in a workspace.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies(Self.families)
     }
+
+    #if os(watchOS)
+    private static let families: [WidgetFamily] = [.accessoryRectangular]
+    #else
+    private static let families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
+    #endif
 }
 
 public struct NewNoteWidget: Widget {
@@ -67,12 +83,14 @@ public struct NewNoteWidget: Widget {
 
     #if os(iOS)
     private static let families: [WidgetFamily] = [.systemSmall, .accessoryCircular]
+    #elseif os(watchOS)
+    private static let families: [WidgetFamily] = [.accessoryCircular, .accessoryCorner, .accessoryInline]
     #else
     private static let families: [WidgetFamily] = [.systemSmall]
     #endif
 }
 
-/// Control Center's, and on iOS the Action button's, New Note.
+/// Control Center's, and on iOS and an Apple Watch Ultra the Action button's, New Note.
 public struct NewNoteControl: ControlWidget {
     public init() {}
 

@@ -42,7 +42,7 @@ public struct WorkspaceQuery: EntityQuery {
         .lastUsed
     }
 
-    static func choices(in snapshot: WidgetSnapshot?) -> [WorkspaceEntity] {
+    public static func choices(in snapshot: WidgetSnapshot?) -> [WorkspaceEntity] {
         [.lastUsed] + (snapshot?.workspaces ?? []).map { WorkspaceEntity(id: $0.id, name: $0.name) }
     }
 

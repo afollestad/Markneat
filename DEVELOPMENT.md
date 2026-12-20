@@ -67,8 +67,8 @@ The watch app is a target of the iOS project, which carries it, so these scripts
 | `Sources/Markneat` | The Mac app: lifecycle, menus, the Mac-only services (`MacServices`: updates, printing, the default Markdown app), and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS app |
 | `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, which `./scripts/desktop/build.sh` puts inside the Mac app |
-| `Sources/MarkneatWidgets`, `Sources/MarkneatWidgetIntents` | Both apps' widgets and New Note control, and the workspace choice and `NewNoteIntent` they share with the apps |
-| `Sources/MarkneatWidgetsExtension` | The widget extension's entry point, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS app |
+| `Sources/MarkneatWidgets`, `Sources/MarkneatWidgetIntents` | The apps' widgets, complications, and New Note control, and the workspace choice and `NewNoteIntent` they share with the apps |
+| `Sources/MarkneatWidgetsExtension` | The widget extension's entry point, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS and watch apps |
 | `iOS` | The iOS app (`MarkneatMobile`: its scenes and the iOS services) and the watch app (`MarkneatWatch`), their tests and snapshot baselines, and `project.yml` |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/desktop/benchmark.sh` runs |
 | `Resources` | The app's `Info.plist` and each extension's, the Icon Composer app icon, and the accent color |
@@ -211,11 +211,12 @@ Where real iCloud differs, make the fake match (`lossArrives`, `deliversChildren
 
 ## Widgets
 
-Recent Notes, Pinned Notes, and New Note widgets, Lock Screen widgets on iOS, and a New Note control. The app writes `widgets.json` into its App Group (`WidgetPublisher`) and reloads them; the extension only reads it. A row or New Note opens a `markneat://` link (`markneat-dev://` from a debug build) that `WorkspaceRouter.openLink` follows, and the control's `NewNoteIntent` runs in the app, so the app carries App Intents metadata as well as the extension.
+Recent Notes, Pinned Notes, and New Note widgets, Lock Screen widgets on iOS, complications and Smart Stack widgets on Apple Watch, and a New Note control. The app writes `widgets.json` into its App Group (`WidgetPublisher`) and reloads them; the extension only reads it. A row or New Note opens a `markneat://` link (`markneat-dev://` from a debug build) that `WorkspaceRouter.openLink` follows, and the control's `NewNoteIntent` runs in the app, so the app carries App Intents metadata as well as the extension.
 
 - **The Mac build:** `./scripts/desktop/build.sh` bundles the extension as it does Quick Look's, giving it the app's URL scheme and App Group (only a team-signed build has one; see iCloud), and makes the App Intents metadata SwiftPM doesn't.
 - **Trying them on the Mac:** `./scripts/desktop/run.sh -b`, then Edit Widgets from the desktop's menu, or Edit Controls in Control Center. A rebuild drops the extension's registration until the app opens again, and can take placed widgets with it; `pluginkit -a .build/app/debug/Markneat.app/Contents/PlugIns/MarkneatWidgetsExtension.appex` registers it without opening. The gallery can show an older render for a while.
 - **On iOS:** `./scripts/ios/run.sh`, then add them from the Home Screen's or Lock Screen's edit mode, or Control Center's.
+- **On Apple Watch:** `./scripts/watch/run.sh`, then add them from a face's edit mode, the Smart Stack's, or Control Center's. A face offers one of each per workspace once the app has written `widgets.json`, and its list can lag behind for a few minutes. watchOS refreshes the app a few times an hour while a complication is on the face (`BackgroundRefresh`), which syncs and reads the listed notes again.
 - **Dev beside a release:** Markneat Dev's are listed apart (`com.afollestad.markneat.debug.widgets`), and open the dev build. Demo copies carry no extensions or App Intents, so they add no second New Note.
 
 ## App data

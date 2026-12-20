@@ -17,6 +17,7 @@ final class WatchServices {
             fatalError("No App Group to open; check MarkneatAppGroup and MarkneatURLScheme in iOS/project.yml, and the entitlements.")
         }
         let watch = WatchServices(profile: profile)
+        watch.services.widgets?.start()
         NewNoteRequests.handler = { [services = watch.services] key in
             services.router.follow(.new(workspace: key))
         }
@@ -53,5 +54,38 @@ final class WatchServices {
         services.onOrphanedEdits = { [services] session, access in
             Task { await services.lifecycle.resolveOrphaned(session, holding: access) }
         }
+    }
+}
+
+extension WatchServices {
+    /// Runs `work`, asking watchOS to keep the app running until it ends. Should the time run out first, Markneat stops
+    /// following files and sync writes what it holds only in memory before watchOS suspends the app, and `work` goes on at
+    /// its next wake. The stream ends with `work`, or as the time runs out.
+    @discardableResult
+    func holdingTime(_ reason: String, for work: @escaping @MainActor () async -> Void) -> AsyncStream<Void> {
+        let (ended, ending) = AsyncStream<Void>.makeStream()
+        let finished = DispatchSemaphore(value: 0)
+        Task {
+            await work()
+            finished.signal()
+            ending.finish()
+        }
+        // The activity lasts as long as its first call's block, run on a queue of its own: until the work ends.
+        ProcessInfo.processInfo.performExpiringActivity(withReason: reason) { [services] expired in
+            if expired {
+                // Before returning, after which watchOS may suspend the app; the main thread isn't the one waiting.
+                DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        services.lifecycle.stopFollowingFiles()
+                        // Sync may still be sending, past where it writes what it holds only in memory.
+                        services.iCloud.flush()
+                    }
+                }
+                ending.finish()
+            } else {
+                finished.wait()
+            }
+        }
+        return ended
     }
 }

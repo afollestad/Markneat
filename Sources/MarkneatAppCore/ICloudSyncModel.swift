@@ -189,6 +189,15 @@ package final class ICloudSyncModel {
         }
     }
 
+    /// A sync begun now, after the launch's if sync is still starting, returning once it ends.
+    package func syncAndWait() async {
+        guard let sync, isOn else {
+            return
+        }
+        await starting?.value
+        await sync.syncAndWait()
+    }
+
     /// Writes what sync keeps, before the app may end: as the Mac app quits, or as iOS's background time runs out.
     package func flush() {
         sync?.flush()

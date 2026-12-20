@@ -151,6 +151,7 @@ targets:
     dependencies:
       - package: Markneat
         products: [MarkneatKit, MarkneatWidgetData, MarkneatWidgetIntents, MarkneatAppCore]
+      - target: MarkneatWatchWidgetsExtension
     # `generate_ios_project` adds the Mac app's versions.
     info:
       path: MarkneatWatch/Info.plist
@@ -190,15 +191,52 @@ targets:
           MARKNEAT_APP_GROUP: group.com.afollestad.markneat
           MARKNEAT_URL_SCHEME: markneat
           CODE_SIGN_ENTITLEMENTS: MarkneatWatch/MarkneatWatch.entitlements
+  # The watch's complications and control, from the same source as the iOS widgets; `generate_ios_project` adds the
+  # versions.
+  MarkneatWatchWidgetsExtension:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - ../Sources/MarkneatWidgetsExtension
+      - path: ../Resources/Assets.xcassets
+        buildPhase: resources
+    dependencies:
+      - package: Markneat
+        products: [MarkneatWidgetData, MarkneatWidgetIntents, MarkneatWidgets]
+    info:
+      path: MarkneatWatchWidgetsExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Markneat Widgets
+        MarkneatAppGroup: $(MARKNEAT_APP_GROUP)
+        MarkneatURLScheme: $(MARKNEAT_URL_SCHEME)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        TARGETED_DEVICE_FAMILY: "4"
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.debug.watchkitapp.widgets
+          MARKNEAT_APP_GROUP: group.com.afollestad.markneat.debug
+          MARKNEAT_URL_SCHEME: markneat-dev
+          CODE_SIGN_ENTITLEMENTS: MarkneatWatchWidgetsExtension/MarkneatWatchWidgetsExtensionDebug.entitlements
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.watchkitapp.widgets
+          MARKNEAT_APP_GROUP: group.com.afollestad.markneat
+          MARKNEAT_URL_SCHEME: markneat
+          CODE_SIGN_ENTITLEMENTS: MarkneatWatchWidgetsExtension/MarkneatWatchWidgetsExtension.entitlements
   MarkneatWatchTests:
     type: bundle.unit-test
     platform: watchOS
     sources:
       - path: MarkneatWatchTests
         excludes: ["**/__Snapshots__"]
-    # Only what the app doesn't link (`iOS/AGENTS.md`).
+    # Only what the app doesn't link (`iOS/AGENTS.md`): its extension links the widgets.
     dependencies:
       - target: MarkneatWatch
+      - package: Markneat
+        product: MarkneatWidgets
       - package: Markneat
         product: MarkneatSnapshotSupport
       - package: Markneat

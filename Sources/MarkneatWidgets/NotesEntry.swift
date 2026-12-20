@@ -65,6 +65,17 @@ struct NotesProvider: AppIntentTimelineProvider {
         Timeline(entries: [entry(for: configuration)], policy: .never)
     }
 
+    #if os(watchOS)
+    /// What a watch face lists to pick from: one of each widget per workspace.
+    func recommendations() -> [AppIntentRecommendation<WorkspaceWidgetIntent>] {
+        WorkspaceQuery.choices(in: WidgetEnvironment.main?.loadSnapshot()).map { workspace in
+            let intent = WorkspaceWidgetIntent()
+            intent.workspace = workspace
+            return AppIntentRecommendation(intent: intent, description: workspace.name)
+        }
+    }
+    #endif
+
     private func entry(for configuration: WorkspaceWidgetIntent) -> NotesEntry {
         let environment = WidgetEnvironment.main
         let key = configuration.workspace?.key
