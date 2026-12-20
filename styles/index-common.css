@@ -509,9 +509,10 @@ html:not(.device-phone) .lead-iphone {
     filter: drop-shadow(0 1px 2px var(--window-rim-shadow)) drop-shadow(0 1.25rem 2rem var(--media-shadow));
 }
 
-/* Screen captures of iPhone and iPad, with transparent rounded corners like
-   the window's. Their sizes repeat in .compare-iphone's and .compare-ipad's
-   aspect-ratio and each <img>'s width and height. */
+/* Screen captures of iPhone, iPad, and the watch, with transparent rounded
+   corners like the window's. Their sizes repeat in .compare-iphone's,
+   .compare-ipad's, and .watch-pair's aspect-ratio and each <img>'s width and
+   height. */
 .device-shot {
     width: 100%;
     filter: drop-shadow(0 1px 2px var(--window-rim-shadow)) drop-shadow(0 1.25rem 2rem var(--media-shadow));
@@ -537,6 +538,22 @@ html:not(.device-phone) .lead-iphone {
 
 .device-phone .device-iphone {
     order: -1;
+}
+
+/* The watch's two captures side by side, 13rem keeping the 416px screens at
+   2x; they shrink together on a phone. */
+.watch-pair {
+    display: flex;
+    justify-content: center;
+    gap: clamp(1.5rem, 5vw, 3rem);
+    margin: 3rem auto 0;
+}
+
+.watch-pair .device-shot {
+    width: auto;
+    min-width: 0;
+    flex: 0 1 13rem;
+    aspect-ratio: 416 / 496;
 }
 
 .hero-media {
