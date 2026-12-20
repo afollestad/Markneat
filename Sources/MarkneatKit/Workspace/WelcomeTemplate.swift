@@ -20,18 +20,19 @@ enum WelcomeTemplate {
     change is saved exactly as it was written, and every change saves on its own.
 
     This note lives in **Notes**, an iCloud workspace Markneat keeps for you and syncs to your other devices. Make more \
-    from the menu under the sidebar, or open any folder of Markdown files with Open (⌘O).
+    from the iCloud menu below your files, or open any folder of Markdown files with Open.
 
     ## Getting around
 
-    - New File (⌘N) names a file after its first line as you write it
+    - New File names a file after its first line as you write it
     - Type Markdown like `# `, `- `, or `**bold**` and it formats as you go; `/` on an empty line opens a menu of blocks
-    - Show Source (⌘/) switches between the rendered view and the Markdown source
+    - Show Source switches between the rendered view and the Markdown source
     - Drag a block by the handle beside it to move it
-    - Link (⌘K) adds a link, or changes the one you're in
-    - Search in the sidebar looks through every file in the workspace, and with a keyboard, ⇧⌘O opens one by name
-    - Notes you move in the sidebar keep their images and links
-    - Settings (⌘,) has themes, fonts, and iCloud sync
+    - Link adds a link, or changes the one you're in
+    - Search looks through every file in the workspace
+    - Settings has themes, fonts, and iCloud sync
+    - With a keyboard: ⌘N for a new file, ⌘O to open, ⌘/ for the source, ⌘K for a link, ⇧⌘O to open a file by name, \
+    and ⌘, for Settings
 
     ## Markdown at a glance
 
