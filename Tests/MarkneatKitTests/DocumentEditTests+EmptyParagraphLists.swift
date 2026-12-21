@@ -212,24 +212,6 @@ extension DocumentEditTests {
         #expect(document.shownNumber(ofItemAt: 1, around: last) == 2)
     }
 
-    /// Backspace at the start of an emptied item holding a list, after another item, joins it to that item as a block
-    /// that writes nothing: the list it held meets the one ending the item before, and reads as more of it.
-    @Test(arguments: [
-        ("1. a\n   1. x\n2. b\n   1. m\n", 2),
-        ("- a\n  - x\n- b\n  - m\n", nil)
-    ] as [(String, Int?)])
-    func backspaceAtAnEmptiedItemsStartAfterAnItemJoinsTheListsItEndsBetween(markdown: String, number: Int?) {
-        var document = MarkdownParser.parse(SourceBuffer(markdown))
-        let emptied = document.replaceText(in: 0..<1, ofLeaf: 2, with: "")
-        #expect(emptied)
-        let unwrapped = document.unwrapStart(at: 2)
-        #expect(unwrapped)
-        let serialized = MarkdownSerializer.serialize(document)
-        #expect(!serialized.isReparsed)
-        #expect(document.leaves[1].containers.listItem?.listID == document.leaves[3].containers.listItem?.listID)
-        #expect(document.shownNumber(ofItemAt: 1, around: 3) == number)
-    }
-
     /// Return in an empty heading between two lists leaves empty paragraphs, which write nothing: lists on either side
     /// that read as one become one, numbered on.
     @Test

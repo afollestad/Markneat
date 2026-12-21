@@ -91,9 +91,8 @@ extension BlockListEngine {
     }
 
     /// Backspace at the start of the block Return just pushed down, or Delete in the empty block it left above, takes the
-    /// Return back whole (`blockPushedDownByLastSplit`), whatever the block: a list key would take the pushed-down item's
-    /// marker away, lifting it out of the list below the empty item, and an HTML or raw block, of the other sort, would
-    /// only see the empty block go, not its separator come back. Returns whether it did.
+    /// Return back whole (`blockPushedDownByLastSplit`), whatever the block: an HTML or raw block, of the other sort,
+    /// would only see the empty block go, not its separator come back. Returns whether it did.
     private func takeBackPushDown(_ command: EditorCommand, at leafIndex: Int, caret: Int, in view: any BlockTextHosting) -> Bool {
         guard let document = document, let pushed = document.blockPushedDownByLastSplit else {
             return false

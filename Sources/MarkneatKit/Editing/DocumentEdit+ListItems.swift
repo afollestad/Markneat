@@ -161,11 +161,10 @@ extension MarkdownDocument {
 
     // MARK: Backspace and Return
 
-    /// Backspace at the start of the leaf at `index`, when it opens its innermost container: a task item's box goes;
-    /// any other item's marker goes, its blocks leaving the list for the item it's nested in (or no list at all), not
-    /// joining the item before, where they'd read as more of its text, unless the item holds a list: lifted, that list
-    /// would come out a level and take in the items after it, and a second Backspace couldn't undo a Return; a quote's
-    /// first block leaves the quote. Returns whether it did.
+    /// Backspace at the start of the leaf at `index`, when it opens its innermost container, and its item, if any, is the
+    /// first of its list: a task item's box goes; any other item's marker goes, its blocks leaving the list for the item
+    /// it's nested in (or no list at all); a quote's first block leaves the quote. An item after another refuses, leaving
+    /// Backspace to join it to the line before, as Notes does. Returns whether it did.
     @discardableResult
     public mutating func unwrapStart(at index: Int) -> Bool {
         guard opensInnermostContainer(at: index), let innermost = leaves[index].containers.frames.last else {
@@ -180,25 +179,22 @@ extension MarkdownDocument {
             return true
         }
         let range = extent(ofFrameAt: depth, around: index)
+        guard previousSibling(ofItemAt: depth, startingAt: range.lowerBound) == nil else {
+            return false
+        }
         if item.task != nil {
             setTask(nil, ofItemAt: depth, around: index)
             return true
         }
-        let holdsList = range.contains { leaf in
-            leaves[leaf].containers.depth > depth + 1 && leaves[leaf].containers.frames[depth + 1].listItem != nil
-        }
-        let previous = holdsList ? previousSibling(ofItemAt: depth, startingAt: range.lowerBound) : nil
         rewriteContainers(in: range) { frames in
-            Array(frames[..<depth]) + (previous.map { [.listItem($0)] } ?? []) + frames[(depth + 1)...]
+            Array(frames[..<depth]) + frames[(depth + 1)...]
         }
         settleEmptyLeaf(at: index)
         joinAdjacentLists(at: range.upperBound)
-        if previous == nil {
-            splitList(item.listID, atDepth: depth, partedBy: range)
-        }
+        splitList(item.listID, atDepth: depth, partedBy: range)
         // An emptied item writes nothing once its marker goes, so a list it held meets the list before it (past blocks
-        // that write nothing: in the item before, or out of the list), as for ⇧Tab (`outdentItem`). After the cut:
-        // joined first, that list's items would be the lifted ones writing something between the list's.
+        // that write nothing), as for ⇧Tab (`outdentItem`). After the cut: joined first, that list's items would be the
+        // lifted ones writing something between the list's.
         joinAdjacentLists(at: range.lowerBound)
         return true
     }

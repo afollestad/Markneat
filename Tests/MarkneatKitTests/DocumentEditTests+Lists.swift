@@ -59,11 +59,6 @@ extension DocumentEditTests {
 
     @Test(arguments: [
         ("- [ ] a\n", 0, "- a\n"),
-        ("- a\n- b\n", 1, "- a\n\nb\n"),
-        ("1. a\n2. b\n3. c\n", 1, "1. a\n\nb\n\n2. c\n"),
-        ("- p\n  - x\n  - a\n  - c\n", 2, "- p\n  - x\n\n  a\n  - c\n"),
-        ("- a\n- b\n  - c\n- d\n", 1, "- a\n\n  b\n  - c\n- d\n"),
-        ("- a\n- b\n\n  more\n- c\n", 1, "- a\n\nb\n\nmore\n\n- c\n"),
         ("- a\n- b\n", 0, "a\n\n- b\n"),
         ("- p\n  - a\n    - c\n  - b\n", 1, "- p\n\n  a\n  - c\n  - b\n"),
         ("> a\n>\n> b\n", 0, "a\n\n> b\n")
@@ -74,6 +69,14 @@ extension DocumentEditTests {
         #expect(unwrapped)
         #expect(written(document) == expected)
         #expect(readsBack(document))
+    }
+
+    /// Backspace joins it to the line before instead.
+    @Test(arguments: [("- a\n- b\n", 1), ("- [ ] a\n- [ ] b\n", 1), ("- p\n  - x\n  - a\n", 2)])
+    func backspaceAtAnItemAfterAnotherIsntAnUnwrap(markdown: String, index: Int) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let unwrapped = document.unwrapStart(at: index)
+        #expect(!unwrapped)
     }
 
     @Test

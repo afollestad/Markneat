@@ -200,10 +200,9 @@ extension DocumentEditTests {
         _ = html.replaceText(in: 0..<0, ofLeaf: 1, with: "z")
         #expect(written(html) == "- <div>\n  x\n  </div>\n\n  - zb\n- c\n")
 
-        // An empty line Backspace left in an item, saved, stays as written while another item is typed into.
-        var transient = MarkdownParser.parse(SourceBuffer("- a\n  - child\n- b\n"))
-        _ = transient.split(at: DocumentPosition(index: 1, offset: 5))
-        _ = transient.unwrapStart(at: 2)
+        // An emptied paragraph in an item, saved, stays as written while another item is typed into.
+        var transient = MarkdownParser.parse(SourceBuffer("- a\n  - child\n\n  m\n- b\n"))
+        _ = transient.replaceText(in: 0..<1, ofLeaf: 2, with: "")
         transient = MarkdownSerializer.serialize(transient).document
         _ = transient.replaceText(in: 0..<0, ofLeaf: 0, with: "z")
         #expect(written(transient) == "- za\n  - child\n\n\n- b\n")

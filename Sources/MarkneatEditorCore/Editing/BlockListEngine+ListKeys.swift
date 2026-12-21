@@ -1,9 +1,9 @@
 import MarkneatKit
 
-/// The list and quote keys: Return in an empty item or quote paragraph leaves it, Backspace at an item's or quote's
-/// start takes its marker away, and Tab and ⇧Tab (Format ▸ Indent and Outdent) move an item in and out a level; also the
-/// Markdown typed at a paragraph's start that turns it into another block, and task boxes clicked. Each is a model edit
-/// (`DocumentEdit+ListItems.swift`, `DocumentEdit+Shortcuts.swift`) and an undo step of its own.
+/// The list and quote keys: Return in an empty item or quote paragraph leaves it, Backspace at a list's first item's
+/// or a quote's start takes its marker away, and Tab and ⇧Tab (Format ▸ Indent and Outdent) move an item in and out a
+/// level; also the Markdown typed at a paragraph's start that turns it into another block, and task boxes clicked. Each
+/// is a model edit (`DocumentEdit+ListItems.swift`, `DocumentEdit+Shortcuts.swift`) and an undo step of its own.
 extension BlockListEngine {
     /// Handles a list key in `view`'s block, leaf `leafIndex`, with the view's selection and the caret's model offset.
     /// Returns whether it did; any other key, or one that changes nothing here, goes on to the block's own keys.

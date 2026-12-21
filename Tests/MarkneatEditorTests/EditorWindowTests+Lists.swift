@@ -36,7 +36,8 @@ extension EditorWindowTests {
         #expect(editing.document.leaves[0].containers.listItem?.listID != editing.document.leaves[2].containers.listItem?.listID)
     }
 
-    /// Backspace at an item's start takes its box first, then its marker, its text staying put; undo puts each back.
+    /// Backspace at a list's first item's start takes its box first, then its marker, its text staying put; undo puts
+    /// each back. At a later item's, it joins the line before, as Notes does.
     @Test
     func backspaceAtAnItemsStartTakesItsMarker() {
         let editing = Editing("- [ ] task\n- b\n")
@@ -51,14 +52,14 @@ extension EditorWindowTests {
         editing.controller.undoManager.undo()
         #expect(editing.markdown == "- [ ] task\n- b\n")
 
-        // Right after a Return that cut the item's text, too: the new item's marker goes, not the Return.
+        // Right after a Return that cut the item's text, that joins it back.
         let split = Editing("- ab\n")
         defer { split.close() }
         split.place(0, 1)
         split.press(#selector(NSResponder.insertNewline(_:)))
         #expect(split.markdown == "- a\n- b\n")
         split.press(#selector(NSResponder.deleteBackward(_:)))
-        #expect(split.markdown == "- a\n\nb\n")
+        #expect(split.markdown == "- ab\n")
         // And after one at the end of the block above, which pushed nothing down.
         let below = Editing("para\n\n- item\n")
         defer { below.close() }
