@@ -40,8 +40,14 @@ struct SyncFileReader {
         return Read(content: .file(copy), digest: digest, text: text, staged: copy)
     }
 
-    /// `data` when it's text a line merge can take: UTF-8, and no larger than `mergeLimit`.
+    /// `data` when it's text a line merge can take: UTF-8, no larger than `mergeLimit`, and not a locked note's, whose
+    /// lines merged would never open again.
     static func mergeableText(_ data: Data?) -> Data? {
+        text(data).flatMap { LockedNoteEnvelope.isLocked($0) ? nil : $0 }
+    }
+
+    /// `mergeableText(_:)`, or a locked note's envelope, for telling a whole version from another.
+    static func text(_ data: Data?) -> Data? {
         guard let data, data.count <= mergeLimit, String(data: data, encoding: .utf8) != nil else {
             return nil
         }

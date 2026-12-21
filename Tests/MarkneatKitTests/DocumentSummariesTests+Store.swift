@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import MarkneatKit
@@ -273,5 +274,101 @@ extension DocumentSummariesTests {
         try folder.write("{", to: "summaries.json")
         #expect(storedLines(in: folder).isEmpty)
         #expect(!FileManager.default.fileExists(atPath: storeURL(in: folder).path))
+    }
+
+    /// The line goes from the disk too: with the note locked while closed, as another device does, or while it's open.
+    @Test(arguments: [false, true])
+    func aLockedNotesLineIsForgotten(whileOpen: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try await keepLine(in: folder)
+        let summaries = makeSummaries(in: folder)
+        reader.setUnreadable("/w/A.md")
+        if whileOpen {
+            summaries.setLiveTasks(TaskProgress(done: 1, total: 2), for: "/w/A.md")
+            summaries.noteLocked(at: "/w/A.md")
+        }
+
+        let (summary, watch) = try shown(summaries, "A.md")
+        await summaries.settled()
+        #expect(summary.state == .empty)
+        #expect(summary.tasks == .none)
+        // Soon, not only at quit.
+        #expect(summaries.saveTask != nil)
+        await summaries.flush()
+        #expect(storedLines(in: folder).isEmpty)
+        watch.end()
+    }
+
+    @Test
+    func aLineItsNoteNoLongerNeedsLeavesTheDisk() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try await keepLine(in: folder)
+        let summaries = makeSummaries(in: folder)
+        reader.set("/w/A.md", text: "Short.")
+        await summaries.check(["/w/A.md"])
+        #expect(summaries.saveTask != nil)
+        await summaries.flush()
+        #expect(storedLines(in: folder).isEmpty)
+    }
+
+    @Test
+    func aReadFromBeforeTheLockBringsNoLineBack() async throws {
+        let reads = Mutex(0)
+        let summaries = DocumentSummaries(clock: clock) { _, _, _ in
+            let isFirst = reads.withLock { reads in
+                reads += 1
+                return reads == 1
+            }
+            let stamp = SummaryStamp(size: 0, modified: 0, modifiedNanoseconds: 0, inode: 1)
+            let document = MarkdownParser.parse(SourceBuffer("Plain text."))
+            return isFirst ? .read(stamp, SummaryInput(document: document, isCut: false, name: "A", budget: 0)) : .unreadable
+        }
+        let (summary, watch) = try shown(summaries, "A.md")
+        summaries.noteLocked(at: "/w/A.md")
+        await summaries.settled()
+        #expect(reads.withLock(\.self) == 2)
+        #expect(summary.state == .empty)
+        watch.end()
+    }
+
+    @Test(arguments: [false, true])
+    func aLockForgetsTheLineUnderTheNotesEarlierPath(sinceRelaunch: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try await keepLine(in: folder)
+        let summaries = makeSummaries(in: folder)
+        if !sinceRelaunch {
+            // As a row that showed it before another app renamed it.
+            _ = summaries.summary(for: node("A.md"))
+        }
+        reader.set("/w/B.md", text: "Excerpt.", model: "Body")
+        let (summary, watch) = try shown(summaries, "B.md")
+        await summaries.settled()
+        #expect(summary.state == .text("Line for Body"))
+
+        reader.setUnreadable("/w/B.md")
+        summaries.noteLocked(at: "/w/B.md")
+        await summaries.settled()
+        await summaries.flush()
+        #expect(storedLines(in: folder).isEmpty)
+        watch.end()
+    }
+
+    @Test
+    func aLineWhoseNextRunFailsLeavesTheDisk() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try await keepLine(in: folder)
+        let summaries = makeSummaries(in: folder)
+        reader.set("/w/A.md", text: "Excerpt.", model: "New body")
+        model.answer = .unavailable
+        let (_, watch) = try shown(summaries, "A.md")
+        await summaries.settled()
+        #expect(summaries.saveTask != nil)
+        await summaries.flush()
+        #expect(storedLines(in: folder).isEmpty)
+        watch.end()
     }
 }

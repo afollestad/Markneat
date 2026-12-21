@@ -181,7 +181,8 @@ struct TransferPlan {
         // Never through a symbolic link, which would change the file it leads to; a folder's links never travel as
         // documents, so this only holds the line.
         guard (try? document.landing.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true,
-              let landed = try? MarkdownFileStore.read(document.landing), SHA256.hash(data: landed.source.bytes) == document.digest else {
+              let landed = try? MarkdownFileStore.read(document.landing, keys: request.rewrites?.keys),
+              SHA256.hash(data: landed.source.bytes) == document.digest else {
             failedDocuments.insert(document.landing)
             return false
         }
@@ -222,8 +223,8 @@ struct TransferPlan {
     }
 
     /// What undoing this transfer needs, once its item went and its notes were rewritten; `linkTarget` is what the item,
-    /// a symbolic link, led to as it was.
-    func undo(linkTarget: String?) -> AssetAwareMover.Undo {
+    /// a symbolic link, led to as it was, and `unread` are where the notes it couldn't read landed.
+    func undo(linkTarget: String?, unread: [URL]) -> AssetAwareMover.Undo {
         let made = Set(created)
         // Each copy with the folder of the note it was made for.
         let copies = carried.values.filter(made.contains).map { ($0, destination.deletingLastPathComponent()) }
@@ -233,6 +234,7 @@ struct TransferPlan {
             item: item,
             destination: destination,
             notes: landedNotes,
+            locked: request.mode == .move ? unread.filter(MarkdownFileStore.isLocked).compactMap(AssetAwareMover.LockedNote.init) : [],
             copies: copies.compactMap { AssetAwareMover.LandedFile(url: $0.0, noteFolder: $0.1) },
             moved: moved.map {
                 AssetAwareMover.MovedFile(origin: $0.origin, landing: $0.landing, noteFolder: destination.deletingLastPathComponent())
@@ -240,7 +242,7 @@ struct TransferPlan {
             folders: created.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true },
             linkTarget: linkTarget,
             landedLinkTarget: linkTarget == nil ? nil : try? FileManager.default.destinationOfSymbolicLink(atPath: destination.path),
-            tree: request.mode == .copy ? AssetAwareMover.tree(of: destination, known: landedDigests) : [:],
+            tree: request.mode == .copy ? AssetAwareMover.tree(of: destination, known: landedDigests, keys: request.rewrites?.keys) : [:],
             landedIdentity: request.mode == .move ? FileIdentity(of: destination) : nil,
             landedMarkdown: request.mode == .move && isFolder ? Set(AssetAwareMover.markdownFiles(in: destination)) : nil,
             root: wikiMove == nil ? nil : request.root
@@ -482,7 +484,9 @@ struct TransferPlan {
         guard request.mode == .move else {
             return ([], ownNamed)
         }
-        let owned = AssetAwareMover.unshared(images.subtracting(ownNamed), besides: document.origin, in: root, unsaved: request.unsavedNotes)
+        let owned = AssetAwareMover.unshared(
+            images.subtracting(ownNamed), besides: document.origin, in: root, unsaved: request.unsavedNotes, keys: request.rewrites?.keys
+        )
         return (owned, ownNamed)
     }
 }

@@ -47,6 +47,8 @@ public final class WorkspaceSync {
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
     /// `WelcomeTemplate.versions`, or the templates a test stands in for releases.
     @ObservationIgnored let welcomeTemplates: [String]
+    /// What opens a locked note for the media it shows (`SharedMedia.read`).
+    @ObservationIgnored let keys: NoteKeyring?
     @ObservationIgnored var store: SyncBaseStore?
     /// Called when sync turns itself off (its iCloud data was deleted or reset), so the setting can follow.
     @ObservationIgnored public var onStop: ((SyncStopReason) -> Void)?
@@ -186,7 +188,8 @@ public final class WorkspaceSync {
         now: @escaping () -> Date = Date.init,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         welcomeTemplates: [String] = WelcomeTemplate.versions,
-        sharedTransport: (any SyncTransport)? = nil
+        sharedTransport: (any SyncTransport)? = nil,
+        keys: NoteKeyring? = nil
     ) {
         self.registry = registry
         self.settings = settings
@@ -200,6 +203,7 @@ public final class WorkspaceSync {
         self.now = now
         self.sleep = sleep
         self.welcomeTemplates = welcomeTemplates
+        self.keys = keys
         if let sharedTransport {
             let shared = SharedNotesSync(sync: self, transport: sharedTransport)
             self.shared = shared

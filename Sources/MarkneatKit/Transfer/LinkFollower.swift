@@ -135,7 +135,7 @@ public enum LinkFollower {
                 unrestored.append(url)
                 continue
             }
-            guard let file = try? MarkdownFileStore.read(url), Data(SHA256.hash(data: file.source.bytes)) == note.digest else {
+            guard let file = try? MarkdownFileStore.read(url, keys: rewrites?.keys), Data(SHA256.hash(data: file.source.bytes)) == note.digest else {
                 changed.append(url)
                 histories[url] = note.history
                 continue
@@ -181,7 +181,7 @@ public enum LinkFollower {
         earlier: WikiHistory?,
         into outcome: inout Outcome
     ) -> Bool {
-        let look = look(at: note, move)
+        let look = look(at: note, move, keys: rewrites?.keys)
         guard look == .read else {
             // One naming neither of the item's names (a taken link deleted since) holds nothing taken now.
             if look == .settled, earlier != nil {
@@ -289,7 +289,7 @@ public enum LinkFollower {
     /// would be read from the wrong folder, and what it leads to may lie outside the workspace; one inside is among the
     /// notes itself. One that can't be read without holding things up (too large, or evicted to iCloud) is left as
     /// search leaves it: saying so on every move would name every such note in the workspace.
-    private static func look(at note: URL, _ move: Move) -> Look {
+    private static func look(at note: URL, _ move: Move, keys: NoteKeyring?) -> Look {
         var info = stat()
         guard lstat(note.path, &info) == 0 else {
             return .settled
@@ -297,7 +297,7 @@ public enum LinkFollower {
         guard info.st_mode & S_IFMT == S_IFREG, WorkspaceSearcher.isReadable(info) else {
             return .unread
         }
-        return move.mentionsName(of: note) ? .read : .settled
+        return move.mentionsName(of: note, keys: keys) ? .read : .settled
     }
 
     /// An item's move from `old` to `new`, as links name it.
@@ -340,13 +340,15 @@ public enum LinkFollower {
             return path == new.path || path.hasPrefix(new.path + "/")
         }
 
-        /// Whether `note`'s bytes may hold one of `needles` (`mayHold`), before it's decoded and parsed.
-        func mentionsName(of note: URL) -> Bool {
+        /// Whether `note`'s bytes may hold one of `needles` (`mayHold`), before it's decoded and parsed. A locked
+        /// one `keys` can't open may.
+        func mentionsName(of note: URL, keys: NoteKeyring?) -> Bool {
             // Read, not mapped: another app saving it in place, shorter, would leave a mapping's end unbacked.
-            guard !needles.isEmpty, let data = try? Data(contentsOf: note) else {
+            guard !needles.isEmpty, let data = try? Data(contentsOf: note),
+                  let contents = try? MarkdownFileStore.opened(data, with: keys).contents else {
                 return true
             }
-            return LinkFollower.mayHold(data, any: needles)
+            return LinkFollower.mayHold(contents, any: needles)
         }
 
         /// What `destination`, written in a note in `folder`, becomes: `nil` unless it led to the item or into it.

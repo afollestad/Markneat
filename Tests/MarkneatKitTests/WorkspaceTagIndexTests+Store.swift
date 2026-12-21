@@ -95,4 +95,46 @@ extension WorkspaceTagIndexTests {
         #expect(notes.deletingLastPathComponent() == profile.tagIndexesDirectory)
         #expect(!folder.path.contains("Notes"))
     }
+
+    /// Its editor's tags no longer hold off the disk's.
+    @Test
+    func aNoteLockedWhileOpenLosesItsTags() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let store = TagIndexStore(url: folder.url.appendingPathComponent("tags.json"))
+        reader.set("A.md", ["travel"])
+        let index = await indexed(["A.md"], store: store)
+        let shown = index.tags(for: "A.md")
+        index.setLiveTags(["travel", "japan"], for: "A.md")
+
+        reader.set("A.md", [])
+        index.noteLocked("A.md")
+        #expect(shown.tags.isEmpty)
+        #expect(index.catalog.isEmpty)
+        await index.settled()
+        await index.flush()
+        #expect(store.load().flatMap(\.tags).isEmpty)
+        reader.set("A.md", ["plain"])
+        index.recheck(["A.md"])
+        await index.settled()
+        #expect(shown.tags == ["plain"])
+    }
+
+    @Test
+    func aReadFromBeforeTheLockBringsNoTagsBack() async throws {
+        reader.set("A.md", ["travel"])
+        reader.set("B.md", [])
+        let index = await indexed(["A.md", "B.md"])
+        reader.set("A.md", ["japan"])
+        reader.hold("B.md")
+        // A's read is done once B's is held, but not taken yet.
+        index.recheck(["A.md", "B.md"])
+        try await waitUntil { reader.holds.holding == 1 }
+
+        reader.set("A.md", [])
+        index.noteLocked("A.md")
+        reader.letGo()
+        await index.settled()
+        #expect(index.tags(for: "A.md").tags.isEmpty)
+    }
 }

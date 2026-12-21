@@ -20,12 +20,13 @@ struct SharedMedia: Sendable {
         path.lowercased()
     }
 
-    /// Reads `notes` in the workspace folder `root`, off the main actor; one that can't be read is left out.
+    /// Reads `notes` in the workspace folder `root`, off the main actor; one that can't be read, as a locked one `keys`
+    /// can't open, is left out.
     @concurrent
-    static func read(_ notes: [Note], in root: URL) async -> [SyncRecordID: SharedMedia] {
+    static func read(_ notes: [Note], in root: URL, keys: NoteKeyring?) async -> [SyncRecordID: SharedMedia] {
         var read: [SyncRecordID: SharedMedia] = [:]
         for note in notes {
-            guard let file = try? MarkdownFileStore.read(root.appendingPathComponent(note.path)) else {
+            guard let file = try? MarkdownFileStore.read(root.appendingPathComponent(note.path), keys: keys) else {
                 continue
             }
             read[note.id] = SharedMedia(read: note, paths: paths(shownBy: file.source, at: note.path, in: root))

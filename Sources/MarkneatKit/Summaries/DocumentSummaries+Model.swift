@@ -111,6 +111,9 @@ extension DocumentSummaries {
                 entry.summary = nil
                 keptChanged()
             case .unavailable, .rateLimited:
+                if entry.kept != nil {
+                    keptChanged()
+                }
                 entry.model = .provisional
                 entry.summary = nil
             }

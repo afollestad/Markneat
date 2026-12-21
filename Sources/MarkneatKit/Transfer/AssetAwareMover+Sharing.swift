@@ -40,13 +40,20 @@ extension AssetAwareMover {
 
     /// Of `images`, those nothing in the workspace at `root` but `note` may use: no note, canvas, or web page shows one
     /// (`shown`), and no symbolic link leads to one. A file that merely mentions one costs only a copy. Empty when one
-    /// of those files can't be read (evicted to iCloud, too large, unreadable, not text it can decode whole), is one of
-    /// the notes whose edits aren't on disk (`unsaved`), or one of its folders can't be listed, as any image may be its.
-    /// Lists the workspace as Obsidian does (`LinkFollower.listing`), folders linked in included, tools' folders
-    /// (`unwalkedFolders`) left out. One image spelled two ways comes back once. `skippingUnread` takes a file it can't
-    /// read, or a folder it can't list, to show none, as undoing a move does: there, keeping one would leave a copy
-    /// behind at each undo while a workspace holds an evicted note.
-    static func unshared(_ images: Set<URL>, besides note: URL, in root: URL, unsaved: [URL] = [], skippingUnread: Bool = false) -> Set<URL> {
+    /// of those files can't be read (evicted to iCloud, too large, unreadable, not text it can decode whole, a locked
+    /// note `keys` can't open), is one of the notes whose edits aren't on disk (`unsaved`), or one of its folders can't be
+    /// listed, as any image may be its. Lists the workspace as Obsidian does (`LinkFollower.listing`), folders linked in
+    /// included, tools' folders (`unwalkedFolders`) left out. One image spelled two ways comes back once.
+    /// `skippingUnread` takes a file it can't read, or a folder it can't list, to show none, as undoing a move does:
+    /// there, keeping one would leave a copy behind at each undo while a workspace holds an evicted note.
+    static func unshared(
+        _ images: Set<URL>,
+        besides note: URL,
+        in root: URL,
+        unsaved: [URL] = [],
+        skippingUnread: Bool = false,
+        keys: NoteKeyring?
+    ) -> Set<URL> {
         var remaining = sought(images)
         // One in the workspace by its path, as it's written or past links, though gone from there (it may be saved
         // again), or by its file below.
@@ -77,7 +84,7 @@ extension AssetAwareMover {
             guard node != noteNode, MarkdownFileTypes.isMarkdown(url) || showingExtensions.contains(url.pathExtension.lowercased()) else {
                 continue
             }
-            guard let shown = shownImages(in: url, of: Array(remaining.values), root: root) ?? (skippingUnread ? [] : nil) else {
+            guard let shown = shownImages(in: url, of: Array(remaining.values), root: root, keys: keys) ?? (skippingUnread ? [] : nil) else {
                 return []
             }
             for node in shown.compactMap(\.node) {
@@ -92,15 +99,15 @@ extension AssetAwareMover {
 
     /// The images only the note at `note` shows, which go to the Trash with it. As a move's, not those it also names
     /// another way (`shown`): one put back in a taken place is numbered, and only links from its folder follow.
-    public static func ownImages(of note: URL, in root: URL, unsaved: [URL]) -> [URL] {
+    public static func ownImages(of note: URL, in root: URL, unsaved: [URL], keys: NoteKeyring?) -> [URL] {
         var info = stat()
         guard MarkdownFileTypes.isMarkdown(note), lstat(note.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              let (document, contents) = TravellingDocument.read(note, landing: note) else {
+              let (document, contents) = TravellingDocument.read(note, landing: note, keys: keys) else {
             return []
         }
         let images = ownable(document.shownSources, in: document.originDirectory)
         let named = shown(Array(images), in: String(utf8: contents.bytes), at: document.originDirectory, root: root, isMoving: true)
-        return unshared(images.subtracting(named), besides: note, in: root, unsaved: unsaved).sorted { $0.path < $1.path }
+        return unshared(images.subtracting(named), besides: note, in: root, unsaved: unsaved, keys: keys).sorted { $0.path < $1.path }
     }
 
     /// Of the files a note in `folder` shows (`sources`), those it may own: ordinary files of a shown type
@@ -128,10 +135,11 @@ extension AssetAwareMover {
     }
 
     /// Which of `images` the file at `url`, in the workspace at `root`, may show (`shown`); `nil` when it can't be read
-    /// without holding things up, or isn't text it can decode whole.
-    private static func shownImages(in url: URL, of images: [Sought], root: URL) -> [Sought]? {
+    /// without holding things up, isn't text it can decode whole, or is a locked note `keys` can't open.
+    private static func shownImages(in url: URL, of images: [Sought], root: URL, keys: NoteKeyring?) -> [Sought]? {
         var info = stat()
-        guard stat(url.path, &info) == 0, WorkspaceSearcher.isReadable(info), let data = try? Data(contentsOf: url) else {
+        guard stat(url.path, &info) == 0, WorkspaceSearcher.isReadable(info), let read = try? Data(contentsOf: url),
+              let data = try? MarkdownFileStore.opened(read, with: keys).contents else {
             return nil
         }
         // Skipped unread when it holds none of the names' letters, where its bytes tell; an image whose name has none

@@ -49,6 +49,14 @@ extension MarkdownFileStore {
         return (try? handle.read(upToCount: LockedNoteEnvelope.detectionLength)).map(LockedNoteEnvelope.isLocked) ?? false
     }
 
+    /// Whether the file at `url` is a locked note's that `keys` can't open.
+    static func isLocked(_ url: URL, to keys: NoteKeyring?) -> Bool {
+        guard isLocked(url), let data = try? Data(contentsOf: url) else {
+            return false
+        }
+        return (try? opened(data, with: keys)) == nil
+    }
+
     /// Replaces the file's bytes with what `change` makes of them (`nil` for nothing), again when a writer that doesn't
     /// coordinate changed them meanwhile.
     private static func convert(_ url: URL, _ change: (Data) throws -> Data?) throws {

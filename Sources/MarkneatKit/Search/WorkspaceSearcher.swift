@@ -219,12 +219,12 @@ public enum WorkspaceSearcher {
     }
 
     /// A file's text as its session would read it (`MarkdownFileStore`), so match offsets fall where its document's do;
-    /// `nil` for one `isReadable(_:)` turns away, or unreadable.
+    /// `nil` for one `isReadable(_:)` turns away, unreadable, or locked.
     static func read(_ url: URL) -> String? {
         let file = url.resolvingSymlinksInPath()
         var info = stat()
         guard stat(file.path, &info) == 0, isReadable(info), let data = try? Data(contentsOf: file),
-              let decoded = try? TextDecoder.decode(data) else {
+              !LockedNoteEnvelope.isLocked(data), let decoded = try? TextDecoder.decode(data) else {
             return nil
         }
         // Decoded as UTF-8 already, so this always succeeds.

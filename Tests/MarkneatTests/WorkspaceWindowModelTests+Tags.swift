@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatAppCore
 import MarkneatTestSupport
 @testable import MarkneatUI
 import Testing
@@ -183,5 +184,45 @@ extension WorkspaceWindowModelTests {
         #expect(!FileManager.default.fileExists(atPath: cache.path))
         await window.deactivate()
         #expect(!FileManager.default.fileExists(atPath: cache.path))
+    }
+
+    /// Unlocked or not, its row says nothing of its text.
+    @Test
+    func aNoteLockedWhileOpenShowsNoTagsTasksOrSummary() async throws {
+        let keys = NoteKeyring()
+        let app = TestApp(storage: FileSystemDocumentStorage(keys: keys))
+        defer { app.cleanUp() }
+        let (window, trip) = try await tripWindow(app, sourceMode: false)
+        try Data("---\ntags: [travel]\n---\n\nPlan. More.\n\n- [ ] One\n".utf8).write(to: trip)
+        let node = try #require(window.children(of: "").first { $0.name == "Trip.md" })
+        let summary = try #require(window.summary(for: node))
+        let watch = app.services.summaries.beginWatching(summary)
+        await window.open("Trip.md")
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready && summary.state == .text("Plan.") && summary.tasks == TaskProgress(done: 0, total: 1) }
+
+        let key = try await NoteKey.derive(from: "password", parameters: .random())
+        keys.add(key)
+        try await FileWork.offMain { try MarkdownFileStore.lock(trip, with: key) }
+        await session.checkDisk()
+        #expect(session.phase == .ready)
+        try await waitUntil { summary.state == .empty && summary.tasks == .none }
+        #expect(try tags("Trip.md", in: window).isEmpty)
+
+        // The title goes to the window with the tags.
+        await settle(app) { session.edit { $0.editFrontMatter(.addField(name: "title", value: "Japan")) } }
+        try await waitUntil { window.title == "Japan" }
+        #expect(try tags("Trip.md", in: window).isEmpty)
+
+        await window.closeOpenFile()
+        await window.open("Trip.md")
+        try await waitUntil { window.title == "Japan" }
+        #expect(try tags("Trip.md", in: window).isEmpty)
+        #expect(summary.tasks == .none)
+        await window.deactivate()
+        await app.services.summaries.settled()
+        #expect(summary.state == .empty)
+        #expect(summary.tasks == .none)
+        watch.end()
     }
 }

@@ -95,7 +95,7 @@ public struct RecentlyDeletedTrash: FileTrashing {
     /// (`FileOperations.putBack(_:beside:numbering:)`). Throws `FileUndoError.gone` when the folder it was in is gone
     /// too, which must be restored first.
     @discardableResult
-    public func restore(_ item: Item) throws -> RestoredItem {
+    public func restore(_ item: Item, keys: NoteKeyring? = nil) throws -> RestoredItem {
         let parent = item.original.deletingLastPathComponent()
         guard FileNames.exists(parent) else {
             throw FileUndoError.gone(parent)
@@ -104,7 +104,7 @@ public struct RecentlyDeletedTrash: FileTrashing {
         try CoordinatedFiles.move(item.url, to: destination)
         let folder = item.url.deletingLastPathComponent()
         let companions = item.companions.map { ($0, TrashedItem(url: folder.appendingPathComponent($0), identity: nil)) }
-        let restored = FileOperations.putBack(Dictionary(companions) { first, _ in first }, beside: destination)
+        let restored = FileOperations.putBack(Dictionary(companions) { first, _ in first }, beside: destination, keys: keys)
         forget(item.id)
         return restored
     }

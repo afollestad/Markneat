@@ -22,6 +22,14 @@ extension DocumentSummaries {
         }
     }
 
+    /// The note at real path `path` was locked: its row says nothing of its text from now, open or not.
+    public func noteLocked(at path: String) {
+        liveTasks[path] = nil
+        blankEntry(at: path)
+        // After any read under way, which may have begun before the lock.
+        request(path)
+    }
+
     /// Carries the editors' counts under real path `from` to `destination`, as the item there moved.
     public func moveLiveTasks(from: String, to destination: String) {
         let prefix = from + "/"

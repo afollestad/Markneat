@@ -26,7 +26,7 @@ enum SummaryRead: Sendable, Equatable {
     case unchanged
     /// No longer there.
     case gone
-    /// Not something to read: not an ordinary file, evicted by a cloud provider, or not text.
+    /// Not something to read: not an ordinary file, evicted by a cloud provider, locked, or not text.
     case unreadable
     case read(SummaryStamp, SummaryInput)
 }

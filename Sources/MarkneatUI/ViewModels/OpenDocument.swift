@@ -47,6 +47,9 @@ package final class OpenDocument {
     @ObservationIgnored var onTagsChange: (@MainActor ([String]) -> Void)?
     /// Told the file's task count as it loads, then as it changes (`OpenDocument+Tasks.swift`).
     @ObservationIgnored var onTasksChange: (@MainActor (TaskProgress) -> Void)?
+    /// Told the note is locked, as it opens, or while it's open. Neither its tags nor its tasks are told from then on:
+    /// its row shows nothing of its text, though it's unlocked.
+    @ObservationIgnored var onLock: (@MainActor () -> Void)?
     /// The words in the rendered view's selection, while it has one, for the status bar.
     package private(set) var selectedWords: Int?
     /// Whether the table commands would act on a table in the rendered view.
@@ -200,14 +203,31 @@ package final class OpenDocument {
             guard let self else {
                 return false
             }
-            onTagsChange?(fields?.tags ?? [])
+            if !session.isProtected {
+                onTagsChange?(fields?.tags ?? [])
+            }
             let title = fields?.title
             if title != frontMatterTitle {
                 frontMatterTitle = title
             }
             return true
         })
-        followers.append(Self.followTasks(in: session, clock: clock) { [weak self] in self?.onTasksChange?($0) })
+        followers += followTasksAndLock(in: session)
+    }
+
+    private func followTasksAndLock(in session: DocumentSession) -> [Task<Void, Never>] {
+        [
+            Self.followTasks(in: session, clock: clock) { [weak self, session] tasks in
+                if !session.isProtected {
+                    self?.onTasksChange?(tasks)
+                }
+            },
+            Task { [weak self, session] in
+                for await isProtected in Observations({ [session] in session.isProtected }) where isProtected {
+                    self?.onLock?()
+                }
+            }
+        ]
     }
 
     func stop() {

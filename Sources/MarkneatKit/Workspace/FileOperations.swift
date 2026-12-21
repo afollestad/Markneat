@@ -22,9 +22,12 @@ public struct FileOperations: Sendable {
     public static let untitledFolderName = "untitled folder"
 
     private let trash: any FileTrashing
+    private let keys: NoteKeyring?
 
-    public init(trash: any FileTrashing) {
+    /// `keys` opens the locked notes it reads for the images they show.
+    public init(trash: any FileTrashing, keys: NoteKeyring? = nil) {
         self.trash = trash
+        self.keys = keys
     }
 
     /// Creates an empty `Untitled.md`, or `Untitled N.md` when that's taken, in `folder`, locked with `key` from the
@@ -89,7 +92,7 @@ public struct FileOperations: Sendable {
     /// A note in the workspace at `root` takes the images only it shows along (`AssetAwareMover.ownImages`).
     @discardableResult
     public func moveToTrash(_ url: URL, root: URL?, unsaved: [URL]) throws -> TrashedItem? {
-        try trash.trash(url, with: root.map { AssetAwareMover.ownImages(of: url, in: $0, unsaved: unsaved) } ?? [])
+        try trash.trash(url, with: root.map { AssetAwareMover.ownImages(of: url, in: $0, unsaved: unsaved, keys: keys) } ?? [])
     }
 
     /// Undoes a move or copy (`AssetAwareMover.undo(_:trash:)`), whose image copies go to this Trash; returns the notes
@@ -114,11 +117,11 @@ public struct FileOperations: Sendable {
         guard !FileNames.isTaken(original, excluding: trashed.url) else {
             // Sync brings a trashed note back when another device's edit to it wins over the deletion, while its images'
             // deletions stick. Not numbered: the note there isn't this one to rewrite.
-            _ = Self.putBack(trashed.companions, beside: original, numbering: false)
+            _ = Self.putBack(trashed.companions, beside: original, numbering: false, keys: keys)
             throw FileUndoError.placeTaken(original)
         }
         try CoordinatedFiles.move(trashed.url, to: original)
-        return Self.putBack(trashed.companions, beside: original)
+        return Self.putBack(trashed.companions, beside: original, keys: keys)
     }
 
     /// Moves `url` into `folder`, numbering its name when `folder` already has one like it, and returns where it went.

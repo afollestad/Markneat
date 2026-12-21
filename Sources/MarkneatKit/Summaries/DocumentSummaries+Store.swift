@@ -26,6 +26,22 @@ extension DocumentSummaries {
         entries[path] = Entry(kept)
     }
 
+    /// Drops what's kept for the file at `path`, and for the path it had before another app renamed it or its folder moved,
+    /// told by its text: another file with the same text only has its line made again.
+    func forgetLine(at path: String) {
+        var isForgotten = entries[path]?.kept != nil
+        if let digest = entries[path]?.digest {
+            let earlier = entries.filter { $0.key != path && $0.value.digest == digest && watchers[$0.key] == nil }.keys
+            earlier.forEach { entries[$0] = nil }
+            let stored = kept.filter { $0.value.digest == digest }.keys
+            stored.forEach { kept[$0] = nil }
+            isForgotten = isForgotten || !earlier.isEmpty || !stored.isEmpty
+        }
+        if isForgotten {
+            keptChanged()
+        }
+    }
+
     /// Something kept changed: writes it soon. Use counts alone wait for the next change, or quit.
     func keptChanged() {
         needsSave = true

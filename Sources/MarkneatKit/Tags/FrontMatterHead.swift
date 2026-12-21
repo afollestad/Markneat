@@ -7,7 +7,7 @@ enum TagRead: Sendable, Equatable {
     case gone
     /// Not an ordinary file, or evicted by a cloud provider: whatever was known of it stands.
     case unreadable
-    /// Its tags, none when it has no front matter the header shows, or isn't text.
+    /// Its tags, none when it has no front matter the header shows, isn't text, or is locked.
     case read(SummaryStamp, [String])
 }
 

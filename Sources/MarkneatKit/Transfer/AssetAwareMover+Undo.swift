@@ -22,6 +22,20 @@ extension AssetAwareMover {
         }
     }
 
+    /// A locked note a move couldn't open, by its bytes on disk: once unlocked, it can be edited where it landed.
+    struct LockedNote: Sendable, Equatable {
+        let url: URL
+        let digest: Data
+
+        init?(url: URL) {
+            guard let data = try? Data(contentsOf: url) else {
+                return nil
+            }
+            self.url = url
+            digest = Data(SHA256.hash(data: data))
+        }
+    }
+
     /// A file a transfer made, an image copied beside a note, as it made it, and the folder of the note it's for.
     public struct LandedFile: Sendable, Equatable {
         public let url: URL
@@ -81,6 +95,8 @@ extension AssetAwareMover {
         public let destination: URL
         /// The notes the transfer landed and read, whose references undoing puts back where it rewrote them.
         let notes: [LandedNote]
+        /// The locked notes a move landed without their key.
+        let locked: [LockedNote]
         let copies: [LandedFile]
         /// The images a move took along rather than copying (`TransferPlan.add`).
         let moved: [MovedFile]
@@ -112,14 +128,15 @@ extension AssetAwareMover {
         guard FileNames.exists(undo.destination) else {
             throw FileUndoError.gone(undo.destination)
         }
+        let keys = rewrites?.keys
         switch undo.mode {
         case .copy:
             // Anything added to the copy, or changed in it, since would go with it.
-            guard matches(undo.tree, at: undo.destination) else {
+            guard matches(undo.tree, at: undo.destination, keys: keys) else {
                 throw FileUndoError.changed(undo.destination)
             }
             _ = try trash.trash(undo.destination)
-            discard(undo.copies.filter { !isInside($0.url, undo.destination) }, folders: undo.folders, trash: trash)
+            discard(undo.copies.filter { !isInside($0.url, undo.destination) }, folders: undo.folders, trash: trash, keys: keys)
             return []
         case .move:
             return try undoMove(undo, trash: trash, rewrites: rewrites)
@@ -127,9 +144,10 @@ extension AssetAwareMover {
     }
 
     private static func undoMove(_ undo: Undo, trash: any FileTrashing, rewrites: RewriteExpectations?) throws -> [URL] {
-        try checkMove(undo)
+        let keys = rewrites?.keys
+        try checkMove(undo, keys: keys)
         // The images first, so a note open as it goes back finds them there; forward again should it not go.
-        let back = putBack(undo.moved, besides: undo.destination, root: undo.root)
+        let back = putBack(undo.moved, besides: undo.destination, root: undo.root, keys: keys)
         do {
             try CoordinatedFiles.move(undo.destination, to: undo.item)
         } catch {
@@ -160,7 +178,7 @@ extension AssetAwareMover {
                 )
             }
             let folders = undo.folders.map { returned($0, from: undo.destination, to: undo.item) }
-            discard(copies, folders: folders, besides: undo.item, root: undo.root, trash: trash)
+            discard(copies, folders: folders, besides: undo.item, root: undo.root, trash: trash, keys: keys)
         }
         return unrestored + misnamed
     }
@@ -175,7 +193,7 @@ extension AssetAwareMover {
         var misnamed: [URL] = []
         for note in undo.notes where !note.reversal.isEmpty {
             let back = returned(note.url, from: undo.destination, to: undo.item)
-            guard let file = try? MarkdownFileStore.read(back), Data(SHA256.hash(data: file.source.bytes)) == note.digest else {
+            guard let file = try? MarkdownFileStore.read(back, keys: rewrites?.keys), Data(SHA256.hash(data: file.source.bytes)) == note.digest else {
                 unrestored.append(back)
                 continue
             }
@@ -191,7 +209,7 @@ extension AssetAwareMover {
     }
 
     /// Refuses a move's undo when anything it would touch isn't as the move left it.
-    private static func checkMove(_ undo: Undo) throws {
+    private static func checkMove(_ undo: Undo, keys: NoteKeyring?) throws {
         guard undo.landedIdentity?.isSame(as: FileIdentity(of: undo.destination)) != false else {
             throw FileUndoError.gone(undo.destination)
         }
@@ -215,6 +233,10 @@ extension AssetAwareMover {
         if undo.linkTarget != nil, (try? FileManager.default.destinationOfSymbolicLink(atPath: undo.destination.path)) != undo.landedLinkTarget {
             throw FileUndoError.changed(undo.destination)
         }
+        try checkNotes(of: undo, keys: keys)
+    }
+
+    private static func checkNotes(of undo: Undo, keys: NoteKeyring?) throws {
         // A note edited since, moved back, would lose the edit where it's rewritten, and break what the edit points at
         // from where it landed (an image pasted beside it). Each is read again once back, as moving it may have changed
         // what its stamp says, and so as not to hold them all at once.
@@ -222,9 +244,15 @@ extension AssetAwareMover {
             guard FileNames.exists(note.url) else {
                 throw FileUndoError.gone(note.url)
             }
-            guard digest(of: note.url) == note.digest else {
+            guard digest(of: note.url, keys: keys) == note.digest else {
+                guard !MarkdownFileStore.isLocked(note.url, to: keys) else {
+                    throw MarkdownFileError.locked
+                }
                 throw FileUndoError.changed(note.url)
             }
+        }
+        for note in undo.locked where LockedNote(url: note.url) != note {
+            throw FileNames.exists(note.url) ? FileUndoError.changed(note.url) : .gone(note.url)
         }
     }
 
@@ -249,22 +277,22 @@ extension AssetAwareMover {
     /// copy's are from what it wrote; not inside a package or a tool's folder (`unwalkedFolders`) within `url`, whose
     /// notes a transfer of `url` doesn't rewrite, but which a copy takes whole, so what changes in them since would go
     /// with its undo too.
-    static func tree(of url: URL, digests: Bool = true, known: [String: Data] = [:]) -> [String: ItemStamp] {
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
+    static func tree(of url: URL, digests: Bool = true, known: [String: Data] = [:], keys: NoteKeyring? = nil) -> [String: ItemStamp] {
+        let resourceKeys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
         func stamp(_ url: URL, at path: String, reading digests: Bool) -> ItemStamp {
-            let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: Set(keys))
+            let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: Set(resourceKeys))
             guard values?.isDirectory != true || values?.isSymbolicLink == true else {
                 return ItemStamp(size: nil, modified: nil)
             }
             var stamp = ItemStamp(size: values?.fileSize, modified: values?.contentModificationDate)
             if digests, values?.isSymbolicLink != true, MarkdownFileTypes.isMarkdown(url), (values?.fileSize ?? .max) <= maxRewrittenFileSize {
-                stamp.digest = known[path] ?? digest(of: url)
+                stamp.digest = known[path] ?? digest(of: url, keys: keys)
             }
             return stamp
         }
         var tree = ["": stamp(url, at: "", reading: digests)]
         let isLink = (try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
-        guard !isLink, let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys) else {
+        guard !isLink, let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: resourceKeys) else {
             return tree
         }
         // The level of the package or tool's folder being listed, whose insides follow it, until one at its level or above.
@@ -285,7 +313,7 @@ extension AssetAwareMover {
 
     /// Whether `recorded`, a copy's tree as it landed, still describes what's at `url`: each file's size and date as
     /// they were, or a note's contents, rewritten and written back as it was.
-    static func matches(_ recorded: [String: ItemStamp], at url: URL) -> Bool {
+    static func matches(_ recorded: [String: ItemStamp], at url: URL, keys: NoteKeyring?) -> Bool {
         let now = tree(of: url, digests: false)
         guard Set(now.keys) == Set(recorded.keys) else {
             return false
@@ -294,14 +322,14 @@ extension AssetAwareMover {
             guard let was = recorded[path], stamp.size != was.size || stamp.modified != was.modified else {
                 return true
             }
-            return was.digest != nil && digest(of: path.isEmpty ? url : url.appendingPathComponent(path)) == was.digest
+            return was.digest != nil && digest(of: path.isEmpty ? url : url.appendingPathComponent(path), keys: keys) == was.digest
         }
     }
 
     /// The files the notes in `folder` show, each by its identity: a later transfer landing a note there takes a copy
     /// already there for its own (`TransferPlan.landingPlace`). Notes a read would hold up (a pipe, one too large, one
     /// iCloud Drive evicted) are left out, as search leaves them, as are ones that name none of `names`.
-    private static func shownFiles(byNotesIn folder: URL, naming names: Set<String>, besides excluded: URL? = nil) -> [FileIdentity] {
+    private static func shownFiles(byNotesIn folder: URL, naming names: Set<String>, besides excluded: URL?, keys: NoteKeyring?) -> [FileIdentity] {
         var shown: [FileIdentity] = []
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
             let note = folder.appendingPathComponent(name)
@@ -310,7 +338,7 @@ extension AssetAwareMover {
             }
             var info = stat()
             guard MarkdownFileTypes.isMarkdown(note), stat(note.path, &info) == 0, WorkspaceSearcher.isReadable(info),
-                  let read = try? MarkdownFileStore.read(note) else {
+                  let read = try? MarkdownFileStore.read(note, keys: keys) else {
                 continue
             }
             // In any case, as a volume that ignores it finds the file however its name is spelled.
@@ -327,8 +355,8 @@ extension AssetAwareMover {
         return shown
     }
 
-    private static func digest(of note: URL) -> Data? {
-        (try? MarkdownFileStore.read(note)).map { Data(SHA256.hash(data: $0.source.bytes)) }
+    private static func digest(of note: URL, keys: NoteKeyring?) -> Data? {
+        (try? MarkdownFileStore.read(note, keys: keys)).map { Data(SHA256.hash(data: $0.source.bytes)) }
     }
 
     /// What `putBack` did: the images it moved back, the copies it made where they were, and whether each is back.
@@ -340,9 +368,9 @@ extension AssetAwareMover {
 
     /// Moves each of `moved` back where it was, before `note`, the one it went with, goes back; or copies it back where
     /// another note shows it now (`unshown`), or where it won't move.
-    private static func putBack(_ moved: [MovedFile], besides note: URL, root: URL?) -> PutBack {
+    private static func putBack(_ moved: [MovedFile], besides note: URL, root: URL?, keys: NoteKeyring?) -> PutBack {
         var done = PutBack()
-        let free = unshown(moved.map { ($0.landing, $0.noteFolder) }, besides: note, root: root)
+        let free = unshown(moved.map { ($0.landing, $0.noteFolder) }, besides: note, root: root, keys: keys)
         for image in moved {
             if free.contains(image.landing), (try? CoordinatedFiles.move(image.landing, to: image.origin)) != nil {
                 done.moved.append(image)
@@ -359,13 +387,13 @@ extension AssetAwareMover {
     /// workspace at `root`, where a move within one knows it (`unshared`), as a note anywhere in it may have come to show
     /// one since; otherwise none in the folder it was made for (`shownFiles`), the other workspace's notes beside it.
     /// Either way, notes it can't read count as showing none.
-    private static func unshown(_ files: [(url: URL, noteFolder: URL)], besides note: URL?, root: URL?) -> Set<URL> {
+    private static func unshown(_ files: [(url: URL, noteFolder: URL)], besides note: URL?, root: URL?, keys: NoteKeyring?) -> Set<URL> {
         if let root {
-            return unshared(Set(files.map(\.url)), besides: note ?? root, in: root, skippingUnread: true)
+            return unshared(Set(files.map(\.url)), besides: note ?? root, in: root, skippingUnread: true, keys: keys)
         }
         var free: Set<URL> = []
         for (folder, group) in Dictionary(grouping: files, by: \.noteFolder) {
-            let shown = shownFiles(byNotesIn: folder, naming: shortNames(of: group.map(\.url)), besides: note)
+            let shown = shownFiles(byNotesIn: folder, naming: shortNames(of: group.map(\.url)), besides: note, keys: keys)
             free.formUnion(group.map(\.url).filter { FileIdentity(of: $0).map(shown.contains) != true })
         }
         return free
@@ -384,8 +412,15 @@ extension AssetAwareMover {
 
     /// Trashes each of `copies` still as copied and shown by no note but `note` (`unshown`), then removes `folders` left
     /// empty, deepest first.
-    private static func discard(_ copies: [LandedFile], folders: [URL], besides note: URL? = nil, root: URL? = nil, trash: any FileTrashing) {
-        let free = unshown(copies.map { ($0.url, $0.noteFolder) }, besides: note, root: root)
+    private static func discard(
+        _ copies: [LandedFile],
+        folders: [URL],
+        besides note: URL? = nil,
+        root: URL? = nil,
+        trash: any FileTrashing,
+        keys: NoteKeyring?
+    ) {
+        let free = unshown(copies.map { ($0.url, $0.noteFolder) }, besides: note, root: root, keys: keys)
         for copy in copies where copy.isUnchanged && free.contains(copy.url) {
             _ = try? trash.trash(copy.url)
         }

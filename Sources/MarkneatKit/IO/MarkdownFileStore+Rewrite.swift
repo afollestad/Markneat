@@ -24,7 +24,7 @@ extension MarkdownFileStore {
         for _ in 0..<rewriteAttempts {
             let file: LoadedMarkdownFile
             do {
-                file = try read(url)
+                file = try read(url, keys: rewrites?.keys)
             } catch {
                 return .unread(error)
             }

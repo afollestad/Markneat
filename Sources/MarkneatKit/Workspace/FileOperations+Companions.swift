@@ -35,7 +35,7 @@ extension FileOperations {
     /// Puts each of `companions` back at its path from `note`'s folder, making the folders it needs. One whose place is
     /// taken lands numbered (`photo-2.png`) with the note's links to it rewritten, or stays when not `numbering`; one
     /// gone from the Trash, or another file there now, stays.
-    static func putBack(_ companions: [String: TrashedItem], beside note: URL, numbering: Bool = true) -> RestoredItem {
+    static func putBack(_ companions: [String: TrashedItem], beside note: URL, numbering: Bool = true, keys: NoteKeyring?) -> RestoredItem {
         let folder = note.deletingLastPathComponent()
         var landed: [URL] = []
         var numbered: [String: URL] = [:]
@@ -57,7 +57,7 @@ extension FileOperations {
                 numbered[preferred.path.lowercased()] = landing
             }
         }
-        return RestoredItem(url: note, companions: landed, isRewritten: numbered.isEmpty || rewrite(note, toward: numbered))
+        return RestoredItem(url: note, companions: landed, isRewritten: numbered.isEmpty || rewrite(note, toward: numbered, keys: keys))
     }
 
     /// `preferred`, or the first `name-2.png`-style name beside it nothing holds: `FileNames.unique`'s `name 2.png`
@@ -76,10 +76,10 @@ extension FileOperations {
 
     /// Rewrites `note`'s links to each place in `numbered` (lowercased, as a case-insensitive volume reads them) toward
     /// where its image landed instead; whether every one was. Only over what it read, so a change made since stays.
-    private static func rewrite(_ note: URL, toward numbered: [String: URL]) -> Bool {
+    private static func rewrite(_ note: URL, toward numbered: [String: URL], keys: NoteKeyring?) -> Bool {
         let folder = note.deletingLastPathComponent()
         guard (try? note.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? .max <= AssetAwareMover.maxRewrittenFileSize,
-              let file = try? MarkdownFileStore.read(note), file.readOnlyReason == nil else {
+              let file = try? MarkdownFileStore.read(note, keys: keys), file.readOnlyReason == nil else {
             return false
         }
         let rewrite = MarkdownReferences.rewrite(file.source.bytes) { destination in

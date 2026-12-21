@@ -148,7 +148,7 @@ extension WorkspaceSync {
         }
         let unread = sharedNotes(in: zone, store).filter { sharedMedia[$0.id]?.read != $0 }
         if !unread.isEmpty {
-            let read = await SharedMedia.read(unread, in: root)
+            let read = await SharedMedia.read(unread, in: root, keys: keys)
             guard self.store === store else {
                 return
             }

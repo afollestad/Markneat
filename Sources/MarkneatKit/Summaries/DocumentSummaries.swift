@@ -378,18 +378,31 @@ public final class DocumentSummaries {
             showEntry(at: path)
         case .unreadable:
             // Checked afresh each time: a download leaves its stamp as it was.
-            useCount += 1
-            entries[path] = Entry(lastUsed: useCount)
-            evictIfFull()
-            showEntry(at: path)
+            blankEntry(at: path)
         case .read(let stamp, let input):
+            adopt(path)
             useCount += 1
-            entries[path] = modelEntry(for: input, replacing: entries[path], stamp: stamp, lastUsed: useCount)
+            let old = entries[path]
+            let entry = modelEntry(for: input, replacing: old, stamp: stamp, lastUsed: useCount)
+            entries[path] = entry
+            if old?.kept != nil, entry.kept == nil {
+                keptChanged()
+            }
             evictIfFull()
             showEntry(at: path)
             runNext()
         }
         readNext()
+    }
+
+    /// Forgets what the file at `path` said, on disk too, as a note locked since may not leave it there.
+    func blankEntry(at path: String) {
+        adopt(path)
+        forgetLine(at: path)
+        useCount += 1
+        entries[path] = Entry(lastUsed: useCount)
+        evictIfFull()
+        showEntry(at: path)
     }
 
     func showEntry(at path: String) {

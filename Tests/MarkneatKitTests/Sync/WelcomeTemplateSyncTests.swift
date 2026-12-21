@@ -138,6 +138,38 @@ final class WelcomeTemplateSyncTests {
 
         #expect(macB.files() == [WelcomeTemplate.fileName: Self.earlier, "Welcome (Conflict from Mac A).md": edited + "- seven\n"])
     }
+
+    @Test(arguments: [false, true])
+    func anUntouchedWelcomeYieldsToALockedOne(lockedComesSecond: Bool) async throws {
+        let (first, second) = lockedComesSecond ? (macB, macA) : (macA, macB)
+        try macA.write("# Secret\n", WelcomeTemplate.fileName)
+        try MarkdownFileStore.lock(macA.folder().appendingPathComponent(WelcomeTemplate.fileName), with: .unstretched())
+        let locked = macA.files()
+        try macB.write(Self.latest, WelcomeTemplate.fileName)
+        await first.start()
+        await first.sync()
+        await second.start()
+        await second.sync()
+        await first.sync()
+
+        #expect(macA.files() == locked)
+        #expect(macB.files() == locked)
+    }
+
+    /// A locked note with another's lines merged in would never open again.
+    @Test
+    func aLockedWelcomeIsNeverMergedWithAnEditedOne() async throws {
+        try macA.write("# Secret\n", WelcomeTemplate.fileName)
+        try MarkdownFileStore.lock(macA.folder().appendingPathComponent(WelcomeTemplate.fileName), with: .unstretched())
+        let locked = try #require(macA.read(WelcomeTemplate.fileName))
+        await macA.start()
+        await macA.sync()
+        try macB.write(Self.latest + "- six\n", WelcomeTemplate.fileName)
+        await macB.start()
+        await macB.sync()
+
+        #expect(Set(macB.files().values) == [locked, Self.latest + "- six\n"])
+    }
 }
 
 /// B's Welcome note, A's, and what both end with.

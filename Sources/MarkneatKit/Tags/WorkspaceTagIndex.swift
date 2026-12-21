@@ -316,6 +316,20 @@ public final class WorkspaceTagIndex {
         tagsChanged([path])
     }
 
+    /// The note at `path` was locked: it has no tags from now, open or not.
+    public func noteLocked(_ path: String) {
+        liveFiles.remove(path)
+        guard listed.contains(path) else {
+            return
+        }
+        if entries[path]?.tags.isEmpty == false {
+            entries[path] = Entry(stamp: nil, tags: [])
+            keptChanged()
+            tagsChanged([path])
+        }
+        check([path])
+    }
+
     /// Stops the scan, keeping what it read so far for `flush()`.
     public func stop() {
         scan.stop()

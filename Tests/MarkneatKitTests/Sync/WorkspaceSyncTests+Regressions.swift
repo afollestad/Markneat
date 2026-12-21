@@ -433,4 +433,27 @@ extension WorkspaceSyncTests {
         #expect(emoji.utf8.count + ".md".utf8.count + 4 <= 255)
         #expect(conflictStem("Note", " ") == "Note (Conflict from another device)")
     }
+
+    /// A line merge of two envelopes would open with no key.
+    @Test
+    func aNoteLockedOnBothMacsKeepsBothVersions() async throws {
+        let key = NoteKey.unstretched()
+        try macA.write("first\nlast\n", "Note.md")
+        await syncBoth()
+        let id = try #require(cloud.fileID("Note.md"))
+        #expect(macA.sync.store?.baseContent(id) != nil)
+
+        try MarkdownFileStore.lock(macA.folder().appendingPathComponent("Note.md"), with: key)
+        try MarkdownFileStore.lock(macB.folder().appendingPathComponent("Note.md"), with: key)
+        await syncBoth()
+        await syncBoth()
+
+        #expect(macA.files() == macB.files())
+        for path in ["Note.md", "Note (Conflict from Mac A).md"] {
+            let data = try Data(contentsOf: macA.folder().appendingPathComponent(path))
+            #expect(try LockedNoteEnvelope.open(data, with: key) == Data("first\nlast\n".utf8))
+        }
+        #expect(macA.sync.store?.baseContent(id) == nil)
+        #expect(macB.sync.store?.baseContent(id) == nil)
+    }
 }

@@ -8,7 +8,8 @@ public struct MarkdownFileStart: Sendable {
     public let isCut: Bool
 
     /// Reads no more than `limit` bytes of the file at `url`. Throws when it can't be read or isn't text
-    /// (`MarkdownFileError.binary`).
+    /// (`MarkdownFileError.binary`), and for a locked note, unlocked or not: what shows a file's start keeps it, or runs
+    /// apart from the app, which has the keys.
     public init(of url: URL, limit: Int) throws {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
@@ -17,6 +18,9 @@ public struct MarkdownFileStart: Sendable {
         var data = Data()
         while data.count <= limit, let more = try handle.read(upToCount: limit + 1 - data.count), !more.isEmpty {
             data.append(more)
+        }
+        guard !LockedNoteEnvelope.isLocked(data) else {
+            throw MarkdownFileError.locked
         }
         let start = Self.cut(data, to: limit)
         document = MarkdownParser.parse(SourceBuffer(bytes: try TextDecoder.decode(start.data).utf8))

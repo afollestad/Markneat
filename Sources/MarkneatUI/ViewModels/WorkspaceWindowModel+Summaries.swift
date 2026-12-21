@@ -19,6 +19,21 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Clears what the sidebar shows and keeps of the open note's text as it's locked.
+    func followLock(of document: OpenDocument) {
+        document.onLock = { [weak self, weak document] in
+            guard let self, let document, self.document === document else {
+                return
+            }
+            if let openFile {
+                tagIndex?.noteLocked(openFile)
+            }
+            if let openFileRealPath {
+                services.summaries.noteLocked(at: openFileRealPath)
+            }
+        }
+    }
+
     func openFileTasksMoved(from old: String?) {
         if let old, let openFileRealPath {
             services.summaries.moveLiveTasks(from: old, to: openFileRealPath)

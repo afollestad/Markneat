@@ -33,9 +33,12 @@ public final class RewriteExpectations: Sendable {
     /// How much text it keeps: one no open session ever takes (a note no window shows) is let go of once newer ones come.
     private let byteLimit: Int
     private let entries = Mutex(Entries())
+    /// What opens the locked notes among those rewritten; one it can't open is left as it is.
+    let keys: NoteKeyring?
 
-    public init(byteLimit: Int = 64_000_000) {
+    public init(byteLimit: Int = 64_000_000, keys: NoteKeyring? = nil) {
         self.byteLimit = byteLimit
+        self.keys = keys
     }
 
     /// Notes that `rewritten`, about to be written, rewrote `base`.

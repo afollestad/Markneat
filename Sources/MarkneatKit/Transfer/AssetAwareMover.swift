@@ -123,7 +123,7 @@ public enum AssetAwareMover {
             }
             progress.advance(by: Int64(size))
         }
-        return Outcome(destination: destination, unrewritten: unrewritten, undo: plan.undo(linkTarget: linkTarget))
+        return Outcome(destination: destination, unrewritten: unrewritten, undo: plan.undo(linkTarget: linkTarget, unread: unread))
     }
 
     /// The Markdown files that go, each from where it is to where it lands. A symbolic link goes as the link it is:
@@ -153,7 +153,7 @@ public enum AssetAwareMover {
             guard !progress.isCancelled else {
                 throw CancellationError()
             }
-            guard let (document, contents) = TravellingDocument.read(origin, landing: landing) else {
+            guard let (document, contents) = TravellingDocument.read(origin, landing: landing, keys: plan.request.rewrites?.keys) else {
                 unread.append(landing)
                 // Its rewrite's share too, as it has none.
                 progress.advance(by: Int64(2 * size))
@@ -347,10 +347,11 @@ struct TravellingDocument {
     /// The destinations of the files it shows, as read (`MarkdownReferences.shownSources`).
     let shownSources: Set<String>
 
-    /// `nil` for a file that can't be rewritten: too large, unreadable, or not text Markneat can write back unchanged.
-    static func read(_ origin: URL, landing: URL) -> (TravellingDocument, Contents)? {
+    /// `nil` for a file that can't be rewritten: too large, unreadable, or not text Markneat can write back unchanged,
+    /// as a locked note `keys` can't open.
+    static func read(_ origin: URL, landing: URL, keys: NoteKeyring?) -> (TravellingDocument, Contents)? {
         guard let size = (try? origin.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= AssetAwareMover.maxRewrittenFileSize,
-              let file = try? MarkdownFileStore.read(origin), file.readOnlyReason != .undecodable else {
+              let file = try? MarkdownFileStore.read(origin, keys: keys), file.readOnlyReason != .undecodable else {
             return nil
         }
         let parsed = MarkdownParser.parse(file.source)

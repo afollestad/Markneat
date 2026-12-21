@@ -29,7 +29,11 @@ extension AssetAwareMover {
         madeEarlier: Set<URL> = [],
         rewrites: RewriteExpectations? = nil
     ) throws -> SharingCopies {
-        guard let (document, contents) = TravellingDocument.read(note, landing: note) else {
+        let keys = rewrites?.keys
+        guard let (document, contents) = TravellingDocument.read(note, landing: note, keys: keys) else {
+            guard !MarkdownFileStore.isLocked(note, to: keys) else {
+                throw MarkdownFileError.locked
+            }
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: note])
         }
         let folder = document.originDirectory
@@ -44,8 +48,9 @@ extension AssetAwareMover {
         let inside = Set(shown.values.filter { isReallyInside($0, folder) })
         let earlierNodes = Set(madeEarlier.compactMap(FileNode.init(of:)))
         let earlier = inside.filter { FileNode(of: $0).map(earlierNodes.contains) ?? false }
-        let ownEarlier = earlier.isEmpty ? [] : unshared(earlier, besides: note, in: root, skippingUnread: true)
-        let mine = Set(unshared(inside, besides: note, in: root, unsaved: unsavedNotes).union(ownEarlier).compactMap(FileNode.init(of:)))
+        let ownEarlier = earlier.isEmpty ? [] : unshared(earlier, besides: note, in: root, skippingUnread: true, keys: keys)
+        let own = unshared(inside, besides: note, in: root, unsaved: unsavedNotes, keys: keys).union(ownEarlier)
+        let mine = Set(own.compactMap(FileNode.init(of:)))
         let needed = shown.filter { node, file in !inside.contains(file) || shared.contains(node) || !mine.contains(node) }
         guard !needed.isEmpty else {
             return SharingCopies(count: 0, isComplete: true)
@@ -85,7 +90,7 @@ extension AssetAwareMover {
             AssetImporter.discard(Array(copies.values))
             return SharingCopies(count: 0, isComplete: false)
         }
-        let current = try MarkdownFileStore.read(document.origin)
+        let current = try MarkdownFileStore.read(document.origin, keys: rewrites?.keys)
         guard SHA256.hash(data: current.source.bytes) == document.digest else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: document.origin])
         }

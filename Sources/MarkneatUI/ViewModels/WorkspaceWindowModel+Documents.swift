@@ -216,6 +216,7 @@ extension WorkspaceWindowModel {
         self.document = document
         followTags(of: document)
         followTasks(of: document)
+        followLock(of: document)
         followShareLock(of: document)
         document.needsText = showsSource
         document.start()

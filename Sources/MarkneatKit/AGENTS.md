@@ -31,5 +31,6 @@
 
 - **Move and copy items people pick through `Transfer/AssetAwareMover.swift`**, never `FileOperations.move(_:into:)` or `copy(_:into:)` alone, which carry no images and rewrite no links; a note another person shares moves only through `WorkspaceSync.moveSharedNote`, whose share carries its media.
 - **Make, move, and delete workspace items only through `Storage/CoordinatedFiles.swift`;** otherwise an open `DocumentSession` and sync learn of the change only after the fact, and other apps' file presenters never do, nor, on iOS, Markneat's own workspace monitor.
+- **Read a note's bytes through `MarkdownFileStore` with the caller's `NoteKeyring`, or turn away what `LockedNoteEnvelope.isLocked(_:)` tells:** a locked note's envelope is valid text, so any other reader shows, merges, or scans it as the note's.
 - **Read many of a workspace's files on a dispatch queue, never in tasks, and skip evicted ones** (`Search/WorkspaceSearcher.swift`): reads stuck on a slow volume hold every Swift shared thread, and reading a file a cloud provider evicted downloads it.
 - **Keep the Welcome note (`Workspace/WelcomeTemplate.swift`) to a few essentials:** update it when a change alters what it describes, never to list a new feature. Name only shortcuts both `Sources/Markneat/App/MarkneatCommands.swift` and `iOS/MarkneatMobile/EditorCommands.swift` bind.

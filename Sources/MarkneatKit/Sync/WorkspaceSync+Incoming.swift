@@ -393,17 +393,17 @@ extension WorkspaceSync {
 
     /// `nil` when there's no agreed text, either side isn't text a merge can take, or the edits overlap.
     private func merged(_ place: FilePlacement, at path: String, overWelcomeTemplates: Bool) -> String? {
-        let baseText = overWelcomeTemplates ? nil : place.files.store.baseContent(place.id)
-        guard overWelcomeTemplates || baseText != nil,
-              let ours = SyncFileReader.mergeableText(try? Data(contentsOf: place.files.root.appendingPathComponent(path)))
-                  .flatMap({ String(bytes: $0, encoding: .utf8) }),
+        let file = place.files.root.appendingPathComponent(path)
+        if overWelcomeTemplates {
+            return mergedWelcome(ours: try? Data(contentsOf: file), theirs: place.incoming)
+        }
+        // The base first: a video, say, has none, and isn't read whole to learn it can't merge.
+        guard let base = place.files.store.baseContent(place.id).flatMap({ String(bytes: $0, encoding: .utf8) }),
+              let ours = SyncFileReader.mergeableText(try? Data(contentsOf: file)).flatMap({ String(bytes: $0, encoding: .utf8) }),
               let theirs = SyncFileReader.mergeableText(place.incoming).flatMap({ String(bytes: $0, encoding: .utf8) }) else {
             return nil
         }
-        if overWelcomeTemplates {
-            return mergedWelcome(ours: ours, theirs: theirs)
-        }
-        return baseText.flatMap { String(bytes: $0, encoding: .utf8) }.flatMap { LineMerge.merge(base: $0, ours: ours, theirs: theirs) }
+        return LineMerge.merge(base: base, ours: ours, theirs: theirs)
     }
 
     /// Theirs at the name, and this Mac's unchanged copy beside it as "Name (Conflict from this Mac)"; a copy kept
