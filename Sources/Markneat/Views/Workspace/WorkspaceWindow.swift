@@ -7,7 +7,15 @@ import SwiftUI
 /// title its proxy icon.
 struct WorkspaceWindow: View {
     @State private var model: WorkspaceWindowModel
+    @State private var compactToolbar = false
     private let mac: MacServices
+
+    /// Fits from 620 pt beside a fully truncated title, measured (20 to spare), plus what of the leading 124 pt the traffic
+    /// lights and sidebar toggle take with no sidebar under them; narrower, AppKit strands items left of ». Geometry, not
+    /// `columnVisibility`, which flips before the sidebar slides away and would flash the compact toolbar.
+    private nonisolated static func fitsFullToolbar(_ frame: CGRect) -> Bool {
+        frame.width - max(0, 124 - frame.minX) >= 640
+    }
 
     init(workspace: WorkspaceRef, mac: MacServices) {
         _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: mac.services, editor: mac.editor))
@@ -33,6 +41,7 @@ struct WorkspaceWindow: View {
                     }
                     .inspectorColumnWidth(min: 180, ideal: 230, max: 380)
                 }
+                .onGeometryChange(for: Bool.self) { !Self.fitsFullToolbar($0.frame(in: .global)) } action: { compactToolbar = $0 }
         }
         .modifier(WorkspacePresentations(model: model))
         .modifier(QuickOpenOverlay(model: model, top: 48))
@@ -56,7 +65,7 @@ struct WorkspaceWindow: View {
         #endif
         .focusedSceneValue(\.workspaceWindow, model)
         .toolbar {
-            FormattingToolbar(model: model, route: .responderChain(of: model, menus: mac.menuTracking))
+            FormattingToolbar(model: model, route: .responderChain(of: model, menus: mac.menuTracking), compact: compactToolbar)
             SourceToolbarButton(model: model)
             OutlineToolbarButton(model: model)
             ShareToolbarButton(model: model)
@@ -70,20 +79,23 @@ struct WorkspaceWindow: View {
     }
 }
 
-/// New File, ahead of the sidebar's toggle and hiding with the sidebar; `.navigation` would put it in the detail pane.
+/// New File, ahead of the sidebar's toggle; `.navigation` would put it in the detail pane.
 private struct NewFileToolbarButton: ToolbarContent {
     let model: WorkspaceWindowModel
 
     var body: some ToolbarContent {
-        ToolbarItem {
-            Button {
-                Task { await model.newFile() }
-            } label: {
-                Label(MenuCommand.newFile.title, systemImage: "plus")
+        // AppKit moves a collapsed column's items into the toolbar's », which would then always show.
+        if model.columnVisibility != .detailOnly {
+            ToolbarItem {
+                Button {
+                    Task { await model.newFile() }
+                } label: {
+                    Label(MenuCommand.newFile.title, systemImage: "plus")
+                }
+                .help(MenuCommand.newFile.title)
+                .accessibilityLabel(MenuCommand.newFile.title)
+                .disabled(model.root == nil)
             }
-            .help(MenuCommand.newFile.title)
-            .accessibilityLabel(MenuCommand.newFile.title)
-            .disabled(model.root == nil)
         }
     }
 }

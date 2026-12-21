@@ -25,27 +25,54 @@ package struct FormattingToolbar: ToolbarContent {
     let model: WorkspaceWindowModel
     let route: EditorCommandRoute
     let placement: ToolbarItemPlacement
+    let compact: Bool
 
-    package init(model: WorkspaceWindowModel, route: EditorCommandRoute, placement: ToolbarItemPlacement = .primaryAction) {
+    /// `compact` puts it all in one Format menu; re-measure `WorkspaceWindow.fitsFullToolbar` when the full one's width changes.
+    package init(
+        model: WorkspaceWindowModel,
+        route: EditorCommandRoute,
+        placement: ToolbarItemPlacement = .primaryAction,
+        compact: Bool = false
+    ) {
         self.model = model
         self.route = route
         self.placement = placement
+        self.compact = compact
     }
 
     package var body: some ToolbarContent {
         let takesCommands = model.takesFormatting
         ToolbarItemGroup(placement: placement) {
-            StyleMenu(model: model, route: route)
+            if compact {
+                Menu {
+                    Group {
+                        StyleMenu(model: model, route: route)
+                        Divider()
+                        EditorCommandButtons(window: model, commands: InlineFormatButtons.formats, route: route)
+                        Divider()
+                        InsertMenu(model: model, route: route)
+                    }
+                    .labelStyle(.titleAndIcon)
+                } label: {
+                    Label("Format", systemImage: "bold.italic.underline")
+                }
+                .menuOrder(.fixed)
+                .help("Format")
+                .accessibilityLabel("Format")
                 .disabled(!takesCommands)
-            ControlGroup {
-                InlineFormatButtons(route: route)
-            } label: {
-                // What the group shows folded into a menu, as a narrow window's toolbar does.
-                Label("Format", systemImage: "bold.italic.underline")
+            } else {
+                StyleMenu(model: model, route: route)
+                    .disabled(!takesCommands)
+                ControlGroup {
+                    InlineFormatButtons(route: route)
+                } label: {
+                    // What the group shows folded into a menu, as a narrow window's toolbar does.
+                    Label("Format", systemImage: "bold.italic.underline")
+                }
+                .disabled(!takesCommands)
+                InsertMenu(model: model, route: route)
+                    .disabled(!takesCommands)
             }
-            .disabled(!takesCommands)
-            InsertMenu(model: model, route: route)
-                .disabled(!takesCommands)
         }
     }
 }
@@ -106,7 +133,7 @@ package struct InlineFormatButtons: View {
         self.route = route
     }
 
-    private static let formats: [MenuCommand] = [.bold, .italic, .underline, .strikethrough]
+    static let formats: [MenuCommand] = [.bold, .italic, .underline, .strikethrough]
 
     package var body: some View {
         ForEach(Self.formats, id: \.self) { command in
