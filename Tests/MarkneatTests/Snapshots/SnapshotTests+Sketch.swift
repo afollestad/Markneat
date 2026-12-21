@@ -9,7 +9,7 @@ import Testing
 @testable import MarkneatEditor
 @testable import MarkneatEditorCore
 
-/// The sketch sheet, empty: a stroke drawn here would trap later runs (`SketchTests`); and a sketch's edit badge.
+/// The sketch sheet, empty (per `Tests/AGENTS.md`), and a sketch's edit badge.
 extension SnapshotTests {
     @Test
     @MainActor

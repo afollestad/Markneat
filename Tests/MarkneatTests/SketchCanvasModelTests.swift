@@ -5,7 +5,7 @@ import Testing
 
 @testable import Markneat
 
-/// Without strokes, which `SketchTests` says why.
+/// Without strokes, per `Tests/AGENTS.md`.
 @MainActor
 struct SketchCanvasModelTests {
     @Test

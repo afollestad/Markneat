@@ -4,8 +4,7 @@ import Testing
 
 @testable import MarkneatUI
 
-/// Strokes are tested on iOS (`iOS/MarkneatMobileTests/SketchTests.swift`): adding one to a drawing here, in a process with
-/// no bundle ID, writes PencilKit's ByHost `com.apple.replicas.test` preferences, and every later run then traps.
+/// Strokes are tested on iOS (`iOS/MarkneatMobileTests/SketchTests.swift`), per `Tests/AGENTS.md`.
 struct SketchTests {
     @Test
     func aCanvasStaysWithinWhatAPNGShowsSharp() {

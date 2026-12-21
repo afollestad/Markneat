@@ -1,6 +1,7 @@
 ## MarkneatEditorCore
 
 - **Write code here once for both apps; put whatever AppKit and UIKit spell differently in `Platform.swift`, the target's one `#if os`.** Mac-only code stays in `MarkneatEditor`.
+- **Keep PencilKit out of this target and `Sources/MarkneatEditor/`:** the Mac's Quick Look thumbnail extension links both, and would load PencilKit, which it never uses, at every launch.
 - **Keep spacing, column, and text-scale constants in `EditorMetrics` (`Sources/MarkneatKit/Style/EditorMetrics.swift`)**, in em where they are gaps, so the editor, export, Quick Look previews, and print stay in step with one source.
 - **Run `./scripts/desktop/benchmark.sh scroll` at `--size 1`, `10`, and `100`, and `--fixture code`, `paragraph`, and `table`, after changing `List/`, `Blocks/`, or `Tables/` here or in `Sources/MarkneatEditor/`**, keeping every artifact count at zero and checking its gates.
 - **Give every inline style a `SemanticAttributes` key and derive its look in `BlockRenderer.applyPresentation`.** `InlineExtractor` rebuilds an edited block's Markdown from those keys alone, so a font or color set without one vanishes on the next keystroke.

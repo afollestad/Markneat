@@ -7,7 +7,7 @@ import UIKit
 
 @testable import MarkneatMobile
 
-/// Here rather than on the Mac, which says why (`Tests/MarkneatTests/SketchTests.swift`).
+/// Here rather than on the Mac, per `Tests/AGENTS.md`.
 @MainActor
 struct SketchTests {
     @Test
