@@ -30,6 +30,9 @@ public final class EditorController {
     public var workspaceTags: (() -> [String])?
     /// Asks the person for image files to insert (Insert ▸ Image…), or none when they cancel.
     public var chooseImages: (() async -> [URL])?
+    /// Opens the canvas (Insert ▸ Sketch…) `width` points wide, on `editing` or a new sketch, giving back what the
+    /// person drew, or `nil` when they cancel or change nothing.
+    public var drawSketch: ((_ editing: SketchFile?, _ width: CGFloat) async -> SketchFile?)?
     /// Told as images pasted, dropped, or inserted start coming in (`BlockListEngine.insert(_:held:)`), which the app shows
     /// once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?

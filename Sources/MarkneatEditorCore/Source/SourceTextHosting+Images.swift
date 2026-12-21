@@ -26,12 +26,34 @@ extension SourceTextHosting {
         }
     }
 
+    /// Whether Insert ▸ Sketch… can open the canvas: the file has a folder to bring the sketch to, and the app a canvas.
+    package var canDrawSketch: Bool {
+        isEditable && imageDirectory != nil && controller?.drawSketch != nil
+    }
+
+    /// Opens the canvas on a new sketch as wide as the readable column, and puts it in, if the view still shows the file.
+    package func drawSketchToInsert() {
+        commitComposition()
+        guard canDrawSketch, let controller, let draw = controller.drawSketch, let (text, states) = lineStates(),
+              SourceCommands.canInsert(.sketch, in: text, selection: sourceSelection, states: states) else {
+            beep()
+            return
+        }
+        Task { [weak self, weak controller] in
+            guard let sketch = await draw(nil, EditorMetrics.readableColumnWidth), let self, let controller, shows(controller) else {
+                return
+            }
+            insertImages([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")
+        }
+    }
+
     /// Brings `images` in and puts their Markdown over the selection, each its own paragraph: off the main actor, with
     /// the app given their `ImageImportProgress` at once (`SourceEditorController.onImportingImages`). They replace the
     /// selection only if the text and selection are as they were; otherwise they go in at the caret. Their copies are
     /// taken back if they can't go in. The task tells whether they did; `nil` when they can't go in from the start.
+    /// `name` is the undo step's.
     @discardableResult
-    package func insertImages(_ images: [ImageImport]) -> Task<Bool, Never>? {
+    package func insertImages(_ images: [ImageImport], named name: String = "Insert Image") -> Task<Bool, Never>? {
         guard isEditable, let directory = imageDirectory, !images.isEmpty, let controller, let highlighter else {
             beep()
             return nil
@@ -70,18 +92,26 @@ extension SourceTextHosting {
             if selection != asked.selection || highlighter.edits != asked.edits {
                 selection = NSRange(location: NSMaxRange(selection), length: 0)
             }
-            let markdown = brought.map { MarkdownSerializer.markdown(of: $0.spec) }
+            let markdown = brought.map { Self.markdown(of: $0) }
             guard let (text, states) = lineStates(),
                   let edit = SourceCommands.images(markdown, in: text, selection: selection, states: states) else {
                 discard()
                 beep()
                 return false
             }
-            apply(edit, named: "Insert Image")
+            apply(edit, named: name)
             return true
         }
         imageImport = task
         return task
+    }
+
+    /// `image`'s Markdown, written at its size where it has one.
+    private static func markdown(of image: BroughtImage) -> String {
+        var spec = image.spec
+        spec.width = image.size.map { Int($0.width.rounded()) }
+        spec.height = image.size.map { Int($0.height.rounded()) }
+        return MarkdownSerializer.markdown(of: spec)
     }
 
     /// Whether the view shows the file of `controller`.

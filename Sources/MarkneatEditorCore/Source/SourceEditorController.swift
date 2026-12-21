@@ -17,6 +17,9 @@ public final class SourceEditorController {
     public var onGrammarChange: ((Bool) -> Void)?
     /// Asks the person for image files to insert (Insert ▸ Image…), or none when they cancel.
     public var chooseImages: (() async -> [URL])?
+    /// Opens the canvas (Insert ▸ Sketch…) `width` points wide, on `editing` or a new sketch, giving back what the
+    /// person drew, or `nil` when they cancel or change nothing.
+    public var drawSketch: ((_ editing: SketchFile?, _ width: CGFloat) async -> SketchFile?)?
     /// Told as images inserted start coming in, which the app shows once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?
     /// What takes images brought into the file into its share, when another person shares it with this account

@@ -100,6 +100,7 @@ package enum MenuCommand: CaseIterable {
     case exitCodeBlock
     case link
     case insertImage
+    case insertSketch
     case insertTable
     case insertDivider
     case insertCodeBlock
@@ -178,6 +179,7 @@ package enum MenuCommand: CaseIterable {
         case .quote, .insertQuote: "Quote"
         case .link: "Link…"
         case .insertImage: "Image…"
+        case .insertSketch: "Sketch…"
         case .insertTable: "Table"
         case .insertDivider: "Horizontal Divider"
         case .insertFrontMatter: "Property"
@@ -269,7 +271,7 @@ package enum MenuCommand: CaseIterable {
              .heading6, .codeBlock, .bulletedList, .numberedList, .taskList, .quote, .indent, .outdent, .moveBlockUp, .moveBlockDown,
              .exitCodeBlock:
             .format
-        case .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter,
+        case .link, .insertImage, .insertSketch, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter,
              .insertTags, .insertFootnote:
             .insert
         case .toggleSource, .toggleOutline, .showAllFiles, .zoomIn, .zoomOut, .actualSize: .view

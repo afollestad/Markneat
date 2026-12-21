@@ -147,6 +147,8 @@ extension BlockListEngine {
                 return true
             case .insert(.image):
                 return canInsertImages
+            case .insert(.sketch):
+                return canDrawSketch
             case .insert(let command) where command == .frontMatter || command == .tags:
                 return canBeginFrontMatter(command)
             case .insert(let command):
@@ -187,7 +189,7 @@ extension BlockListEngine {
             switch item {
             case .style(let style):
                 caret = document.apply(style, to: leafIndex..<(leafIndex + 1)).map { DocumentPosition(index: $0.lowerBound, offset: 0) } ?? caret
-            case .insert(.link), .insert(.image), .insert(.frontMatter), .insert(.tags):
+            case .insert(.link), .insert(.image), .insert(.sketch), .insert(.frontMatter), .insert(.tags):
                 break
             case .insert(let command):
                 caret = document.insert(command, at: leafIndex)
@@ -197,7 +199,7 @@ extension BlockListEngine {
             return
         }
         placeCaret(at: caret)
-        if case .insert(let command) = item, [.link, .image, .frontMatter, .tags].contains(command) {
+        if case .insert(let command) = item, [.link, .image, .sketch, .frontMatter, .tags].contains(command) {
             insertBlock(command)
         }
     }
@@ -210,8 +212,8 @@ package enum SlashItem: Equatable {
 
     package static let all: [SlashItem] = [
         .style(.heading(1)), .style(.heading(2)), .style(.heading(3)), .style(.bulletedList), .style(.numberedList), .style(.taskList),
-        .style(.quote), .style(.codeBlock), .insert(.table), .insert(.divider), .insert(.link), .insert(.image), .insert(.frontMatter),
-        .insert(.tags)
+        .style(.quote), .style(.codeBlock), .insert(.table), .insert(.divider), .insert(.link), .insert(.image), .insert(.sketch),
+        .insert(.frontMatter), .insert(.tags)
     ]
 
     package var title: String {
@@ -222,6 +224,8 @@ package enum SlashItem: Equatable {
             "Link"
         case .insert(.image):
             "Image"
+        case .insert(.sketch):
+            "Sketch"
         case .insert(let command):
             command.title
         }

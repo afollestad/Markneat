@@ -80,3 +80,36 @@ extension ImageTests {
         return data as Data
     }
 }
+
+extension ImageTests {
+    @Test(arguments: [
+        ("See ![Sketch](assets/sketch.png) here.\n", 0,
+         "See <img src=\"assets/sketch-2.png\" alt=\"Sketch\" width=\"320\" height=\"120\"> here.\n"),
+        ("<img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"300\" height=\"100\">\n\nNext\n", 0,
+         "<img src=\"assets/sketch-2.png\" alt=\"Sketch\" width=\"320\" height=\"120\">\n\nNext\n"),
+        ("![Sketch](assets/sketch.png)\n\nNext\n", 0,
+         "<img src=\"assets/sketch-2.png\" alt=\"Sketch\" width=\"320\" height=\"120\">\n\nNext\n"),
+        ("- ![Sketch](assets/sketch.png)\n  - child\n", 0,
+         "- <img src=\"assets/sketch-2.png\" alt=\"Sketch\" width=\"320\"\n  height=\"120\">\n  - child\n"),
+        ("- [ ] ![Sketch](assets/sketch.png)\n", 0, "- [ ] ![Sketch](assets/sketch-2.png)\n"),
+        ("<img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"300\"\nheight=\"100\">\ntwo\n", 0,
+         "<img src=\"assets/sketch-2.png\" alt=\"Sketch\" width=\"320\"\nheight=\"120\">\ntwo\n"),
+        ("> <img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"300\"\n> height=\"100\">\n> two\n", 0,
+         "> <img src=\"assets/sketch-2.png\" alt=\"Sketch\" width=\"320\"\n> height=\"120\">\n> two\n"),
+        ("| a |\n| - |\n| b ![Sketch](assets/sketch.png) |\n", 2, "| a |\n| - |\n| b ![Sketch](assets/sketch-2.png) |\n"),
+        ("| a |\n| - |\n| <img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"300\" height=\"100\"> |\n", 2,
+         "| a |\n| - |\n| <img src=\"assets/sketch-2.png\" alt=\"Sketch\" width=\"320\" height=\"120\"> |\n"),
+        ("<p><img src=\"a.png\"> <img src=\"assets/sketch.png\" width=\"300\" height=\"100\"></p>\n", 0,
+         "<p><img src=\"a.png\"> <img src=\"assets/sketch-2.png\" width=\"320\" height=\"120\"></p>\n")
+    ])
+    func anEditedSketchPointsItsImageAtTheNewFile(markdown: String, leaf: Int, edited: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let missing = document.replaceImage("assets/other.png", inLeaf: leaf, with: "assets/sketch-2.png", width: 320, height: 120)
+        #expect(!missing)
+        let replaced = document.replaceImage("assets/sketch.png", inLeaf: leaf, with: "assets/sketch-2.png", width: 320, height: 120)
+        #expect(replaced)
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: saved.bytes) == edited)
+        #expect(!saved.isReparsed && saved.unverified.isEmpty)
+    }
+}

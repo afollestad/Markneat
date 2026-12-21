@@ -15,7 +15,7 @@ extension SourceCommands {
             return insertTag(in: lines)
         case .link:
             return link(over: selection, in: lines)
-        case .image, .footnote:
+        case .image, .sketch, .footnote:
             // The editor brings images in and numbers notes first (`images(_:in:selection:states:)`, `footnote`).
             return nil
         }
@@ -39,10 +39,14 @@ extension SourceCommands {
         case .link:
             return line.takesInlines && selection.location >= line.start
                 && linkSelection(selection.location..<NSMaxRange(selection), on: line) != nil
-        case .image:
+        case .image, .sketch:
             // Past `imageLines`' blank ends, which a menu can't walk: `images` beeps if they cut a table.
             let first = lines.line(at: selection.location)
-            return first.takesInlines && line.takesInlines && (first.start == line.start || takesTablesWhole(from: first, to: line, in: lines))
+            guard first.takesInlines && line.takesInlines && (first.start == line.start || takesTablesWhole(from: first, to: line, in: lines)) else {
+                return false
+            }
+            // A sketch goes in sized, which a table's cell isn't, as the rendered view has it (`InlineContent.canResizeImage`).
+            return command == .image || !(isInTable(first, in: lines) || isInTable(line, in: lines))
         case .footnote:
             return footnotePlace(on: line, after: NSMaxRange(selection)) != nil
         case .divider, .codeBlock, .table, .quote:
@@ -279,9 +283,19 @@ extension SourceCommands {
         let ending = lineEnding(near: line, in: lines)
         let continuation = continuation(of: line, in: lines)
         let blank = blankLine(continuing: continuation)
-        let joined = markdown.joined(separator: isTableRow(line) && !several ? " " : ending + blank + ending + continuation)
         // On a blank line, they keep apart from text either side, as `insertBlock`'s blocks do.
         let alone = line.isBlank && !several && line.prefixes.markers.isEmpty
+        var markdown = markdown
+        // The last, a sized image's tag, on a paragraph's line of its own with more of the block after it, would start an
+        // HTML block that takes the rest in: broken, its first line holds no whole tag, as `MarkdownDocument.resizeImage`
+        // writes it.
+        let restOfLine = last.units[min(max(end - last.start, 0), last.units.count)...]
+        if !alone, !isTableRow(line), line.prefixes.heading == nil, markdown.count > 1 || start == line.start + inline.lowerBound,
+           restOfLine.allSatisfy(MarkdownLineLexer.isSpace), lines.next(after: last).map(\.isBlank) == false,
+           let tag = markdown.last.flatMap(HTMLTag.init), tag.name == "img", let broken = tag.breakingBeforeLastAttribute {
+            markdown[markdown.count - 1] = broken.replacingOccurrences(of: "\n", with: ending + continuation)
+        }
+        let joined = markdown.joined(separator: isTableRow(line) && !several ? " " : ending + blank + ending + continuation)
         let before = alone && lines.previous(before: line).map { !$0.isBlank || $0.kind != .prose } == true ? blank + ending + continuation : ""
         let after = alone && lines.next(after: line).map { !$0.isBlank || $0.kind != .prose } == true ? ending + blank : ""
         let replaced = before.isEmpty ? range : line.start..<range.upperBound
@@ -307,6 +321,12 @@ extension SourceCommands {
             last = previous
         }
         return (first, last)
+    }
+
+    /// Whether `line` is a row of a table: a row beside another. Reads the lines either side.
+    private static func isInTable(_ line: SourceLine, in lines: SourceLines) -> Bool {
+        let isRow = { (line: SourceLine?) in line.map { $0.kind == .prose && isTableRow($0) } ?? false }
+        return isRow(line) && (isRow(lines.previous(before: line)) || isRow(lines.next(after: line)))
     }
 
     /// Whether lines from `first` to `last` take in whole any table either is a row of: images put over part of one

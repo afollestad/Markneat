@@ -185,6 +185,8 @@ package struct InsertMenuItems: View {
     let window: WorkspaceWindowModel?
     let route: EditorCommandRoute
 
+    private static let mediaCommands: [MenuCommand] = [.link, .insertImage, .insertSketch]
+
     package init(window: WorkspaceWindowModel?, route: EditorCommandRoute) {
         self.window = window
         self.route = route
@@ -192,9 +194,9 @@ package struct InsertMenuItems: View {
 
     package var body: some View {
         Group {
-            EditorCommandButtons(window: window, commands: [.link, .insertImage], route: route)
+            EditorCommandButtons(window: window, commands: Self.mediaCommands, route: route)
             Divider()
-            EditorCommandButtons(window: window, commands: MenuCommand.insertCommands.filter { $0 != .link && $0 != .insertImage }, route: route)
+            EditorCommandButtons(window: window, commands: MenuCommand.insertCommands.filter { !Self.mediaCommands.contains($0) }, route: route)
         }
         .disabled(window?.takesEditorCommands != true)
     }

@@ -5,6 +5,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
     case link
     /// Image files chosen in a panel, which the editor brings in itself.
     case image
+    /// A drawing on the app's canvas, which the editor brings in as an image.
+    case sketch
     case table
     case divider
     case codeBlock
@@ -23,6 +25,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             "Link…"
         case .image:
             "Image…"
+        case .sketch:
+            "Sketch…"
         case .table:
             "Table"
         case .divider:
@@ -48,6 +52,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             "link"
         case .image:
             "photo"
+        case .sketch:
+            "pencil.and.scribble"
         case .table:
             "tablecells"
         case .divider:
@@ -74,6 +80,8 @@ public enum InsertCommand: String, Sendable, CaseIterable {
             ["url", "hyperlink", "web", "card"]
         case .image:
             ["picture", "photo", "img", "figure", "screenshot"]
+        case .sketch:
+            ["drawing", "draw", "pencil", "scribble", "doodle", "handwriting"]
         case .table:
             ["grid", "rows", "columns", "spreadsheet"]
         case .divider:
@@ -97,11 +105,11 @@ public enum InsertCommand: String, Sendable, CaseIterable {
 /// Inserting the blocks `InsertCommand` names, with the caret in a leaf.
 extension MarkdownDocument {
     /// Whether `command` can be inserted with the caret in leaf `index`: a task list nowhere in a quote, and a link,
-    /// image, footnote, field or tag never (the editor inserts its own: a card, chosen files, a marker and its note, the
-    /// front matter header's inputs).
+    /// image, sketch, footnote, field or tag never (the editor inserts its own: a card, chosen files, a drawing, a marker
+    /// and its note, the front matter header's inputs).
     public func canInsert(_ command: InsertCommand, at index: Int) -> Bool {
         switch command {
-        case .link, .image, .footnote, .frontMatter, .tags:
+        case .link, .image, .sketch, .footnote, .frontMatter, .tags:
             return false
         case .divider, .codeBlock, .quote, .table:
             return leaves.indices.contains(index)
@@ -146,7 +154,7 @@ extension MarkdownDocument {
             } else {
                 makeListItem(at: target, style: .taskList)
             }
-        case .link, .image, .frontMatter, .footnote, .tags:
+        case .link, .image, .sketch, .frontMatter, .footnote, .tags:
             return nil
         }
         return DocumentPosition(index: target, offset: 0)

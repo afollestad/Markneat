@@ -69,8 +69,9 @@ extension BlockListEngine {
     /// shows another file by then. `nil` when they can't go in from the start; the task tells whether they did.
     ///
     /// `held`, a folder of clones `ImageIntake.held(_:outside:claim:)` made for them, goes once they've gone in, or not.
+    /// `name` is the undo step's.
     @discardableResult
-    package func insert(_ images: [ImageImport], held: URL? = nil) -> Task<Bool, Never>? {
+    package func insert(_ images: [ImageImport], held: URL? = nil, named name: String = "Insert Image") -> Task<Bool, Never>? {
         let letGo = { held.map { try? FileManager.default.removeItem(at: $0) } }
         guard takesImages, let directory = imageDirectory, !images.isEmpty, let controller, let document,
               let asked = pasteTarget(in: document) else {
@@ -105,7 +106,7 @@ extension BlockListEngine {
                 AssetImporter.discard(brought.map(\.imported))
                 return false
             }
-            return place(brought, from: directory, for: controller, over: asked)
+            return place(brought, from: directory, for: controller, over: asked, named: name)
         }
         imageImport = task
         return task
@@ -117,7 +118,7 @@ extension BlockListEngine {
     /// made while they copied is the person's, and they go after it.
     private func place(
         _ brought: [BroughtImage], from directory: URL, for controller: EditorController,
-        over asked: (start: DocumentPosition, end: DocumentPosition)
+        over asked: (start: DocumentPosition, end: DocumentPosition), named name: String
     ) -> Bool {
         let imported = brought.map(\.imported)
         // Taken back only when nothing points at them: an edit the app took that a reload then replaced may be in the file.
@@ -160,9 +161,19 @@ extension BlockListEngine {
         let paragraphs = brought.map { MarkdownSerializer.markdown(of: $0.spec) }
         let fragment = DocumentFragment(markdown: paragraphs.joined(separator: "\n\n") + "\n")
         if Self.holdsCells(document.leaves[target.start.index].kind) {
-            return pasteIntoCell(target, fragment: fragment, named: "Insert Image", takingKeyboard: hasKeyboard, refused: discard)
+            return pasteIntoCell(target, fragment: fragment, named: name, takingKeyboard: hasKeyboard, refused: discard)
         }
-        return pasteFragment(fragment, named: "Insert Image", over: target, takingKeyboard: hasKeyboard, refused: discard)
+        guard let last = brought.last, let size = last.size else {
+            return pasteFragment(fragment, named: name, over: target, takingKeyboard: hasKeyboard, refused: discard)
+        }
+        // Sized once it's in, in the form its block needs (`MarkdownDocument.resizeImage`); unsized where none can go.
+        return pasteFragment(fragment, named: name, over: target, takingKeyboard: hasKeyboard, refused: discard) { document, end in
+            let image = DocumentPosition(index: end.index, offset: end.offset - 1)
+            guard case .inline(let content) = document.content(at: image.index), content.image(at: image.offset)?.source == last.spec.source else {
+                return
+            }
+            document.resizeImage(at: image.offset, inLeaf: image.index, width: Int(size.width.rounded()), height: Int(size.height.rounded()))
+        }
     }
 
     /// Images dropped, put in at the caret the drop placed (`insert(_:held:)`). A file a drag hands over can be gone as the
@@ -178,7 +189,7 @@ extension BlockListEngine {
     }
 
     /// Whether the list shows the file of `controller`.
-    private func shows(_ controller: EditorController) -> Bool {
+    func shows(_ controller: EditorController) -> Bool {
         self.controller === controller && controller.engine === self
     }
 }

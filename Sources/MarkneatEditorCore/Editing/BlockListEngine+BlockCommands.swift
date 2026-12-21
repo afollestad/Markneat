@@ -66,8 +66,8 @@ extension BlockListEngine {
     }
 
     /// Insert ▸: the block `command` makes at the caret's block (an empty paragraph becomes it), the
-    /// caret going into it. A field or tag is typed in the front matter header instead, a link in its card, and images
-    /// are chosen first.
+    /// caret going into it. A field or tag is typed in the front matter header instead, a link in its card, images
+    /// are chosen first, and a sketch drawn first.
     package func insertBlock(_ command: InsertCommand) {
         switch command {
         case .frontMatter, .tags:
@@ -78,6 +78,9 @@ extension BlockListEngine {
             return
         case .image:
             chooseImagesToInsert()
+            return
+        case .sketch:
+            drawSketchToInsert()
             return
         case .footnote:
             insertFootnote()
@@ -110,6 +113,8 @@ extension BlockListEngine {
             return linkableLeaf() != nil
         case .image:
             return canInsertImages
+        case .sketch:
+            return canDrawSketch
         default:
             break
         }

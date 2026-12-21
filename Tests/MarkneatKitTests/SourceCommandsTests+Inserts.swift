@@ -150,6 +150,33 @@ extension SourceCommandsTests {
     }
 
     @Test(arguments: [
+        ("- ‸\n  - child", "- <img src=\"s.png\" alt=\"Sketch\" width=\"320\"\n  height=\"120\">‸\n  - child"),
+        ("⟨one⟩\ntwo", "<img src=\"s.png\" alt=\"Sketch\" width=\"320\"\nheight=\"120\">‸\ntwo"),
+        ("Intro\n\n‸", "Intro\n\n<img src=\"s.png\" alt=\"Sketch\" width=\"320\" height=\"120\">‸"),
+        ("Intro ‸", "Intro <img src=\"s.png\" alt=\"Sketch\" width=\"320\" height=\"120\">‸"),
+        ("⟨one⟩  \ntwo", "<img src=\"s.png\" alt=\"Sketch\" width=\"320\"\nheight=\"120\">‸  \ntwo"),
+        ("# ‸\ntwo", "# <img src=\"s.png\" alt=\"Sketch\" width=\"320\" height=\"120\">‸\ntwo"),
+        ("- a\n- ‸", "- a\n- <img src=\"s.png\" alt=\"Sketch\" width=\"320\" height=\"120\">‸")
+    ])
+    func aSizedImageNeverTakesInTheRestOfItsBlock(marked: String, inserted: String) {
+        let tag = "<img src=\"s.png\" alt=\"Sketch\" width=\"320\" height=\"120\">"
+        let result = Self.run(marked) { SourceCommands.images([tag], in: $0, selection: $1, states: $2) }
+        #expect(result == inserted)
+        let document = MarkdownParser.parse(SourceBuffer(Self.unmarked(inserted).0))
+        for index in document.leaves.indices where document.leaves[index].kind == .htmlBlock {
+            #expect(document.content(at: index) == .text("<img src=\"s.png\" alt=\"Sketch\" width=\"320\" height=\"120\">"))
+        }
+    }
+
+    @Test
+    func aSketchGoesInNoTableCell() {
+        let can = { (marked: String) in Self.can(marked) { SourceCommands.canInsert(.sketch, in: $0, selection: $1, states: $2) } }
+        #expect(!can("| x |\n| - |\n| a‸ |"))
+        #expect(can("| not a table ‸|"))
+        #expect(can("Intro ‸"))
+    }
+
+    @Test(arguments: [
         ("a\nb‸\nc", false, "b‸\na\nc"),
         ("a\nb‸\nc", true, "a\nc\nb‸"),
         ("a‸\nb", true, "b\na‸"),

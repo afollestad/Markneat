@@ -275,7 +275,7 @@ extension EditorWindowTests {
         #expect(view.string == "b\r\na\r\n")
     }
 
-    private static func item(_ tag: Int, action: Selector? = nil) -> NSMenuItem {
+    static func item(_ tag: Int, action: Selector? = nil) -> NSMenuItem {
         let item = NSMenuItem(title: "", action: action, keyEquivalent: "")
         item.tag = tag
         return item
@@ -285,6 +285,6 @@ extension EditorWindowTests {
 /// Changes the source view reported, observably.
 @MainActor
 @Observable
-private final class TextChanges {
+final class TextChanges {
     var count = 0
 }

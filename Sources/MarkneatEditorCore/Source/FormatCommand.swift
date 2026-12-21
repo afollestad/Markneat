@@ -24,8 +24,8 @@ package enum FormatCommand: Hashable {
         }
     }
 
-    /// What the command makes of `text`, or nil when it can't act. Images are the host's to choose
-    /// (`SourceTextHosting.chooseImagesToInsert()`).
+    /// What the command makes of `text`, or nil when it can't act. Images and sketches are the host's to bring in
+    /// (`SourceTextHosting.chooseImagesToInsert()`, `drawSketchToInsert()`).
     func edit(in text: NSString, selection: NSRange, states: @escaping SourceLineStates) -> SourceEdit? {
         switch self {
         case .indent, .outdent:
@@ -36,7 +36,7 @@ package enum FormatCommand: Hashable {
             SourceCommands.toggle(format, in: text, selection: selection, states: states)
         case .style(let style):
             SourceCommands.apply(style, in: text, selection: selection, states: states)
-        case .insert(.image):
+        case .insert(.image), .insert(.sketch):
             nil
         case .insert(.footnote):
             SourceCommands.footnote(
@@ -74,7 +74,7 @@ package enum FormatCommand: Hashable {
         case .style(.bulletedList), .style(.numberedList), .style(.taskList):
             (0, 1)
         // Images look either side of the selection, for a table they'd cut.
-        case .insert(.image):
+        case .insert(.image), .insert(.sketch):
             (1, 1)
         default:
             (0, 0)

@@ -8,6 +8,10 @@ extension SourceTextHosting {
             chooseImagesToInsert()
             return
         }
+        if command == .insert(.sketch) {
+            drawSketchToInsert()
+            return
+        }
         commitComposition()
         guard isEditable, let (text, states) = lineStates(),
               let edit = command.edit(in: text, selection: sourceSelection, states: states) else {
@@ -20,7 +24,8 @@ extension SourceTextHosting {
     /// Whether the command can act now. Reads the lines it needs within `EditorLimits.validatedLength`, and says yes
     /// past one too long: the command beeps if it can't act.
     package func canRun(_ command: FormatCommand) -> Bool {
-        guard isEditable, command != .insert(.image) || canChooseImages, let (text, states) = lineStates() else {
+        guard isEditable, command != .insert(.image) || canChooseImages, command != .insert(.sketch) || canDrawSketch,
+              let (text, states) = lineStates() else {
             return false
         }
         let selection = sourceSelection

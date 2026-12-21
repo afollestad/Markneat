@@ -187,11 +187,13 @@ extension BlockListEngine {
     /// `fragment`'s blocks in place of the selection, or at the caret, or over `given` (`pasteTarget(in:)`'s form), as
     /// one undo step named `name`; the caret goes after them, taking the keyboard unless `takingKeyboard` is false
     /// (`BlockListEngine.placeCaret(at:takingKeyboard:)`). Returns whether they went in; `refused` runs only when they didn't and the
-    /// file can't hold them (`commitStructural`).
+    /// file can't hold them (`commitStructural`). `finish` edits the document further in the same step, given where the
+    /// blocks end, which it leaves where they are; a block it leaves unable to hold the caret is selected instead.
     @discardableResult
     package func pasteFragment(
         _ fragment: DocumentFragment, named name: String, over given: (start: DocumentPosition, end: DocumentPosition)? = nil,
-        takingKeyboard: Bool = true, refused: (() -> Void)? = nil
+        takingKeyboard: Bool = true, refused: (() -> Void)? = nil,
+        finish: ((inout MarkdownDocument, DocumentPosition) -> Void)? = nil
     ) -> Bool {
         guard let document = document, let target = given ?? pasteTarget(in: document) else {
             refused?()
@@ -209,10 +211,14 @@ extension BlockListEngine {
             reconcile([target.start.index, target.end.index], in: &document)
             // A deletion that took the document's last blocks whole (a table, a divider) leaves an empty paragraph there.
             let position = target.start < target.end ? document.delete(from: target.start, to: target.end, whole: whole) : target.start
-            end = document.paste(fragment, at: position)
+            let pasted = document.paste(fragment, at: position)
+            finish?(&document, pasted)
+            end = pasted
         }
         if committed, let end {
-            if takingKeyboard {
+            if finish != nil, !holdsCaret(end.index) {
+                selectBlocks(BlockSelection(anchor: end.index, focus: end.index))
+            } else if takingKeyboard {
                 placeCaretOrTakeKeyboard(at: end)
             } else {
                 placeCaret(at: end, takingKeyboard: false)

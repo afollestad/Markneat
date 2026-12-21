@@ -27,6 +27,7 @@ extension MenuCommand {
         case .quote: return (style, EditorCommandTag.of(BlockStyle.quote))
         case .link: return (#selector(MarkdownFormattingActions.editLink(_:)), 0)
         case .insertImage: return (insert, EditorCommandTag.of(InsertCommand.image))
+        case .insertSketch: return (insert, EditorCommandTag.of(InsertCommand.sketch))
         case .insertTable: return (insert, EditorCommandTag.of(InsertCommand.table))
         case .insertDivider: return (insert, EditorCommandTag.of(InsertCommand.divider))
         case .insertCodeBlock: return (insert, EditorCommandTag.of(InsertCommand.codeBlock))

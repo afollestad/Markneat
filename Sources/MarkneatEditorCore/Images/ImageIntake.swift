@@ -13,12 +13,17 @@ package enum ImageImport: Equatable, Sendable {
     /// A dropped file, copied as `file` is, with a clone of it to copy instead if it's gone by then
     /// (`ImageIntake.held(_:outside:claim:)`).
     case held(URL, clone: URL)
+    /// A sketch's PNG (`SketchFile`), which goes in sized to its canvas, `size` in points.
+    case sketch(Data, size: CGSize)
 }
 
 /// An image brought beside the document: what to write for it, and what bringing it there made.
 package struct BroughtImage: Sendable {
     package let spec: ImageSpec
     package let imported: AssetImporter.Imported
+    /// The size it goes in at, in points: a sketch's canvas. Not in `spec`, whose `<img>` tag would ignore the form the
+    /// block it lands in needs (`MarkdownDocument.resizeImage`).
+    package var size: CGSize?
 }
 
 /// Brings images beside a document, for either view to write their Markdown.
@@ -94,7 +99,7 @@ package enum ImageIntake {
             switch image {
             case .file(let url), .held(_, clone: let url):
                 total + AssetImporter.byteCount(of: url, into: directory, claim: claim)
-            case .data(let data, _), .tiff(let data):
+            case .data(let data, _), .tiff(let data), .sketch(let data, _):
                 total + Int64(data.count)
             }
         })
@@ -136,6 +141,11 @@ package enum ImageIntake {
                 data, named: "image", pathExtension: pathExtension, into: directory, claim: claim, progress: progress
             )
             return BroughtImage(spec: ImageSpec(source: imported.source, alt: ""), imported: imported)
+        case let .sketch(png, size):
+            let imported = try AssetImporter.importData(
+                png, named: "sketch", pathExtension: "png", into: directory, claim: claim, progress: progress
+            )
+            return BroughtImage(spec: ImageSpec(source: imported.source, alt: "Sketch"), imported: imported, size: size)
         case .tiff(let tiff):
             guard let png = png(fromTIFF: tiff) else {
                 throw CocoaError(.fileReadCorruptFile)

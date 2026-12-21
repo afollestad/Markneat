@@ -11,7 +11,7 @@ extension MenuCommand {
     /// The Insert toolbar menu's symbol, which every Insert submenu shows too.
     package static let insertSymbol = "text.badge.plus"
     package static let insertCommands: [MenuCommand] = [
-        .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter,
+        .link, .insertImage, .insertSketch, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter,
         .insertTags, .insertFootnote
     ]
 
@@ -61,6 +61,7 @@ extension MenuCommand {
         case .quote: .style(.quote)
         case .link: .insert(.link)
         case .insertImage: .insert(.image)
+        case .insertSketch: .insert(.sketch)
         case .insertTable: .insert(.table)
         case .insertDivider: .insert(.divider)
         case .insertCodeBlock: .insert(.codeBlock)
