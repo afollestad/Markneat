@@ -52,6 +52,22 @@ extension EditorWindowTests {
         (String(describing: Swift.type(of: view)).contains("Button") ? [view] : []) + view.subviews.flatMap(buttons(in:))
     }
 
+    /// With only tags, the header is their row alone; Add Property's row shows with the new property's inputs.
+    @Test
+    func aPropertiesRowShowsOnlyWithProperties() throws {
+        let editing = Editing("---\ntags: [lisbon]\n---\n\nBody text.\n")
+        defer { editing.close() }
+        let view = try #require(Self.view(editing, leaf: 0))
+        let theme = editing.list.theme
+        let tagsOnly = view.frame.height
+        #expect(tagsOnly < theme.frontMatterTagHeight + theme.pointsPerEm * (EditorMetrics.frontMatterDividerGap + 1))
+        editing.list.engine.beginAddingFrontMatterField()
+        #expect(try Self.editingInput(editing) == .newField)
+        #expect(view.frame.height > tagsOnly + theme.pointsPerEm * 2)
+        try Self.press(#selector(NSResponder.cancelOperation(_:)), editing)
+        #expect(view.frame.height == tagsOnly)
+    }
+
     @Test
     func theSlotFollowsWhatTheHeaderShows() throws {
         let editing = Editing("---\ntitle: Trip\n---\n\nBody text.\n")

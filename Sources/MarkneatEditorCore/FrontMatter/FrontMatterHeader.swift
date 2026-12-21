@@ -43,14 +43,15 @@ package struct FrontMatterHeader<Field: View>: View {
 
     package var body: some View {
         let rowGap = (size * EditorMetrics.frontMatterRowGap).rounded()
+        // A note with only tags shows no properties' row: the tags' menu holds Add Property.
+        let hasRows = !content.rows.isEmpty || content.addsField
         VStack(alignment: .leading, spacing: rowGap) {
             if !content.tags.isEmpty || content.isEditable {
-                // Only above rows or buttons: the divider keeps its own gap.
-                let below = !content.rows.isEmpty || content.isEditable
+                // Only above rows: the divider keeps its own gap.
                 tags
-                    .padding(.bottom, below ? (size * EditorMetrics.frontMatterGapBelowTags).rounded() - rowGap : 0)
+                    .padding(.bottom, hasRows ? (size * EditorMetrics.frontMatterGapBelowTags).rounded() - rowGap : 0)
             }
-            if !content.rows.isEmpty || content.addsField {
+            if hasRows {
                 Grid(
                     alignment: .leadingFirstTextBaseline,
                     horizontalSpacing: (size * EditorMetrics.frontMatterColumnGap).rounded(),
@@ -69,8 +70,8 @@ package struct FrontMatterHeader<Field: View>: View {
                     }
                 }
             }
-            if content.isEditable {
-                buttons
+            if content.isEditable && hasRows {
+                addPropertyButton
                     .padding(.top, (size * EditorMetrics.frontMatterGapAboveButtons).rounded() - rowGap)
             }
             Divider()
@@ -124,6 +125,11 @@ package struct FrontMatterHeader<Field: View>: View {
                 .help(Text("Add a tag"))
                 .accessibilityLabel(Text("Add Tag"))
             }
+            // Not while a tag is typed: on iOS, an item taking the keyboard from its input as the menu closes breaks the
+            // keyboard's connection, which then takes the keyboard from the input the item opened.
+            if content.isEditable && !content.addsTag {
+                moreMenu
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Tags"))
@@ -171,19 +177,35 @@ package struct FrontMatterHeader<Field: View>: View {
         }
     }
 
-    private var buttons: some View {
-        HStack(spacing: (size * EditorMetrics.frontMatterColumnGap).rounded()) {
+    private var addPropertyButton: some View {
+        Button("Add Property", action: actions.addField)
+            .help(Text("Add a property to this note"))
+            .buttonStyle(.borderless)
+            .font(Font(detailFont))
+            .foregroundStyle(Color(platform: content.theme.accent))
+    }
+
+    private var moreMenu: some View {
+        Menu {
             Button("Add Property", action: actions.addField)
-                .help(Text("Add a property to this note"))
-            Spacer()
             if !content.isPending {
                 Button("Edit as Text", action: actions.editYAML)
-                    .help(Text("Edit this note’s tags and properties as text"))
             }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: (tagFont.pointSize * 1.1).rounded()))
         }
+        .menuStyle(.button)
         .buttonStyle(.borderless)
-        .font(Font(detailFont))
-        .foregroundStyle(Color(platform: content.theme.accent))
+        .menuIndicator(.hidden)
+        .fixedSize()
+        // As tall as a pill, so on a touch screen it's as easy to hit as the add-tag pill beside it.
+        .frame(minWidth: content.theme.frontMatterTagHeight, minHeight: content.theme.frontMatterTagHeight)
+        .contentShape(Rectangle())
+        // A menu takes the tint, not the foreground style: gray, as the add-tag pill.
+        .tint(.secondary)
+        .help(Text(content.isPending ? "Add a property to this note" : "Add a property, or edit this note’s tags and properties as text"))
+        .accessibilityLabel(Text("More Options"))
     }
 
     private func removeButton(help: String, label: String, action: @escaping () -> Void) -> some View {

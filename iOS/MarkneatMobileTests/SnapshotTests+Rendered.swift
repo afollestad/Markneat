@@ -54,7 +54,7 @@ extension SnapshotTests {
 }
 
 extension SnapshotTests {
-    /// Every state of the tags and fields: saved, adding, and with nothing added yet.
+    /// Every state of the tags and properties: saved, adding, with nothing added yet, and with only tags.
     @Test func frontMatterHeaderStates() throws {
         let theme = EditorTheme(textSize: 15, accent: .systemPink)
         let fields = try #require(FrontMatterFields(reading: "---\ntitle: Garden\ntags: [plans, spring]\n---"))
@@ -65,10 +65,15 @@ extension SnapshotTests {
         adding.newTagWidth = theme.frontMatterNewTagWidth(for: "")
         var opened = FrontMatterHeaderContent(pendingWithTheme: theme)
         opened.addsField = true
+        let tagsOnly = try FrontMatterHeaderContent(
+            fields: #require(FrontMatterFields(reading: "---\ntags: [plans, spring]\n---")),
+            isEditable: true,
+            theme: theme
+        )
 
         try assertMobileSnapshot(
             VStack(spacing: 40) {
-                ForEach(Array([saved, adding, opened].enumerated()), id: \.offset) { _, content in
+                ForEach(Array([saved, adding, opened, tagsOnly].enumerated()), id: \.offset) { _, content in
                     FrontMatterHeader(content: content, actions: FrontMatterHeaderActions()) { field, onEditing in
                         FrontMatterTextField(spec: field, actions: FrontMatterHeaderActions(), onEditing: onEditing)
                     }

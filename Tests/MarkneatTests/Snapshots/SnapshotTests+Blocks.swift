@@ -59,7 +59,7 @@ extension SnapshotTests {
         assertBothAppearances(BlockDocument(markdown: Self.blockDocument, addsToFrontMatter: true), size: CGSize(width: 620, height: 420))
     }
 
-    /// Insert ▸ Tags in a note with no front matter: the new tag's pill and Add Field above the first block, no Edit YAML.
+    /// Insert ▸ Tags in a note with no front matter: the new tag's pill alone above the first block.
     @Test
     @MainActor
     func pendingTag() {
@@ -73,6 +73,14 @@ extension SnapshotTests {
     func frontMatterWithoutTags() {
         let markdown = "---\ntitle: Trip\n---\n\nNotes from the trip.\n"
         assertBothAppearances(BlockDocument(markdown: markdown), size: CGSize(width: 620, height: 200))
+    }
+
+    /// Front matter with only tags: the pills, +, and the menu, with no Add Property row under them.
+    @Test
+    @MainActor
+    func frontMatterWithOnlyTags() {
+        let markdown = "---\ntags: [lisbon, food]\n---\n\nNotes from the trip.\n"
+        assertBothAppearances(BlockDocument(markdown: markdown), size: CGSize(width: 620, height: 160))
     }
 
     /// Values too long for a line wrap in their inputs, and a `|` block shows its lines; each name stays beside its
