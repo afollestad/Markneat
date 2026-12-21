@@ -58,7 +58,7 @@ extension EditorWindowTests {
         split.press(#selector(NSResponder.insertNewline(_:)))
         #expect(split.markdown == "- a\n- b\n")
         split.press(#selector(NSResponder.deleteBackward(_:)))
-        #expect(split.markdown == "- a\n\n  b\n")
+        #expect(split.markdown == "- a\n\nb\n")
         // And after one at the end of the block above, which pushed nothing down.
         let below = Editing("para\n\n- item\n")
         defer { below.close() }

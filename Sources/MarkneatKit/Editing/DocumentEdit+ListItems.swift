@@ -162,8 +162,10 @@ extension MarkdownDocument {
     // MARK: Backspace and Return
 
     /// Backspace at the start of the leaf at `index`, when it opens its innermost container: a task item's box goes;
-    /// any other item's marker goes, its blocks staying where they show, as more of the item before (or of the item
-    /// it's nested in, or of no list at all); a quote's first block leaves the quote. Returns whether it did.
+    /// any other item's marker goes, its blocks leaving the list for the item it's nested in (or no list at all), not
+    /// joining the item before, where they'd read as more of its text, unless the item holds a list: lifted, that list
+    /// would come out a level and take in the items after it, and a second Backspace couldn't undo a Return; a quote's
+    /// first block leaves the quote. Returns whether it did.
     @discardableResult
     public mutating func unwrapStart(at index: Int) -> Bool {
         guard opensInnermostContainer(at: index), let innermost = leaves[index].containers.frames.last else {
@@ -182,15 +184,12 @@ extension MarkdownDocument {
             setTask(nil, ofItemAt: depth, around: index)
             return true
         }
-        let previous = previousSibling(ofItemAt: depth, startingAt: range.lowerBound)
-        if let previous {
-            rewriteContainers(in: range) { frames in
-                Array(frames[..<depth]) + [.listItem(previous)] + frames[(depth + 1)...]
-            }
-        } else {
-            rewriteContainers(in: range) { frames in
-                Array(frames[..<depth]) + frames[(depth + 1)...]
-            }
+        let holdsList = range.contains { leaf in
+            leaves[leaf].containers.depth > depth + 1 && leaves[leaf].containers.frames[depth + 1].listItem != nil
+        }
+        let previous = holdsList ? previousSibling(ofItemAt: depth, startingAt: range.lowerBound) : nil
+        rewriteContainers(in: range) { frames in
+            Array(frames[..<depth]) + (previous.map { [.listItem($0)] } ?? []) + frames[(depth + 1)...]
         }
         settleEmptyLeaf(at: index)
         joinAdjacentLists(at: range.upperBound)
