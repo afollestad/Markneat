@@ -292,6 +292,37 @@ extension EditorWindowTests {
         #expect(await store.loadNow(reference) == nil)
     }
 
+    /// A file a load finds carrying strokes is a sketch; the same file saved without them, by an editor that dropped
+    /// them, or deleted, is no longer one.
+    @Test
+    func aLoadTellsASketchFromAPlainImage() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appendingPathComponent("sketch.png")
+        let reference = ImageReference.file(file.standardizedFileURL)
+        let plain = try Self.png(width: 40, height: 20)
+        let payload = SketchChunk.Payload(canvasSize: CGSize(width: 20, height: 10), drawing: Data([1, 2, 3]))
+        try #require(SketchChunk.embedding(payload, in: plain)).write(to: file)
+        let store = ImageStore()
+        let loads = ImageLoads(store)
+        store.load(reference)
+        try await waitUntil { loads.count == 1 }
+        #expect(store.entry(for: reference.key)?.isSketch == true)
+        // A reload that couldn't read the file keeps the sketch it shows.
+        store.finish(reference.key, nil, stamp: store.entry(for: reference.key)?.stamp, retriable: true)
+        #expect(store.entry(for: reference.key)?.isSketch == true)
+        try plain.write(to: file)
+        #expect(await store.loadNow(reference) != nil)
+        #expect(store.entry(for: reference.key)?.isSketch == false)
+        let sketch = try #require(SketchChunk.embedding(payload, in: plain))
+        try sketch.write(to: file)
+        #expect(await store.loadNow(reference) != nil)
+        #expect(store.entry(for: reference.key)?.isSketch == true)
+        try FileManager.default.removeItem(at: file)
+        #expect(await store.loadNow(reference) == nil)
+        #expect(store.entry(for: reference.key)?.isSketch == false)
+    }
+
     /// A web image larger than the limit is dropped as soon as its declared length, or what has arrived, passes it,
     /// rather than once the whole body is in memory: these bodies never end.
     @Test

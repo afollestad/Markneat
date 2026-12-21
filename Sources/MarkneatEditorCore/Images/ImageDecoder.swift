@@ -34,10 +34,11 @@ nonisolated package enum ImageDecoder {
                     // The file arrived as it was read: without a stamp, nothing would check it again.
                     stamp = FileStamp.of(url)
                 }
+                let isSketch = image != nil && data.map(SketchChunk.contains) == true
                 // There but not read (an iCloud download that failed, an I/O error), it may read later, unchanged. So is
                 // one never read (a folder named like an image, a file over `ImageReads.maxFileBytes`): each try again after
                 // `retryDelay` costs a stat, a turn on the read queue, and a `didLoad` laying out the blocks showing it.
-                return Decode(image: image, isRetriable: data == nil && stamp != nil, stamp: stamp)
+                return Decode(image: image, isRetriable: data == nil && stamp != nil, stamp: stamp, isSketch: isSketch)
             }
         case .data(let url):
             return Decode(image: await ImageReads.onReads { (try? Data(contentsOf: url)).flatMap { decode($0, side: side, fit: fit) } })
@@ -61,6 +62,8 @@ nonisolated package enum ImageDecoder {
         package var isRetriable = false
         /// A file's stamp as the read found it, `nil` with no file there (or no file).
         package var stamp: FileStamp?
+        /// Whether the file is a sketch that reopens to edit (`SketchChunk`).
+        package var isSketch = false
     }
 
     /// `data` decoded: a bitmap with no side longer than `side` pixels, or as `fit` comes to for its size (or its own,

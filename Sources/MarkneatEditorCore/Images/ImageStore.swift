@@ -50,6 +50,8 @@ nonisolated public final class ImageStore: Sendable {
         package var side = 0
         /// The longest side of the image the cache holds, when it's less than the image's own (`DecodedImage.pixels`).
         package var pixels: Int?
+        /// Whether the image the cache holds is a sketch's (`ImageDecoder.Decode.isSketch`).
+        package var isSketch = false
 
         package var isLoading: Bool {
             loading != nil
@@ -277,7 +279,9 @@ nonisolated public final class ImageStore: Sendable {
             let decoded = side > 0
                 ? await ImageDecoder.decode(reference, side: side)
                 : await ImageDecoder.decode(reference, side: ImageDecoder.maxPixelSize, fit: fit)
-            finish(key, decoded.image, stamp: decoded.stamp, retriable: decoded.isRetriable, fitted: side == 0 && fit != nil)
+            finish(
+                key, decoded.image, stamp: decoded.stamp, retriable: decoded.isRetriable, fitted: side == 0 && fit != nil, sketch: decoded.isSketch
+            )
             return decoded.image
         }
     }
@@ -385,7 +389,9 @@ nonisolated public final class ImageStore: Sendable {
     /// check then reloads), and tells the lists; a test's way to load an image without waiting on one.
     /// `fitted` when the load worked its side out from the image's header (`ImageFit`), which later loads then take too;
     /// any other load's side (a print's, whole) is its own.
-    package func finish(_ key: String, _ decoded: DecodedImage?, stamp: FileStamp? = nil, retriable: Bool = false, fitted: Bool = false) {
+    package func finish(
+        _ key: String, _ decoded: DecodedImage?, stamp: FileStamp? = nil, retriable: Bool = false, fitted: Bool = false, sketch: Bool = false
+    ) {
         entries.withLock { entries in
             var entry = entries[key] ?? Entry()
             entry.loading = nil
@@ -395,6 +401,7 @@ nonisolated public final class ImageStore: Sendable {
                 entry.size = decoded.size
                 entry.hasLoaded = true
                 entry.pixels = decoded.pixels
+                entry.isSketch = sketch
                 if fitted {
                     entry.side = max(entry.side, decoded.pixels ?? 0)
                 }
@@ -408,6 +415,7 @@ nonisolated public final class ImageStore: Sendable {
                     // Deleted or broken since it loaded: it shows as missing, not as it was, but where gone images show
                     // (`goneImage(for:)`).
                     images.retire(key)
+                    entry.isSketch = false
                 }
             }
             entries[key] = entry

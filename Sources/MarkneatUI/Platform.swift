@@ -1,6 +1,7 @@
 // The target's one platform switch: the window, keyboard, colors, styles, and words the shared code reaches, under one set of names.
 import MarkneatAppCore
 import MarkneatEditorCore
+import PencilKit
 import SwiftUI
 
 /// The words for what each platform names its own way: the Mac's Finder and Trash, iOS's Files and Recently Deleted.
@@ -67,6 +68,27 @@ enum PlatformMetrics {
     /// As wide as a folder symbol at the list's body text.
     static let sidebarIconWidth: CGFloat = 24
     #endif
+}
+
+nonisolated enum PlatformSketches {
+    /// `drawing`'s pixels over `rect` at `scale`, its ink as chosen: PencilKit lightens dark ink to match a dark appearance.
+    static func image(of drawing: PKDrawing, in rect: CGRect, scale: CGFloat) -> CGImage? {
+        #if os(macOS)
+        var image: CGImage?
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            let rendered = drawing.image(from: rect, scale: scale)
+            var proposed = CGRect(origin: .zero, size: CGSize(width: rect.width * scale, height: rect.height * scale))
+            image = rendered.cgImage(forProposedRect: &proposed, context: nil, hints: nil)
+        }
+        return image
+        #else
+        var image: CGImage?
+        UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+            image = drawing.image(from: rect, scale: scale).cgImage
+        }
+        return image
+        #endif
+    }
 }
 
 enum PlatformColors {
