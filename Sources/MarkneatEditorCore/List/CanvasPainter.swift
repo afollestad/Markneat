@@ -2,7 +2,8 @@
 /// flipped view, `dirtyRect` the part to draw.
 package enum CanvasPainter {
     /// Container chrome beside the blocks.
-    package static func draw(_ chrome: [BlockChrome], in dirtyRect: CGRect, markerFont: PlatformFont, accent: PlatformColor) {
+    package static func draw(_ chrome: [BlockChrome], in dirtyRect: CGRect, theme: EditorTheme) {
+        let markerFont = theme.markerFont
         for item in chrome {
             switch item {
             case .quoteBar(let rect):
@@ -22,7 +23,7 @@ package enum CanvasPainter {
                 string.draw(at: origin, withAttributes: attributes)
             case let .checkbox(rect, checked, _, _):
                 if rect.insetBy(dx: -2, dy: -2).intersects(dirtyRect) {
-                    drawCheckbox(rect, checked: checked, accent: accent)
+                    drawCheckbox(rect, checked: checked, accent: theme.accent)
                 }
             }
         }

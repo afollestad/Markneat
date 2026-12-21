@@ -172,7 +172,7 @@ extension BlockListEngine {
         }
         // Zeros stand in for the widest number with that many digits: 0 is a font's widest digit, or near it.
         let widest = String(repeating: "0", count: String(largest).count) + String(UnicodeScalar(delimiter))
-        let width = (widest as NSString).size(withAttributes: [.font: theme.bodyFont]).width
+        let width = (widest as NSString).size(withAttributes: [.font: theme.markerFont]).width
         let room = (theme.pointsPerEm * EditorMetrics.listIndent).rounded() - (theme.pointsPerEm * EditorMetrics.markerGap).rounded()
         return max((width - room).rounded(.up), 0)
     }

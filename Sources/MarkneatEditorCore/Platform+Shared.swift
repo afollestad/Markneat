@@ -7,6 +7,16 @@ extension PlatformFont {
     nonisolated var family: String? {
         familyName
     }
+
+    /// The font with digits all one width, or itself in a font without tabular figures.
+    nonisolated func withMonospacedDigits() -> PlatformFont {
+        // CoreText's keys: AppKit and UIKit name these differently.
+        let digits = [
+            kCTFontFeatureTypeIdentifierKey as String: kNumberSpacingType,
+            kCTFontFeatureSelectorIdentifierKey as String: kMonospacedNumbersSelector
+        ]
+        return PlatformFont.make(fontDescriptor.addingAttributes([.featureSettings: [digits]]), size: pointSize) ?? self
+    }
 }
 
 extension PlatformFontDescriptor {

@@ -379,7 +379,7 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         if let dropIndicator, dropIndicator.insetBy(dx: -6, dy: -6).intersects(dirtyRect) {
             CanvasPainter.drawDropIndicator(dropIndicator, accent: list.theme.accent)
         }
-        CanvasPainter.draw(chrome, in: dirtyRect, markerFont: list.theme.bodyFont, accent: list.theme.accent)
+        CanvasPainter.draw(chrome, in: dirtyRect, theme: list.theme)
     }
 }
 

@@ -42,6 +42,7 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
         fonts = ResolvedFonts(
             body: body,
             boldBody: BlockRenderer.styledFont(base: body, bold: true, italic: false).font,
+            marker: body.withMonospacedDigits(),
             code: Self.codeFont(codeFont, size: (textSize * EditorMetrics.codeScale).rounded()),
             headings: EditorMetrics.headingScales.enumerated().map { level, scale in
                 Self.font(headingFont, size: (textSize * scale).rounded(), weight: level < 2 ? .bold : .semibold)
@@ -71,6 +72,9 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
 
     /// A table header's.
     package var boldBodyFont: PlatformFont { fonts.boldBody }
+
+    /// A list marker's: drawn to end at one edge, so proportional digits would start "1." right of "2.".
+    package var markerFont: PlatformFont { fonts.marker }
 
     package var codeFont: PlatformFont { fonts.code }
 
@@ -121,6 +125,7 @@ nonisolated public struct EditorTheme: Sendable, Equatable {
 nonisolated private struct ResolvedFonts: @unchecked Sendable {
     let body: PlatformFont
     let boldBody: PlatformFont
+    let marker: PlatformFont
     let code: PlatformFont
     /// Levels 1 through 6.
     let headings: [PlatformFont]

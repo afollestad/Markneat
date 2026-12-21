@@ -381,7 +381,7 @@ private final class ChromeView: UIView {
         if let blocksHighlight {
             CanvasPainter.drawHighlight(.blocks(blocksHighlight), isActive: true, blockRadius: (theme.pointsPerEm * 0.4).rounded(), in: dirty)
         }
-        CanvasPainter.draw(chrome, in: dirty, markerFont: theme.bodyFont, accent: theme.accent)
+        CanvasPainter.draw(chrome, in: dirty, theme: theme)
         if let handle, handle.rect.intersects(dirty) {
             CanvasPainter.drawHandle(handle.rect, isHot: handle.isHot)
         }

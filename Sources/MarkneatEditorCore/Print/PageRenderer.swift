@@ -11,7 +11,7 @@ package enum PageRenderer {
     }
 
     private static func drawClipped(_ engine: BlockListEngine, chrome: [BlockChrome], page: CGRect) {
-        CanvasPainter.draw(chrome, in: page, markerFont: engine.theme.bodyFont, accent: engine.theme.accent)
+        CanvasPainter.draw(chrome, in: page, theme: engine.theme)
         for (_, block) in engine.mounted.sorted(by: { $0.key < $1.key }) {
             let view = block.view
             guard let rendered = view.rendered, rendered.appearance != .frontMatterHeader, view.frameInList.intersects(page),
