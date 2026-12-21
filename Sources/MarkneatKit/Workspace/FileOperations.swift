@@ -27,20 +27,24 @@ public struct FileOperations: Sendable {
         self.trash = trash
     }
 
-    /// Creates an empty `Untitled.md`, or `Untitled N.md` when that's taken, in `folder`.
-    public func createFile(in folder: URL) throws -> URL {
+    /// Creates an empty `Untitled.md`, or `Untitled N.md` when that's taken, in `folder`, locked with `key` from the
+    /// start when there is one.
+    public func createFile(in folder: URL, key: NoteKey? = nil) throws -> URL {
         let url = FileNames.unique(stem: Self.untitledName, pathExtension: "md", in: folder)
-        try CoordinatedFiles.create(url) { try Data().write(to: $0, options: .withoutOverwriting) }
+        let contents = try MarkdownFileForm(encoding: .utf8(byteOrderMark: false), key: key).data(of: [])
+        try CoordinatedFiles.create(url) { try contents.write(to: $0, options: .withoutOverwriting) }
         return url
     }
 
     /// Creates a note of `text`, trimmed, in `folder`, named after its first line as ⌘N's notes come to be (`AutoNamer`).
-    public func createNote(in folder: URL, text: String) throws -> URL {
+    /// With `key` it's locked from the start, and untitled: its name would tell its text.
+    public func createNote(in folder: URL, text: String, key: NoteKey? = nil) throws -> URL {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let markdown = trimmed.isEmpty ? "" : trimmed + "\n"
-        let stem = AutoNamer.stem(for: MarkdownParser.parse(SourceBuffer(markdown)))
+        let stem = key == nil ? AutoNamer.stem(for: MarkdownParser.parse(SourceBuffer(markdown))) : Self.untitledName
+        let contents = try MarkdownFileForm(encoding: .utf8(byteOrderMark: false), key: key).data(of: Array(markdown.utf8))
         let url = FileNames.unique(stem: stem, pathExtension: "md", in: folder)
-        try CoordinatedFiles.create(url) { try Data(markdown.utf8).write(to: $0, options: .withoutOverwriting) }
+        try CoordinatedFiles.create(url) { try contents.write(to: $0, options: .withoutOverwriting) }
         return url
     }
 

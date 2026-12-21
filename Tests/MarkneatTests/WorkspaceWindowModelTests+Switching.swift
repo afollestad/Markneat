@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatAppCore
 @testable import MarkneatKit
 import MarkneatTestSupport
 @testable import MarkneatUI
@@ -107,6 +108,30 @@ extension WorkspaceWindowModelTests {
         await window.endRename("Untitled.md", to: "Mine")
         #expect(window.openFile == "Mine.md")
         #expect(window.error == nil)
+        await window.deactivate()
+    }
+
+    @Test
+    func aLockedNoteIsNotNamedAfterItsText() async throws {
+        let keys = NoteKeyring()
+        let app = TestApp(storage: FileSystemDocumentStorage(keys: keys))
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        await window.newFile()
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        let url = try #require(window.openFileURL)
+        let key = try await NoteKey.derive(from: "password", parameters: .random())
+        keys.add(key)
+        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: key) }
+        await document.session?.checkDisk()
+
+        document.editor.load("# Trip Plans\n")
+        document.editor.onTextChange?()
+        window.autoNameTimer?.cancel()
+        await window.autoName()
+        #expect(window.openFile == "Untitled.md")
+        #expect(document.session?.document?.leaves.isEmpty == false)
         await window.deactivate()
     }
 

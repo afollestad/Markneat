@@ -265,7 +265,11 @@ extension WorkspaceWindowModelTests {
             window.beginRename("A.md")
             await window.endRename("A.md", to: "Trip")
         }
-        try MarkdownFileStore.write(Array("# A, saved\n".utf8), encoding: .utf8(byteOrderMark: false), to: folder.appendingPathComponent("Trip.md"))
+        try MarkdownFileStore.write(
+            Array("# A, saved\n".utf8),
+            as: MarkdownFileForm(encoding: .utf8(byteOrderMark: false)),
+            to: folder.appendingPathComponent("Trip.md")
+        )
 
         await settle(window) { manager.undo() }
         #expect(window.error == nil)

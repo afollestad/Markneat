@@ -113,6 +113,8 @@ struct NoteScreen: View {
             .message("This note can't be opened.")
         } else if note?.isDeleted == true {
             .message("This note was deleted.")
+        } else if note?.isLocked == true {
+            .message("This note is locked.")
         } else if let failure = note?.failure {
             .message(failure == .binary ? "This file isn't text." : "This note can't be read.")
         } else if let note, let reading = note.reading {

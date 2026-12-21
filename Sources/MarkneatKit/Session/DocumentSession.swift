@@ -25,19 +25,23 @@ public final class DocumentSession {
     public enum Phase: Equatable, Sendable {
         case loading
         case ready
+        /// The note is locked, and its key isn't unlocked. Once it is, `checkDisk()` opens it.
+        case locked
         case failed(DocumentLoadFailure)
         case closed
     }
 
     /// Where the file is now; it changes when the file moves.
     public internal(set) var url: URL
-    public private(set) var phase = Phase.loading
+    public internal(set) var phase = Phase.loading
     public private(set) var document: MarkdownDocument?
     /// While a large file loads, its start (`MarkdownParser.preview(of:)`), to show until `document` arrives: never
     /// edited or saved, since its blocks stop short of the file. `nil` once loading ends, and for a file small enough to
     /// parse whole straight away.
-    public private(set) var preview: ParsePreview?
+    public internal(set) var preview: ParsePreview?
     public internal(set) var readOnlyReason: ReadOnlyReason?
+    /// Whether the note's file is locked, open here or not: what it says may not go into its name.
+    public internal(set) var isProtected = false
     /// Why the note can't be changed here though its file can be written (`lock(_:)`).
     public internal(set) var shareLock: ShareLock?
     /// The document isn't what's on disk: edits await a save or an editor's commit, or a conflict awaits a choice.
@@ -104,7 +108,7 @@ public final class DocumentSession {
     /// The file as it was withdrawn, to find it again should it move meanwhile, unheard.
     @ObservationIgnored var suspendedBookmark: Data?
     @ObservationIgnored private let clock: any Clock<Duration>
-    @ObservationIgnored private let events: AsyncStream<SessionEvent>
+    @ObservationIgnored let events: AsyncStream<SessionEvent>
     @ObservationIgnored private let continuation: AsyncStream<SessionEvent>.Continuation
     @ObservationIgnored private var generation = 0
 
@@ -117,7 +121,7 @@ public final class DocumentSession {
     /// brings other text.
     @ObservationIgnored public private(set) var rereadGeneration: Int?
     @ObservationIgnored private var openTask: Task<Void, Never>?
-    @ObservationIgnored private var eventTask: Task<Void, Never>?
+    @ObservationIgnored var eventTask: Task<Void, Never>?
     @ObservationIgnored var autosaveTask: Task<Void, Never>?
     @ObservationIgnored var deadlineTask: Task<Void, Never>?
     /// The sequence of the last agent finding applied, and calls waiting for theirs.
@@ -291,6 +295,18 @@ public final class DocumentSession {
         }
     }
 
+    func dropDocument() {
+        document = nil
+        heldReparse = nil
+        generation += 1
+        let generation = generation
+        state.update { values in
+            values.document = nil
+            values.generation = generation
+            values.savedGeneration = generation
+        }
+    }
+
     /// Applies a saved outcome: the document, now clean, points into what was written when no edit came since. A
     /// document parsed again from what was written may hold other blocks, so it's a new generation, which views showing
     /// the old blocks reload for; otherwise the blocks are the same, and only where their text lives changed (and that
@@ -409,75 +425,5 @@ public final class DocumentSession {
         deadlineTask?.cancel()
         autosaveTask = nil
         deadlineTask = nil
-    }
-
-    // MARK: - Loading
-
-    private func load() async {
-        guard phase == .loading else {
-            return
-        }
-        if !isPresentingSuspended {
-            NSFileCoordinator.addFilePresenter(presenter)
-        }
-        let file: LoadedMarkdownFile
-        do {
-            file = try await agent.load(presenter: presenter)
-        } catch MarkdownFileError.binary {
-            fail(.binary)
-            return
-        } catch {
-            fail(.unreadable(error.localizedDescription))
-            return
-        }
-        let parsed: MarkdownDocument?
-        if let start = await parsePreview(file.source) {
-            guard phase == .loading else {
-                return
-            }
-            preview = start
-            parsed = await parseRest(file.source, start)
-        } else {
-            parsed = await MarkdownParser.parseInBackground(file.source)
-        }
-        guard let parsed, phase == .loading else {
-            return
-        }
-        adopt(parsed, from: file, digest: nil)
-        preview = nil
-        phase = .ready
-        // Started only now, so notices that arrived while loading wait in the stream until there's a document.
-        eventTask = Task { [weak self, events] in
-            for await event in events {
-                await self?.handle(event)
-            }
-        }
-    }
-
-    private func fail(_ failure: DocumentLoadFailure) {
-        guard phase == .loading else {
-            return
-        }
-        phase = .failed(failure)
-    }
-
-    /// Makes `parsed` the document, as read from `file`, with nothing unsaved. `digest` names the change on disk this
-    /// reviews; a newer one the agent has found since keeps saves stopped until it's applied too. A reload passes the
-    /// parse with the identities of blocks that didn't change already adopted (`adoptingIdentitiesInBackground(from:)`),
-    /// so the editor keeps its place and caret.
-    func adopt(_ parsed: MarkdownDocument, from file: LoadedMarkdownFile, digest: Data?) {
-        readOnlyReason = file.readOnlyReason
-        heldReadOnlyReason = nil
-        // The document is the file's now: nothing unsaved is left to fail.
-        saveFailure = nil
-        state.update { values in
-            values.encoding = file.encoding
-            values.isReadOnly = file.readOnlyReason != nil
-            if let digest {
-                values.clearUnreviewed(digest)
-            }
-        }
-        setDocument(parsed, saved: true)
-        hasUnsavedEdits = false
     }
 }

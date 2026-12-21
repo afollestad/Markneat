@@ -6,6 +6,28 @@ import Testing
 
 extension WorkspaceBrowserTests {
     @Test
+    func aNoteLockedWhileItShowsIsNotShownUntilItsKeyIsUnlocked() async throws {
+        let keys = NoteKeyring()
+        let app = TestApp(storage: FileSystemDocumentStorage(keys: keys))
+        defer { app.cleanUp() }
+        let root = try notes(in: app, ["Lisbon.md": "# Lisbon\n"])
+        let browser = await browse(app)
+        let note = try #require(browser.open("Lisbon.md"))
+        try await waitUntil { note.reading != nil }
+
+        let key = try await NoteKey.derive(from: "password", parameters: .random())
+        try await FileWork.offMain { try MarkdownFileStore.lock(root.appendingPathComponent("Lisbon.md"), with: key) }
+        await note.session.checkDisk()
+        try await waitUntil { note.isLocked && note.reading == nil }
+        #expect(note.headings.isEmpty)
+
+        keys.add(key)
+        await note.session.checkDisk()
+        try await waitUntil { !note.isLocked && note.reading != nil && note.isEditable }
+        await browser.deactivate()
+    }
+
+    @Test
     func aNoteReadsAgainAsItChangesOnDisk() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

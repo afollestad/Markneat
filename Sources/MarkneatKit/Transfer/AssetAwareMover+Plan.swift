@@ -203,7 +203,7 @@ struct TransferPlan {
         if rewrite.isChanged {
             request.rewrites?.expect(rewriting: landed.source.bytes, into: rewrite.bytes)
             let expectation = LinkFollower.expectation(for: landed)
-            let written = try? MarkdownFileStore.write(rewrite.bytes, encoding: landed.encoding, to: document.landing, expecting: expectation)
+            let written = try? MarkdownFileStore.write(rewrite.bytes, as: landed.form, to: document.landing, expecting: expectation)
             guard written != nil else {
                 failedDocuments.insert(document.landing)
                 landedNotes.append(AssetAwareMover.LandedNote(url: document.landing, bytes: landed.source.bytes, reversal: .none))

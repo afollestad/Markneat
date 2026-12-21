@@ -142,7 +142,7 @@ public enum LinkFollower {
             }
             let bytes = note.reversal.undo(file.source.bytes)
             rewrites?.expect(rewriting: file.source.bytes, into: bytes)
-            if (try? MarkdownFileStore.write(bytes, encoding: file.encoding, to: url, expecting: expectation(for: file))) == nil {
+            if (try? MarkdownFileStore.write(bytes, as: file.form, to: url, expecting: expectation(for: file))) == nil {
                 changed.append(url)
                 histories[url] = note.history
             } else if !note.wikiTargets.allSatisfy(undone.wikiLeadsToItem) {

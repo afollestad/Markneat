@@ -5,15 +5,7 @@ import Testing
 
 @Suite
 struct NoteLockTests {
-    private static let key = makeKey(salt: 1)
-
-    /// A key made without stretching a password, which is slow.
-    private static func makeKey(salt: UInt8, byte: UInt8 = 7) -> NoteKey {
-        guard let parameters = NoteKeyParameters(salt: Data(repeating: salt, count: 16), iterations: 600_000) else {
-            preconditionFailure("Bad test parameters")
-        }
-        return NoteKey(parameters: parameters, key: SymmetricKey(data: Data(repeating: byte, count: 32)))
-    }
+    private static let key = NoteKey.unstretched(salt: 1)
 
     private static func text(_ data: Data) -> String {
         String(bytes: data, encoding: .utf8) ?? ""
@@ -69,7 +61,7 @@ struct NoteLockTests {
     func anotherKeyDoesNotOpenIt() throws {
         let note = try LockedNoteEnvelope.seal(Data("A".utf8), with: Self.key)
         let image = try LockedImageEnvelope.seal(Data("A".utf8), with: Self.key)
-        for other in [Self.makeKey(salt: 2), Self.makeKey(salt: 1, byte: 8)] {
+        for other in [NoteKey.unstretched(salt: 2), NoteKey.unstretched(salt: 1, byte: 8)] {
             #expect(throws: NoteLockError.cannotOpen) { try LockedNoteEnvelope.open(note, with: other) }
             #expect(throws: NoteLockError.cannotOpen) { try LockedImageEnvelope.open(image, with: other) }
         }
@@ -166,7 +158,7 @@ struct NoteLockTests {
         #expect(keyring.key(for: Self.key.parameters) == nil)
         keyring.add(Self.key)
         #expect(keyring.key(for: Self.key.parameters) == Self.key)
-        #expect(keyring.key(for: Self.makeKey(salt: 2).parameters) == nil)
+        #expect(keyring.key(for: NoteKey.unstretched(salt: 2).parameters) == nil)
         keyring.removeAll()
         #expect(keyring.key(for: Self.key.parameters) == nil)
     }

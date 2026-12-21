@@ -7,7 +7,7 @@ public protocol DocumentStorage: Sendable {
     /// and throws `MarkdownFileError.changedOnDisk` otherwise.
     func write(
         _ text: [UInt8],
-        encoding: TextEncoding,
+        as form: MarkdownFileForm,
         to url: URL,
         presenter: (any NSFilePresenter)?,
         expecting expectation: WriteExpectation
@@ -18,20 +18,25 @@ public protocol DocumentStorage: Sendable {
 
 /// Reads and writes through `MarkdownFileStore`: coordinated, keeping the file's encoding, line endings, and metadata.
 public struct FileSystemDocumentStorage: DocumentStorage {
-    public init() {}
+    private let keys: NoteKeyring?
+
+    /// Locked notes open with `keys`, and stay locked without.
+    public init(keys: NoteKeyring? = nil) {
+        self.keys = keys
+    }
 
     public func read(_ url: URL, presenter: (any NSFilePresenter)?) throws -> LoadedMarkdownFile {
-        try MarkdownFileStore.read(url, filePresenter: presenter)
+        try MarkdownFileStore.read(url, keys: keys, filePresenter: presenter)
     }
 
     public func write(
         _ text: [UInt8],
-        encoding: TextEncoding,
+        as form: MarkdownFileForm,
         to url: URL,
         presenter: (any NSFilePresenter)?,
         expecting expectation: WriteExpectation
     ) throws -> FileStamp? {
-        try MarkdownFileStore.write(text, encoding: encoding, to: url, filePresenter: presenter, expecting: expectation)
+        try MarkdownFileStore.write(text, as: form, to: url, filePresenter: presenter, expecting: expectation)
     }
 
     public func stamp(of url: URL) -> FileStamp? {

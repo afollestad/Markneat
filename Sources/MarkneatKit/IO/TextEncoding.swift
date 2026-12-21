@@ -96,11 +96,17 @@ enum TextDecoder {
 }
 
 /// Why a Markdown file couldn't be opened or saved.
-public enum MarkdownFileError: Error, Sendable, Equatable {
+public enum MarkdownFileError: LocalizedError, Sendable, Equatable {
     /// The file holds binary data, not text.
     case binary
     /// The text can't be represented in the file's encoding.
     case unencodable
     /// The file isn't the one the write expected: another writer changed or removed it since it was read.
     case changedOnDisk
+    /// The note is locked, and its key isn't unlocked.
+    case locked
+
+    public var errorDescription: String? {
+        self == .locked ? "This note is locked." : nil
+    }
 }

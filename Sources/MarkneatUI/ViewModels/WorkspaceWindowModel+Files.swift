@@ -267,9 +267,15 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Renames the open file after its first line, if it's still auto-named, isn't being renamed by hand, asked to go to
-    /// the Trash (`confirmMoveToTrash(_:)`), or dragged out of the sidebar (`holdsNaming`), and the line suggests another
-    /// name.
+    /// Whether the open file isn't named for now: it's being renamed by hand, asked to go to the Trash
+    /// (`confirmMoveToTrash(_:)`), or dragged out of the sidebar (`holdsNaming`), or it's locked, and its name would tell
+    /// its text.
+    private var keepsOpenFileName: Bool {
+        renaming != nil || asksToTrashOpenFile || holdsNaming || document?.session?.isProtected == true
+    }
+
+    /// Renames the open file after its first line, if it's still auto-named, nothing keeps its name
+    /// (`keepsOpenFileName`), and the line suggests another.
     func autoName() async {
         // An input method's composition keeps its text until the person picks a candidate; committing it now would
         // write the unconverted text. Naming waits for the next pause.
@@ -278,7 +284,7 @@ extension WorkspaceWindowModel {
         }
         // The model, which both modes commit to; source mode's last keystrokes may still be on their way.
         await document?.commitPendingText()
-        guard renaming == nil, !asksToTrashOpenFile, !holdsNaming, let openFile, let url = openFileURL,
+        guard !keepsOpenFileName, let openFile, let url = openFileURL,
               services.workspaceState.isAutoNamed(openFile, in: workspace), let model = document?.session?.document else {
             return
         }
@@ -293,7 +299,7 @@ extension WorkspaceWindowModel {
         }
         // Saved first: the renamed row reads its line at once, which would otherwise be of the last save.
         await document?.session?.flush()
-        guard renaming == nil, !asksToTrashOpenFile, !holdsNaming, self.openFile == openFile else {
+        guard !keepsOpenFileName, self.openFile == openFile else {
             return
         }
         let new: URL

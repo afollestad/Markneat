@@ -36,7 +36,7 @@ extension MarkdownFileStore {
             }
             rewrites?.expect(rewriting: file.source.bytes, into: bytes)
             do {
-                try write(bytes, encoding: file.encoding, to: url, expecting: LinkFollower.expectation(for: file))
+                try write(bytes, as: file.form, to: url, expecting: LinkFollower.expectation(for: file))
                 return .written(read: file.source.bytes, wrote: bytes)
             } catch MarkdownFileError.changedOnDisk {
                 lastError = MarkdownFileError.changedOnDisk

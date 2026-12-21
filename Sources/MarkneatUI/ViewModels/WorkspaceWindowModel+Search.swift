@@ -200,7 +200,7 @@ extension WorkspaceWindowModel {
             switch phase {
             case .ready:
                 return true
-            case .failed, .closed:
+            case .locked, .failed, .closed:
                 return false
             case .loading:
                 continue

@@ -6,7 +6,7 @@ import Synchronization
 final class SessionState: Sendable {
     struct Values {
         var url: URL
-        /// The latest document, `nil` until loaded.
+        /// The latest document, `nil` until loaded and while the note is locked.
         var document: MarkdownDocument?
         var encoding = TextEncoding.utf8(byteOrderMark: false)
         /// Counts edits; `savedGeneration` is the one whose bytes are on disk.

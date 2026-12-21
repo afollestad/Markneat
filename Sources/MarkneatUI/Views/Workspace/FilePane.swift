@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatKit
 import SwiftUI
 
@@ -57,6 +58,22 @@ private struct SessionPane<Source: View, Rendered: View>: View {
         if case .failed(let failure) = session.phase {
             PlaceholderPane {
                 EmptyState(systemImage: "exclamationmark.triangle", title: "Can't Open This File", message: message(for: failure), size: .pane)
+            }
+        } else if session.phase == .locked, session.isDeleted {
+            PlaceholderPane {
+                // No Restore: the session holds none of its text to write back.
+                EmptyState(
+                    systemImage: "trash",
+                    title: "This Note Is Gone",
+                    message: "It was deleted or moved to \(PlatformWords.trash).",
+                    size: .pane
+                ) {
+                    Button("Close") { Task { await model.closeDeletedFile() } }
+                }
+            }
+        } else if session.phase == .locked {
+            PlaceholderPane {
+                EmptyState(systemImage: "lock", title: "This Note Is Locked", message: "It opens with its password.", size: .pane)
             }
         } else if session.phase == .ready || (session.phase == .loading && session.preview != nil) {
             // One branch for a large file's start while the rest parses and for the whole file, so the rendered view

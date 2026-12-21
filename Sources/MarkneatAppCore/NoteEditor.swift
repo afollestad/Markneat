@@ -12,6 +12,8 @@ package final class NoteEditor {
     package private(set) var reading: NoteReading?
     package private(set) var headings: [OutlineHeading] = []
     package private(set) var failure: DocumentLoadFailure?
+    /// The note is locked, and its key isn't unlocked.
+    package private(set) var isLocked = false
     package private(set) var allowsRemoteImages: Bool
     /// Whether an image it shows comes from the web.
     package private(set) var hasRemoteImages = false
@@ -97,6 +99,9 @@ package final class NoteEditor {
                 if (self.isEditable, self.shareLock, self.hasConflict) != (isEditable && !hasConflict, lock, hasConflict) {
                     (self.isEditable, self.shareLock, self.hasConflict) = (isEditable && !hasConflict, lock, hasConflict)
                 }
+                if self.isLocked != (phase == .locked) {
+                    self.isLocked = phase == .locked
+                }
                 switch phase {
                 case .failed(let failure):
                     self.failure = failure
@@ -107,6 +112,9 @@ package final class NoteEditor {
                     }
                     shown = (generation, reloads)
                     await show(document, generation: generation)
+                case .locked:
+                    (reading, headings, hasRemoteImages) = (nil, [], false)
+                    (readGeneration, shown) = (nil, nil)
                 case .loading:
                     if reading == nil, let preview = session.preview {
                         await show(preview.document, generation: nil)

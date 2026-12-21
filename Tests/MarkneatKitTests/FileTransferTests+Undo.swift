@@ -238,7 +238,7 @@ extension FileTransferTests {
         let archive = try workspace.folder("Archive")
         let outcome = try AssetAwareMover.transfer(.init(item: note, folder: archive, mode: .move, crossesWorkspaces: false))
         let before = try #require(FileIdentity(of: outcome.destination))
-        try MarkdownFileStore.write(Array("# Trip\n".utf8), encoding: .utf8(byteOrderMark: false), to: outcome.destination)
+        try MarkdownFileStore.write(Array("# Trip\n".utf8), as: MarkdownFileForm(encoding: .utf8(byteOrderMark: false)), to: outcome.destination)
         #expect(FileIdentity(of: outcome.destination)?.file != before.file, "Saved as a new file")
 
         try AssetAwareMover.undo(try #require(outcome.undo), trash: trash(in: workspace))

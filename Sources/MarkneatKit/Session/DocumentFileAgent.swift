@@ -6,7 +6,7 @@ enum SaveOutcome: Sendable {
     case upToDate
     /// Saving isn't allowed now: the file is read-only, deleted, in conflict, changed on disk, or closed.
     case skipped
-    case saved(SerializedDocument, generation: Int, mode: SaveMode)
+    case saved(SerializedDocument, generation: Int, mode: SaveMode, isProtected: Bool)
     case failed(String, generation: Int)
     /// The file changed, or went away, since Markneat last read or wrote it, and nothing had said so yet; writing would
     /// have overwritten that change unseen.
@@ -38,13 +38,15 @@ enum SaveMode: Equatable, Sendable {
 
 /// What a look at the file on disk found.
 enum DiskCheck: Sendable {
-    /// The content is what the session last read or wrote; only whether it's writable may have changed.
-    case unchanged(ReadOnlyReason?)
+    /// The content is what the session last read or wrote; only whether it's writable or locked may have changed.
+    case unchanged(ReadOnlyReason?, isProtected: Bool)
     case changed(DiskVersion)
     /// No file at the URL checked, which the session compares with where its file is now: a rename the presenter
     /// hadn't reported yet makes a check of the old path find nothing.
     case missing(checked: URL)
-    case unreadable
+    case unreadable(any Error)
+    /// The note is locked, and its key isn't unlocked.
+    case locked
 }
 
 /// The file's content as another app left it.
@@ -52,7 +54,8 @@ struct DiskVersion: Sendable {
     let file: LoadedMarkdownFile
     let digest: Data
     /// The text's digest the agent knew on disk before this, which the session's document was built from: a rewrite
-    /// merges into unsaved edits only over that (`DocumentSession.mergeRewrite`).
+    /// merges into unsaved edits only over that (`DocumentSession.mergeRewrite`). `digest` itself when the text didn't
+    /// change, but the session had no document yet to show it.
     var replacing: Data?
 }
 
@@ -86,7 +89,10 @@ actor DocumentFileAgent {
     private var knownDigest: Data?
     /// The file's stamp as of the last read or write, which each save expects to find inside its coordinated write.
     private var knownStamp: FileStamp?
+    /// What the file is locked with as of the last read, which saves seal it with; `nil` for a plain note.
+    private var key: NoteKey?
     private var sequence = 0
+    static let lockedMessage = "The note was locked since you opened it. Unlock it to save your changes."
 
     nonisolated var unownedExecutor: UnownedSerialExecutor {
         queue.asUnownedSerialExecutor()
@@ -99,9 +105,18 @@ actor DocumentFileAgent {
     }
 
     func load(presenter: DocumentFilePresenter) throws -> LoadedMarkdownFile {
-        let file = try storage.read(state.snapshot.url, presenter: presenter)
+        let url = state.snapshot.url
+        let file: LoadedMarkdownFile
+        do {
+            file = try storage.read(url, presenter: presenter)
+        } catch MarkdownFileError.locked {
+            // A later look tells a replaced file by it (`noticeReplacement(_:)`).
+            knownStamp = storage.stamp(of: url)
+            throw MarkdownFileError.locked
+        }
         knownDigest = Self.digest(file.source.bytes)
         knownStamp = file.stamp
+        key = file.form.key
         return file
     }
 
@@ -128,7 +143,7 @@ actor DocumentFileAgent {
     }
 
     /// Writes the latest document, only over what `mode` expects to find on disk. The expectation is checked inside the
-    /// coordinated write (`DocumentStorage.write(_:encoding:to:presenter:expecting:)`): a check before it would miss a
+    /// coordinated write (`DocumentStorage.write(_:as:to:presenter:expecting:)`): a check before it would miss a
     /// writer or deleter that holds the file while the document serializes.
     ///
     /// When the expectation fails, a look at the disk decides: another app's change or a deletion comes back as
@@ -152,7 +167,7 @@ actor DocumentFileAgent {
             do {
                 knownStamp = try storage.write(
                     serialized.bytes,
-                    encoding: snapshot.encoding,
+                    as: MarkdownFileForm(encoding: snapshot.encoding, key: key),
                     to: current.url,
                     presenter: presenter,
                     expecting: expectation
@@ -168,6 +183,8 @@ actor DocumentFileAgent {
                 case .unreadable:
                     // Something other than the last version is there, and nothing says what; it isn't overwritten unseen.
                     return .failed("The file changed on disk and couldn't be read.", generation: snapshot.generation)
+                case .locked:
+                    return .failed(Self.lockedMessage, generation: snapshot.generation)
                 case .unchanged:
                     expectation = SaveMode.edits.expectation(known: knownStamp, content: knownDigest)
                     continue
@@ -180,7 +197,7 @@ actor DocumentFileAgent {
                 values.savedGeneration = max(values.savedGeneration, snapshot.generation)
                 values.presentsReplacedFile = values.presentsReplacedFile || mode == .recreating
             }
-            return .saved(serialized, generation: snapshot.generation, mode: mode)
+            return .saved(serialized, generation: snapshot.generation, mode: mode, isProtected: key != nil)
         }
         return .failed("The file keeps changing on disk.", generation: snapshot.generation)
     }
@@ -192,26 +209,42 @@ actor DocumentFileAgent {
     /// session applies this finding would overwrite the change unseen.
     private func inspect(presenter: DocumentFilePresenter) -> DiskCheck {
         let url = state.snapshot.url
-        guard storage.stamp(of: url) != nil else {
+        guard let stamp = storage.stamp(of: url) else {
             return .missing(checked: url)
         }
-        guard let file = try? storage.read(url, presenter: presenter) else {
-            return .unreadable
+        let file: LoadedMarkdownFile
+        do {
+            file = try storage.read(url, presenter: presenter)
+        } catch MarkdownFileError.locked {
+            // The known stamp stays, so no save takes the locked file for the one it read.
+            noticeReplacement(stamp)
+            return .locked
+        } catch {
+            return .unreadable(error)
         }
         let digest = Self.digest(file.source.bytes)
-        // Markneat's own replacing saves are coordinated, and the system follows them; another file number is a file
-        // that came back, or another writer's replacement.
-        if let number = file.stamp?.fileNumber, let known = knownStamp?.fileNumber, number != known {
-            state.update { $0.presentsReplacedFile = true }
-        }
+        noticeReplacement(file.stamp)
         knownStamp = file.stamp
-        guard digest != knownDigest else {
-            return .unchanged(file.readOnlyReason)
+        key = file.form.key
+        // A session that shows nothing yet, its note locked until now, takes the text even when it's what it last knew.
+        guard digest != knownDigest || state.snapshot.document == nil else {
+            return .unchanged(file.readOnlyReason, isProtected: key != nil)
         }
         let replacing = knownDigest
         knownDigest = digest
-        state.update { $0.unreviewedDigest = digest }
+        // Text already known is no change a save could overwrite; marked after the session took it, it would stop saves.
+        if digest != replacing {
+            state.update { $0.unreviewedDigest = digest }
+        }
         return .changed(DiskVersion(file: file, digest: digest, replacing: replacing))
+    }
+
+    /// Markneat's own replacing saves are coordinated, and the system follows them; another file number is a file that
+    /// came back, or another writer's replacement.
+    private func noticeReplacement(_ stamp: FileStamp?) {
+        if let number = stamp?.fileNumber, let known = knownStamp?.fileNumber, number != known {
+            state.update { $0.presentsReplacedFile = true }
+        }
     }
 
     private static func digest(_ bytes: [UInt8]) -> Data {

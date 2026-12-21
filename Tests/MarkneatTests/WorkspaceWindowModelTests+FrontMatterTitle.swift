@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatAppCore
 import MarkneatKit
 import MarkneatTestSupport
 @testable import MarkneatUI
@@ -39,6 +40,25 @@ extension WorkspaceWindowModelTests {
             }
             clock.advance(by: OpenDocument.frontMatterDelay)
         }
+    }
+
+    @Test
+    func aLockedNotesTitleIsNotShown() async throws {
+        let keys = NoteKeyring()
+        let app = TestApp(storage: FileSystemDocumentStorage(keys: keys))
+        defer { app.cleanUp() }
+        let (window, session) = try await openKyoto(app, sourceMode: false)
+        let url = session.url
+        let key = try await NoteKey.derive(from: "password", parameters: .random())
+        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: key) }
+        await session.checkDisk()
+        #expect(session.phase == .locked)
+        try await waitUntil { window.title == "Kyoto.md" }
+
+        keys.add(key)
+        await session.checkDisk()
+        try await waitUntil { window.title == "Kyoto in November" }
+        await window.deactivate()
     }
 
     @Test

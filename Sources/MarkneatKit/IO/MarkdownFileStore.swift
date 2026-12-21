@@ -4,11 +4,30 @@ import Foundation
 /// A Markdown file as loaded from disk.
 public struct LoadedMarkdownFile: Sendable {
     public let source: SourceBuffer
-    public let encoding: TextEncoding
+    public let form: MarkdownFileForm
     /// Set when the file must open read-only; `nil` when it can be edited and saved.
     public let readOnlyReason: ReadOnlyReason?
     /// The file's stamp as it was read, taken inside the coordinated read so no other write can slip in between.
     public let stamp: FileStamp?
+}
+
+/// How a note's file holds its text, which a write of it keeps.
+public struct MarkdownFileForm: Sendable, Equatable {
+    public let encoding: TextEncoding
+    /// What a locked note is sealed with; `nil` for a plain one.
+    public let key: NoteKey?
+
+    public init(encoding: TextEncoding, key: NoteKey? = nil) {
+        self.encoding = encoding
+        self.key = key
+    }
+
+    func data(of text: [UInt8]) throws -> Data {
+        guard let data = encoding.encode(text) else {
+            throw MarkdownFileError.unencodable
+        }
+        return try key.map { try LockedNoteEnvelope.seal(data, with: $0) } ?? data
+    }
 }
 
 /// What a write expects to find, checked inside its coordinated write so no other writer or deleter can slip in between.
@@ -81,10 +100,12 @@ public struct FileStamp: Hashable, Sendable {
 ///
 /// Both operations are synchronous and coordinated; run them off the main actor.
 public enum MarkdownFileStore {
-    /// Reads `url` through a coordinated read, which also downloads an iCloud Drive placeholder before reading it.
-    public static func read(_ url: URL, filePresenter: (any NSFilePresenter)? = nil) throws -> LoadedMarkdownFile {
+    /// Reads `url` through a coordinated read, which also downloads an iCloud Drive placeholder before reading it. A
+    /// locked note opens with its key in `keys`, and throws `MarkdownFileError.locked` when that isn't there.
+    public static func read(_ url: URL, keys: NoteKeyring? = nil, filePresenter: (any NSFilePresenter)? = nil) throws -> LoadedMarkdownFile {
         let (data, stamp) = try coordinatedRead(url, filePresenter: filePresenter)
-        let decoded = try TextDecoder.decode(data)
+        let (contents, key) = try opened(data, with: keys)
+        let decoded = try TextDecoder.decode(contents)
         let readOnlyReason: ReadOnlyReason?
         if decoded.isLossy {
             readOnlyReason = .undecodable
@@ -93,10 +114,16 @@ public enum MarkdownFileStore {
         } else {
             readOnlyReason = nil
         }
-        return LoadedMarkdownFile(source: SourceBuffer(bytes: decoded.utf8), encoding: decoded.encoding, readOnlyReason: readOnlyReason, stamp: stamp)
+        return LoadedMarkdownFile(
+            source: SourceBuffer(bytes: decoded.utf8),
+            form: MarkdownFileForm(encoding: decoded.encoding, key: key),
+            readOnlyReason: readOnlyReason,
+            stamp: stamp
+        )
     }
 
-    /// Writes UTF-8 `text` to `url` in `encoding`.
+    /// Writes UTF-8 `text` to `url` in `form`. A plain one throws `MarkdownFileError.locked` over a locked note, which
+    /// only `removeLock(_:keys:)` makes plain.
     ///
     /// A symlink is resolved first, so the link survives and its target changes. An existing file is replaced with
     /// `replaceItemAt`, which keeps its permissions, extended attributes, and creation date; a plain atomic write would
@@ -106,34 +133,41 @@ public enum MarkdownFileStore {
     @discardableResult
     public static func write(
         _ text: [UInt8],
-        encoding: TextEncoding,
+        as form: MarkdownFileForm,
         to url: URL,
         filePresenter: (any NSFilePresenter)? = nil,
         expecting expectation: WriteExpectation = .anything
     ) throws -> FileStamp? {
-        guard let data = encoding.encode(text) else {
-            throw MarkdownFileError.unencodable
+        let data = try form.data(of: text)
+        return try coordinatedWrite(url, options: .forReplacing, filePresenter: filePresenter) { writeURL in
+            let current = FileStamp.of(writeURL)
+            guard expectation.holds(for: current), holdsContent(expectation, at: writeURL, stamped: current, key: form.key) else {
+                throw MarkdownFileError.changedOnDisk
+            }
+            guard form.key != nil || !isLocked(writeURL) else {
+                throw MarkdownFileError.locked
+            }
+            return try replaceContents(of: writeURL, with: data)
         }
-        let target = writeTarget(for: url)
+    }
+
+    /// Runs `write` with where a write to `url` lands, inside a coordinated write.
+    static func coordinatedWrite<Result>(
+        _ url: URL,
+        options: NSFileCoordinator.WritingOptions,
+        filePresenter: (any NSFilePresenter)? = nil,
+        _ write: (URL) throws -> Result
+    ) throws -> Result {
         let coordinator = NSFileCoordinator(filePresenter: filePresenter)
         var coordinationError: NSError?
-        var writeError: (any Error)?
-        var stamp: FileStamp?
-        coordinator.coordinate(writingItemAt: target, options: .forReplacing, error: &coordinationError) { writeURL in
-            do {
-                let current = FileStamp.of(writeURL)
-                guard expectation.holds(for: current), holdsContent(expectation, at: writeURL, stamped: current) else {
-                    throw MarkdownFileError.changedOnDisk
-                }
-                stamp = try replaceContents(of: writeURL, with: data)
-            } catch {
-                writeError = error
-            }
+        var result: Swift.Result<Result, any Error> = .failure(CocoaError(.fileWriteUnknown))
+        coordinator.coordinate(writingItemAt: writeTarget(for: url), options: options, error: &coordinationError) { writeURL in
+            result = Swift.Result { try write(writeURL) }
         }
-        if let error = coordinationError ?? writeError {
-            throw error
+        if let coordinationError {
+            throw coordinationError
         }
-        return stamp
+        return try result.get()
     }
 
     /// The digest of decoded text, which tells a file's content apart from another's whatever its encoding.
@@ -143,11 +177,20 @@ public enum MarkdownFileStore {
 
     /// Whether the file at `url`, `stamped` as `expectation` expects, holds the text it expects where the stamp's clock
     /// is too coarse to tell a write of the same size within one tick (`WriteExpectation.stamp`).
-    private static func holdsContent(_ expectation: WriteExpectation, at url: URL, stamped stamp: FileStamp?) -> Bool {
+    private static func holdsContent(_ expectation: WriteExpectation, at url: URL, stamped stamp: FileStamp?, key: NoteKey?) -> Bool {
         guard case .stamp(_, let content?) = expectation, stamp?.isCoarse == true else {
             return true
         }
-        guard let data = try? Data(contentsOf: url), let decoded = try? TextDecoder.decode(data) else {
+        guard var data = try? Data(contentsOf: url) else {
+            return false
+        }
+        if LockedNoteEnvelope.isLocked(data) {
+            guard let key, let contents = try? LockedNoteEnvelope.open(data, with: key) else {
+                return false
+            }
+            data = contents
+        }
+        guard let decoded = try? TextDecoder.decode(data) else {
             return false
         }
         return digest(ofText: decoded.utf8) == content
@@ -201,7 +244,7 @@ public enum MarkdownFileStore {
     /// The scratch file is stamped before the swap, which keeps its file number and modification date: a stamp that
     /// differs afterwards means a writer that skips coordination got in right after, and the result then vouches for
     /// nothing (`FileStamp.unmatched`), so the next save compares content first.
-    private static func replaceContents(of url: URL, with data: Data) throws -> FileStamp {
+    static func replaceContents(of url: URL, with data: Data) throws -> FileStamp {
         let fileManager = FileManager.default
         let scratch = try fileManager.url(
             for: .itemReplacementDirectory,

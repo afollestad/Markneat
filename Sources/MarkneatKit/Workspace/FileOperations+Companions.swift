@@ -92,7 +92,7 @@ extension FileOperations {
         guard rewrite.isChanged else {
             return rewrite.skipped.isEmpty
         }
-        let written = try? MarkdownFileStore.write(rewrite.bytes, encoding: file.encoding, to: note, expecting: LinkFollower.expectation(for: file))
+        let written = try? MarkdownFileStore.write(rewrite.bytes, as: file.form, to: note, expecting: LinkFollower.expectation(for: file))
         return written != nil && rewrite.skipped.isEmpty
     }
 }

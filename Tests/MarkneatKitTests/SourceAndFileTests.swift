@@ -50,7 +50,7 @@ struct MarkdownFileStoreTests {
             try data.write(to: url)
             let loaded = try MarkdownFileStore.read(url)
             #expect(loaded.readOnlyReason == nil, "\(name)")
-            try MarkdownFileStore.write(loaded.source.bytes, encoding: loaded.encoding, to: url)
+            try MarkdownFileStore.write(loaded.source.bytes, as: loaded.form, to: url)
             #expect(try Data(contentsOf: url) == data, "\(name) changed on a no-op save")
         }
     }
@@ -72,7 +72,7 @@ struct MarkdownFileStoreTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: target.path)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-        try MarkdownFileStore.write(Array("new\n".utf8), encoding: .utf8(byteOrderMark: false), to: link)
+        try MarkdownFileStore.write(Array("new\n".utf8), as: MarkdownFileForm(encoding: .utf8(byteOrderMark: false)), to: link)
 
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == target.path)
         #expect(try String(contentsOf: target, encoding: .utf8) == "new\n")
@@ -99,9 +99,9 @@ struct MarkdownFileStoreTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("note.md")
 
-        let created = try MarkdownFileStore.write(Array("new\n".utf8), encoding: .utf8(byteOrderMark: false), to: url)
+        let created = try MarkdownFileStore.write(Array("new\n".utf8), as: MarkdownFileForm(encoding: .utf8(byteOrderMark: false)), to: url)
         #expect(created != nil && created == FileStamp.of(url))
-        let replaced = try MarkdownFileStore.write(Array("replaced\n".utf8), encoding: .utf8(byteOrderMark: false), to: url)
+        let replaced = try MarkdownFileStore.write(Array("replaced\n".utf8), as: MarkdownFileForm(encoding: .utf8(byteOrderMark: false)), to: url)
         #expect(replaced != nil && replaced == FileStamp.of(url))
         #expect(replaced != created)
     }

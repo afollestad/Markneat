@@ -246,13 +246,15 @@ struct TestApp {
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
         summarizer: any DocumentSummarizer = UnavailableSummarizer(),
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = { _, _ in nil },
-        companionApp: CompanionApp? = nil
+        companionApp: CompanionApp? = nil,
+        storage: any DocumentStorage = FileSystemDocumentStorage()
     ) {
         mac = MacServices(
             profile: profile,
             system: system,
             clock: clock,
             tagClock: tagClock,
+            storage: storage,
             monitorFactory: monitorFactory,
             updates: updates,
             updateHelper: updateHelper,

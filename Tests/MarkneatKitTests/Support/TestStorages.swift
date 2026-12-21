@@ -14,7 +14,7 @@ final class FlakyStorage: DocumentStorage {
 
     func write(
         _ text: [UInt8],
-        encoding: TextEncoding,
+        as form: MarkdownFileForm,
         to url: URL,
         presenter: (any NSFilePresenter)?,
         expecting expectation: WriteExpectation
@@ -22,7 +22,7 @@ final class FlakyStorage: DocumentStorage {
         if failsWrites.withLock({ $0 }) {
             throw CocoaError(.fileWriteOutOfSpace)
         }
-        return try base.write(text, encoding: encoding, to: url, presenter: presenter, expecting: expectation)
+        return try base.write(text, as: form, to: url, presenter: presenter, expecting: expectation)
     }
 
     func stamp(of url: URL) -> FileStamp? {
@@ -32,7 +32,11 @@ final class FlakyStorage: DocumentStorage {
 
 /// Real files whose writes land with a whole-second modification time, as on HFS+ or exFAT.
 final class CoarseClockStorage: DocumentStorage {
-    private let base = FileSystemDocumentStorage()
+    private let base: FileSystemDocumentStorage
+
+    init(keys: NoteKeyring? = nil) {
+        base = FileSystemDocumentStorage(keys: keys)
+    }
 
     func read(_ url: URL, presenter: (any NSFilePresenter)?) throws -> LoadedMarkdownFile {
         try base.read(url, presenter: presenter)
@@ -40,12 +44,12 @@ final class CoarseClockStorage: DocumentStorage {
 
     func write(
         _ text: [UInt8],
-        encoding: TextEncoding,
+        as form: MarkdownFileForm,
         to url: URL,
         presenter: (any NSFilePresenter)?,
         expecting expectation: WriteExpectation
     ) throws -> FileStamp? {
-        _ = try base.write(text, encoding: encoding, to: url, presenter: presenter, expecting: expectation)
+        _ = try base.write(text, as: form, to: url, presenter: presenter, expecting: expectation)
         try Self.coarsen(url)
         return FileStamp.of(url)
     }
@@ -111,7 +115,7 @@ final class InMemoryStorage: DocumentStorage {
         }
         return LoadedMarkdownFile(
             source: SourceBuffer(bytes: file.bytes),
-            encoding: .utf8(byteOrderMark: false),
+            form: MarkdownFileForm(encoding: .utf8(byteOrderMark: false)),
             readOnlyReason: readsAs.withLock { $0 },
             stamp: Self.stamp(file)
         )
@@ -119,7 +123,7 @@ final class InMemoryStorage: DocumentStorage {
 
     func write(
         _ text: [UInt8],
-        encoding: TextEncoding,
+        as form: MarkdownFileForm,
         to url: URL,
         presenter: (any NSFilePresenter)?,
         expecting expectation: WriteExpectation

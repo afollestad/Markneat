@@ -127,7 +127,7 @@ extension DocumentSession {
     /// disk after both were made.
     @discardableResult
     func requestDiskCheck() -> Task<Int, Never>? {
-        guard phase == .ready else {
+        guard phase == .ready || phase == .locked else {
             return nil
         }
         let joinsQueued = state.update { values in
@@ -149,7 +149,7 @@ extension DocumentSession {
             defer { values.presentsReplacedFile = false }
             return values.presentsReplacedFile
         }
-        guard replaced, phase == .ready, !isPresentingSuspended else {
+        guard replaced, phase == .ready || phase == .locked, !isPresentingSuspended else {
             return
         }
         NSFileCoordinator.removeFilePresenter(presenter)
@@ -160,11 +160,14 @@ extension DocumentSession {
         switch outcome {
         case .upToDate, .skipped:
             break
-        case .saved(let serialized, let generation, let mode):
+        case .saved(let serialized, let generation, let mode, let isProtected):
+            setProtected(isProtected)
             applySaved(serialized, generation: generation)
             if mode == .recreating {
                 restoreIfDeleted()
             }
+        case .failed(DocumentFileAgent.lockedMessage, _):
+            fileWasLocked()
         case .failed(let message, _):
             saveFailure = message
         case .changedOnDisk(let check):
@@ -175,7 +178,7 @@ extension DocumentSession {
     /// Acts on what a look at the disk found: reloads a change when nothing is unsaved, and otherwise holds it as a
     /// conflict. A save only looks when it has unsaved edits, so a change it found is always a conflict.
     private func receive(_ check: DiskCheck, duringSave: Bool) async {
-        guard phase == .ready else {
+        guard phase == .ready || phase == .locked else {
             return
         }
         switch check {
@@ -185,19 +188,46 @@ extension DocumentSession {
             } else if !isDeleted {
                 markDeleted()
             }
+        case .unreadable(let error) where phase == .locked && error is NoteLockError:
+            fail(.unreadable(error.localizedDescription))
         case .unreadable:
             // Usually mid-write by another app; its next change notification checks again.
             break
-        case .unchanged(let reason):
+        case .locked:
             restoreIfDeleted()
-            turnReadOnly(reason)
+            fileWasLocked()
+        case .unchanged where phase == .locked:
+            // Compared with a document let go of since: the next look brings the text.
+            requestDiskCheck()
+        case .unchanged(let reason, let isProtected):
+            fileIsUnchanged(reason, isProtected: isProtected)
+        case .changed(let version) where phase == .ready && version.digest == version.replacing:
+            // A second look taken while the first one's text was still opening.
+            fileIsUnchanged(version.file.readOnlyReason, isProtected: version.file.form.key != nil)
         case .changed(let version):
             restoreIfDeleted()
-            if duringSave {
+            setProtected(version.file.form.key != nil)
+            if saveFailure == DocumentFileAgent.lockedMessage {
+                saveFailure = nil
+            }
+            if phase == .locked {
+                await show(version.file, digest: version.digest)
+            } else if duringSave {
                 await holdOrMerge(version)
             } else {
                 await reload(version)
             }
+        }
+    }
+
+    private func fileIsUnchanged(_ reason: ReadOnlyReason?, isProtected: Bool) {
+        restoreIfDeleted()
+        setProtected(isProtected)
+        turnReadOnly(reason)
+        if saveFailure == DocumentFileAgent.lockedMessage {
+            // Unlocked, so the edits it held up can be saved.
+            saveFailure = nil
+            scheduleAutosave()
         }
     }
 
