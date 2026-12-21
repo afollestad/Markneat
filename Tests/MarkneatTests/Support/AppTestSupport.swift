@@ -6,6 +6,7 @@ import Observation
 import UniformTypeIdentifiers
 @testable import MarkneatKit
 import MarkneatKitMac
+import MarkneatEditorCore
 import MarkneatTestSupport
 
 @testable import Markneat
@@ -49,6 +50,15 @@ final class FakeSystem: MacSystem {
 
     func chooseImages() async -> [URL] {
         []
+    }
+
+    /// Each canvas asked for, and what the person draws on it; `nil` cancels.
+    var sketchRequests: [(editing: SketchFile?, width: CGFloat)] = []
+    var drawsSketch: SketchFile?
+
+    func drawSketch(editing: SketchFile?, width: CGFloat, in window: NSWindow?) async -> SketchFile? {
+        sketchRequests.append((editing, width))
+        return drawsSketch
     }
 
     /// The folder Import Folder… picks, and the one Export Workspace… puts its copy in; `nil` cancels.

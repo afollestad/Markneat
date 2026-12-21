@@ -70,9 +70,9 @@ enum PlatformMetrics {
     #endif
 }
 
-nonisolated enum PlatformSketches {
+nonisolated package enum PlatformSketches {
     /// `drawing`'s pixels over `rect` at `scale`, its ink as chosen: PencilKit lightens dark ink to match a dark appearance.
-    static func image(of drawing: PKDrawing, in rect: CGRect, scale: CGFloat) -> CGImage? {
+    package static func image(of drawing: PKDrawing, in rect: CGRect, scale: CGFloat) -> CGImage? {
         #if os(macOS)
         var image: CGImage?
         NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {

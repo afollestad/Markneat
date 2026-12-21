@@ -1,4 +1,5 @@
 import MarkneatAppCore
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
 import PhotosUI
@@ -46,6 +47,11 @@ final class MobileSystem: WindowSystem {
     /// whose one scene shows one workspace.
     func chooseItemsToOpen() async -> [URL] {
         await pick([.folder], allowsMultiple: UIApplication.shared.supportsMultipleScenes)
+    }
+
+    /// Not yet drawn on iOS.
+    func drawSketch(editing: SketchFile?, width: CGFloat, in window: PlatformWindow?) async -> SketchFile? {
+        nil
     }
 
     /// From Photos, which needs no permission, or from Files, copied: the copies are the photo picker's too, in the

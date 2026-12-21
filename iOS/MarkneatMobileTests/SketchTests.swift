@@ -53,6 +53,56 @@ struct SketchTests {
         #expect(tall.minimumHeight == SketchChunk.maxCanvasSide)
     }
 
+    @Test
+    func aStrokeTakesThePointersPressure() throws {
+        var builder = SketchStrokeBuilder(ink: PKInk(.pen, color: .black), width: 4, start: 10)
+        builder.add(CGPoint(x: 0, y: 0), at: 10, pressure: .tablet(1))
+        builder.add(CGPoint(x: 50, y: 0), at: 10.5, pressure: .none)
+        let points = Array(try #require(builder.stroke).path)
+        #expect(points.map(\.size.width) == [7, 4])
+        #expect(points.map(\.force) == [1, 1])
+        #expect(points.map(\.timeOffset) == [0, 0.5])
+
+        var click = SketchStrokeBuilder(ink: PKInk(.pen, color: .black), width: 4, start: 0)
+        click.add(CGPoint(x: 20, y: 20), at: 0, pressure: .trackpad(0))
+        let dot = PKDrawing(strokes: [try #require(click.stroke)])
+        #expect(dot.bounds.contains(CGPoint(x: 20, y: 20)))
+    }
+
+    @Test
+    func theEraserTakesOnlyTheInkItTouches() {
+        let top = Self.stroke(from: CGPoint(x: 0, y: 20), to: CGPoint(x: 200, y: 20))
+        let bottom = Self.stroke(from: CGPoint(x: 0, y: 100), to: CGPoint(x: 200, y: 100))
+        let drawing = PKDrawing(strokes: [top, bottom])
+
+        let wholeStrokes = drawing.erasingStrokes(from: CGPoint(x: 100, y: 0), to: CGPoint(x: 100, y: 40), width: 16)
+        #expect(wholeStrokes.strokes.map(\.renderBounds) == [bottom.renderBounds])
+        #expect(drawing.erasingStrokes(from: CGPoint(x: 100, y: 50), to: CGPoint(x: 100, y: 70), width: 16) == drawing)
+
+        let pixels = drawing.erasing(from: CGPoint(x: 100, y: 0), to: CGPoint(x: 100, y: 40), width: 16)
+        #expect(pixels.strokes.contains { $0.renderBounds == bottom.renderBounds })
+        let topLeft = pixels.strokes.filter { $0.renderBounds.midY < 60 }
+        #expect(topLeft.allSatisfy { $0.renderBounds.maxX < 100 || $0.renderBounds.minX > 100 })
+        #expect(topLeft.contains { $0.renderBounds.minX < 50 })
+        #expect(topLeft.contains { $0.renderBounds.maxX > 150 })
+        #expect(drawing.erasing(from: CGPoint(x: 100, y: 50), to: CGPoint(x: 100, y: 70), width: 16) == drawing)
+
+        // At a thick stroke's edge, past its points' reach but within its ink.
+        let thick = PKDrawing(strokes: [Self.stroke(from: CGPoint(x: 0, y: 100), to: CGPoint(x: 200, y: 100), width: 26)])
+        #expect(thick.erasing(from: CGPoint(x: 100, y: 122), to: CGPoint(x: 120, y: 122), width: 4) != thick)
+    }
+
+    @Test
+    func theHandleStopsAtTheLowestStroke() {
+        var sketch = Sketch(
+            drawing: PKDrawing(strokes: [Self.stroke(from: CGPoint(x: 10, y: 20), to: CGPoint(x: 50, y: 200))]),
+            canvasSize: CGSize(width: 320, height: 400)
+        )
+        sketch.resize(toHeight: 60)
+        #expect(sketch.canvasSize.height == sketch.minimumHeight)
+        #expect(sketch.canvasSize.height > 200)
+    }
+
     private static func stroke(from start: CGPoint, to end: CGPoint, width: CGFloat = 4) -> PKStroke {
         let points = (0...10).map { step in
             let fraction = CGFloat(step) / 10
