@@ -196,7 +196,7 @@ extension BlockListEngine {
         actions.addField = { [weak self] in self?.beginAddingFrontMatterField() }
         actions.discardField = { [weak self] in self?.discardNewFrontMatterField() }
         actions.removeTag = { [weak self] tag in self?.removeFrontMatter(.removeTag(tag), named: "Remove Tag") }
-        actions.removeField = { [weak self] id in self?.removeFrontMatter(.removeField(id), named: "Remove Field") }
+        actions.removeField = { [weak self] id in self?.removeFrontMatter(.removeField(id), named: "Remove Property") }
         actions.inputTookKeyboard = { [weak self] in self?.frontMatterInputTookKeyboard() }
         actions.inputChanged = { [weak self] input, text in self?.frontMatterInputChanged(input, text: text) }
         actions.inputSelected = { [weak self] in self?.fitFrontMatterInputSoon() }

@@ -34,7 +34,7 @@ public enum InsertCommand: String, Sendable, CaseIterable {
         case .quote:
             "Quote"
         case .frontMatter:
-            "Front Matter"
+            "Property"
         case .footnote:
             "Footnote"
         case .tags:
@@ -85,7 +85,7 @@ public enum InsertCommand: String, Sendable, CaseIterable {
         case .quote:
             ["blockquote", "citation"]
         case .frontMatter:
-            ["frontmatter", "yaml", "metadata", "properties", "field"]
+            ["frontmatter", "yaml", "metadata", "properties", "field", "attribute"]
         case .footnote:
             ["note", "reference", "endnote"]
         case .tags:

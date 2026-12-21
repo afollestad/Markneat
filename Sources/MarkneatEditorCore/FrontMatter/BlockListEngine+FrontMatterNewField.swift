@@ -42,7 +42,7 @@ extension BlockListEngine {
         }
         // Read before the commit: Shift-Tab from the name would land on the row it adds.
         let next = self.input(after: input, end)
-        guard !name.isEmpty, commitFrontMatter(.addField(name: name, value: value), named: "Add Field") else {
+        guard !name.isEmpty, commitFrontMatter(.addField(name: name, value: value), named: "Add Property") else {
             host.beep()
             focus(.newField)
             return

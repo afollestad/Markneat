@@ -44,7 +44,7 @@ extension BlockListEngine {
         }
         let text = Self.entered(typed, in: .value(id), holding: row.value)
         if text != row.value {
-            commitFrontMatter(.setValue(id, value: text), named: "Change Field")
+            commitFrontMatter(.setValue(id, value: text), named: "Change Property")
         }
         // Committed, or refused where it never can be.
         setFrontMatterValueHeld(false)
@@ -150,7 +150,7 @@ extension BlockListEngine {
                 return
             }
             let value = Self.entered(text, in: input, holding: row.value)
-            guard value == row.value || commitFrontMatter(.setValue(id, value: value), named: "Change Field") else {
+            guard value == row.value || commitFrontMatter(.setValue(id, value: value), named: "Change Property") else {
                 host.beep()
                 return
             }
@@ -199,7 +199,7 @@ extension BlockListEngine {
         // What the press selected across blocks, or whole, stays, past the front matter the commit can make.
         let (selected, blocks) = (selection, blockSelection)
         let count = document?.leaves.count ?? 0
-        if text.isEmpty || !commitFrontMatter(edit, named: input == .newTag ? "Add Tag" : "Add Field") {
+        if text.isEmpty || !commitFrontMatter(edit, named: input == .newTag ? "Add Tag" : "Add Property") {
             if !text.isEmpty || !value.isEmpty {
                 host.beep()
             }

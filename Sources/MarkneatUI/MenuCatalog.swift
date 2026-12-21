@@ -180,7 +180,7 @@ package enum MenuCommand: CaseIterable {
         case .insertImage: "Image…"
         case .insertTable: "Table"
         case .insertDivider: "Horizontal Divider"
-        case .insertFrontMatter: "Front Matter"
+        case .insertFrontMatter: "Property"
         case .insertTags: "Tags"
         case .insertFootnote: "Footnote"
         case .indent: "Indent"

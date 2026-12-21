@@ -62,9 +62,9 @@ package struct FrontMatterHeader<Field: View>: View {
                     if content.addsField {
                         GridRow {
                             // Fixed, as a flexible input would take the width a Grid probes it with.
-                            input(.newField, text: "", placeholder: "Name", label: "New field name", width: newFieldWidth)
-                            input(.newFieldValue, text: "", placeholder: "Value", label: "New field value")
-                            removeButton(help: "Discard this field", label: "Discard new field", action: actions.discardField)
+                            input(.newField, text: "", placeholder: "Name", label: "New property name", width: newFieldWidth)
+                            input(.newFieldValue, text: "", placeholder: "Value", label: "New property value")
+                            removeButton(help: "Discard this property", label: "Discard new property", action: actions.discardField)
                         }
                     }
                 }
@@ -78,7 +78,7 @@ package struct FrontMatterHeader<Field: View>: View {
         }
         .font(Font(content.theme.bodyFont))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("Front Matter"))
+        .accessibilityLabel(Text("Tags and Properties"))
     }
 
     private var tags: some View {
@@ -139,14 +139,14 @@ package struct FrontMatterHeader<Field: View>: View {
                 .padding(.horizontal, inputInset)
                 .contextMenu {
                     if content.isEditable {
-                        Button("Remove Field") {
+                        Button("Remove Property") {
                             actions.removeField(row.id)
                         }
                     }
                 }
                 .accessibilityActions {
                     if content.isEditable {
-                        Button("Remove Field") {
+                        Button("Remove Property") {
                             actions.removeField(row.id)
                         }
                     }
@@ -164,7 +164,7 @@ package struct FrontMatterHeader<Field: View>: View {
                 }
             }
             if content.isEditable {
-                removeButton(help: "Remove this field", label: "Remove field \(row.id.key)") {
+                removeButton(help: "Remove this property", label: "Remove property \(row.id.key)") {
                     actions.removeField(row.id)
                 }
             }
@@ -173,12 +173,12 @@ package struct FrontMatterHeader<Field: View>: View {
 
     private var buttons: some View {
         HStack(spacing: (size * EditorMetrics.frontMatterColumnGap).rounded()) {
-            Button("Add Field", action: actions.addField)
-                .help(Text("Add a field to the front matter"))
+            Button("Add Property", action: actions.addField)
+                .help(Text("Add a property to this note"))
             Spacer()
             if !content.isPending {
-                Button("Edit YAML", action: actions.editYAML)
-                    .help(Text("Show the front matter as YAML to edit it"))
+                Button("Edit as Text", action: actions.editYAML)
+                    .help(Text("Edit this note’s tags and properties as text"))
             }
         }
         .buttonStyle(.borderless)

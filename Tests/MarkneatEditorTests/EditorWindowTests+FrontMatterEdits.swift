@@ -109,7 +109,7 @@ extension EditorWindowTests {
         #expect(editing.markdown == Self.fielded.replacingOccurrences(of: "[lisbon, food]", with: "[food]"))
         #expect(try Self.host(editing).content.tags == ["food"])
         let city = try #require(try Self.host(editing).content.rows.first { $0.id.key == "city" })
-        editing.list.engine.removeFrontMatter(.removeField(city.id), named: "Remove Field")
+        editing.list.engine.removeFrontMatter(.removeField(city.id), named: "Remove Property")
         #expect(editing.markdown == "---\ntitle: Trip\ntags: [food]\n---\n\nBody text.\n")
         editing.controller.undoManager.undo()
         editing.controller.undoManager.undo()
@@ -126,7 +126,7 @@ extension EditorWindowTests {
         guard case .value(let id) = city else {
             return
         }
-        editing.list.engine.removeFrontMatter(.removeField(id), named: "Remove Field")
+        editing.list.engine.removeFrontMatter(.removeField(id), named: "Remove Property")
         #expect(editing.markdown == "---\ntitle: Trip\ntags: [lisbon, food]\n---\n\nBody text.\n")
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
         editing.controller.undoManager.undo()
