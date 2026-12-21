@@ -8,7 +8,7 @@ extension PlatformFont {
         familyName
     }
 
-    /// The font with digits all one width, or itself in a font without tabular figures.
+    /// The font with digits all one width, or unchanged in a font without tabular figures.
     nonisolated func withMonospacedDigits() -> PlatformFont {
         // CoreText's keys: AppKit and UIKit name these differently.
         let digits = [
