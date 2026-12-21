@@ -241,7 +241,7 @@ extension WorkspaceBrowserTests {
         } ?? []
         try #require(images.count == 5)
 
-        guard case .loaded(let tram) = await note.load(images[0], width: 200) else {
+        guard case .loaded(let tram, _) = await note.load(images[0], width: 200) else {
             Issue.record("The local image didn't load")
             return
         }
@@ -254,6 +254,36 @@ extension WorkspaceBrowserTests {
             Issue.record("A web image loaded unallowed, or a missing file, a text file, or a folder loaded as an image would")
             return
         }
+        await browser.deactivate()
+    }
+
+    @Test
+    func onlyAnImageCarryingStrokesLoadsAsASketch() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let root = try notes(in: app, ["Lisbon.md": "![Tram](tram.png)\n\n![Sketch](sketch.png)\n"])
+        let plain = try png(width: 400, height: 200)
+        try plain.write(to: root.appendingPathComponent("tram.png"))
+        let payload = SketchChunk.Payload(canvasSize: CGSize(width: 200, height: 100), drawing: Data([1, 2, 3]))
+        try #require(SketchChunk.embedding(payload, in: plain)).write(to: root.appendingPathComponent("sketch.png"))
+        let browser = await browse(app)
+        let note = try #require(browser.open("Lisbon.md"))
+        try await waitUntil { note.reading != nil }
+        let images = note.reading?.blocks.compactMap { block -> ReadingImage? in
+            guard case .image(let image) = block.content else {
+                return nil
+            }
+            return image
+        } ?? []
+        try #require(images.count == 2)
+
+        guard case .loaded(_, let tram) = await note.load(images[0], width: 200),
+              case .loaded(_, let sketch) = await note.load(images[1], width: 200) else {
+            Issue.record("The images didn't load")
+            return
+        }
+        #expect(!tram)
+        #expect(sketch)
         await browser.deactivate()
     }
 
@@ -275,8 +305,8 @@ extension WorkspaceBrowserTests {
         } ?? []
         try #require(images.count == 2)
 
-        guard case .loaded(let shot) = await note.load(images[0], width: 200),
-              case .loaded(let strip) = await note.load(images[1], width: 200) else {
+        guard case .loaded(let shot, _) = await note.load(images[0], width: 200),
+              case .loaded(let strip, _) = await note.load(images[1], width: 200) else {
             Issue.record("The images didn't load")
             return
         }

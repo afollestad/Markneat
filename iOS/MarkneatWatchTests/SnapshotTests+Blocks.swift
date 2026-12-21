@@ -102,6 +102,22 @@ extension SnapshotTests {
         try assertWatchSnapshot(LoadedImage(image: image, alt: "Tram"))
     }
 
+    @Test func sketch() throws {
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(
+            data: nil, width: 300, height: 150, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setLineWidth(8)
+        context.setLineCap(.round)
+        context.setStrokeColor(CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 1))
+        context.strokeLineSegments(between: [CGPoint(x: 30, y: 40), CGPoint(x: 270, y: 110)])
+        context.setStrokeColor(CGColor(srgbRed: 0.9, green: 0.2, blue: 0.2, alpha: 1))
+        context.strokeLineSegments(between: [CGPoint(x: 30, y: 110), CGPoint(x: 270, y: 40)])
+        let image = try #require(context.makeImage())
+        try assertWatchSnapshot(LoadedImage(image: image, alt: "Sketch", isSketch: true))
+    }
+
     /// `editing` draws edit mode, tinting the paragraphs and headings it edits.
     private func assertBlocksSnapshot(
         _ markdown: String,

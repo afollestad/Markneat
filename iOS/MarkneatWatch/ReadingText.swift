@@ -89,6 +89,6 @@ struct FrontMatterContent: View {
         .font(.footnote)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(6)
-        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        .panelBackground()
     }
 }

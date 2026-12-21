@@ -75,7 +75,7 @@ struct BlockRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        .panelBackground()
     }
 
     private var alignment: Alignment {
@@ -95,6 +95,13 @@ struct BlockRow: View {
         case .left: return rightToLeft ? .trailing : .leading
         case .right: return rightToLeft ? .leading : .trailing
         }
+    }
+}
+
+extension View {
+    /// The dark gray rounded fill that sets a block apart from the note's text.
+    func panelBackground(_ shown: Bool = true) -> some View {
+        background(shown ? .white.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
     }
 }
 

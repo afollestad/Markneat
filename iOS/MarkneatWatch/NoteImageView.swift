@@ -45,8 +45,8 @@ struct NoteImageView: View {
     @ViewBuilder
     private var content: some View {
         switch loaded.flatMap({ $0.key == key ? $0.load : nil }) {
-        case .loaded(let decoded):
-            LoadedImage(image: decoded, alt: image.alt)
+        case .loaded(let decoded, let isSketch):
+            LoadedImage(image: decoded, alt: image.alt, isSketch: isSketch)
         case .blocked:
             alt(systemImage: "network")
         case .unavailable, .unreadable:
@@ -68,6 +68,8 @@ struct NoteImageView: View {
 struct LoadedImage: View {
     let image: CGImage
     let alt: String
+    /// A sketch's ink is drawn for a light page, so black ink would vanish on the watch's black without a backing.
+    var isSketch = false
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -75,6 +77,7 @@ struct LoadedImage: View {
             .resizable()
             .scaledToFit()
             .frame(maxWidth: CGFloat(image.width) / scale)
+            .panelBackground(isSketch)
     }
 }
 

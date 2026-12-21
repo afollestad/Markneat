@@ -4,7 +4,7 @@ import MarkneatKit
 
 extension NoteEditor {
     package enum ImageLoad: Sendable {
-        case loaded(CGImage)
+        case loaded(CGImage, isSketch: Bool)
         /// From the web, which the note doesn't allow yet (`WorkspaceBrowser.allowRemoteImages(in:)`).
         case blocked
         /// Not there yet: offline, or a file sync hasn't written, as it may bring a note before its images.
@@ -53,22 +53,26 @@ extension NoteEditor {
                 guard let data = ImageReads.readFile(url) else {
                     return FileManager.default.fileExists(atPath: url.path) ? .unreadable : .unavailable
                 }
-                return decode(data, width: width).map(ImageLoad.loaded) ?? .unreadable
+                return loaded(data, width: width)
             }
         case .data(let url):
             return await ImageReads.onReads {
-                (try? Data(contentsOf: url)).flatMap { decode($0, width: width) }.map(ImageLoad.loaded) ?? .unreadable
+                (try? Data(contentsOf: url)).map { loaded($0, width: width) } ?? .unreadable
             }
         case .remote(let url):
             switch await ImageReads.remoteData(url, limit: ImageReads.maxRemoteBytes) {
             case .body(let body):
-                return decode(body, width: width).map(ImageLoad.loaded) ?? .unreadable
+                return loaded(body, width: width)
             case .refused:
                 return .unreadable
             case .unreachable:
                 return .unavailable
             }
         }
+    }
+
+    private nonisolated static func loaded(_ data: Data, width: Int) -> ImageLoad {
+        decode(data, width: width).map { .loaded($0, isSketch: SketchChunk.contains(data)) } ?? .unreadable
     }
 
     /// A tall image is decoded at most `tallest` widths high, so a long strip doesn't hold a screen's width all the way.
