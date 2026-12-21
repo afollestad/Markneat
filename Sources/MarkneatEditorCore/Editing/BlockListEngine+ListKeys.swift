@@ -162,6 +162,16 @@ extension BlockListEngine {
         return changed
     }
 
+    /// The leaf at `point`, in the canvas, that a swipe would move: an editable list item's paragraph or heading, so code
+    /// blocks and tables keep their sideways scrolling.
+    package func swipableLeaf(at point: CGPoint) -> Int? {
+        guard isEditable, let document, point.y <= contentBottom, let leaf = position(at: point)?.index,
+              BlockListEngine.isInline(document.leaves[leaf].kind), document.itemDepth(at: leaf) != nil else {
+            return nil
+        }
+        return leaf
+    }
+
     /// A swipe on leaf `leaf`: its item, or every selected item when the list's selection takes it in, as Tab would,
     /// except that it never lifts an item out of its list: a swipe is easily made by accident, and that's hard to undo by
     /// touch. Returns whether any item moved.

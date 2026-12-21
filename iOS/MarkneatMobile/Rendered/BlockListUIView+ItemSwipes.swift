@@ -41,15 +41,13 @@ final class ItemSwipeFilter: NSObject, UIGestureRecognizerDelegate {
     /// Where the swipe's touch went down, in the canvas: where it ends may be a line further on.
     private(set) var start: CGPoint?
 
-    /// The leaf at `point` that Tab would move: an editable list item's paragraph or heading, so code blocks and tables
-    /// keep their sideways scrolling.
+    /// The leaf at `point`, in the canvas, a swipe would move (`BlockListEngine.swipableLeaf(at:)`), but not from its
+    /// task box.
     func swipableLeaf(at point: CGPoint) -> Int? {
-        guard let list, list.engine.isEditable, list.checkbox(at: point) == nil, let document = list.engine.document,
-              point.y <= list.engine.contentBottom, let leaf = list.engine.position(at: point)?.index,
-              BlockListEngine.isInline(document.leaves[leaf].kind), document.itemDepth(at: leaf) != nil else {
+        guard let list, list.checkbox(at: point) == nil else {
             return nil
         }
-        return leaf
+        return list.engine.swipableLeaf(at: point)
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {

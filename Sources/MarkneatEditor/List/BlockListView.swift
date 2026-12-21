@@ -52,6 +52,8 @@ public final class BlockListView: NSScrollView {
     var imageDrag: (sequence: Int, holdsImages: Bool)?
     /// The outline and handle over the image under the pointer, while there's one (`BlockListEngine+ImageResize.swift`).
     var imageOverlay: ImageResizeOverlay?
+    var itemSwipes = ItemSwipeTracker()
+    var itemSwipeMonitor: Any?
 
     public var theme: EditorTheme {
         engine.theme
@@ -116,6 +118,9 @@ public final class BlockListView: NSScrollView {
         textFinder.noteClientStringWillChange()
         textFinder.client = nil
         textFinder.findBarContainer = nil
+        if let itemSwipeMonitor {
+            NSEvent.removeMonitor(itemSwipeMonitor)
+        }
         if let tag = spelling.madeSearchTag {
             NSSpellChecker.shared.closeSpellDocument(withTag: tag)
         }
@@ -134,6 +139,7 @@ public final class BlockListView: NSScrollView {
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         followSpellingNotices()
+        followItemSwipes()
         controller?.applyPendingFocus()
         controller?.applyPendingCaret()
     }
