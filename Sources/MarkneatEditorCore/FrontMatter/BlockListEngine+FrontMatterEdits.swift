@@ -59,11 +59,11 @@ extension BlockListEngine {
 
     package func frontMatterInputChanged(_ input: FrontMatterInput, text: String) {
         if input == .newTag, let header = frontMatterHeader {
-            // The pill grows with the tag, the header shown afresh only as its width changes.
-            let width = { self.theme.frontMatterNewTagWidth(for: $0) }
-            let before = width(header.newTag)
+            // The pill grows with the tag, the header shown afresh only as its width or suggestions change.
             header.newTag = Self.entered(text, in: input)
-            if width(header.newTag) != before {
+            let shown = header.host.content
+            if theme.frontMatterNewTagWidth(for: header.newTag) != shown.newTagWidth
+                || header.suggestedTags(excluding: shown.tags) != shown.tagSuggestions {
                 refreshFrontMatterHeader()
             }
             return
@@ -237,6 +237,22 @@ extension BlockListEngine {
         return true
     }
 
+    /// Adds a suggested tag in place of what's typed, the input staying open for the next.
+    package func pickFrontMatterTag(_ tag: String) {
+        guard let header = frontMatterHeader, header.addsTag else {
+            return
+        }
+        guard commitFrontMatter(.addTag(tag), named: "Add Tag") else {
+            host.beep()
+            return
+        }
+        if !hasKeyboard(.newTag, in: header) {
+            header.host.giveKeyboard(to: .newTag)
+        }
+        // Once it edits: only then does the host tell the change, which the input's width and suggestions follow.
+        header.host.setText("", of: .newTag)
+    }
+
     /// Takes a tag or a field off: the keyboard, in the row that goes, goes back to the note.
     package func removeFrontMatter(_ edit: FrontMatterEdit, named name: String) {
         if case .removeField(let id) = edit, frontMatterHeader?.host.editingInput == .value(id) {
@@ -296,6 +312,9 @@ extension BlockListEngine {
         if !(input == .newTag ? header.addsTag : header.addsField) {
             for each in input == .newTag ? [input] : [.newField, .newFieldValue] {
                 header.host.setText("", of: each)
+            }
+            if input == .newTag {
+                header.tagCatalog = controller?.workspaceTags?() ?? []
             }
         }
         if input == .newTag {

@@ -166,7 +166,15 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations, FrontMatt
     }
 
     package func setText(_ text: String, of input: FrontMatterInput) {
-        field(for: input)?.stringValue = text
+        guard let field = field(for: input) else {
+            return
+        }
+        if let editor = field.currentEditor() as? NSTextView, editor.hasMarkedText() {
+            editor.unmarkText()
+            // The input method lets go of the composition too, or it would send it again with the next key.
+            editor.inputContext?.discardMarkedText()
+        }
+        field.stringValue = text
     }
 
     package func giveKeyboard(to input: FrontMatterInput) -> Bool {

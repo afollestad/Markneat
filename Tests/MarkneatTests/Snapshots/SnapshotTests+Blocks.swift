@@ -52,7 +52,8 @@ extension SnapshotTests {
         assertBothAppearances(BlockDocument(markdown: Self.blockDocument, revealsFrontMatter: true), size: CGSize(width: 620, height: 600))
     }
 
-    /// The header's inputs for a new tag, after the pills, and a new field's name and value, under the rows.
+    /// The header's inputs for a new tag, after the pills, other notes' tags under them, and a new field's name and value,
+    /// under the rows.
     @Test
     @MainActor
     func addingToFrontMatter() {
@@ -159,6 +160,7 @@ private struct BlockDocument: NSViewRepresentable {
         }
         if addsToFrontMatter {
             list.engine.beginAddingFrontMatterTag()
+            list.engine.frontMatterHeader?.tagCatalog = ["travel", "portugal", "recipes"]
             list.engine.beginAddingFrontMatterField()
         }
         if opensTag {

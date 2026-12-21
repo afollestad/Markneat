@@ -26,6 +26,8 @@ public final class EditorController {
     public var onOpenLink: ((String) -> Void)?
     /// Told when a block shows an image from the web this document may not load yet (`allowsRemoteImages`).
     public var onBlockedRemoteImages: (() -> Void)?
+    /// The workspace's tags, most used first, which the front matter header suggests as a tag is added.
+    public var workspaceTags: (() -> [String])?
     /// Asks the person for image files to insert (Insert ▸ Image…), or none when they cancel.
     public var chooseImages: (() async -> [URL])?
     /// Told as images pasted, dropped, or inserted start coming in (`BlockListEngine.insert(_:held:)`), which the app shows

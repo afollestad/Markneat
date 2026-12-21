@@ -203,6 +203,7 @@ extension WorkspaceWindowModel {
         document.renderedEditor.onOpenLink = { [weak self] destination in self?.openLink(destination) }
         document.allowsRemoteImages = services.workspaceState.allowsRemoteImages(path, in: workspace)
         document.renderedEditor.onBlockedRemoteImages = { [weak document] in document?.noteBlockedRemoteImages() }
+        document.renderedEditor.workspaceTags = { [weak self] in self?.tagsByUse() ?? [] }
         connectEditorCommands(of: document)
         #if DEBUG
         document.renderedEditor.showsImageHandle = services.demo?.showsImageHandle == true

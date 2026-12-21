@@ -63,6 +63,7 @@ extension SnapshotTests {
         adding.addsTag = true
         adding.addsField = true
         adding.newTagWidth = theme.frontMatterNewTagWidth(for: "")
+        adding.tagSuggestions = ["travel", "recipes"]
         var opened = FrontMatterHeaderContent(pendingWithTheme: theme)
         opened.addsField = true
         let tagsOnly = try FrontMatterHeaderContent(

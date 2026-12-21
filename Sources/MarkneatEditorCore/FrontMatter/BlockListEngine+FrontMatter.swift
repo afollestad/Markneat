@@ -16,6 +16,8 @@ extension BlockListEngine {
         package var addsTag = false {
             didSet { newTag = "" }
         }
+        /// The workspace's tags, most used first, as the new tag's input opened (`EditorController.workspaceTags`).
+        package var tagCatalog: [String] = []
         package var addsField = false
         /// What's typed in the new tag's input, which its width follows (`FrontMatterHeaderContent.newTagWidth`).
         package var newTag = ""
@@ -30,6 +32,27 @@ extension BlockListEngine {
         package var returnTo: FrontMatterReturnPlace?
         /// Item 0's gap, in em, while the header shows with no front matter yet (`syncPendingFrontMatterGap`).
         package var pendingGap: Double?
+
+        /// The catalog's tags that `tags` lacks and that hold what's typed, those starting with it first.
+        package func suggestedTags(excluding tags: [String]) -> [String] {
+            let typed = newTag.trimmingCharacters(in: .whitespaces)
+            let taken = Set(tags.map(FrontMatterFields.tagKey))
+            var starting: [String] = []
+            var containing: [String] = []
+            for tag in tagCatalog where !taken.contains(FrontMatterFields.tagKey(tag)) {
+                if typed.isEmpty || tag.range(of: typed, options: [.caseInsensitive, .diacriticInsensitive, .anchored]) != nil {
+                    starting.append(tag)
+                    if starting.count == Self.suggestionLimit {
+                        break
+                    }
+                } else if tag.localizedStandardContains(typed) {
+                    containing.append(tag)
+                }
+            }
+            return Array((starting + containing).prefix(Self.suggestionLimit))
+        }
+
+        private static let suggestionLimit = 6
 
         /// Whether an input is open in a header with no front matter behind it yet: nothing's written until it commits.
         package func isPending(in document: MarkdownDocument) -> Bool {
@@ -59,6 +82,7 @@ extension BlockListEngine {
             content.addsTag = isEditable && header.addsTag
             if content.addsTag {
                 content.newTagWidth = theme.frontMatterNewTagWidth(for: header.newTag)
+                content.tagSuggestions = header.suggestedTags(excluding: content.tags)
             }
             content.addsField = isEditable && header.addsField
             content.inputResizes = header.inputResizes
@@ -193,6 +217,7 @@ extension BlockListEngine {
         var actions = FrontMatterHeaderActions()
         actions.editYAML = { [weak self] in self?.editFrontMatterSource() }
         actions.addTag = { [weak self] in self?.beginAddingFrontMatterTag() }
+        actions.pickTag = { [weak self] tag in self?.pickFrontMatterTag(tag) }
         actions.addField = { [weak self] in self?.beginAddingFrontMatterField() }
         actions.discardField = { [weak self] in self?.discardNewFrontMatterField() }
         actions.removeTag = { [weak self] tag in self?.removeFrontMatter(.removeTag(tag), named: "Remove Tag") }

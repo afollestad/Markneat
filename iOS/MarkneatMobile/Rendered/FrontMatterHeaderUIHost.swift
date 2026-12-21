@@ -83,6 +83,10 @@ final class FrontMatterHeaderUIHost: UIView, FrontMatterHeaderHosting {
         guard let field = field(for: input) else {
             return
         }
+        // Landed first, or the keyboard would go on composing over the text set.
+        if let field = field as? UITextInput, field.markedTextRange != nil {
+            field.unmarkText()
+        }
         field.typed = text
         // Its typing's steps would replay over the new text, which UIKit doesn't clear them for: one throws, out of range.
         field.undoManager?.removeAllActions()

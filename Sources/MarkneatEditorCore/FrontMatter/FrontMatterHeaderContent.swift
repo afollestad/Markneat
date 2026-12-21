@@ -20,6 +20,9 @@ package struct FrontMatterHeaderContent: Equatable {
     package var newTagWidth: CGFloat = 0
     /// `BlockListEngine.FrontMatterHeaderSession.inputResizes`.
     package var inputResizes = 0
+    /// Other notes' tags, picked with a click while the new tag's input shows
+    /// (`BlockListEngine.FrontMatterHeaderSession.suggestedTags(excluding:)`).
+    package var tagSuggestions: [String] = []
     /// Shown with no front matter yet (`BlockListEngine.FrontMatterHeaderSession.isPending`): no YAML to edit, and as tall
     /// as the header its input's commit makes, so the text below stays put.
     package var isPending = false
@@ -73,6 +76,7 @@ package struct FrontMatterHeaderContent: Equatable {
 package struct FrontMatterHeaderActions {
     package var editYAML: () -> Void = {}
     package var addTag: () -> Void = {}
+    package var pickTag: (String) -> Void = { _ in }
     package var addField: () -> Void = {}
     package var discardField: () -> Void = {}
     package var removeTag: (String) -> Void = { _ in }

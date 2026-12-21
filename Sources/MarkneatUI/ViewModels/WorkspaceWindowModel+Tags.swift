@@ -8,6 +8,12 @@ extension WorkspaceWindowModel {
         node.kind == .markdown ? tagIndex?.tags(for: node.relativePath) : nil
     }
 
+    /// The workspace's tags, most used first, for the editor to suggest.
+    func tagsByUse() -> [String] {
+        // The catalog comes sorted by name, which a stable sort keeps among tags used as often.
+        (tagIndex?.catalog ?? []).sorted { $0.count > $1.count }.map(\.name)
+    }
+
     /// The open file's editor reports its tags as they're typed, which its file on disk lags.
     func followTags(of document: OpenDocument) {
         document.onTagsChange = { [weak self, weak document] tags in

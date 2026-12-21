@@ -35,6 +35,18 @@ extension WorkspaceWindowModelTests {
         window.filteredFiles().map(\.relativePath)
     }
 
+    /// Those used as often keep their order by name.
+    @Test
+    func theEditorSuggestsTheWorkspacesTagsMostUsedFirst() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = try await taggedWindow(app)
+        await window.open("Plain.md")
+        let tags = try #require(window.document?.renderedEditor.workspaceTags?())
+        #expect(tags.map { $0.lowercased() } == ["japan", "travel", "food", "portugal"])
+        await window.deactivate()
+    }
+
     @Test
     func pinnedMatchesListApartByName() async throws {
         let app = TestApp()

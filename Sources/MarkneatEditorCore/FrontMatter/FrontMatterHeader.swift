@@ -82,8 +82,21 @@ package struct FrontMatterHeader<Field: View>: View {
         .accessibilityLabel(Text("Tags and Properties"))
     }
 
+    private var tagGap: CGFloat {
+        (size * EditorMetrics.frontMatterTagGap).rounded()
+    }
+
     private var tags: some View {
-        FlowLayout(spacing: (size * EditorMetrics.frontMatterTagGap).rounded()) {
+        VStack(alignment: .leading, spacing: tagGap) {
+            noteTags
+            if content.addsTag && !content.tagSuggestions.isEmpty {
+                suggestions
+            }
+        }
+    }
+
+    private var noteTags: some View {
+        FlowLayout(spacing: tagGap) {
             ForEach(content.tags, id: \.self) { tag in
                 TagPill(theme: content.theme, font: tagFont) {
                     Text(tag)
@@ -133,6 +146,28 @@ package struct FrontMatterHeader<Field: View>: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Tags"))
+    }
+
+    /// Buttons, which leave the keyboard in the new tag's input: what's typed there isn't committed before the pick.
+    private var suggestions: some View {
+        FlowLayout(spacing: tagGap) {
+            ForEach(content.tagSuggestions, id: \.self) { tag in
+                Button {
+                    actions.pickTag(tag)
+                } label: {
+                    TagPill(theme: content.theme, font: tagFont, isAdding: true) {
+                        Text(tag)
+                            .lineLimit(1)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help(Text("Add the tag “\(tag)”"))
+                .accessibilityLabel(Text("Add tag \(tag)"))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Suggested Tags"))
     }
 
     @ViewBuilder
