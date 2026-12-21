@@ -134,7 +134,7 @@ private struct KeyboardTableMenu: View {
         Menu {
             TableMenuItems { $0.sendToEditor() }
         } label: {
-            Label("Table", systemImage: "tablecells")
+            Label("Table", systemImage: InsertCommand.table.symbolName)
         }
         .menuOrder(.fixed)
         .help("Table")

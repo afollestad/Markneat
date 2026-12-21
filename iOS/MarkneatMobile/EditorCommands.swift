@@ -86,14 +86,14 @@ extension MenuCommand {
 enum EditorEditMenu {
     @MainActor
     static func items() -> [UIMenuElement] {
-        let blockStyle = UIMenu(title: "Block Style", image: UIImage(systemName: "textformat"), children: [
+        let blockStyle = UIMenu(title: "Block Style", image: UIImage(systemName: MenuCommand.blockStyleSymbol), children: [
             UIMenu(options: .displayInline, children: MenuCommand.blockStyleCommands.map(\.editorCommand)),
             UIMenu(options: .displayInline, children: MenuCommand.listCommands.map(\.editorCommand)),
             UIMenu(options: .displayInline, children: MenuCommand.nestingCommands.map(\.editorCommand))
         ])
         // Link… shows once, beside the styles.
         let insert = UIMenu(
-            title: "Insert", image: UIImage(systemName: "text.badge.plus"),
+            title: "Insert", image: UIImage(systemName: MenuCommand.insertSymbol),
             children: MenuCommand.insertCommands.filter { $0 != .link }.map(\.editorCommand)
         )
         let inline = UIMenu(options: .displayInline, children: MenuCommand.inlineCommands.map(\.editorCommand))
@@ -102,7 +102,7 @@ enum EditorEditMenu {
 
     /// A table row's Table menu, after Format, as the Mac's context menu puts it after Insert.
     static func tableMenu() -> UIMenu {
-        UIMenu(title: "Table", image: UIImage(systemName: "tablecells"), children: TableCommand.menuGroups.map { group in
+        UIMenu(title: "Table", image: UIImage(systemName: InsertCommand.table.symbolName), children: TableCommand.menuGroups.map { group in
             UIMenu(options: .displayInline, children: group.map(\.editorCommand))
         })
     }
@@ -203,7 +203,7 @@ private struct TableMenu: View {
     let window: WorkspaceWindowModel?
 
     var body: some View {
-        Menu("Table", systemImage: "tablecells") {
+        Menu("Table", systemImage: InsertCommand.table.symbolName) {
             TableMenuItems { $0.sendToEditor() }
         }
         // Off outside a table as a whole: these menus can't ask the editor about each item as they open.

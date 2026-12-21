@@ -18,7 +18,7 @@ extension TextBlockView {
     /// A table row's Table ▸ submenu: Format ▸ Table's commands (`TableCommand`).
     static func tableMenuItem() -> NSMenuItem {
         let item = NSMenuItem(title: "Table", action: nil, keyEquivalent: "")
-        item.showSymbol("tablecells")
+        item.showSymbol(InsertCommand.table.symbolName)
         let submenu = NSMenu(title: "Table")
         for (index, group) in TableCommand.menuGroups.enumerated() {
             if index > 0 {

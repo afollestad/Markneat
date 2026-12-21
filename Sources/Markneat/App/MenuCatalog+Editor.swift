@@ -173,7 +173,7 @@ enum EditorContextMenu {
     static func items() -> [NSMenuItem] {
         let blockStyle = NSMenuItem(title: "Block Style", action: nil, keyEquivalent: "")
         blockStyle.submenu = NSMenu(title: "Block Style")
-        blockStyle.showSymbol("textformat")
+        blockStyle.showSymbol(MenuCommand.blockStyleSymbol)
         for command in MenuCommand.blockStyleCommands {
             blockStyle.submenu?.addItem(command.contextMenuItem())
         }
@@ -187,7 +187,7 @@ enum EditorContextMenu {
         }
         let insert = NSMenuItem(title: "Insert", action: nil, keyEquivalent: "")
         insert.submenu = NSMenu(title: "Insert")
-        insert.showSymbol("text.badge.plus")
+        insert.showSymbol(MenuCommand.insertSymbol)
         // Link… shows ⌘K once, beside the styles.
         for command in MenuCommand.insertCommands where command != .link {
             insert.submenu?.addItem(command.contextMenuItem())

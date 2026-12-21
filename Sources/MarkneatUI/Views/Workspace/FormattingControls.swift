@@ -68,7 +68,7 @@ package struct StyleMenu: View {
             Divider()
             EditorCommandButtons(window: model, commands: MenuCommand.nestingCommands, route: route)
         } label: {
-            Label("Style", systemImage: "textformat")
+            Label("Style", systemImage: MenuCommand.blockStyleSymbol)
         }
         // As listed, not reversed for a menu opening upward from the keyboard bar.
         .menuOrder(.fixed)
@@ -91,7 +91,7 @@ package struct InsertMenu: View {
         Menu {
             EditorCommandButtons(window: model, commands: MenuCommand.insertCommands, route: route)
         } label: {
-            Label("Insert", systemImage: "text.badge.plus")
+            Label("Insert", systemImage: MenuCommand.insertSymbol)
         }
         .menuOrder(.fixed)
         .help("Insert")
@@ -137,7 +137,7 @@ package struct FormatMenuItems<Extra: View>: View {
         Group {
             EditorCommandButtons(window: window, commands: [.bold, .italic, .underline, .strikethrough, .inlineCode], route: route)
             Divider()
-            Menu("Block Style", systemImage: "textformat") {
+            Menu("Block Style", systemImage: MenuCommand.blockStyleSymbol) {
                 EditorCommandButtons(window: window, commands: MenuCommand.blockStyleCommands, route: route)
             }
             EditorCommandButtons(window: window, commands: MenuCommand.listCommands, route: route)

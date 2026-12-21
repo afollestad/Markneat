@@ -6,6 +6,10 @@ extension MenuCommand {
     package static let blockStyleCommands: [MenuCommand] = [.paragraph, .heading1, .heading2, .heading3, .heading4, .heading5, .heading6, .codeBlock]
     package static let listCommands: [MenuCommand] = [.bulletedList, .numberedList, .taskList, .quote]
     package static let nestingCommands: [MenuCommand] = [.indent, .outdent]
+    /// The Style toolbar menu's symbol, which every Block Style submenu shows too.
+    package static let blockStyleSymbol = "textformat"
+    /// The Insert toolbar menu's symbol, which every Insert submenu shows too.
+    package static let insertSymbol = "text.badge.plus"
     package static let insertCommands: [MenuCommand] = [
         .link, .insertImage, .insertTable, .insertDivider, .insertCodeBlock, .insertTaskList, .insertQuote, .insertFrontMatter,
         .insertTags, .insertFootnote
