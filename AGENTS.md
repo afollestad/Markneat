@@ -26,6 +26,7 @@ Read the nearest `AGENTS.md` before editing; `find . -name AGENTS.md -not -path 
 - **Keep `Int` math in code the watch runs within 32 bits, or use a sized type:** older watches run `arm64_32`, where reaching 2³¹ traps and a wrapping hash differs from other devices', and every test runs on 64 bits.
 - Pin dependencies exactly and commit `Package.resolved`; never edit dependency sources under `.build/`.
 - **Derive every path Markneat writes for itself from `AppStorageProfile`** (`Sources/MarkneatKit/Storage/`), so the dev build never touches release data.
+- **Never write a locked note's or image's contents, or text taken from them, to disk unsealed**, caches and logs included; only removing the lock and an export the person asks for may.
 - **Keep demo mode (`DemoLaunch`) debug-only and on `AppStorageProfile.demo()`.** Wrap every use outside a `Demo/` folder in `#if DEBUG`, and never let a demo launch fall back to other storage: it would show, and could change, the developer's own workspaces.
 
 ## Build And Test

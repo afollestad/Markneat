@@ -63,7 +63,7 @@ let package = Package(
                 .product(name: "cmark-gfm", package: "swift-cmark"),
                 .product(name: "cmark-gfm-extensions", package: "swift-cmark")
             ],
-            exclude: guidanceFiles(in: "", "Sync"),
+            exclude: guidanceFiles(in: "", "Locking", "Sync"),
             swiftSettings: upcomingFeatures
         ),
         // What only the Mac app runs: app updates, FSEvents, and the entitlement and provisioning profile checks.
