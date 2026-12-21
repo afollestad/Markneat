@@ -308,6 +308,9 @@ package final class WorkspaceWindowModel {
         showsOutline = state.showsOutline
         tagFilters = state.tagFilters
         let request = services.router.takePendingRequest(for: workspace)
+        if case .openAlone = request {
+            columnVisibility = .detailOnly
+        }
         startShowingRoot(selecting: request == nil ? state.selectedFile : nil)
         return request.map(carryOut) ?? showing
     }

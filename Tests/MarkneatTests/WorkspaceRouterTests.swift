@@ -103,11 +103,53 @@ struct WorkspaceRouterTests {
         app.services.router.open([file])
         app.services.router.restoreWindows()
         #expect(app.opened.workspaces == [.folder(at: folder.url)])
-        #expect(app.services.router.takePendingRequest(for: .folder(at: folder.url)) == .select("Note.md"))
+        #expect(app.services.router.takePendingRequest(for: .folder(at: folder.url)) == .openAlone("Note.md"))
         // The next launch reopens what this one opened, not the windows from before.
         #expect(app.services.restoreSet.windows.isEmpty)
         let window = await app.window(.folder(at: folder.url))
         #expect(app.services.restoreSet.windows == [.folder(at: folder.url)])
+        await window.deactivate()
+    }
+
+    @Test
+    func aFileOpenedByItselfShowsWithoutTheSidebarEachTime() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = try folder.write("", to: "Note.md")
+        let workspace = WorkspaceRef.folder(at: folder.url)
+
+        app.services.router.open([file])
+        let first = await app.window(workspace)
+        #expect(first.columnVisibility == .detailOnly)
+        #expect(first.openFile == "Note.md")
+        first.columnVisibility = .all
+        await first.deactivate()
+        #expect(app.services.workspaceState.state(for: workspace).showsSidebar)
+
+        app.services.router.open([file])
+        let second = await app.window(workspace)
+        #expect(second.columnVisibility == .detailOnly)
+        #expect(!app.services.workspaceState.state(for: workspace).showsSidebar)
+        await second.deactivate()
+    }
+
+    @Test
+    func aFileInAnOpenOrICloudWorkspaceKeepsItsSidebar() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = try folder.write("", to: "Docs/Note.md")
+        let window = await app.window(.folder(at: folder.url))
+
+        app.services.router.open([file])
+        try await waitUntil { window.openFile == "Docs/Note.md" }
+        #expect(window.columnVisibility == .all)
+        let welcome = try #require(app.services.workspaces.directory(for: .notes)).appendingPathComponent("Welcome.md")
+        app.services.router.open([welcome])
+        #expect(app.services.router.takePendingRequest(for: .internal(.notes)) == .select("Welcome.md"))
         await window.deactivate()
     }
 

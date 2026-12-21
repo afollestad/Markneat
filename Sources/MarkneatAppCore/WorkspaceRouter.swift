@@ -66,13 +66,15 @@ package final class WorkspaceRouter {
 
     /// Opens what Finder, the Open panel, or a drop on the Dock icon hands over. Anything inside a workspace with an open
     /// window, or inside an iCloud workspace, is revealed there; any other folder opens as a workspace, and any other
-    /// Markdown file opens its folder with the file selected. Other URLs are links (`openLink(_:)`).
+    /// Markdown file opens its folder with the file selected (`WindowRequest.openAlone`). Other URLs are links
+    /// (`openLink(_:)`).
     package func open(_ urls: [URL]) {
         for url in urls {
             if url.isFileURL {
                 receivedOpenRequest = true
                 let (workspace, file) = destination(for: url)
-                show(workspace, selecting: file)
+                let request = if case .folder = workspace { WindowRequest.openAlone } else { WindowRequest.select }
+                show(workspace, then: file.map(request))
             } else {
                 openLink(url)
             }
@@ -205,6 +207,8 @@ package final class WorkspaceRouter {
 /// What a workspace's window does once the router opens or brings it forward.
 package enum WindowRequest: Equatable {
     case select(String)
+    /// A Markdown file opened by itself, which a new window shows with its sidebar collapsed.
+    case openAlone(String)
     /// A new note at the workspace's root, as ⌘N makes.
     case newNote
 }

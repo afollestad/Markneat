@@ -58,7 +58,7 @@ struct BrowserScreen: View {
         }
         .onChange(of: browser.request, initial: true) {
             switch browser.takeRequest() {
-            case .select(let path):
+            case .select(let path), .openAlone(let path):
                 // A complication tapped over a sheet left up shows its note, as New Note shows its sheet in place.
                 action = nil
                 places = [.note(path)]

@@ -58,7 +58,7 @@ extension WorkspaceWindowModel {
                 return
             }
             switch request {
-            case .select(let file):
+            case .select(let file), .openAlone(let file):
                 await reveal(file).value
             case .newNote:
                 await newFile(in: "")
