@@ -110,15 +110,21 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
         return selection.length == 0 && engine.modelOffset(selection.location, in: block) >= engine.modelOffset(block.storage.length, in: block)
     }
 
-    /// The engine's `caretMovedByHand()`, but UIKit's forward Delete's selection stays in the typing run, noted for
-    /// `deleteBackwardCommand()`.
+    /// The engine's `caretMovedByHand()`, but UIKit's forward Delete's selection, and the software keyboard's Backspace's
+    /// across a block's start, stay in the typing run, noted for `deleteBackwardCommand()`.
     func caretMovedByHand(to range: UITextRange) {
         forwardDeleteSelection = nil
+        backwardDelete = nil
         guard let block = editedBlock, block.textSelection.length == 0 else {
             list?.engine.caretMovedByHand()
             return
         }
         let caret = block.textSelection.location
+        if editedLocation(of: Place.of(range.start)) == nil, editedLocation(of: Place.of(range.end)) == caret,
+           offset(from: range.start, to: range.end) == 1 {
+            backwardDelete = (Place.of(range.end), nil)
+            return
+        }
         guard let start = editedLocation(of: Place.of(range.start)), let end = editedLocation(of: Place.of(range.end)),
               start == caret, end > caret, end <= block.location(caret, movedBy: .character(forward: true)) else {
             list?.engine.caretMovedByHand()
@@ -128,8 +134,15 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
     }
 
     /// `.deleteForward` from the caret UIKit's forward Delete started at, in place of deleting what it selected, which
-    /// could split an emoji and which undo would select again.
+    /// could split an emoji and which undo would select again; `.deleteBackward` from the caret the software keyboard's
+    /// Backspace started at, whose selection would join the block to the one before where Backspace does otherwise.
     func deleteBackwardCommand() -> EditorCommand {
+        let noted = backwardDelete
+        backwardDelete = nil
+        if let noted, let selection = noted.selection, holdsSelection, list?.engine.selection == selection {
+            list?.engine.placeCaret(at: noted.caret)
+            return .deleteBackward
+        }
         guard let range = forwardDeleteSelection, let block = editedBlock, block.textSelection == range else {
             return .deleteBackward
         }

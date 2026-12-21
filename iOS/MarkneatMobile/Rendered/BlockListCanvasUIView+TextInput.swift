@@ -162,6 +162,8 @@ extension BlockListCanvasUIView: UITextInput {
     }
 
     func insertText(_ text: String) {
+        // Typed over, the keyboard's selection is no longer a Backspace's, whatever undo puts back.
+        backwardDelete = nil
         takingInput {
             switch text {
             case "\n", "\r":
@@ -259,6 +261,7 @@ extension BlockListCanvasUIView: UITextInput {
                     list.engine.select(anchor: Place.of(newValue.start), focus: Place.of(newValue.end), upstream: upstream)
                 }
             }
+            backwardDelete?.selection = list.engine.selection
         }
     }
 

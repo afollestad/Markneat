@@ -153,6 +153,9 @@ final class BlockListCanvasUIView: UIView {
     var forwardDeletes: Set<UIPress> = []
     /// What UIKit's forward Delete selected, in the edited block's text (`caretMovedByHand(to:)`).
     var forwardDeleteSelection: NSRange?
+    /// The caret the software keyboard's Backspace selected back from, across the edited block's start, and the list's
+    /// selection that made (`caretMovedByHand(to:)`).
+    var backwardDelete: (caret: DocumentPosition, selection: DocumentSelection?)?
     weak var inputDelegate: (any UITextInputDelegate)?
     lazy var tokenizer: any UITextInputTokenizer = BlockTokenizer(canvas: self)
     var markedTextStyle: [NSAttributedString.Key: Any]?

@@ -34,6 +34,22 @@ extension SnapshotTests {
         #expect(editor.view.canvas.editedBlock?.textSelection == NSRange(location: 3, length: 0))
     }
 
+    /// As the software keyboard's Backspace does it: the character before the caret selected, then `deleteBackward()`.
+    @Test func theKeyboardsBackspaceAtAListsStartTakesItsMarker() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("Intro\n\n- a\n", caretAt: DocumentPosition(index: 1, offset: 0))
+        let canvas = editor.view.canvas
+        let caret = try #require(canvas.selectedTextRange?.start)
+        let before = try #require(canvas.position(from: caret, offset: -1))
+
+        canvas.selectedTextRange = canvas.textRange(from: before, to: caret)
+        canvas.deleteBackward()
+
+        #expect(editor.markdown == "Intro\n\na\n")
+        #expect(canvas.editedBlock?.textSelection == NSRange(location: 0, length: 0))
+    }
+
     @Test func aCompositionLandsOnlyOnceCommitted() throws {
         let editor = try Editor()
         defer { editor.close() }
