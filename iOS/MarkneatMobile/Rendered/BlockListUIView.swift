@@ -23,6 +23,8 @@ final class BlockListUIView: UIScrollView {
     /// The image whose handle the hover showed as it last ended, which a press ending it may take.
     var hoveredImage: ImageResizeTarget?
     var imageResize: ImageResize?
+    /// The sketch whose badge a press is on, which reopens as the finger lifts there.
+    var sketchBadgePress: ImageResizeTarget?
     /// Where Copy and Paste go: the general pasteboard, or a test's own.
     var pasteboard = UIPasteboard.general
     /// The height shown, inside the insets, as last laid out.

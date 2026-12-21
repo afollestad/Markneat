@@ -164,7 +164,8 @@ extension EditorWindowTests {
         #expect(view.validateUserInterfaceItem(sketch))
         view.insertBlock(sketch)
         try await waitUntil { changes.count == 1 }
-        #expect(canvas.opened.first?.width == EditorMetrics.readableColumnWidth)
+        #expect(view.sourceTextWidth > 0 && view.sourceTextWidth < EditorMetrics.readableColumnWidth)
+        #expect(canvas.opened.first?.width == view.sourceTextWidth)
         #expect(view.string == "Before.\n\n<img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"320\" height=\"120\">")
         #expect(view.undoManager?.undoActionName == "Insert Sketch")
         controller.drawSketch = nil
@@ -355,7 +356,7 @@ extension EditorWindowTests {
 /// The app's canvas, answering with `answer`: at once, or while `holds`, once released.
 @MainActor
 @Observable
-private final class SketchCanvas {
+final class SketchCanvas {
     var answer: SketchFile?
     var holds = false
     private(set) var opened: [(editing: SketchFile?, width: CGFloat)] = []
@@ -384,6 +385,6 @@ private final class SketchCanvas {
 
 @MainActor
 @Observable
-private final class SketchEdits {
+final class SketchEdits {
     var count = 0
 }

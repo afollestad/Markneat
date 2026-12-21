@@ -31,7 +31,8 @@ extension SourceTextHosting {
         isEditable && imageDirectory != nil && controller?.drawSketch != nil
     }
 
-    /// Opens the canvas on a new sketch as wide as the readable column, and puts it in, if the view still shows the file.
+    /// Opens the canvas on a new sketch as wide as the text, at most the readable column, and puts it in, in the view
+    /// showing the file once the canvas closes.
     package func drawSketchToInsert() {
         commitComposition()
         guard canDrawSketch, let controller, let draw = controller.drawSketch, let (text, states) = lineStates(),
@@ -39,11 +40,18 @@ extension SourceTextHosting {
             beep()
             return
         }
+        let readable = EditorMetrics.readableColumnWidth
+        let width = sourceTextWidth > 0 ? min(sourceTextWidth, readable) : readable
+        let selection = sourceSelection
         Task { [weak self, weak controller] in
-            guard let sketch = await draw(nil, EditorMetrics.readableColumnWidth), let self, let controller, shows(controller) else {
+            guard let sketch = await draw(nil, width), let host = controller?.host else {
                 return
             }
-            insertImages([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")
+            // A view built afresh while the canvas was out has a selection of its own.
+            if host !== self, NSMaxRange(selection) <= (host.string as NSString).length {
+                host.selectSource(selection)
+            }
+            host.insertImages([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")
         }
     }
 

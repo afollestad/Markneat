@@ -12,19 +12,30 @@ extension BlockListEngine {
         return !Self.holdsCells(document.leaves[target.start.index].kind)
     }
 
-    /// Opens the canvas on a new sketch as wide as the caret's block's text, and puts it in there, if the view still
-    /// shows the file.
+    /// Opens the canvas on a new sketch as wide as the caret's block's text, and puts it in there, on the list showing
+    /// the file once the canvas closes.
     package func drawSketchToInsert() {
+        host.commitMarkedText()
         guard canDrawSketch, let controller, let draw = controller.drawSketch, let document, let target = pasteTarget(in: document) else {
             host.beep()
             return
         }
         let width = min(textWidth(ofLeafAt: target.start), SketchChunk.maxCanvasSide)
-        Task { [weak self, weak controller] in
-            guard let sketch = await draw(nil, width), let self, let controller, shows(controller) else {
+        let block = document.leaves[target.start.index].id
+        Task { [weak controller] in
+            guard let sketch = await draw(nil, width), let engine = controller?.engine else {
                 return
             }
-            insert([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")
+            // No caret on a list built afresh while the canvas was out, nor on this one until UIKit gives the keyboard back.
+            if let shown = engine.document, engine.pasteTarget(in: shown) == nil, engine.leafIndex(of: block) != nil {
+                let start = shown.position(of: target.start, in: document)
+                if target.start.index == target.end.index, target.start != target.end {
+                    engine.select(from: start, to: max(start, shown.position(of: target.end, in: document, endingRange: true)), backward: false)
+                } else {
+                    engine.placeCaret(at: start)
+                }
+            }
+            engine.insert([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")
         }
     }
 
@@ -61,33 +72,42 @@ extension BlockListEngine {
                 host.beep()
                 return
             }
-            guard let edited = await draw(SketchFile(png: png, size: payload.canvasSize), payload.canvasSize.width),
-                  shows(controller), imageDirectory == directory else {
+            guard let edited = await draw(SketchFile(png: png, size: payload.canvasSize), payload.canvasSize.width) else {
                 return
             }
-            let sketch = ImageImport.sketch(edited.png, size: edited.size)
-            let brought = await ImageIntake.bringIn([sketch], into: directory, claim: controller.assetClaim?(), progress: CopyProgress())
-            guard let image = brought?.first else {
-                host.beep()
-                return
-            }
-            // As `place` does.
-            if let reference = ImageReference(source: image.spec.source, relativeTo: directory) {
-                imageStore.forget(reference.key)
-            }
-            guard shows(controller), imageDirectory == directory else {
-                AssetImporter.discard([image.imported])
-                return
-            }
-            var refused = false
-            replace(target, with: image.spec.source, size: edited.size) { refused = true }
-            guard refused else {
-                return
-            }
-            // Only when refused, as `place` takes its images back.
-            AssetImporter.discard([image.imported])
-            insert([sketch], named: "Insert Sketch")
+            await controller.engine?.place(edited, over: target, in: directory)
         }
+    }
+
+    /// The sketch `edited` in a new file, `target` pointed at it. Called on the list showing the file once the canvas
+    /// closes, which may not be the one that opened it: an iPad window crossing size classes builds the note's list afresh.
+    private func place(_ edited: SketchFile, over target: ImageResizeTarget, in directory: URL) async {
+        // The host held across the copy, as `insert(_:held:named:)` holds it.
+        guard let controller, let host, imageDirectory == directory else {
+            return
+        }
+        let sketch = ImageImport.sketch(edited.png, size: edited.size)
+        let brought = await ImageIntake.bringIn([sketch], into: directory, claim: controller.assetClaim?(), progress: CopyProgress())
+        guard let image = brought?.first else {
+            host.beep()
+            return
+        }
+        // As `place(_:from:for:over:named:)` does.
+        if let reference = ImageReference(source: image.spec.source, relativeTo: directory) {
+            imageStore.forget(reference.key)
+        }
+        guard shows(controller), imageDirectory == directory else {
+            AssetImporter.discard([image.imported])
+            return
+        }
+        var refused = false
+        replace(target, with: image.spec.source, size: edited.size) { refused = true }
+        guard refused else {
+            return
+        }
+        // Only when refused, as `place(_:from:for:over:named:)` takes its images back.
+        AssetImporter.discard([image.imported])
+        insert([sketch], named: "Insert Sketch")
     }
 
     /// The sketch under `point` (in the canvas) that Edit Sketch… reopens.

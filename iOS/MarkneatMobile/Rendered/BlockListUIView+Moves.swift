@@ -67,6 +67,12 @@ extension BlockListUIView {
     }
 
     @objc func pressedHandle(_ press: UILongPressGestureRecognizer) {
+        if sketchBadgePress != nil {
+            if press.state != .began, press.state != .changed {
+                endSketchBadgePress(at: press.state == .ended ? press.location(in: canvas) : nil, reach: handleFilter.reach)
+            }
+            return
+        }
         if press.state == .began ? handleFilter.pressesImage : imageResize != nil {
             pressedImageHandle(press)
             return
@@ -210,6 +216,10 @@ final class HandleFilter: NSObject, UIGestureRecognizerDelegate {
 
     /// A finger's or a pencil's tap drifts further than a pointer's click, which the Mac's 3 points are for.
     private(set) var slop: CGFloat = 10
+    /// Reaching a finger's width around a handle or badge drawn.
+    var reach: CGFloat {
+        slop + 2
+    }
     /// Whether the press is on an image's resize handle rather than a block's.
     private(set) var pressesImage = false
 
@@ -224,10 +234,16 @@ final class HandleFilter: NSObject, UIGestureRecognizerDelegate {
             return false
         }
         let point = gestureRecognizer.location(in: list.canvas)
-        // Reaching a finger's width around the handle drawn.
-        let reach = slop + 2
-        let onImageHandle = { (target: ImageResizeTarget?) in target?.handleRect.insetBy(dx: -reach, dy: -reach).contains(point) == true }
+        let onImageHandle = { (target: ImageResizeTarget?) in target?.handleRect.insetBy(dx: -self.reach, dy: -self.reach).contains(point) == true }
         pressesImage = onImageHandle(list.engine.imageTarget)
+        list.sketchBadgePress = nil
+        // After the handle, shown or hovered, which keeps where their reaches meet: it's the smaller of the two.
+        let badgeTargets = [list.engine.imageTarget, hovered ? list.hoveredImage : nil]
+        if !pressesImage, !(hovered && onImageHandle(list.hoveredImage)), let badge = list.sketchBadge(at: point, among: badgeTargets, reach: reach) {
+            list.sketchBadgePress = badge
+            list.hoveredImage = nil
+            return true
+        }
         // The hover the press ended may have let the image go already: shown again, a click on it acts as on the Mac, and
         // a press on its handle, kept as a tap's, stays as the keyboard rises.
         if !pressesImage, hovered, let shown = list.hoveredImage, list.engine.resizableImage(at: point) == shown {

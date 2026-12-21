@@ -248,6 +248,10 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
         window != nil
     }
 
+    var sourceTextWidth: CGFloat {
+        max(textContainer.size.width - 2 * textContainer.lineFragmentPadding, 0)
+    }
+
     var hasKeyboard: Bool {
         isFirstResponder
     }

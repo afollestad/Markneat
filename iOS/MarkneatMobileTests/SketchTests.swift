@@ -5,6 +5,8 @@ import PencilKit
 import Testing
 import UIKit
 
+@testable import MarkneatMobile
+
 /// Here rather than on the Mac, which says why (`Tests/MarkneatTests/SketchTests.swift`).
 @MainActor
 struct SketchTests {
@@ -103,7 +105,7 @@ struct SketchTests {
         #expect(sketch.canvasSize.height > 200)
     }
 
-    private static func stroke(from start: CGPoint, to end: CGPoint, width: CGFloat = 4) -> PKStroke {
+    static func stroke(from start: CGPoint, to end: CGPoint, width: CGFloat = 4) -> PKStroke {
         let points = (0...10).map { step in
             let fraction = CGFloat(step) / 10
             return PKStrokePoint(
@@ -123,5 +125,176 @@ struct SketchTests {
         ))
         context.draw(image, in: CGRect(x: -column, y: row - image.height + 1, width: image.width, height: image.height))
         return (bytes[0], bytes[3])
+    }
+}
+
+@MainActor
+struct SketchScreenTests {
+    @Test
+    func doneGivesBackOnlyASketchThatChanged() throws {
+        let original = Sketch(
+            drawing: PKDrawing(strokes: [SketchTests.stroke(from: CGPoint(x: 20, y: 20), to: CGPoint(x: 200, y: 60))]),
+            canvasSize: CGSize(width: 320, height: 240)
+        )
+        var given: [Sketch?] = []
+        let unchanged = SketchScreen(editing: original, width: 500, ink: .black)
+        unchanged.loadViewIfNeeded()
+        unchanged.finish = { given.append($0) }
+        #expect(unchanged.sketch.canvasSize.width == 320)
+        #expect(unchanged.navigationItem.rightBarButtonItems?.first?.isEnabled == true)
+        unchanged.end(done: true)
+        unchanged.end(done: true)
+        #expect(given.count == 1 && given[0] == nil)
+
+        let blank = SketchScreen(editing: nil, width: 300, ink: .black)
+        blank.loadViewIfNeeded()
+        blank.finish = { given.append($0) }
+        #expect(blank.navigationItem.rightBarButtonItems?.first?.isEnabled == false)
+        blank.canvas.drawing = original.drawing
+        #expect(blank.navigationItem.rightBarButtonItems?.first?.isEnabled == true)
+        blank.end(done: true)
+        #expect(given.last??.drawing.strokes.count == 1)
+        #expect(given.last??.canvasSize == CGSize(width: 300, height: SketchScreen.newHeight))
+
+        let cancelled = SketchScreen(editing: nil, width: 300, ink: .black)
+        cancelled.loadViewIfNeeded()
+        cancelled.finish = { given.append($0) }
+        cancelled.canvas.drawing = original.drawing
+        cancelled.end(done: false)
+        #expect(given.count == 3 && given[2] == nil)
+    }
+
+    @Test
+    func theCanvasGrowsUnderInkAndItsHandleStopsAtTheInkAsOneUndoStep() {
+        let screen = SketchScreen(editing: nil, width: 300, ink: .black)
+        screen.loadViewIfNeeded()
+        screen.canvas.drawing = PKDrawing(strokes: [SketchTests.stroke(from: CGPoint(x: 20, y: 20), to: CGPoint(x: 200, y: 220))])
+        let grown = screen.sketch.canvasSize.height
+        #expect(grown > SketchScreen.newHeight)
+
+        screen.resize(toHeight: 0)
+        #expect(screen.sketch.canvasSize.height == screen.sketch.minimumHeight)
+        #expect(screen.handle.frame.minY == screen.canvas.frame.maxY)
+        screen.canvas.history.undo()
+        #expect(screen.sketch.canvasSize.height == grown)
+        #expect(screen.canvas.drawing.strokes.count == 1)
+    }
+
+    @Test
+    func aMarkAboveTheInkLeavesACanvasTrimmedToItAsItIs() {
+        let screen = SketchScreen(editing: nil, width: 300, ink: .black)
+        screen.loadViewIfNeeded()
+        let low = SketchTests.stroke(from: CGPoint(x: 20, y: 20), to: CGPoint(x: 200, y: 100))
+        screen.canvas.drawing = PKDrawing(strokes: [low])
+        screen.resize(toHeight: 0)
+        let trimmed = screen.sketch.canvasSize.height
+        screen.canvas.drawing = PKDrawing(strokes: [low, SketchTests.stroke(from: CGPoint(x: 20, y: 10), to: CGPoint(x: 60, y: 10))])
+        #expect(screen.sketch.canvasSize.height == trimmed)
+        // As a pixel erase leaves a stroke it cuts: its pieces where it stood, before the lowest ink.
+        let split = [
+            SketchTests.stroke(from: CGPoint(x: 20, y: 10), to: CGPoint(x: 30, y: 10)),
+            SketchTests.stroke(from: CGPoint(x: 50, y: 10), to: CGPoint(x: 60, y: 10))
+        ]
+        screen.canvas.drawing = PKDrawing(strokes: split + [low])
+        #expect(screen.sketch.canvasSize.height == trimmed)
+        let mark = SketchTests.stroke(from: CGPoint(x: 20, y: 10), to: CGPoint(x: 60, y: 10))
+        screen.canvas.drawing = PKDrawing(strokes: [mark])
+        #expect(screen.sketch.canvasSize.height == trimmed)
+        // As the erase's Undo puts it back.
+        screen.canvas.drawing = PKDrawing(strokes: [mark, low])
+        #expect(screen.sketch.canvasSize.height == trimmed)
+        let lower = SketchTests.stroke(from: CGPoint(x: 20, y: trimmed - 8), to: CGPoint(x: 60, y: trimmed - 8))
+        screen.canvas.drawing = PKDrawing(strokes: [mark, low, lower])
+        #expect(screen.sketch.canvasSize.height > trimmed)
+    }
+
+    @Test
+    func undoingATrimThenAnEraseLeavesTheCanvasAsItWas() {
+        let screen = SketchScreen(editing: nil, width: 300, ink: .black)
+        screen.loadViewIfNeeded()
+        let high = SketchTests.stroke(from: CGPoint(x: 20, y: 20), to: CGPoint(x: 200, y: 40))
+        let low = SketchTests.stroke(from: CGPoint(x: 20, y: 200), to: CGPoint(x: 200, y: 220))
+        screen.canvas.drawing = PKDrawing(strokes: [high, low])
+        // A step each, as two touches on the handle make.
+        let history = screen.canvas.history
+        history.groupsByEvent = false
+        let trim = {
+            history.beginUndoGrouping()
+            screen.resize(toHeight: 0)
+            history.endUndoGrouping()
+        }
+        trim()
+        let trimmed = screen.sketch.canvasSize.height
+        screen.canvas.drawing = PKDrawing(strokes: [high])
+        trim()
+        history.undo()
+        #expect(screen.sketch.canvasSize.height == trimmed)
+        // As the erase's Undo puts the ink back.
+        screen.canvas.drawing = PKDrawing(strokes: [high, low])
+        #expect(screen.sketch.canvasSize.height == trimmed)
+    }
+
+    @Test
+    func aTouchOnTheHandleThatLeavesTheHeightLeavesAnErasesUndoAsItWas() {
+        let screen = SketchScreen(editing: nil, width: 300, ink: .black)
+        screen.loadViewIfNeeded()
+        let high = SketchTests.stroke(from: CGPoint(x: 20, y: 20), to: CGPoint(x: 200, y: 40))
+        let low = SketchTests.stroke(from: CGPoint(x: 20, y: 200), to: CGPoint(x: 200, y: 220))
+        screen.canvas.drawing = PKDrawing(strokes: [high, low])
+        screen.resize(toHeight: 0)
+        let trimmed = screen.sketch.canvasSize.height
+        screen.canvas.drawing = PKDrawing(strokes: [high])
+        screen.beginHeightDrag(at: 300)
+        screen.moveHeightDrag(to: 300.2)
+        screen.endHeightDrag()
+        #expect(!screen.canvas.history.canRedo)
+        // As the erase's Undo puts the ink back.
+        screen.canvas.drawing = PKDrawing(strokes: [high, low])
+        #expect(screen.sketch.canvasSize.height == trimmed)
+    }
+
+    @Test
+    func aCanvasUndoneBackToItsHeightStillGrowsUnderInk() {
+        let screen = SketchScreen(editing: nil, width: 300, ink: .black)
+        screen.loadViewIfNeeded()
+        screen.resize(toHeight: 600)
+        screen.canvas.drawing = PKDrawing(strokes: [SketchTests.stroke(from: CGPoint(x: 20, y: 560), to: CGPoint(x: 60, y: 560))])
+        // As Undo takes the stroke away.
+        screen.canvas.drawing = PKDrawing()
+        screen.canvas.history.undo()
+        #expect(screen.sketch.canvasSize.height == SketchScreen.newHeight)
+        screen.canvas.drawing = PKDrawing(strokes: [SketchTests.stroke(from: CGPoint(x: 20, y: 230), to: CGPoint(x: 60, y: 230))])
+        #expect(screen.sketch.canvasSize.height > SketchScreen.newHeight)
+    }
+
+    @Test
+    func aDragOfTheHandleIsOneUndoStep() {
+        let screen = SketchScreen(editing: nil, width: 300, ink: .black)
+        screen.view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        screen.view.layoutIfNeeded()
+        screen.beginHeightDrag(at: 300)
+        screen.moveHeightDrag(to: 340)
+        screen.moveHeightDrag(to: 400)
+        screen.endHeightDrag()
+        #expect(screen.sketch.canvasSize.height == SketchScreen.newHeight + 100)
+        #expect(screen.handle.frame.minY == SketchScreen.inset + SketchScreen.newHeight + 100)
+        screen.canvas.history.undo()
+        #expect(screen.sketch.canvasSize.height == SketchScreen.newHeight)
+        #expect(!screen.canvas.history.canUndo)
+        screen.canvas.history.redo()
+        #expect(screen.sketch.canvasSize.height == SketchScreen.newHeight + 100)
+    }
+
+    @Test
+    func theHandleStaysUnderTheCanvasThatShows() throws {
+        let screen = SketchScreen(editing: Sketch(canvasSize: CGSize(width: 1_600, height: 300)), width: 1_600, ink: .black)
+        screen.view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        screen.view.layoutIfNeeded()
+        #expect(screen.handle.frame.minX == SketchScreen.inset)
+        #expect(screen.handle.frame.maxX == 400)
+        let scroll = try #require(screen.canvas.superview as? UIScrollView)
+        scroll.contentOffset.x = 600
+        #expect(screen.handle.frame.minX == 600)
+        #expect(screen.handle.frame.maxX == 1_000)
     }
 }

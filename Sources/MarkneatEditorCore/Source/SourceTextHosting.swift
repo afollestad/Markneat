@@ -13,6 +13,8 @@ package protocol SourceTextHosting: AnyObject {
     var imageImport: Task<Bool, Never>? { get set }
     var sourceStorage: NSTextStorage? { get }
     var sourceSelection: NSRange { get }
+    /// How wide the text lays out, past its insets and padding; 0 before the view is laid out.
+    var sourceTextWidth: CGFloat { get }
     func selectSource(_ range: NSRange)
     func scrollRangeToVisible(_ range: NSRange)
     func replaceAll(with text: String)

@@ -47,6 +47,22 @@ extension BlockListUIView {
         engine.updateImageTarget(at: pointer)
     }
 
+    /// The first of `targets` whose sketch badge `point` (in the canvas) is within `reach` of.
+    func sketchBadge(at point: CGPoint, among targets: [ImageResizeTarget?], reach: CGFloat) -> ImageResizeTarget? {
+        targets.lazy.compactMap(\.self).first { $0.badgeRect?.insetBy(dx: -reach, dy: -reach).contains(point) == true }
+    }
+
+    /// The press on a sketch's badge ended at `point` (in the canvas), or was taken away (`nil`).
+    func endSketchBadgePress(at point: CGPoint?, reach: CGFloat) {
+        guard let target = sketchBadgePress else {
+            return
+        }
+        sketchBadgePress = nil
+        if let point, sketchBadge(at: point, among: [target], reach: reach) != nil {
+            engine.editSketch(target)
+        }
+    }
+
     /// Follows a press on the image's handle, previewing the size, and resizes the image to it as the finger lifts.
     func pressedImageHandle(_ press: UILongPressGestureRecognizer) {
         let point = press.location(in: canvas)
