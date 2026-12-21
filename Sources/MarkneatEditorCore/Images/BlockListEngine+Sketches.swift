@@ -32,13 +32,26 @@ extension BlockListEngine {
     /// point back at; with the image gone by then, it goes in at the caret instead, rather than be lost. Beeps for an
     /// image with no strokes in it.
     package func editSketch(_ target: ImageResizeTarget) {
+        // A double-click on the badge, before the canvas's sheet takes the window: a second sheet would queue on the old
+        // drawing, and its Done find the image gone and insert a copy.
+        guard !editsSketch else {
+            return
+        }
         guard isEditable, let controller, let draw = controller.drawSketch, let directory = imageDirectory,
               case .file(let url)? = ImageReference(source: target.source, relativeTo: directory) else {
             host.beep()
             return
         }
+        // So Undo reaches the edit, as after a resize.
+        if !documentHasKeyboard {
+            host.giveKeyboardToCanvas()
+        }
+        editsSketch = true
         // The host too, which the engine holds unowned (`insert(_:held:named:)`).
         Task { [weak self, weak controller, weak host] in
+            defer {
+                self?.editsSketch = false
+            }
             // Off the main actor: a file a cloud provider evicted downloads.
             let png = await ImageReads.onReads { ImageReads.readFile(url) }
             guard let self, let controller, let host, shows(controller) else {
@@ -75,6 +88,44 @@ extension BlockListEngine {
             AssetImporter.discard([image.imported])
             insert([sketch], named: "Insert Sketch")
         }
+    }
+
+    /// The sketch under `point` (in the canvas) that Edit Sketch… reopens.
+    package func sketch(at point: CGPoint) -> ImageResizeTarget? {
+        resizableImage(at: point).flatMap { $0.isSketch ? $0 : nil }
+    }
+
+    /// VoiceOver's Edit Sketch actions, for the sketches in the caret's block or the one block selected.
+    func sketchActions() -> [CaretAction] {
+        guard isEditable, controller?.drawSketch != nil, let document,
+              let leaf = (caretPosition() ?? selection?.focus)?.index ?? blockSelection.flatMap({ $0.anchor == $0.focus ? $0.anchor : nil }),
+              let block = mounted.values.first(where: { $0.leaf == leaf }) else {
+            return []
+        }
+        var sketches: [ImageResizeTarget] = []
+        forEachImage(in: block, document) { target in
+            if opensSketch(target.source) {
+                var sketch = target
+                sketch.isSketch = true
+                sketches.append(sketch)
+            }
+            return false
+        }
+        return sketches.enumerated().map { number, target in
+            CaretAction(name: sketches.count == 1 ? "Edit Sketch" : "Edit Sketch \(number + 1)") { [weak self] in
+                self?.editSketch(target)
+                return true
+            }
+        }
+    }
+
+    /// Whether the image `source` names is a sketch, loaded, that the app's canvas can reopen.
+    func opensSketch(_ source: String) -> Bool {
+        guard controller?.drawSketch != nil, let directory = imageDirectory,
+              let reference = ImageReference(source: source, relativeTo: directory), case .file = reference else {
+            return false
+        }
+        return imageStore.entry(for: reference.key)?.isSketch == true
     }
 
     /// Points the image `target` showed, in its block wherever that is now, at `source`, as one undo step; `refused` runs

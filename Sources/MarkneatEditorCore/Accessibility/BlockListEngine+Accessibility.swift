@@ -11,7 +11,7 @@ extension BlockListEngine {
     /// What VoiceOver's Actions offer at the caret.
     package func caretActions() -> [CaretAction] {
         guard isEditable, let document, let caret = caretPosition() ?? selection?.focus, caret.index < document.leaves.count else {
-            return []
+            return sketchActions()
         }
         var actions: [CaretAction] = []
         let leaf = document.leaves[caret.index]
@@ -37,7 +37,7 @@ extension BlockListEngine {
                 })
             }
         }
-        return actions
+        return actions + sketchActions()
     }
 
     /// The first heading past leaf `from`, going `forward` or back, whose text holds `filter` (any, when it's empty),

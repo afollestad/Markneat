@@ -170,6 +170,8 @@ package final class BlockListEngine {
     package internal(set) var imageTarget: ImageResizeTarget?
     /// The size a drag of its handle would give, while one is under way.
     var imageResizePreview: CGRect?
+    /// While a sketch is out on the app's canvas (`editSketch(_:)`).
+    var editsSketch = false
     /// The blocks a handle is dragging, once lifted (`liftBlocks(_:)`).
     package internal(set) var draggedUnit: MoveUnit?
     /// Set for a list laid out on paper: the column runs the view's width past `printLeading`, with no space above the

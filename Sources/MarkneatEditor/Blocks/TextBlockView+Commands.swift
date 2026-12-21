@@ -43,6 +43,10 @@ extension TextBlockView {
         list?.performTableCommand(sender)
     }
 
+    func editSketch(_ sender: Any?) {
+        list?.performEditSketch(sender)
+    }
+
     /// AppKit's own Underline (a Touch Bar's, a service's) is Markneat's: an underline span, not a font attribute.
     override func underline(_ sender: Any?) {
         list?.engine.formatInline(.underline)
@@ -75,6 +79,9 @@ extension TextBlockView {
         var items = list?.controller?.contextMenuItems?() ?? []
         if tableLook != nil {
             items.append(Self.tableMenuItem())
+        }
+        if let sketch = list?.editSketchItem(for: event) {
+            items.append(sketch)
         }
         list?.addWritingToolsItems(to: menu)
         insertFormattingItems(items, into: menu, for: event)

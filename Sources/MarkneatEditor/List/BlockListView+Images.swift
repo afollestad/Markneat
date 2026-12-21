@@ -40,6 +40,27 @@ extension BlockListView {
         overlay.target = target
     }
 
+    /// Edit Sketch…, for a context menu opened over a sketch, carrying it.
+    func editSketchItem(for event: NSEvent) -> NSMenuItem? {
+        guard let target = engine.sketch(at: canvas.convert(event.locationInWindow, from: nil)) else {
+            return nil
+        }
+        let item = NSMenuItem(title: "Edit Sketch…", action: #selector(MarkdownEditorActions.editSketch(_:)), keyEquivalent: "")
+        item.representedObject = target
+        item.showSymbol(InsertCommand.sketch.symbolName)
+        return item
+    }
+
+    static func sketch(of sender: Any?) -> ImageResizeTarget? {
+        (sender as? NSMenuItem)?.representedObject as? ImageResizeTarget
+    }
+
+    func performEditSketch(_ sender: Any?) {
+        if let target = Self.sketch(of: sender) {
+            engine.editSketch(target)
+        }
+    }
+
     package func showImageResizePreview(_ preview: CGRect?) {
         imageOverlay?.preview = preview
     }

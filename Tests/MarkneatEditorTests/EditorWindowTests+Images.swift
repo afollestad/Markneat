@@ -17,15 +17,16 @@ extension EditorWindowTests {
         folder: URL,
         named name: String = "a.png",
         width: Int = 120,
-        height: Int = 80
+        height: Int = 80,
+        data given: Data? = nil
     ) throws -> ImageStore {
         let store = ImageStore()
         editing.list.engine.imageStore = store
         editing.list.engine.setImageSource(directory: folder, allowsRemote: false)
-        let data = try png(width: width, height: height)
+        let data = try given ?? png(width: width, height: height)
         try data.write(to: folder.appendingPathComponent(name))
         let key = ImageReference.file(folder.appendingPathComponent(name).standardizedFileURL).key
-        store.finish(key, ImageDecoder.decode(data))
+        store.finish(key, ImageDecoder.decode(data), sketch: SketchChunk.contains(data))
         editing.list.imageDidLoad(Notification(name: ImageStore.didLoad, userInfo: [ImageStore.keyInfo: key]))
         editing.list.engine.layOutLoadedImages()
         return store

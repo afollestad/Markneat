@@ -171,6 +171,178 @@ extension EditorWindowTests {
         #expect(!view.validateUserInterfaceItem(sketch))
     }
 
+    @Test
+    func aSketchShowsABadgeThatReopensIt() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("![s](s.png)\n\nAfter.\n")
+        defer { editing.close() }
+        let sketch = try Self.sketch(width: 120, height: 80)
+        let canvas = SketchCanvas(answer: nil)
+        editing.controller.drawSketch = { await canvas.draw($0, $1) }
+        _ = try Self.loadImage(in: editing, folder: folder.url, named: "s.png", data: sketch.png)
+        let center = try Self.imageCenter(in: editing)
+
+        editing.list.engine.updateImageTarget(at: center)
+        let overlay = try #require(editing.list.imageOverlay)
+        let badge = try #require(overlay.target?.badgeRect)
+        let onBadge = NSPoint(x: badge.midX, y: badge.midY)
+        editing.window.makeFirstResponder(nil)
+        func press(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: editing.list.canvas.convert(onBadge, to: nil), modifierFlags: flags, timestamp: 0,
+                windowNumber: editing.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+        }
+        for menuClick in [try Self.rightClick(at: onBadge, editing), try press(.control)] {
+            overlay.currentEvent = { menuClick }
+            #expect(overlay.hitTest(onBadge) == nil)
+        }
+        let plain = try press([])
+        overlay.currentEvent = { plain }
+        #expect(overlay.hitTest(onBadge) === overlay)
+        overlay.mouseDown(with: plain)
+        try await waitUntil { canvas.returned == 1 }
+        #expect(canvas.opened.first?.editing == sketch)
+        #expect(editing.list.engine.documentHasKeyboard)
+
+        // No badge without the app's canvas, nor in a note that can't change.
+        editing.controller.drawSketch = nil
+        editing.list.engine.updateImageTarget(at: center)
+        #expect(overlay.target != nil && overlay.target?.badgeRect == nil)
+        #expect(overlay.hitTest(onBadge) == nil)
+        editing.controller.drawSketch = { await canvas.draw($0, $1) }
+        editing.list.isEditable = false
+        editing.list.engine.updateImageTarget(at: center)
+        #expect(overlay.target == nil)
+
+        var small = ImageResizeTarget(
+            rect: CGRect(x: 0, y: 0, width: 40, height: 30), leaf: 0, block: editing.document.leaves[0].id, offset: 0, htmlImage: nil,
+            source: "s.png", maxWidth: 400
+        )
+        small.isSketch = true
+        #expect(small.badgeRect == nil)
+    }
+
+    @Test
+    func aPlainImageHasNoBadge() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("![s](s.png)\n")
+        defer { editing.close() }
+        editing.controller.drawSketch = { _, _ in nil }
+        _ = try Self.loadImage(in: editing, folder: folder.url, named: "s.png")
+        editing.list.engine.updateImageTarget(at: try Self.imageCenter(in: editing))
+        #expect(editing.list.imageOverlay?.target != nil)
+        #expect(editing.list.imageOverlay?.target?.badgeRect == nil)
+        #expect(editing.list.editSketchItem(for: try Self.rightClick(at: Self.imageCenter(in: editing), editing)) == nil)
+    }
+
+    @Test
+    func aSecondPressWhileASketchIsOpenIsIgnored() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let assets = folder.url.appendingPathComponent("assets", isDirectory: true)
+        try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+        let first = try Self.sketch(width: 120, height: 80)
+        let second = try Self.sketch(width: 100, height: 60)
+        try first.png.write(to: assets.appendingPathComponent("a.png"))
+        try second.png.write(to: assets.appendingPathComponent("b.png"))
+        let editing = Editing("![a](assets/a.png)\n\n![b](assets/b.png)\n")
+        defer { editing.close() }
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
+        let canvas = SketchCanvas(answer: nil)
+        editing.controller.drawSketch = { await canvas.draw($0, $1) }
+        func target(_ leaf: Int, _ source: String) -> ImageResizeTarget {
+            ImageResizeTarget(rect: .zero, leaf: leaf, block: editing.document.leaves[leaf].id, offset: 0, htmlImage: nil,
+                              source: source, maxWidth: 400)
+        }
+
+        canvas.holds = true
+        editing.list.engine.editSketch(target(0, "assets/a.png"))
+        editing.list.engine.editSketch(target(0, "assets/a.png"))
+        try await waitUntil { canvas.opened.count == 1 }
+        canvas.release()
+        try await waitUntil { canvas.returned == 1 }
+        editing.list.engine.editSketch(target(1, "assets/b.png"))
+        try await waitUntil { canvas.opened.count == 2 }
+        #expect(canvas.opened[1].editing == second)
+    }
+
+    /// Both the block's menu and, with the block selected, the canvas's.
+    @Test
+    func aRightClickOnASketchOffersEditSketch() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("![s](s.png)\n\nAfter.\n")
+        defer { editing.close() }
+        let sketch = try Self.sketch(width: 120, height: 80)
+        let canvas = SketchCanvas(answer: nil)
+        editing.controller.drawSketch = { await canvas.draw($0, $1) }
+        _ = try Self.loadImage(in: editing, folder: folder.url, named: "s.png", data: sketch.png)
+        let click = try Self.rightClick(at: Self.imageCenter(in: editing), editing)
+        let view = try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 }?.view.textBlock)
+
+        let item = try #require(view.menu(for: click)?.items.first { $0.title == "Edit Sketch…" })
+        #expect(view.validateUserInterfaceItem(item))
+        view.editSketch(item)
+        try await waitUntil { canvas.returned == 1 }
+        #expect(canvas.opened.first?.editing == sketch)
+        let after = try #require(editing.list.engine.mounted.values.first { $0.leaf == 1 }?.view.textBlock)
+        let plain = try #require(after.menu(for: try Self.rightClick(at: Self.center(of: after, in: editing), editing)))
+        #expect(!plain.items.contains { $0.title == "Edit Sketch…" })
+
+        editing.list.engine.blockSelection = BlockSelection(anchor: 0, focus: 0)
+        let selected = try #require(editing.list.canvas.menu(for: click)?.items.first { $0.title == "Edit Sketch…" })
+        #expect(editing.list.canvas.validateUserInterfaceItem(selected))
+        editing.list.isEditable = false
+        #expect(!editing.list.canvas.validateUserInterfaceItem(selected))
+    }
+
+    /// One action per sketch in the caret's block, or in the one block selected.
+    @Test
+    func voiceOverOffersEditSketch() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing("See ![s](s.png) and ![t](s.png).\n\nAfter.\n")
+        defer { editing.close() }
+        let sketch = try Self.sketch(width: 120, height: 80)
+        let canvas = SketchCanvas(answer: nil)
+        editing.controller.drawSketch = { await canvas.draw($0, $1) }
+        _ = try Self.loadImage(in: editing, folder: folder.url, named: "s.png", data: sketch.png)
+
+        editing.place(0, 2)
+        let action = try #require(editing.list.engine.caretActions().first { $0.name == "Edit Sketch 1" })
+        #expect(action.perform())
+        try await waitUntil { canvas.returned == 1 }
+        #expect(canvas.opened.first?.editing == sketch)
+        editing.place(1, 2)
+        #expect(!editing.list.engine.caretActions().contains { $0.name.hasPrefix("Edit Sketch") })
+        editing.window.makeFirstResponder(editing.list.canvas)
+        editing.list.engine.blockSelection = BlockSelection(anchor: 0, focus: 0)
+        #expect(editing.list.engine.caretActions().map(\.name) == ["Edit Sketch 1", "Edit Sketch 2"])
+        editing.list.isEditable = false
+        #expect(editing.list.engine.caretActions().isEmpty)
+    }
+
+    /// The middle of the first image in leaf 0, in the canvas.
+    private static func imageCenter(in editing: Editing) throws -> NSPoint {
+        let view = try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 }?.view.textBlock)
+        let frame = try #require(view.imageFrame(atCharacter: (view.string as NSString).range(of: "\u{FFFC}").location))
+        return view.convert(NSPoint(x: frame.midX, y: frame.midY), to: editing.list.canvas)
+    }
+
+    private static func center(of view: NSView, in editing: Editing) -> NSPoint {
+        view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: editing.list.canvas)
+    }
+
+    private static func rightClick(at point: NSPoint, _ editing: Editing) throws -> NSEvent {
+        try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: editing.list.canvas.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: editing.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+    }
+
     /// A sketch's file as the canvas gives it back: a PNG at twice its canvas's size, strokes and all.
     static func sketch(width: Int, height: Int) throws -> SketchFile {
         let size = CGSize(width: width, height: height)
@@ -180,13 +352,15 @@ extension EditorWindowTests {
     }
 }
 
-/// The app's canvas, answering at once with `answer`.
+/// The app's canvas, answering with `answer`: at once, or while `holds`, once released.
 @MainActor
 @Observable
 private final class SketchCanvas {
     var answer: SketchFile?
+    var holds = false
     private(set) var opened: [(editing: SketchFile?, width: CGFloat)] = []
     private(set) var returned = 0
+    private var held: [CheckedContinuation<Void, Never>] = []
 
     init(answer: SketchFile?) {
         self.answer = answer
@@ -194,8 +368,17 @@ private final class SketchCanvas {
 
     func draw(_ editing: SketchFile?, _ width: CGFloat) async -> SketchFile? {
         opened.append((editing, width))
+        if holds {
+            await withCheckedContinuation { held.append($0) }
+        }
         returned += 1
         return answer
+    }
+
+    func release() {
+        holds = false
+        held.forEach { $0.resume() }
+        held = []
     }
 }
 

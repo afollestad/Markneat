@@ -229,12 +229,28 @@ extension BlockListEngine {
 
     /// The loaded image in `block` under `point`, with room around it for the handle.
     private func imageTarget(in block: MountedBlock, at point: CGPoint, _ document: MarkdownDocument) -> ImageResizeTarget? {
+        var found: ImageResizeTarget?
+        forEachImage(in: block, document) { target in
+            guard target.rect.insetBy(dx: -ImageResizeTarget.handleSide, dy: -ImageResizeTarget.handleSide).contains(point) else {
+                return false
+            }
+            found = target
+            return true
+        }
+        // Only the one hit: a `data:` source parses whole, on every pointer move.
+        if let source = found?.source {
+            found?.isSketch = opensSketch(source)
+        }
+        return found
+    }
+
+    /// Calls `body` with each loaded image laid out in `block`, in order, until it returns true.
+    func forEachImage(in block: MountedBlock, _ document: MarkdownDocument, _ body: (ImageResizeTarget) -> Bool) {
         let view = block.view
         guard let storage = view.blockStorage, let container = view.blockTextContainer else {
-            return nil
+            return
         }
         let isHTML = document.leaves[block.leaf].kind == .htmlBlock
-        var found: ImageResizeTarget?
         var number = -1
         storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, stop in
             guard let cell = AttachmentCell.of(value as? NSTextAttachment) as? ImageCell else {
@@ -244,12 +260,8 @@ extension BlockListEngine {
             guard cell.naturalSize != nil, let frame = view.imageFrame(atCharacter: range.location) else {
                 return
             }
-            let rect = view.canvasRect(fromView: frame)
-            guard rect.insetBy(dx: -ImageResizeTarget.handleSide, dy: -ImageResizeTarget.handleSide).contains(point) else {
-                return
-            }
-            found = ImageResizeTarget(
-                rect: rect,
+            let target = ImageResizeTarget(
+                rect: view.canvasRect(fromView: frame),
                 leaf: block.leaf,
                 block: document.leaves[block.leaf].id,
                 offset: range.location,
@@ -257,9 +269,8 @@ extension BlockListEngine {
                 source: cell.spec.source,
                 maxWidth: max(container.size.width - 2 * container.lineFragmentPadding, Self.minimumImageWidth)
             )
-            stop.pointee = true
+            stop.pointee = ObjCBool(body(target))
         }
-        return found
     }
 }
 
@@ -298,12 +309,24 @@ package struct ImageResizeTarget: Equatable {
     let source: String
     /// The widest the image can show in its block.
     let maxWidth: CGFloat
+    /// Whether it's a sketch the app's canvas can reopen (`editSketch(_:)`), which its badge does.
+    package var isSketch = false
 
     package static let handleSide: CGFloat = 10
+    static let badgeSide: CGFloat = 24
 
     /// The handle at the image's bottom-right corner, which a drag resizes it from.
     package var handleRect: CGRect {
         CGRect(x: rect.maxX - Self.handleSide / 2, y: rect.maxY - Self.handleSide / 2, width: Self.handleSide, height: Self.handleSide)
+    }
+
+    /// A sketch's edit badge, inside the image beside the handle; none on one too small to hold it, where it would take
+    /// clicks from the text around.
+    package var badgeRect: CGRect? {
+        guard isSketch, rect.width >= 3 * Self.badgeSide, rect.height >= 2 * Self.badgeSide else {
+            return nil
+        }
+        return CGRect(x: rect.maxX - Self.badgeSide - 12, y: rect.maxY - Self.badgeSide - 6, width: Self.badgeSide, height: Self.badgeSide)
     }
 }
 

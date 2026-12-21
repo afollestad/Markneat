@@ -22,6 +22,9 @@ package enum ImageResizePainter {
         PlatformColor.white.setStroke()
         knob.lineWidth = 1.5
         knob.stroke()
+        if preview == nil, let badge = target.badgeRect {
+            drawBadge(in: badge, accent: accent)
+        }
     }
 
     /// What drawing an outline around each of `outlines` and a size label in each of `labels` (previews) covers.
@@ -29,6 +32,21 @@ package enum ImageResizePainter {
         let reach = ImageResizeTarget.handleSide + 4
         return outlines.compactMap(\.self).map { $0.insetBy(dx: -reach, dy: -reach) }
             + labels.compactMap(\.self).map { CGRect(x: $0.minX, y: $0.minY, width: 160, height: 40) }
+    }
+
+    /// A pencil on an accent disc, ringed white like the handle so it shows on any ink.
+    private static func drawBadge(in rect: CGRect, accent: PlatformColor) {
+        let disc = PlatformBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1))
+        accent.setFill()
+        disc.fill()
+        PlatformColor.white.setStroke()
+        disc.lineWidth = 1.5
+        disc.stroke()
+        guard let pencil = PlatformImage.symbol("pencil", pointSize: 12, color: .white) else {
+            return
+        }
+        let size = pencil.size
+        pencil.drawUpright(in: CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
     }
 
     /// "320 × 160", on the accent, inside the preview's top-left corner.

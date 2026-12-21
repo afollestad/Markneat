@@ -229,6 +229,10 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         list?.performTableCommand(sender)
     }
 
+    func editSketch(_ sender: Any?) {
+        list?.performEditSketch(sender)
+    }
+
     /// While the canvas has the keyboard (a selection across blocks, whole blocks), its menu is the Format and Insert
     /// items, the clipboard's, and Writing Tools'.
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -238,6 +242,9 @@ final class BlockListCanvas: NSView, NSUserInterfaceValidations, MarkdownEditorA
         let menu = NSMenu()
         for item in list?.controller?.contextMenuItems?() ?? [] {
             menu.addItem(item)
+        }
+        if let sketch = list?.editSketchItem(for: event) {
+            menu.addItem(sketch)
         }
         if !menu.items.isEmpty {
             menu.addItem(.separator())

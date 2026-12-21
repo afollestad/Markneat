@@ -33,4 +33,6 @@ import AppKit
     func exitCodeBlock(_ sender: Any?)
     /// Format ▸ Table's commands, on the table the caret is in: the sender's tag names the command (`EditorCommandTag`).
     func tableCommand(_ sender: Any?)
+    /// A context menu's Edit Sketch…: the sketch its item carries (`BlockListView.editSketchItem(for:)`).
+    func editSketch(_ sender: Any?)
 }
