@@ -105,6 +105,17 @@ extension SnapshotTests {
         await notes.window.deactivate()
     }
 
+    /// Tags…, from a note's menu: its tags, then the field and the workspace's others.
+    @Test
+    @MainActor
+    func sidebarNoteTags() async throws {
+        let notes = try await FieldNotes(tagged: true)
+        defer { notes.cleanUp() }
+
+        assertBothAppearances(SidebarNoteTags(path: "Reading List.md", model: notes.window, isCompact: true), size: CGSize(width: 264, height: 170))
+        await notes.window.deactivate()
+    }
+
     @Test
     @MainActor
     func sidebarTagPickerWithNoTags() async throws {

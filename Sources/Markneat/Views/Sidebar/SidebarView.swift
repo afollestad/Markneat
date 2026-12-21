@@ -26,13 +26,14 @@ struct SidebarView: View {
                 clock: model.services.clock,
                 presenter: SidebarRowPopover(drag: drag)
             ) { [weak drag, weak model] in
-                // Hover reaches rows under a drag, a sheet, Quick Open, the tag picker, or another app; the popover would cover
-                // a rename's field.
+                // Hover reaches rows under a drag, a sheet, Quick Open, the tag picker or editor, or another app; the popover
+                // would cover a rename's field.
                 guard let drag, let model, let window = drag.listHost.view?.window else {
                     return false
                 }
                 return window.isKeyWindow && window.attachedSheet == nil && NSApp.modalWindow == nil && !model.showsQuickOpen
-                    && !model.showsTagPicker && drag.isIdle && model.renaming == nil && NSEvent.pressedMouseButtons == 0
+                    && !model.showsTagPicker && model.tagEditorPath == nil && drag.isIdle && model.renaming == nil
+                    && NSEvent.pressedMouseButtons == 0
             }
         )
     }

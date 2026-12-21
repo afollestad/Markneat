@@ -61,13 +61,13 @@ package final class WorkspaceWindowModel {
     package var showsQuickOpen = false
     /// Here rather than in its button, for the sidebar's hover popover, which mustn't open beside it.
     package var showsTagPicker = false
-    package var quickOpenQuery = "" {
-        didSet {
-            if quickOpenQuery != oldValue {
-                quickOpenSubmitted = nil
-            }
-        }
-    }
+    /// The note whose tags the sidebar's Tags… shows (`WorkspaceWindowModel+SidebarTags.swift`).
+    package var tagEditorPath: String? { didSet { if tagEditorPath != oldValue { tagEditorError = nil } } }
+    /// Why Tags…' last change failed, shown in it: on iOS, the window's alert would wait behind its sheet.
+    package var tagEditorError: String?
+    /// Whether the open note's editor is out of sight: at compact width, while the list shows.
+    package var hidesEditor = false
+    package var quickOpenQuery = "" { didSet { if quickOpenQuery != oldValue { quickOpenSubmitted = nil } } }
     /// The files Quick Open lists, ranked off the main actor (`rankQuickOpen()`), and what they were ranked from, which
     /// lags what's typed and the files while a ranking is under way; `nil` before the first since Quick Open showed with
     /// anything changed.

@@ -50,31 +50,36 @@ extension SourceCommands {
     }
 
     static func insertTag(in lines: SourceLines) -> SourceEdit? {
+        // A tag no file holds, taken out again once written: where it was is where the caret goes.
+        var placeholder = "markneatnewtag"
+        let existing = frontMatter(in: lines)?.text
+        while existing?.contains(placeholder) == true {
+            placeholder += "x"
+        }
+        guard let (replaced, written) = frontMatter(.addTag(placeholder), in: lines), let place = written.range(of: placeholder) else {
+            return nil
+        }
+        var builder = SourceEditBuilder()
+        builder.replace(0..<replaced, with: written.replacingCharacters(in: place, with: ""))
+        let caret = written[..<place.lowerBound].utf16.count
+        return builder.edit(in: lines.text, selection: caret..<caret)
+    }
+
+    /// The text `edit` makes of the front matter, fences made where there's none, in the file's line endings, and how
+    /// many of the text's first units it replaces; nil when it changes nothing, or the front matter is one the header
+    /// can't edit.
+    static func frontMatter(_ edit: FrontMatterEdit, in lines: SourceLines) -> (replacing: Int, with: String)? {
         let first = lines.line(startingAt: 0, in: .normal)
         let ending = lineEnding(near: first, in: lines)
         let existing = frontMatter(in: lines)
-        if existing == nil, first.kind == .frontMatter {
-            return nil
-        }
-        // A tag no file holds, taken out again once written: where it was is where the caret goes.
-        var placeholder = "markneatnewtag"
-        while existing?.text.contains(placeholder) == true {
-            placeholder += "x"
-        }
         let written: String?
         if let existing {
-            written = FrontMatterFields(reading: existing.text)?.applying(.addTag(placeholder))
-        } else {
-            written = FrontMatterFields.creating(.addTag(placeholder)).map { $0 + "\n" + separator(before: first, ending: "\n") }
-        }
-        guard let written, let place = written.range(of: placeholder) else {
+            written = FrontMatterFields(reading: existing.text)?.applying(edit)
+        } else if first.kind == .frontMatter {
             return nil
+        } else {
+            written = FrontMatterFields.creating(edit).map { $0 + "\n" + separator(before: first, ending: "\n") }
         }
-        let caretText = String(written[..<place.lowerBound]).replacingOccurrences(of: "\n", with: ending)
-        let result = written.replacingCharacters(in: place, with: "").replacingOccurrences(of: "\n", with: ending)
-        var builder = SourceEditBuilder()
-        builder.replace(0..<(existing?.closer.contentEnd ?? 0), with: result)
-        let caret = caretText.utf16.count
-        return builder.edit(in: lines.text, selection: caret..<caret)
+        return written.map { (existing?.closer.contentEnd ?? 0, $0.replacingOccurrences(of: "\n", with: ending)) }
     }
 }

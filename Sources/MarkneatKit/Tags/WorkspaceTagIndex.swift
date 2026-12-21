@@ -291,6 +291,11 @@ public final class WorkspaceTagIndex {
         check(back)
     }
 
+    /// Reads `paths` again, ahead of their change events.
+    public func recheck(_ paths: [String]) {
+        check(paths.filter(listed.contains))
+    }
+
     /// `tags` from `path`'s editor as they change. The disk lags the editor, so its reads of `path` are ignored until the
     /// editor passes nil, once its last save is done; any call with tags holds the file until then.
     public func setLiveTags(_ tags: [String]?, for path: String) {

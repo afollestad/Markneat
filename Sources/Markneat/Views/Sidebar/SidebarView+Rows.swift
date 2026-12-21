@@ -107,10 +107,30 @@ struct SidebarFileRow: View, Equatable {
                 await model.watch(summary)
             }
         }
+        .popover(isPresented: editsTags, arrowEdge: .trailing) {
+            SidebarNoteTags(path: node.relativePath, model: model, isCompact: true)
+                .frame(width: 264)
+        }
         .sidebarRowFill(node.relativePath, depth: depth)
         .onHover { hover($0) }
-        // A row renamed or moved away while the pointer is on it gets no exit.
-        .onDisappear { hover(false) }
+        // A row renamed or moved away while the pointer is on it gets no exit, and its popover no dismissal.
+        .onDisappear {
+            hover(false)
+            if model.tagEditorPath == node.relativePath {
+                model.tagEditorPath = nil
+            }
+        }
+    }
+
+    /// Whether Tags… shows this note's tags (`WorkspaceWindowModel.tagEditorPath`).
+    private var editsTags: Binding<Bool> {
+        Binding {
+            model.tagEditorPath == node.relativePath
+        } set: { shows in
+            if !shows, model.tagEditorPath == node.relativePath {
+                model.tagEditorPath = nil
+            }
+        }
     }
 
     private func hover(_ inside: Bool) {

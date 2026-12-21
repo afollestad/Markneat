@@ -223,7 +223,7 @@ extension DocumentSession {
         onDocumentReplaced?()
     }
 
-    /// Merges `version` into unsaved edits when it's a rewrite of the file's links Markneat made (`mergeRewrite`), and
+    /// Merges `version` into unsaved edits when it's a rewrite of the file Markneat made (`mergeRewrite`), and
     /// otherwise holds it as a conflict.
     private func holdOrMerge(_ version: DiskVersion) async {
         if await mergeRewrite(version) {
@@ -232,12 +232,12 @@ extension DocumentSession {
         hold(version)
     }
 
-    /// Takes `version`, a rewrite of the file's links Markneat made as what they point at moved (`RewriteExpectations`),
-    /// together with the unsaved edits made since the text it rewrote: the two merged by lines (`LineMerge`), the edits
-    /// still unsaved over the version on disk. Only over the very text the document was built from (`replacing`), with
-    /// no conflict held: another writer's change in between would be reverted. `false`, leaving a conflict, when it's no
-    /// such rewrite, the two touch the same lines, an editor holds keystrokes it hasn't committed (which the merged
-    /// document would drop), or an edit lands while it merges.
+    /// Takes `version`, a rewrite of the file Markneat made (`RewriteExpectations`), together with the unsaved edits
+    /// made since the text it rewrote: the two merged by lines (`LineMerge`), the edits still unsaved over the version on
+    /// disk. Only over the very text the document was built from (`replacing`), with no conflict held: another writer's
+    /// change in between would be reverted. `false`, leaving a conflict, when it's no such rewrite, the two touch the same
+    /// lines, an editor holds keystrokes it hasn't committed (which the merged document would drop), or an edit lands
+    /// while it merges.
     private func mergeRewrite(_ version: DiskVersion) async -> Bool {
         guard let rewrites, let replacing = version.replacing, let base = rewrites.base(of: version.digest, over: replacing),
               incoming == nil, !hasUncommittedEdits, version.file.readOnlyReason == nil, let current = document else {

@@ -92,7 +92,7 @@ package struct SidebarTagPicker: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("No Tags Yet")
                     .font(.callout.weight(.semibold))
-                Text("Tag a note with Insert ▸ Tags, or by typing /tags in it.")
+                Text("Tag a note with Insert ▸ Tags, by typing /tags in it, or from its menu in the sidebar.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

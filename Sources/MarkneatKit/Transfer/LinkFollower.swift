@@ -31,9 +31,6 @@ public enum LinkFollower {
         public init() {}
     }
 
-    /// How many times a note changed while it was rewritten is read and rewritten again before it's left as it is.
-    static let attempts = 3
-
     /// In each of `notes`, rewrites each link that led to `old`, or into it, to lead to `new`. A move's notes at `new`,
     /// or inside it, are skipped (`carried`): the move rewrote its own; a rename's aren't, as one climbing out through
     /// `..` and back in by the old name needs the new. `reportingSkipped` for notes known to lead there, so one left
@@ -193,43 +190,36 @@ public enum LinkFollower {
             return look == .settled
         }
         let folder = note.deletingLastPathComponent()
-        for _ in 0..<attempts {
-            guard let file = try? MarkdownFileStore.read(note) else {
-                return false
-            }
+        var made: (rewrite: MarkdownReferences.Rewrite, history: WikiHistory)?
+        let result = MarkdownFileStore.rewrite(note, rewrites: rewrites) { file in
             let parsed = MarkdownParser.parse(file.source)
-            let (rewrite, history) = rewrite(file.source.bytes, parsed: parsed, in: folder, move, earlier: earlier)
-            // One with an earlier history is as found now, though nothing's left of it.
-            outcome.histories[note] = history.isEmpty && earlier == nil ? nil : history
-            guard rewrite.isChanged else {
-                if !rewrite.skipped.isEmpty {
-                    outcome.unrewritten.append(note)
-                }
-                return true
-            }
-            guard file.readOnlyReason == nil else {
-                outcome.unrewritten.append(note)
-                return true
-            }
-            rewrites?.expect(rewriting: file.source.bytes, into: rewrite.bytes)
-            do {
-                try MarkdownFileStore.write(rewrite.bytes, encoding: file.encoding, to: note, expecting: expectation(for: file))
-            } catch MarkdownFileError.changedOnDisk {
-                continue
-            } catch {
-                outcome.unrewritten.append(note)
-                return true
-            }
-            let digest = Data(SHA256.hash(data: rewrite.bytes))
-            outcome.followed.append(
-                FollowedNote(url: note, digest: digest, reversal: rewrite.reversal, wikiTargets: rewrite.wikiTargets, history: history)
-            )
-            if !rewrite.skipped.isEmpty {
-                outcome.unrewritten.append(note)
-            }
-            return true
+            made = rewrite(file.source.bytes, parsed: parsed, in: folder, move, earlier: earlier)
+            return made?.rewrite.isChanged == true ? made?.rewrite.bytes : nil
         }
-        outcome.unrewritten.append(note)
+        if let made {
+            // One with an earlier history is as found now, though nothing's left of it.
+            outcome.histories[note] = made.history.isEmpty && earlier == nil ? nil : made.history
+        }
+        switch result {
+        case .unread:
+            return false
+        case .readOnly, .failed:
+            outcome.unrewritten.append(note)
+        case .unchanged, .written:
+            guard let made else {
+                return true
+            }
+            if case .written(_, let bytes) = result {
+                let digest = Data(SHA256.hash(data: bytes))
+                let rewrite = made.rewrite
+                outcome.followed.append(
+                    FollowedNote(url: note, digest: digest, reversal: rewrite.reversal, wikiTargets: rewrite.wikiTargets, history: made.history)
+                )
+            }
+            if !made.rewrite.skipped.isEmpty {
+                outcome.unrewritten.append(note)
+            }
+        }
         return true
     }
 

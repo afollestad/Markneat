@@ -114,6 +114,17 @@ public final class SourceEditorController {
         applyPendingLoad()
     }
 
+    /// Insert ▸ `command`, from outside the view, the keyboard going to it; false, doing nothing, with no view or where
+    /// the command can't act.
+    public func insert(_ command: InsertCommand) -> Bool {
+        guard let host, host.canRun(.insert(command)) else {
+            return false
+        }
+        focus()
+        host.run(.insert(command))
+        return true
+    }
+
     /// Makes the editor first responder, now or once it's on screen, unless something else has the keyboard by then.
     public func focusIfFree() {
         pendingFocusIfFree = true

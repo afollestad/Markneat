@@ -26,6 +26,8 @@ package struct SidebarItemMenu: View {
         if node.kind == .markdown {
             Divider()
             SidebarPinButton(path: node.relativePath, model: model)
+            Button("Tags…") { model.editTags(of: node.relativePath) }
+                .disabled(!model.canEditTags(of: node))
         }
         Divider()
         SidebarTransferMenu(path: node.relativePath, copying: false, model: model)

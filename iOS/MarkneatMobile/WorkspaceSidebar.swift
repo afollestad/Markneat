@@ -37,6 +37,12 @@ struct WorkspaceSidebar: View {
         .sheet(isPresented: $showsRecentlyDeleted) {
             RecentlyDeletedScreen(services: model.services)
         }
+        .sheet(item: Binding { model.tagEditorPath.map(TagEditorNote.init) } set: { model.tagEditorPath = $0?.path }) { note in
+            ScrollView {
+                SidebarNoteTags(path: note.path, model: model, isCompact: false)
+            }
+            .presentationDetents([.medium, .large])
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 TagFilterButton(model: model)
@@ -480,5 +486,14 @@ extension View {
             // Not the list's lighter tint, under the white label.
             .tint(.gray)
         }
+    }
+}
+
+/// The note whose tags Tags… shows, which a sheet keeps as it goes away.
+private struct TagEditorNote: Identifiable {
+    let path: String
+
+    var id: String {
+        path
     }
 }

@@ -60,13 +60,14 @@ extension WorkspaceWindowModel {
     }
 
     /// The notes carrying every tag filtered by, in Finder's order. The open note stays while its tags are edited away,
-    /// and one ⌘N made (`keepListed(_:)`), until the filters change or another note opens: it would vanish from under the
-    /// person typing.
+    /// and one ⌘N made (`keepListed(_:)`), until the filters change or another note opens, and the note whose tags
+    /// Tags… shows, until it closes: it would vanish from under the person typing.
     package func filteredFiles() -> [FileTreeNode] {
         // Every observable input is read before the cache, so a view reading the list still updates when any changes.
         let keys = tagFilterKeys
         let revision = tagIndex?.revision
         let open = openFile
+        let editing = tagEditorPath
         // Until every file is checked, the files kept from the last launch may name notes gone since.
         let isComplete = tagIndex?.isComplete == true
         // Read so the list redraws as files come and go: a kept note's may go with no tag changing anywhere.
@@ -84,22 +85,26 @@ extension WorkspaceWindowModel {
             matching = FilteredFiles(key: key, paths: Set(paths), files: files)
             filteredFilesCache = matching
         }
-        guard let open, !matching.paths.contains(open) else {
+        var kept = Set<String>()
+        if let open, !matching.paths.contains(open) {
+            if keptOpenFile == open {
+                kept.insert(open)
+            } else {
+                keptOpenFile = nil
+            }
+        } else {
             keptOpenFile = open
-            return matching.files
         }
-        guard keptOpenFile == open else {
-            keptOpenFile = nil
-            return matching.files
+        if let editing, !matching.paths.contains(editing) {
+            kept.insert(editing)
         }
-        // Left out while its file is gone, as a deleted note's session keeps its path; still kept for a move to carry.
-        guard FileManager.default.fileExists(atPath: WorkspacePaths.url(of: open, in: root).path) else {
-            return matching.files
-        }
-        // In its place in Finder's order, whether or not the index lists it yet.
         var files = matching.files
-        let place = files.firstIndex { $0.relativePath.localizedStandardCompare(open) == .orderedDescending } ?? files.endIndex
-        files.insert(FileTreeNode.markdownFile(open, root: root, rootRealPath: rootRealPath), at: place)
+        // Left out while its file is gone, as a deleted note's session keeps its path; still kept for a move to carry.
+        for path in kept.sorted() where FileManager.default.fileExists(atPath: WorkspacePaths.url(of: path, in: root).path) {
+            // In its place in Finder's order, whether or not the index lists it yet.
+            let place = files.firstIndex { $0.relativePath.localizedStandardCompare(path) == .orderedDescending } ?? files.endIndex
+            files.insert(FileTreeNode.markdownFile(path, root: root, rootRealPath: rootRealPath), at: place)
+        }
         return files
     }
 

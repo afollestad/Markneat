@@ -132,7 +132,7 @@ public final class DocumentSession {
         await MarkdownParser.parseInBackground($0, continuing: $1)
     }
 
-    /// Rewrites of the file's links Markneat expects to make, which merge into unsaved edits (`RewriteExpectations`).
+    /// Rewrites of the file Markneat expects to make, which merge into unsaved edits (`RewriteExpectations`).
     @ObservationIgnored let rewrites: RewriteExpectations?
 
     public init(

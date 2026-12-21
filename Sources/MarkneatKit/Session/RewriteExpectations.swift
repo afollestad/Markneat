@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// Rewrites Markneat makes of notes' links on disk as what they point at moves (`AssetAwareMover`, `LinkFollower`),
+/// Rewrites Markneat makes of notes on disk outside their editors, such as their links following what they point at,
 /// each by the digests (`MarkdownFileStore.digest(ofText:)`) of the text it rewrote and of what it writes, with the text
 /// it rewrote. A session with unsaved edits that sees one land over the text its document was built from merges it
 /// into them rather than holding a conflict (`DocumentSession`), as the person's typing and the rewrite touch different

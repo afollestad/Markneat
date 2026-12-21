@@ -322,6 +322,15 @@ public final class EditorController {
         applyPendingFocus()
     }
 
+    /// Insert ▸ `command`, from outside the view; false, doing nothing, with no view or where the command can't act.
+    public func insert(_ command: InsertCommand) -> Bool {
+        guard let engine, engine.canInsertBlock(command) else {
+            return false
+        }
+        engine.insertBlock(command)
+        return true
+    }
+
     /// Takes the keyboard from the view, landing a composition, as it's about to go (⌘/ to source mode): a key handled
     /// before SwiftUI removes it would edit the document after source mode took its text, and source mode's next commit
     /// would replace it.

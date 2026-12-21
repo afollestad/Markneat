@@ -53,6 +53,9 @@ struct WorkspaceScreen: View {
                 model.selectedPath = model.openFile
             }
         }
+        .onChange(of: sizeClass == .compact && compactColumn == .sidebar, initial: true) { _, hides in
+            model.hidesEditor = hides
+        }
         .onChange(of: compactColumn) { _, column in
             // Going back, as the files' list does on its own. The editor gone from view lets go of the keyboard, which
             // would otherwise type into it unseen.
