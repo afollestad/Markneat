@@ -155,7 +155,7 @@ jobs:
     name: Simulator (${{ matrix.device }})
     needs: ios-build
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 26
     strategy:
       fail-fast: false
       matrix:
@@ -209,7 +209,7 @@ jobs:
         run: mkdir -p .build/ios/Build && tar -C .build/ios/Build -xf .build/ios-test-products.tar
 
       - name: Test
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: ./scripts/${{ matrix.app }}/test.sh --without-building --device ${{ matrix.device }}
 
       # A booted simulator keeps the runner saturated, which stalls the uploads and cleanup after it past the timeout.

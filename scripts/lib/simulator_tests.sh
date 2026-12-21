@@ -162,6 +162,14 @@ run_simulator_tests() {
       -derivedDataPath "$ios_derived_data" "${ios_build_settings[@]}" -resultBundlePath "$results" ${only_testing[@]+"${only_testing[@]}"} || status=$?
   fi
 
+  # In CI, a simulator left booted can keep saturating the runner after its tests and stall the checks below to the step
+  # timeout (actions/runner-images#15553).
+  if [ "${CI:-false}" = true ]; then
+    for udid in "${udids[@]}"; do
+      with_deadline 120 xcrun simctl shutdown "$udid" || true
+    done
+  fi
+
   # The result bundle counts what xcsift doesn't: a run with no tests or a skipped one, which would otherwise pass quietly,
   # and SwiftUI's runtime issues.
   if [ -d "$results" ]; then
