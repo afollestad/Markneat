@@ -117,6 +117,44 @@ struct AppLifecycleTests {
         try await waitUntil { !syncMonitor.isSuspended && sync.movePresenter != nil }
     }
 
+    /// As at an iPhone launch, which stops following files before sync's start runs.
+    @Test
+    func aSyncStartedAfterFilesStopBeingFollowedWaitsForTheForeground() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let syncMonitor = RecordingMonitor()
+        let sync = try await startSync(in: app, monitor: syncMonitor) {
+            app.services.lifecycle.stopFollowingFiles()
+        }
+        defer { sync.stop() }
+
+        #expect(syncMonitor.isSuspended)
+        #expect(sync.movePresenter == nil)
+        app.services.lifecycle.enterForeground()
+        try await waitUntil { !syncMonitor.isSuspended && sync.movePresenter != nil }
+    }
+
+    /// As at an iPhone push launch.
+    @Test
+    func aWindowOpenedAfterFilesStopBeingFollowedWaitsForTheForeground() async throws {
+        let monitors = MonitorMaker()
+        let app = TestApp(monitorFactory: { _, _ in monitors.make() })
+        defer { app.cleanUp() }
+        app.services.lifecycle.stopFollowingFiles()
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready }
+
+        #expect(!monitors.made.isEmpty)
+        #expect(monitors.made.allSatisfy { $0.isSuspended })
+        #expect(!NSFileCoordinator.filePresenters.contains { $0 === session.presenter })
+        app.services.lifecycle.enterForeground()
+        #expect(!monitors.made.contains { $0.isSuspended })
+        #expect(NSFileCoordinator.filePresenters.contains { $0 === session.presenter })
+        await window.deactivate()
+    }
+
     @Test
     func aFolderWatchedAnewInTheBackgroundWaitsForTheForeground() async throws {
         let monitors = MonitorMaker()
@@ -165,13 +203,19 @@ struct AppLifecycleTests {
         await window.deactivate()
     }
 
-    /// Starts iCloud sync over a stub, with `monitor` watching the workspaces.
-    private func startSync(in app: TestApp, monitor: RecordingMonitor) async throws -> WorkspaceSync {
+    /// Starts iCloud sync over a stub, with `monitor` watching the workspaces; `launching` runs between asking sync to
+    /// start and its start, as the rest of an app's launch does.
+    private func startSync(
+        in app: TestApp,
+        monitor: RecordingMonitor,
+        launching: () -> Void = {}
+    ) async throws -> WorkspaceSync {
         let sync = WorkspaceSync.stubbed(for: app, monitorFactory: { _, _ in monitor })
         app.services.iCloud = ICloudSyncModel(
             sync: sync, settings: app.services.settings, registry: app.services.workspaces, system: app.system, profileExpiry: nil
         )
         app.services.iCloud.start()
+        launching()
         try await waitUntil { sync.isStarted && sync.status != .syncing }
         return sync
     }

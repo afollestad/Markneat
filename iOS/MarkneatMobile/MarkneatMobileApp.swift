@@ -24,7 +24,9 @@ struct MarkneatMobileApp: App {
 
 final class MobileAppDelegate: NSObject, UIApplicationDelegate {
     /// Sync starts with the app, not a scene: a push launches it in the background with none, and CloudKit's sync engine
-    /// takes the push only once it runs.
+    /// takes the push only once it runs. Every launch starts with files unfollowed: a push launch connects its scene
+    /// without posting `didEnterBackground`, and reports the same `applicationState` as a foreground one, whose
+    /// `willEnterForeground` (`MobileServices`) follows them again.
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         guard let services = MobileServices.shared?.services else {
             return true
@@ -33,6 +35,7 @@ final class MobileAppDelegate: NSObject, UIApplicationDelegate {
             application.registerForRemoteNotifications()
         }
         services.iCloud.start()
+        services.lifecycle.stopFollowingFiles()
         return true
     }
 

@@ -30,6 +30,8 @@ public final class DocumentSessionRegistry {
     /// Rewrites of notes' links Markneat is making as what they point at moves, which open sessions merge into unsaved
     /// edits; every writer of such a rewrite expects it here first.
     public let rewrites = RewriteExpectations()
+    /// Cleared by `suspendPresenting()` until `resumePresenting()`: a session claimed meanwhile presents nothing.
+    @ObservationIgnored private var presentsFiles = true
     /// Run on each new session before it opens, so a test can stand in for its parsing (a large file's start shown first).
     @ObservationIgnored var preparingSession: (DocumentSession) -> Void = { _ in }
 
@@ -54,9 +56,22 @@ public final class DocumentSessionRegistry {
         sessions.append(session)
         owners[key] = owner
         claims[key] = 1
+        if !presentsFiles {
+            session.suspendPresenting()
+        }
         preparingSession(session)
         Task { await session.open() }
         return .session(session)
+    }
+
+    public func suspendPresenting() {
+        presentsFiles = false
+        sessions.forEach { $0.suspendPresenting() }
+    }
+
+    public func resumePresenting() {
+        presentsFiles = true
+        sessions.forEach { $0.resumePresenting() }
     }
 
     public func session(for url: URL) -> DocumentSession? {

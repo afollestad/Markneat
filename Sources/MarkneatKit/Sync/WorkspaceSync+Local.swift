@@ -69,16 +69,30 @@ extension WorkspaceSync {
         flush()
     }
 
+    func startWatchingFiles() {
+        monitor = monitorFactory?(registry.directory) { [weak self] events in
+            self?.filesChanged(events)
+            self?.host?.filesChanged(events)
+        }
+        if followsFiles {
+            startHearingMoves()
+        } else {
+            monitor?.suspend()
+        }
+    }
+
     /// Stops presenting at once, until `enterForeground()`, so file coordination never waits on a suspended app: also for
     /// when background time runs out before `enterBackground()` reaches it. Moves made meanwhile are Markneat's own, which
     /// it tells `itemMoved(from:to:)` as it makes them: no other app reaches an iOS or watchOS device's workspaces.
     public func stopFollowingFiles() {
+        followsFiles = false
         monitor?.suspend()
         stopHearingMoves()
     }
 
     /// Back from the background: the monitor's rescan compares what changed meanwhile, then a sync fetches.
     public func enterForeground() async {
+        followsFiles = true
         guard isRunning else {
             return
         }

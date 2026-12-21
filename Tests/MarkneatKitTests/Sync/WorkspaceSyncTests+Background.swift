@@ -52,6 +52,20 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aSyncStartedAfterTheForegroundFollowsFiles() async throws {
+        let monitor = SuspendingMonitor()
+        let phone = SyncTestMac(cloud: cloud, name: "iPhone", monitorFactory: { _, _ in monitor })
+        defer { phone.cleanUp() }
+        phone.sync.stopFollowingFiles()
+        await phone.sync.enterForeground()
+
+        await phone.start()
+
+        #expect(!monitor.isSuspended)
+        #expect(phone.sync.movePresenter != nil)
+    }
+
+    @Test
     func theBackgroundWaitsForASyncUnderWay() async throws {
         await syncBoth()
         var leaving: Task<String?, Never>?

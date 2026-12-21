@@ -41,17 +41,18 @@ package final class AppLifecycle {
         }
     }
 
-    /// `enterBackground()`'s last step, and sync's own, at once.
+    /// `enterBackground()`'s last step, and sync's own, at once; what opens before `enterForeground()` follows nothing.
     package func stopFollowingFiles() {
+        isInBackground = true
         services.windows.models.forEach { $0.suspendWatching() }
-        services.sessions.sessions.forEach { $0.suspendPresenting() }
+        services.sessions.suspendPresenting()
         services.iCloud.stopFollowingFiles()
     }
 
     package func enterForeground() {
         isInBackground = false
         services.windows.models.forEach { $0.resumeWatching() }
-        services.sessions.sessions.forEach { $0.resumePresenting() }
+        services.sessions.resumePresenting()
         services.iCloud.enterForeground()
     }
 

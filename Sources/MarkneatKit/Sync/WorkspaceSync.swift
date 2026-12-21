@@ -149,6 +149,8 @@ public final class WorkspaceSync {
     @ObservationIgnored var movedIssues: [WorkspaceID: String] = [:]
     /// Whether `start` ran with no `stop` or server reset since; nothing reconnects or syncs otherwise.
     @ObservationIgnored var isRunning = false
+    /// Cleared by `stopFollowingFiles()` until `enterForeground()`, even while stopped: a `start` meanwhile presents nothing.
+    @ObservationIgnored var followsFiles = true
     /// Counts connections, so one that a stop or another connection replaced while it awaited gives up.
     @ObservationIgnored var connection = 0
     /// Whether the next connection fetches everything again (`start(refetching:)`).
@@ -231,11 +233,7 @@ public final class WorkspaceSync {
         settings.onLocalChange = { [weak self] in
             self?.settingsChanged()
         }
-        monitor = monitorFactory?(registry.directory) { [weak self] events in
-            self?.filesChanged(events)
-            self?.host?.filesChanged(events)
-        }
-        startHearingMoves()
+        startWatchingFiles()
         transport.delegate = self
         await connect()
     }
