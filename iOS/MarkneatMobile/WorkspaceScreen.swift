@@ -162,9 +162,9 @@ private struct DocumentDetail: View {
                     if sizeClass == .regular, width < 600 {
                         // Beside the formatting, four buttons leave no room for the title in an 11-inch iPad's portrait split
                         // (about 510 pt); the bar drops the title before it folds anything away.
-                        Menu("More", systemImage: "ellipsis") { viewActions(document) }
+                        Menu("More", systemImage: "ellipsis") { viewActions(document, inMenu: true) }
                     } else {
-                        viewActions(document)
+                        viewActions(document, inMenu: false)
                     }
                     // Last, so the share sheet's popover points at the bar's trailing end (`SharingSheet.make`).
                     Button("Share", systemImage: "square.and.arrow.up") {
@@ -177,17 +177,21 @@ private struct DocumentDetail: View {
     }
 
     @ViewBuilder
-    private func viewActions(_ document: OpenDocument) -> some View {
+    private func viewActions(_ document: OpenDocument, inMenu: Bool) -> some View {
         Button(MenuCommand.find.title, systemImage: "magnifyingglass") {
             let source = (document.editor.host as? SourceTextView)?.findInteraction
             let rendered = (document.renderedEditor.engine?.host as? BlockListUIView)?.findInteraction
             (model.showsSource ? source : rendered)?.presentFindNavigator(showingReplace: false)
         }
-        Button(
-            (model.showsSource ? MenuCommand.toggleSource.alternateTitle : nil) ?? MenuCommand.toggleSource.title,
-            systemImage: model.showsSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right"
-        ) {
-            Task { await model.toggleSource() }
+        if inMenu {
+            // An iOS menu checks a toggle, beside a title that already names what a press does.
+            Button(SourceToggle.title(isOn: model.showsSource), systemImage: SourceToggle.symbol) {
+                Task { await model.toggleSource() }
+            }
+        } else {
+            SourceToggle(isOn: model.showsSource) {
+                Task { await model.toggleSource() }
+            }
         }
     }
 }

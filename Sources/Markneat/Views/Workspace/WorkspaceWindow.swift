@@ -57,6 +57,7 @@ struct WorkspaceWindow: View {
         .focusedSceneValue(\.workspaceWindow, model)
         .toolbar {
             FormattingToolbar(model: model, route: .responderChain(of: model, menus: mac.menuTracking))
+            SourceToolbarButton(model: model)
             OutlineToolbarButton(model: model)
             ShareToolbarButton(model: model)
             SettingsToolbarButton(updates: mac.updates)
@@ -83,6 +84,19 @@ private struct NewFileToolbarButton: ToolbarContent {
             .help(MenuCommand.newFile.title)
             .accessibilityLabel(MenuCommand.newFile.title)
             .disabled(model.root == nil)
+        }
+    }
+}
+
+private struct SourceToolbarButton: ToolbarContent {
+    let model: WorkspaceWindowModel
+
+    var body: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            SourceToggle(isOn: model.showsSource) {
+                Task { await model.toggleSource() }
+            }
+            .disabled(model.document == nil)
         }
     }
 }

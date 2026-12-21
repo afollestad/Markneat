@@ -26,7 +26,7 @@ The iPhone and iPad app, with its Apple Watch app, is coming to the App Store. M
 
 ## Features
 
-- **Write in a rendered view.** Headings, lists, tables, images, footnotes, and highlighted code look finished as you type, and Markdown you type, like `# ` or `**bold**`, turns into formatting. The Markdown source is one switch away (⌘/ on the Mac).
+- **Write in a rendered view.** Headings, lists, tables, images, footnotes, and highlighted code look finished as you type, and Markdown you type, like `# ` or `**bold**`, turns into formatting. The Markdown source is one switch away, with the toolbar's `</>` button (or ⌘/ with a keyboard).
 - **Edit without the Markdown.** The toolbar, the Format and Insert menus, and a slash menu (`/`) style text and add blocks. Tables, images, and lists are edited in place (Tab, or a swipe on a trackpad, iPhone, or iPad, nests a list item), tags and properties show as pills and fields, and any block drags anywhere.
 - **Keep your files as they are.** Markneat edits plain Markdown files in place and saves every part you didn't touch exactly as it was. Images you add are copied into an `assets` folder beside the file, unless they're already in its folder or one inside it.
 - **Work in folders or iCloud.** Open any folder of Markdown files as a workspace, from your Mac or the Files app, or keep notes in iCloud workspaces that sync, end-to-end encrypted, to your other devices. Move or rename a note in Markneat, and its images keep showing and links to it from the same workspace follow it. Delete one, and the images only it shows go with it, and come back when you undo that. On iPhone, iPad, and Apple Watch, deleted notes wait in Recently Deleted for 30 days, and come back with their images.
