@@ -152,6 +152,44 @@ extension WorkspaceSyncTests {
         #expect(keys.count == 2, "What's still under the last account's password opens")
     }
 
+    // MARK: - Locking a note another Mac edited
+
+    /// Whichever syncs first. The edit's version at the name would go out over the lock, on every Mac.
+    @Test(arguments: [true, false])
+    func aNoteLockedOnOneMacAndEditedOnAnotherStaysLocked(lockSyncsFirst: Bool) async throws {
+        try macA.write("secret\n", "Note.md")
+        await syncBoth()
+        try MarkdownFileStore.lock(macA.folder().appendingPathComponent("Note.md"), with: Self.first)
+        let locked = try #require(macA.read("Note.md"))
+        try macB.write("secret, edited\n", "Note.md")
+        for mac in lockSyncsFirst ? [macA, macB] : [macB, macA] {
+            await mac.sync()
+        }
+        await syncBoth()
+        await syncBoth()
+
+        let expected = [
+            "Welcome.md": WelcomeTemplate.markdown, "Note.md": locked, "Note (Conflict from Mac B).md": "secret, edited\n"
+        ]
+        #expect(macA.files() == expected)
+        #expect(macB.files() == expected)
+    }
+
+    /// The rename sends the locked version again.
+    @Test
+    func aLockRemovedHereStaysRemovedAsAnotherMacRenamesTheNote() async throws {
+        let note = try macA.write("secret\n", "Note.md")
+        try MarkdownFileStore.lock(note, with: Self.first)
+        await syncBoth()
+        try macB.write("secret\n", "Note.md")
+        try macA.move("Note.md", to: "New.md")
+        await syncBoth()
+        await syncBoth()
+
+        #expect(macA.files() == ["Welcome.md": WelcomeTemplate.markdown, "New.md": "secret\n"])
+        #expect(macB.files() == macA.files())
+    }
+
     // MARK: - Copies sync keeps
 
     private func backup(on mac: SyncTestMac) throws -> URL {

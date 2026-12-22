@@ -12,6 +12,7 @@ struct SyncFileMergeTests {
         var basedOn: String?
         var origin: String?
         var isWelcome = false
+        var isLockedThere = false
         let expected: SyncFileMerge.Resolution
 
         var testDescription: String {
@@ -29,6 +30,10 @@ struct SyncFileMergeTests {
         Case(name: "changed both sides", ours: "c", expected: .merge(overWelcomeTemplates: false, orElse: .keepTheirsBeside)),
         Case(name: "nothing agreed", ours: "c", agreed: nil, hasBase: false,
              expected: .merge(overWelcomeTemplates: false, orElse: .keepTheirsBeside)),
+        Case(name: "changed here, locked there", ours: "c", isLockedThere: true,
+             expected: .merge(overWelcomeTemplates: false, orElse: .setAside)),
+        Case(name: "unchanged here, locked there", isLockedThere: true, expected: .takeTheirs),
+        Case(name: "lock removed here", ours: "c", theirs: "a", isLockedThere: true, expected: .keepOurs),
         Case(name: "Welcome agreed since", isWelcome: true, expected: .takeTheirs),
         Case(name: "Welcome unchanged, theirs changed from it", hasBase: false, basedOn: "a", isWelcome: true, expected: .takeTheirs),
         Case(name: "Welcome changed both sides", ours: "c", isWelcome: true,
@@ -43,7 +48,7 @@ struct SyncFileMergeTests {
     func resolves(_ sides: Case) {
         let resolution = SyncFileMerge.resolve(.init(
             ours: sides.ours, agreed: sides.agreed, theirs: sides.theirs, hasBase: sides.hasBase, basedOn: sides.basedOn,
-            origin: sides.origin, isWelcome: sides.isWelcome
+            origin: sides.origin, isWelcome: sides.isWelcome, isLockedThere: sides.isLockedThere
         ))
         #expect(resolution == sides.expected)
     }

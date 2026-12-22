@@ -4,6 +4,7 @@
 - **Carry a change to how the sidebar lists folders, pins, search results, or the tag filter over to `WorkspaceBrowser` (`Sources/MarkneatAppCore/`), the watch's version, and the reverse, but for the differences its docs name:** they share Kit's and AppCore's pieces, not this shaping.
 - **Own side effects.** View models own mutable runtime state, persistence calls, and side effects; views never call services directly.
 - **Show, export, or share a session's text only while it isn't `isShut`, never by `phase == .ready` alone:** a note relocked over unsaved edits stays ready behind its gate.
+- **Let go of note text or images a model keeps once its session's `phase` is `.locked`, not at `isShut`, which comes while edits still wait to save; where it outlives the session, once `NotesLockService.keyChanges` moves and `holdsKeys` is false.** Leave `onKeysChanged` to `ImageStore`: it holds one closure.
 - **Do not let a root view index an observable dictionary.** `@Observable` has no per-key granularity, so reading one entry makes every write to any entry re-render that view.
 - **Memoize list shaping behind an `@ObservationIgnored` cache keyed on every input it reads**, and read every observable input before consulting the cache, or the view goes stale.
 - **Keep a path in `renamingFrom` from before Markneat moves or renames it on disk until `WorkspaceStateStore.itemMoved` carries its state** (`WorkspaceWindowModel+FileMarks.swift`, `Sources/MarkneatAppCore/WorkspaceBrowser.swift`), or the gone-file check takes it for deleted elsewhere and forgets its marks.

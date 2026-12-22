@@ -58,12 +58,12 @@ The watch app is a target of the iOS project, which carries it, so these scripts
 
 | Path | Holds |
 |---|---|
-| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, their search, and the sidebar's summaries and tags, moving files with their links, HTML export, settings, open documents, iCloud sync and sharing; it builds for iOS and watchOS too |
+| `Sources/MarkneatKit` | Everything that isn't UI: the Markdown document model, its parser, serializer, and edits, workspaces, their search, and the sidebar's summaries and tags, moving files with their links, HTML export, settings, open documents, locked notes' encryption and keys, iCloud sync and sharing; it builds for iOS and watchOS too |
 | `Sources/MarkneatWidgetData` | What the apps and their widgets share: the snapshot of each workspace's recent and pinned notes, the links that open a note or make one, and the App Group and URL scheme they read from Info.plist |
 | `Sources/MarkneatKitMac` | What only the Mac app runs: the updater, the FSEvents workspace monitor, and the iCloud entitlement and provisioning profile checks |
 | `Sources/MarkneatEditorCore` | What both apps' editors share: the block list's engine (state, tiling, commits, typing, undo, and the keys, as `EditorCommand`s) and `EditorController`, rendering blocks, measuring and estimating their heights, tables, pagination, images, rich-text copies, the link card and slash menu, and source mode's controller and coloring; it builds for iOS too |
 | `Sources/MarkneatEditor` | The Mac's block-list editor views (TextKit 1 per block), source mode's text view, printing and PDFs, their SwiftUI wrappers, and the helper every local event monitor in the app goes through |
-| `Sources/MarkneatAppCore` | What every app shares without the editor: the services, iCloud's, Settings', and Recently Deleted's view models, the router, window directory, and lifecycle, the file index, widget publishing, the demo workspace, and the watch's view of its workspaces (`WorkspaceBrowsing`, `WorkspaceBrowser`); it builds for iOS and watchOS too |
+| `Sources/MarkneatAppCore` | What every app shares without the editor: the services, iCloud's, Settings', and Recently Deleted's view models, the router, window directory, and lifecycle, the file index, the notes password with what unlocks and relocks the notes, widget publishing, the demo workspace, and the watch's view of its workspaces (`WorkspaceBrowsing`, `WorkspaceBrowser`); it builds for iOS and watchOS too |
 | `Sources/MarkneatUI` | What both apps' windows share: the workspace window's and document's view models, the editor services they reach, the menu catalog, and the SwiftUI views both apps show; it builds for iOS too |
 | `Sources/Markneat` | The Mac app: lifecycle, menus, the Mac-only services (`MacServices`: updates, printing, the default Markdown app), and views |
 | `Sources/MarkneatQuickLookPreview` | The Quick Look preview extension, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS app |
@@ -152,7 +152,7 @@ Memory counts what the process has allocated and not freed: its footprint, also 
 
 ## Debug builds
 
-Debug builds of every app are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug` (the watch's adds `.watchkitapp`), so they keep their own preferences and data apart from a release build. On the Mac they check GitHub for updates but never download or install one, and `./scripts/desktop/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync.
+Debug builds of every app are named "Markneat Dev" and use the bundle ID `com.afollestad.markneat.debug` (the watch's adds `.watchkitapp`), so they keep their own preferences and data apart from a release build. On the Mac they check GitHub for updates but never download or install one, and `./scripts/desktop/build.sh` signs them with your Apple Development certificate when you have one, the one a usable profile was made for if you have several (`DEBUG_CODESIGN_IDENTITY` picks one, and `-` forces ad hoc), and either way keeps privacy permissions, such as access to your Desktop or Documents, across rebuilds. A debug build syncs with iCloud only beside a development provisioning profile (below); without one it builds and runs, and Settings ▸ iCloud says it can't sync. On the Mac, Touch ID and your login password open locked notes only with that profile too: the Keychain that keeps their keys needs it, and without it they take the password each time.
 
 ## Quick Look
 
@@ -184,7 +184,7 @@ The schema forms in Development as Markneat Dev saves records. Canaries and rele
 
 ### Trying sync on one Mac
 
-`./scripts/desktop/run.sh --device 2` opens a second copy of Markneat Dev as another Mac: it keeps its own workspaces, settings, and sync state in `~/Library/Application Support/com.afollestad.markneat.debug.device-2/` and the preferences suite of the same name, and other Macs name its conflict copies `<Mac> (2)`. The two copies share a bundle ID, so CloudKit may push a change to only one of them: bring the other to the front, which syncs, or choose Sync Now. A rebuild replaces the bundle under both copies, so open each again afterward. Once you're done, quit it, delete that folder, run `defaults delete com.afollestad.markneat.debug.device-2`, and remove the `.plist` of that name that stays in `~/Library/Preferences`.
+`./scripts/desktop/run.sh --device 2` opens a second copy of Markneat Dev as another Mac: it keeps its own workspaces, settings, and sync state in `~/Library/Application Support/com.afollestad.markneat.debug.device-2/` and the preferences suite of the same name, and other Macs name its conflict copies `<Mac> (2)`. The two copies share a bundle ID, so CloudKit may push a change to only one of them: bring the other to the front, which syncs, or choose Sync Now. A rebuild replaces the bundle under both copies, so open each again afterward. Once you're done, turn off Open notes with Touch ID (or your Mac password) in its Settings ▸ Notes Password, which takes its keys out of the Keychain, then quit it, delete that folder, run `defaults delete com.afollestad.markneat.debug.device-2`, and remove the `.plist` of that name that stays in `~/Library/Preferences`.
 
 Sync logs what it fetches and sends, in counts and CloudKit error codes, never a note's name or content; the process ID tells two copies' lines apart:
 
@@ -208,11 +208,18 @@ Tests share through a fake cloud (`Tests/MarkneatKitTests/Sync/Support/SyncTestS
 
 - **Accepting:** a link from Messages and from Mail asks which workspace, and the note lands there with its images, in the same place on the recipient's second copy. The owner opening their own link only opens the note.
 - **Editing:** text and images either side adds reach the other; a rename on either side renames the note for both; a recipient's move stays on the recipient's Macs.
-- **Access:** view only locks the note, and turning it on while the recipient types keeps their text in a "(Your Changes)" copy. Removing the recipient, stopping sharing, turning the link off for one who joined through it, and the owner deleting the note each move the recipient's copy to the Trash with a notice. Leave Shared Note… moves it there without one, and opening the link again brings it back. Stopping one of two notes shared from one workspace leaves the other.
+- **Access:** view only makes the note read-only, and turning it on while the recipient types keeps their text in a "(Your Changes)" copy. Removing the recipient, stopping sharing, turning the link off for one who joined through it, and the owner deleting the note each move the recipient's copy to the Trash with a notice. Leave Shared Note… moves it there without one, and opening the link again brings it back. Stopping one of two notes shared from one workspace leaves the other.
 - **Inviting:** a recipient the owner lets invite people sees no Anyone with the link, which only the owner may choose, and can't let others invite.
 - **Timing and errors:** how long an edit takes to arrive without Sync Now, and the CloudKit error codes the log shows for refused edits and a full quota.
 
 Where real iCloud differs, make the fake match (`lossArrives`, `deliversChildrenFirst`) and add a case to `SharingScenarioTests.catalog`.
+
+## Locked notes
+
+A locked note keeps its `.md` name and holds two lines, a notice and how its key was made, then its original bytes encrypted; a locked image keeps its name too, and starts with `MNLOCK1`. The start of the file is the only mark that it's locked, so `head -2 note.md` tells. The key comes from the notes password (PBKDF2-SHA256, 600,000 iterations) and the encryption is AES-256-GCM, both in `Sources/MarkneatKit/Locking`.
+
+- **What only a device shows:** a simulator's Keychain hands over the keys without asking, and its speed says nothing of a watch's. Try Face ID, a watch's passcode, and how long a typed password takes to open a note on a real one, with `./scripts/ios/run.sh --device` or `./scripts/watch/run.sh --device`.
+- **Dev beside a release:** each build keeps its own notes password and Keychain items, as it does its other data, so neither opens notes the other locked until you type the password they were locked with.
 
 ## Widgets
 
@@ -242,6 +249,8 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 The Mac app writes the widgets' `widgets.json`, each workspace's recent and pinned notes with their summaries, into its App Group's container instead: `~/Library/Group Containers/<team>.<bundle ID>/Library/Application Support/`. The iOS app keeps all of these files, `widgets.json` too, in its App Group's container (`group.com.afollestad.markneat`, or `.debug` for the debug build), under `Library/Application Support/`, with deleted items waiting in `Recently Deleted/` and no `Updates/`. The watch app does the same in its own container of that group, on the watch.
 
 Settings live in the bundle ID's preferences domain, or on iOS and watchOS the App Group's. A file that won't decode is moved aside as `<name>.corrupt-<timestamp>.json` rather than overwritten, except `summaries.json`, which is deleted: the model writes it all again.
+
+The keys that Touch ID, Face ID, or a passcode opens locked notes with are in the Keychain, under `<bundle ID>.notes-keys` (a `--device n` copy's under its folder's name plus `.notes-keys`), on that device alone.
 
 ## CI
 

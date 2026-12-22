@@ -341,8 +341,7 @@ extension WorkspaceSync {
     /// The record's file is here: moved where theirs puts it, then resolved (`SyncFileMerge.resolve`). `false` when a
     /// write or move it needed failed.
     private func applyOverLocal(_ place: inout FilePlacement, entry: SyncBaseStore.Entry, localDigest: String) -> Bool {
-        let store = place.files.store
-        let path = place.target
+        let (store, path) = (place.files.store, place.target)
         let base = store.base(place.id)
         // Nothing agreed since this Mac forgot the zone: the file as last agreed before says whether it changed here.
         let agreedHere = base?.digest ?? store.priorDigest(of: entry.path, in: place.id.zone)
@@ -359,7 +358,8 @@ extension WorkspaceSync {
         }
         let resolution = SyncFileMerge.resolve(.init(
             ours: localDigest, agreed: agreedHere, theirs: place.agreed.digest, hasBase: base != nil, basedOn: place.basedOn,
-            origin: place.agreed.origin, isWelcome: place.id.name == SyncRecordID.welcomeName
+            origin: place.agreed.origin, isWelcome: place.id.name == SyncRecordID.welcomeName,
+            isLockedThere: place.locksNote(at: finalPath)
         ))
         return carryOut(resolution, place, at: finalPath, localDigest: localDigest)
     }
@@ -406,7 +406,7 @@ extension WorkspaceSync {
         return LineMerge.merge(base: base, ours: ours, theirs: theirs)
     }
 
-    /// Theirs at the name, and this Mac's unchanged copy beside it as "Name (Conflict from this Mac)"; a copy kept
+    /// Theirs at the name, and this Mac's copy beside it as "Name (Conflict from this Mac)"; a copy kept
     /// already, as by an attempt whose second write failed, isn't kept again. `false` when a write failed.
     private func setAside(_ place: FilePlacement, at path: String, localDigest: String) -> Bool {
         if !place.files.hasConflictCopy(of: localDigest, beside: path, from: deviceName) {

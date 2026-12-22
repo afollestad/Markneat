@@ -91,6 +91,13 @@ extension WorkspaceSync {
     }
 }
 
+extension WorkspaceSync.FilePlacement {
+    /// Whether the incoming version is a locked note's and the file at `path` isn't.
+    func locksNote(at path: String) -> Bool {
+        LockedNoteEnvelope.isLocked(incoming) && !MarkdownFileStore.isLocked(files.root.appendingPathComponent(path))
+    }
+}
+
 /// One workspace's locked notes, by path, and the names its folder goes by.
 private struct LockedCopies: Sendable {
     let workspace: WorkspaceID
