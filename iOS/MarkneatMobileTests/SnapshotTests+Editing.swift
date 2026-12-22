@@ -130,7 +130,7 @@ extension SnapshotTests {
         #expect(editor.markdown.contains("| v1! |"))
     }
 
-    @Test func aReadOnlyNoteTakesNoEdits() throws {
+    @Test func aReadOnlyNoteTakesNoEdits() async throws {
         let editor = try Editor()
         defer { editor.close() }
         editor.show("Hello\n", caretAt: DocumentPosition(index: 0, offset: 5))
@@ -141,7 +141,7 @@ extension SnapshotTests {
         #expect(editor.view.canvas.undoManager?.canUndo == false)
         editor.view.canvas.undoManager?.undo()
 
-        #expect(!editor.view.canvas.isFirstResponder)
+        try await poll { !editor.view.canvas.isFirstResponder }
         #expect(editor.markdown == "Hello!\n")
     }
 

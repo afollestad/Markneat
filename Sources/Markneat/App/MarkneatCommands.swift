@@ -159,9 +159,7 @@ private struct FileCommands: View {
         }
         .disabled(window?.selectedPath == nil && window?.openFile == nil)
         PinNoteCommand(window: window)
-        LockNoteCommand(window: window)
-        Button(MenuCommand.lockNow.title) { Task { await notes.relock() } }
-            .disabled(!notes.holdsKeys)
+        LockMenuItems(window: window, notes: notes)
         Button(window?.trashTitle(for: window?.selectedPath) ?? MenuCommand.moveToTrash.title) {
             if let path = window?.selectedPath {
                 window?.confirmMoveToTrash(path)
@@ -184,20 +182,6 @@ private struct PinNoteCommand: View {
         Button(window?.pinTitle(for: path) ?? MenuCommand.pinNote.title) {
             if let path, let window {
                 window.setPinned(!window.isPinned(path), path)
-            }
-        }
-        .disabled(path == nil)
-    }
-}
-
-private struct LockNoteCommand: View {
-    let window: WorkspaceWindowModel?
-
-    var body: some View {
-        let path = window?.lockCommandPath
-        Button(window?.lockTitle(for: path) ?? MenuCommand.lockNote.title) {
-            if let path, let window {
-                Task { await window.changeLock(of: path) }
             }
         }
         .disabled(path == nil)

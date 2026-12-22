@@ -133,6 +133,7 @@ extension WorkspaceWindowModel {
         let task = Task { [weak self] in
             defer {
                 self?.exporting = nil
+                self?.printsLockedNote = false
             }
             guard let self, let exported = await exportedDocument() else {
                 return
@@ -140,6 +141,7 @@ extension WorkspaceWindowModel {
             // The file as ⌘P found it: another may open while the person picks where its PDF goes.
             let paper = Paper(document: exported.document, title: exportTitle, folder: exported.folder, allowsRemoteImages: allowsRemoteImages)
             if exported.session.isProtected {
+                printsLockedNote = true
                 // Typed in source mode, they've never been shown, which would have kept them so.
                 await FileWork.onQueue { ImageReads.keepPrivate(AssetAwareMover.remoteImages(in: exported.document)) }
             }

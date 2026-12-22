@@ -14,15 +14,26 @@ extension WorkspaceWindowModel {
         return (node(at: path) ?? filteredFile(at: path)).flatMap(summary(for:))?.isLocked == true
     }
 
+    /// Whether a locked note's text may be on screen, in the editor or a print panel.
+    package var showsUnlockedNote: Bool {
+        guard !printsLockedNote else {
+            return true
+        }
+        guard !hidesEditor, let session = document?.session else {
+            return false
+        }
+        return session.isProtected && !session.isShut
+    }
+
     /// Whether `path` is a note this account may lock, or remove the lock of: locking one another person shares would
     /// shut them out of it.
     package func canChangeLock(of path: String) -> Bool {
         canPin(path) && !isReceived(path)
     }
 
-    /// File ▸ Lock Note's note, as Pin Note's.
+    /// File ▸ Lock Note's note, as Pin Note's, but never one behind an iPhone's file list: Remove Lock doesn't name it.
     package var lockCommandPath: String? {
-        pinCommandPath.flatMap { canChangeLock(of: $0) ? $0 : nil }
+        (selectedPath == nil && hidesEditor ? nil : pinCommandPath).flatMap { canChangeLock(of: $0) ? $0 : nil }
     }
 
     package func lockTitle(for path: String?) -> String {

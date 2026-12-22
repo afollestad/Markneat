@@ -24,6 +24,21 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     private var keyboardInset: KeyboardInset?
     private var shownHeight: CGFloat = 0
 
+    /// `isEditable` as SwiftUI's update sets it. With the keyboard here that changes it, which waits until after the update
+    /// for `BlockListUIView.editabilityDidChange()`'s reason.
+    var takesEdits = true {
+        didSet {
+            guard takesEdits != oldValue else {
+                return
+            }
+            if isFirstResponder {
+                Task { isEditable = takesEdits }
+            } else {
+                isEditable = takesEdits
+            }
+        }
+    }
+
     init(theme: SourceTheme) {
         let storage = NSTextStorage()
         let layoutManager = NSLayoutManager()

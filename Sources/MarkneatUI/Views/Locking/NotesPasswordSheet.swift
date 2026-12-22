@@ -4,7 +4,7 @@ import SwiftUI
 /// Sets the account's notes password, changes it, or replaces a forgotten one.
 struct NotesPasswordSheet: View {
     @State private var form: NotesPasswordModel
-    @FocusState private var isTyping: Bool
+    @FocusState private var typing: NotesPasswordModel.Field?
     @Environment(\.dismiss) private var dismiss
 
     init(form: NotesPasswordModel) {
@@ -31,7 +31,7 @@ struct NotesPasswordSheet: View {
         .padding(AppMetrics.paneInset)
         .fittedSheet(width: 400)
         .interactiveDismissDisabled(form.isSaving)
-        .onAppear { isTyping = true }
+        .onAppear { typing = firstField }
     }
 
     @ViewBuilder private var fields: some View {
@@ -42,40 +42,58 @@ struct NotesPasswordSheet: View {
         VStack(spacing: 8) {
             if form.purpose == .change {
                 SecureField("Current password", text: $form.current)
-                    .focused($isTyping)
+                    .focused($typing, equals: .current)
                 SecureField("New password", text: $form.password)
+                    .focused($typing, equals: .password)
             } else {
                 SecureField("Password", text: $form.password)
-                    .focused($isTyping)
+                    .focused($typing, equals: .password)
             }
             SecureField("Repeat password", text: $form.confirmation)
+                .focused($typing, equals: .confirmation)
             TextField("Hint (optional)", text: $form.hint)
+                .focused($typing, equals: .hint)
         }
         .textFieldStyle(.roundedBorder)
         // Never disabled while it saves: that takes the keyboard for good, though a wrong password is to be typed again.
-        .onSubmit(save)
-        if form.purpose != .change {
-            Toggle("Also open notes with \(form.deviceCheck.phrase)", isOn: $form.opensWithDevice)
-        }
+        .onSubmit(submit)
         if let failure = form.failure {
             Text(failure)
                 .font(.callout)
                 .foregroundStyle(.red)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        HStack {
-            if form.isSaving {
-                ProgressView()
-                    .controlSize(.small)
-            }
-            Spacer()
-            Button("Cancel", role: .cancel) { dismiss() }
-                .keyboardShortcut(.cancelAction)
-                .disabled(form.isSaving)
-            Button(action, action: save)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!form.canSave)
+        if form.purpose != .change {
+            Toggle("Also open notes with \(form.deviceCheck.phrase)", isOn: $form.opensWithDevice)
         }
+        ViewThatFits(in: .horizontal) {
+            HStack {
+                progress
+                Spacer()
+                answers
+            }
+            VStack(alignment: .trailing, spacing: 12) {
+                progress
+                answers
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    @ViewBuilder private var progress: some View {
+        if form.isSaving {
+            ProgressView()
+                .controlSize(.small)
+        }
+    }
+
+    @ViewBuilder private var answers: some View {
+        Button("Cancel", role: .cancel) { dismiss() }
+            .keyboardShortcut(.cancelAction)
+            .disabled(form.isSaving)
+        Button(action, action: save)
+            .keyboardShortcut(.defaultAction)
+            .disabled(!form.canSave)
     }
 
     private var title: String {
@@ -105,10 +123,25 @@ struct NotesPasswordSheet: View {
         form.purpose == .change ? "Change Password" : "Set Password"
     }
 
+    private var firstField: NotesPasswordModel.Field {
+        form.purpose == .change ? .current : .password
+    }
+
+    /// Return goes on to what's still to fill in, as on an iPhone it otherwise puts the keyboard away.
+    private func submit() {
+        if form.canSave {
+            save()
+        } else if !form.isSaving {
+            typing = form.purpose == .change && form.current.isEmpty ? .current : form.password.isEmpty ? .password : .confirmation
+        }
+    }
+
     private func save() {
         Task {
             if await form.save(reason: PlatformWords.replacePasswordReason) {
                 dismiss()
+            } else if let field = form.failedField {
+                typing = field
             }
         }
     }

@@ -104,6 +104,20 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
+    func theLockCommandLeavesANoteBehindAnIPhonesListAlone() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        _ = try write("Sunscreen\n", to: "Secret.md", in: app)
+        let window = await app.window(.internal(.notes))
+        await window.open("Secret.md")
+        window.select(nil)
+        #expect(window.lockCommandPath == "Secret.md")
+        window.hidesEditor = true
+        #expect(window.lockCommandPath == nil)
+        await window.deactivate()
+    }
+
+    @Test
     func lockingANoteNoWindowShowsClearsItsRowTagsAndSearchMatches() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

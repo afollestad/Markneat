@@ -41,7 +41,7 @@ struct SourceEditorView: UIViewRepresentable {
 
     private func apply(to textView: SourceTextView, coordinator: Coordinator) {
         coordinator.controller = controller
-        textView.isEditable = isEditable
+        textView.takesEdits = isEditable
         textView.imageDirectory = imageDirectory
         let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         if textView.font != font {

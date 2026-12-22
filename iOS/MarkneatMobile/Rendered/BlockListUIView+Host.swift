@@ -202,11 +202,20 @@ extension BlockListUIView: BlockListHost {
     }
 
     func editabilityDidChange() {
-        if !engine.isEditable, canvas.isFirstResponder {
-            _ = canvas.resignFirstResponder()
+        guard canvas.isFirstResponder else {
+            canvas.followEditability()
+            refreshHandle()
+            return
         }
-        canvas.followEditability()
-        refreshHandle()
+        // Not at once: changed inside SwiftUI's update (`MarkdownEditorView.updateUIView`), the keyboard has its hosting
+        // view update again, which can spin forever.
+        Task {
+            if !engine.isEditable, canvas.isFirstResponder {
+                _ = canvas.resignFirstResponder()
+            }
+            canvas.followEditability()
+            refreshHandle()
+        }
     }
 
     func setChrome(_ chrome: [BlockChrome]) {

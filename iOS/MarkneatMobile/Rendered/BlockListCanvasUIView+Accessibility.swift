@@ -115,6 +115,7 @@ extension BlockListCanvasUIView: UIAccessibilityReadingContent {
     }
 
     func accessibilityContent(forLineNumber lineNumber: Int) -> String? {
+        NotesActivity.count(in: window)
         guard let text = documentText, let range = text.range(ofLine: lineNumber) else {
             return nil
         }
@@ -149,6 +150,7 @@ extension BlockListCanvasUIView: UIAccessibilityReadingContent {
     }
 
     func accessibilityPageContent() -> String? {
+        NotesActivity.count(in: window)
         guard let list, let text = documentText,
               let range = list.engine.findRange(showingIn: shownRect).flatMap({ Range($0) }) else {
             return nil

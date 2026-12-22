@@ -166,12 +166,18 @@ struct EditorMenus: Commands {
             }
             .menuShortcut(.newFile)
             .disabled(window?.root == nil)
+            Button(MenuCommand.newLockedNote.title) {
+                Task { await window?.newFile(in: window?.selectedNote.map(WorkspacePaths.parent(of:)) ?? "", isLocked: true) }
+            }
+            .disabled(window?.root == nil)
             Button(MenuCommand.open.title) { Task { await window?.chooseAndOpen() } }
                 .menuShortcut(.open)
                 .disabled(window == nil)
             Button(MenuCommand.quickOpen.title) { window?.showQuickOpen() }
                 .menuShortcut(.quickOpen)
                 .disabled(window?.root == nil)
+            Divider()
+            LockMenuItems(window: window, notes: window?.services.notes)
         }
         CommandGroup(replacing: .printItem) {
             // As the share sheet's Print…, once the whole note has parsed.

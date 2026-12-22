@@ -31,6 +31,10 @@ package struct SidebarItemMenu: View {
             if model.canChangeLock(of: node.relativePath) {
                 Button(model.lockTitle(for: node.relativePath)) { Task { await model.changeLock(of: node.relativePath) } }
             }
+            // An iPhone has no menu bar for it.
+            if model.isLocked(node.relativePath), model.services.notes.holdsKeys {
+                LockNowItem(notes: model.services.notes)
+            }
         }
         Divider()
         SidebarTransferMenu(path: node.relativePath, copying: false, model: model)

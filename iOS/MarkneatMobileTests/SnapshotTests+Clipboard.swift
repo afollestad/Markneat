@@ -27,7 +27,7 @@ extension SnapshotTests {
         #expect(editor.markdown == "One\n\nTwo\n")
     }
 
-    @Test func aReadOnlyNoteSelectsAndCopiesWithoutTyping() throws {
+    @Test func aReadOnlyNoteSelectsAndCopiesWithoutTyping() async throws {
         let editor = try Editor()
         defer { editor.close() }
         editor.controller.contextMenuItems = EditorEditMenu.items
@@ -42,9 +42,9 @@ extension SnapshotTests {
         #expect(formats())
 
         editor.view.engine.isEditable = false
+        try await poll { canvas.textInteraction.textInteractionMode == .nonEditable }
         canvas.selectedTextRange = range
 
-        #expect(canvas.textInteraction.textInteractionMode == .nonEditable)
         #expect(canvas.isFirstResponder)
         #expect(editor.view.window?.keyboardTakesTyping == false)
         #expect(canvas.canPerformAction(#selector(UIResponderStandardEditActions.copy(_:)), withSender: nil))
@@ -103,7 +103,7 @@ extension SnapshotTests {
         #expect(titles().isEmpty)
     }
 
-    @Test func aNoteLockedMidEditSelectsThroughTheListAndShowsItOnceUnlocked() throws {
+    @Test func aNoteLockedMidEditSelectsThroughTheListAndShowsItOnceUnlocked() async throws {
         let editor = try Editor()
         defer { editor.close() }
         editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 0))
@@ -113,6 +113,7 @@ extension SnapshotTests {
         ))
 
         editor.view.engine.isEditable = false
+        try await poll { canvas.textInteraction.textInteractionMode == .nonEditable }
         _ = canvas.becomeFirstResponder()
         canvas.selectedTextRange = word
         #expect(canvas.selectedTextRange.flatMap(canvas.text(in:)) == "One")
@@ -122,6 +123,7 @@ extension SnapshotTests {
 
         canvas.selectedTextRange = word
         editor.view.engine.isEditable = true
+        try await poll { canvas.textInteraction.textInteractionMode == .editable }
         #expect(canvas.isFirstResponder)
         #expect(canvas.selectionDisplay?.isActivated == true)
     }

@@ -13,6 +13,13 @@ package final class NotesPasswordModel: Identifiable {
         case reset
     }
 
+    package enum Field: Sendable {
+        case current
+        case password
+        case confirmation
+        case hint
+    }
+
     package let purpose: Purpose
     package var current = ""
     package var password = ""
@@ -20,6 +27,8 @@ package final class NotesPasswordModel: Identifiable {
     package var hint = ""
     package var opensWithDevice: Bool
     package private(set) var failure: String?
+    /// Where to type again after `failure`; `nil` where typing won't help.
+    package private(set) var failedField: Field?
     package private(set) var isSaving = false
     /// Whether the device's check turned out not to open the notes locked last, which saving again leaves as they are.
     private var leavesNotes = false
@@ -54,15 +63,18 @@ package final class NotesPasswordModel: Identifiable {
         }
         guard password == confirmation else {
             failure = "The passwords don't match."
+            failedField = .confirmation
             return false
         }
         let hint = hint.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !hint.localizedCaseInsensitiveContains(password) else {
             failure = "The hint can't contain the password: it's kept where anyone at your devices can read it."
+            failedField = .hint
             return false
         }
         isSaving = true
         failure = nil
+        failedField = nil
         defer { isSaving = false }
         do {
             return try await save(hint: hint.isEmpty ? nil : hint, reason: reason)
@@ -91,6 +103,7 @@ package final class NotesPasswordModel: Identifiable {
         case .change:
             guard let left = try await notes.changePassword(from: current, to: password, hint: hint) else {
                 failure = "The current password isn't right."
+                failedField = .current
                 return false
             }
             if left > 0 {

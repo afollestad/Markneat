@@ -25,6 +25,11 @@ extension DeviceCheck {
         }
     }
 
+    /// As a button names it.
+    var actionTitle: String {
+        self == .passcode ? PlatformWords.passcodeAction : title
+    }
+
     /// As it reads after "with".
     var phrase: String {
         self == .passcode ? "your \(title)" : title

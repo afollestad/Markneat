@@ -4,6 +4,20 @@ import MarkneatKit
 
 /// iCloud workspaces and opening things, from the sidebar footer and the File menu.
 extension WorkspaceWindowModel {
+    /// A folder workspace whose folder moved since it was last open takes its new location, and what this Mac
+    /// remembers about it moves along.
+    func followedMovedFolder() -> WorkspaceRef {
+        guard case .folder(let location) = workspace, let resolved = location.resolved(), resolved.path != location.path else {
+            return workspace
+        }
+        let moved = WorkspaceRef.folder(resolved)
+        services.workspaceState.workspaceMoved(from: workspace, to: moved)
+        moveTagCache(from: workspace, to: moved)
+        services.restoreSet.workspaceMoved(from: workspace, to: moved)
+        services.recents.remove(location)
+        return moved
+    }
+
     package var internalID: WorkspaceID? {
         if case .internal(let id) = workspace {
             return id

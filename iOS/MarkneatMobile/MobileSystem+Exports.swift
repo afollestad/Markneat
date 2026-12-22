@@ -34,23 +34,27 @@ extension MobileSystem {
     }
 
     func endPrint(in window: PlatformWindow?) {
-        if isShowingPrintPanel {
-            UIPrintInteractionController.shared.dismiss(animated: false)
+        if let window, printPanel?.window === window {
+            printPanel?.end()
         }
     }
 
     /// The print panel over `pdf`, titled `title`, in `window`, once what the print showed there has closed, as `export`
     /// waits; `false` when the person cancels it, it fails, or another window's shows, as the app has one panel.
     func printPDF(_ pdf: Data, title: String, in window: UIWindow?) async -> Bool {
-        guard !isShowingPrintPanel, let window = live(window) else {
+        guard printPanel == nil, let window = live(window) else {
             return false
         }
-        isShowingPrintPanel = true
+        let panel = PrintPanel(window)
+        printPanel = panel
         defer {
-            isShowingPrintPanel = false
+            printPanel = nil
         }
         await nextCommit()
         await transitionsEnd(in: window)
+        guard !panel.isEnded else {
+            return false
+        }
         let controller = UIPrintInteractionController.shared
         let info = UIPrintInfo.printInfo()
         info.jobName = title
@@ -63,23 +67,30 @@ extension MobileSystem {
         var ending: (any NSObjectProtocol)?
         let completed = await withCheckedContinuation { continuation in
             let resume = OnceResume(continuation)
+            // A panel ended by the app, or gone with its window's scene, may not say so, and would keep the next one out.
+            panel.dismiss = {
+                controller.dismiss(animated: false)
+                resume(false)
+            }
             let shown = controller.present(animated: true) { _, completed, _ in
                 resume(completed)
             }
             if !shown {
                 resume(false)
             }
-            // A panel that goes with its window's scene may not say so, as a picker doesn't, and would keep the next one out.
             ending = NotificationCenter.default.addObserver(
                 forName: UIScene.didDisconnectNotification, object: window.windowScene, queue: .main
             ) { _ in
-                MainActor.assumeIsolated {
-                    controller.dismiss(animated: false)
-                    resume(false)
-                }
+                MainActor.assumeIsolated { panel.end() }
             }
         }
         ending.map(NotificationCenter.default.removeObserver)
+        if panel.isEnded {
+            // UIKit ignores a dismissal while the panel is still coming up.
+            await nextCommit()
+            await transitionsEnd(in: window)
+            controller.dismiss(animated: false)
+        }
         // The shared controller would hold the pages until the next print.
         controller.printingItem = nil
         controller.delegate = nil
@@ -92,6 +103,23 @@ extension MobileSystem {
         await withCheckedContinuation { continuation in
             CATransaction.setCompletionBlock { continuation.resume() }
         }
+    }
+}
+
+/// A print's panel in its window, from before it shows until it closes.
+final class PrintPanel {
+    private(set) weak var window: UIWindow?
+    private(set) var isEnded = false
+    /// Takes the panel down once it shows.
+    var dismiss: () -> Void = {}
+
+    init(_ window: UIWindow) {
+        self.window = window
+    }
+
+    func end() {
+        isEnded = true
+        dismiss()
     }
 }
 

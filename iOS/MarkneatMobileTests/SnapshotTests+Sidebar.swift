@@ -79,7 +79,7 @@ extension SnapshotTests {
     }
 
     /// `waitUntil` for UIKit state, which no observation reports.
-    private func poll(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
+    func poll(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(30)
         while !condition() {
             try #require(ContinuousClock.now < deadline, sourceLocation: sourceLocation)

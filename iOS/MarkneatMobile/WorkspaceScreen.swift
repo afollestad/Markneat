@@ -19,6 +19,7 @@ struct WorkspaceScreen: View {
     @State private var isGoingToSearch = false
     /// Not the sidebar's: a hidden sidebar leaves the window, taking ⌘,'s presenter and sheet with it.
     @State private var settings = SettingsPresenter()
+    @State private var cover = NotesCover()
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     init(workspace: WorkspaceRef, services: AppServices, editor: EditorServices) {
@@ -70,10 +71,17 @@ struct WorkspaceScreen: View {
         .focusedSceneValue(\.workspaceWindow, model)
         .focusedSceneValue(\.settingsPresenter, settings)
         .background {
-            WindowReader { [model] window in model.attach(window) }
+            WindowReader { [model, cover] window in
+                model.attach(window)
+                NotesActivity.follow(in: window) { [notes = model.services.notes] in notes.noteActivity() }
+                cover.follow(window) { [weak model] in model?.showsUnlockedNote == true }
+            }
         }
         .onAppear { model.activate() }
-        .onDisappear { Task { await model.deactivate() } }
+        .onDisappear {
+            cover.stop()
+            Task { await model.deactivate() }
+        }
     }
 
     /// Find in Workspace shows the sidebar's search field, with the keyboard.
@@ -183,6 +191,7 @@ private struct DocumentDetail: View {
             let rendered = (document.renderedEditor.engine?.host as? BlockListUIView)?.findInteraction
             (model.showsSource ? source : rendered)?.presentFindNavigator(showingReplace: false)
         }
+        .disabled(document.session?.isShut == true)
         if inMenu {
             // An iOS menu checks a toggle, beside a title that already names what a press does.
             Button(SourceToggle.title(isOn: model.showsSource), systemImage: SourceToggle.symbol) {

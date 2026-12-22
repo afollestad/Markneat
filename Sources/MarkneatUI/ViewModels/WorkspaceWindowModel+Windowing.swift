@@ -24,6 +24,8 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
             await document.renderedEditor.sketching?.value
             await document.editor.sketching?.value
             document.renderedEditor.finishFrontMatterInput()
+        }
+        if printsLockedNote || document?.session?.isProtected == true {
             cancelExport()
             editor.system.endPrint(in: hostWindow)
         }

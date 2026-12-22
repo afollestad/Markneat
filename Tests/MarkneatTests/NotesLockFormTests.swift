@@ -23,10 +23,12 @@ struct NotesLockFormTests {
         let notes = app.services.notes
         let form = form(.set, "one", repeated: "won", in: app)
         #expect(await !form.save(reason: ""))
+        #expect(form.failedField == .confirmation)
         form.confirmation = "one"
         form.hint = "It's One"
         #expect(await !form.save(reason: ""))
         #expect(form.failure != nil)
+        #expect(form.failedField == .hint)
         #expect(!notes.hasPassword)
         form.hint = " a number "
         form.opensWithDevice = false
@@ -58,6 +60,7 @@ struct NotesLockFormTests {
         #expect(!form.canSave)
         form.current = "wrong"
         #expect(await !form.save(reason: ""))
+        #expect(form.failedField == .current)
         form.current = "one"
         #expect(await form.save(reason: ""))
         await app.services.notes.relock()

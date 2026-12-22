@@ -6,6 +6,8 @@ import SwiftUI
 struct LockedNoteGate: View {
     let note: URL
     @State private var unlocking: NotesUnlockModel
+    @State private var height: CGFloat = 0
+    @FocusState private var isTyping: Bool
 
     init(note: URL, model: WorkspaceWindowModel) {
         self.note = note
@@ -13,24 +15,41 @@ struct LockedNoteGate: View {
     }
 
     var body: some View {
-        EmptyState(systemImage: "lock", title: "This Note Is Locked", message: unlocking.prompt, size: .pane) {
-            VStack(spacing: 10) {
-                NotesUnlockField(unlocking: unlocking) { unlock() }
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: 260)
-                HStack(spacing: 8) {
-                    if unlocking.opensWithDevice {
-                        DeviceUnlockButton(unlocking: unlocking, note: note) {}
+        // Over an iPhone's keyboard, large text may leave no room for all of it. Never `ViewThatFits`, whose other
+        // choice is another field: the keyboard would close as it opened.
+        ScrollView {
+            EmptyState(systemImage: "lock", title: "This Note Is Locked", message: unlocking.prompt, size: .pane) {
+                VStack(spacing: 10) {
+                    NotesUnlockField(unlocking: unlocking) { unlock() }
+                        .focused($isTyping)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: 260)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { buttons }
+                        VStack(spacing: 10) { buttons }
                     }
-                    Button("Unlock") { unlock() }
-                        .disabled(!unlocking.canUnlock)
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: height)
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if unlocking.opensWithDevice {
+            DeviceUnlockButton(unlocking: unlocking, note: note) {}
+        }
+        Button("Unlock") { unlock() }
+            .disabled(!unlocking.canUnlock)
     }
 
     private func unlock() {
-        Task { _ = await unlocking.unlock(note) }
+        Task {
+            if await !unlocking.unlock(note) {
+                isTyping = true
+            }
+        }
     }
 }
 
@@ -58,16 +77,19 @@ struct NotesUnlockSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             NotesUnlockField(unlocking: unlocking) { unlock() }
                 .focused($isTyping)
-            HStack {
-                if unlocking.opensWithDevice {
-                    DeviceUnlockButton(unlocking: unlocking, note: request.note) { dismiss() }
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    deviceButton
+                    Spacer()
+                    answers
                 }
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Unlock") { unlock() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!unlocking.canUnlock)
+                VStack(alignment: .leading, spacing: 12) {
+                    deviceButton
+                    HStack {
+                        Spacer()
+                        answers
+                    }
+                }
             }
             if let skip = request.skip {
                 Button(skip) { model.skipUnlocking() }
@@ -79,16 +101,33 @@ struct NotesUnlockSheet: View {
         .onAppear { isTyping = true }
     }
 
+    @ViewBuilder private var deviceButton: some View {
+        if unlocking.opensWithDevice {
+            DeviceUnlockButton(unlocking: unlocking, note: request.note) { dismiss() }
+        }
+    }
+
+    @ViewBuilder private var answers: some View {
+        Button("Cancel", role: .cancel) { dismiss() }
+            .keyboardShortcut(.cancelAction)
+        Button("Unlock") { unlock() }
+            .keyboardShortcut(.defaultAction)
+            .disabled(!unlocking.canUnlock)
+    }
+
     private func unlock() {
         Task {
             if await unlocking.unlock(request.note) {
                 dismiss()
+            } else {
+                isTyping = true
             }
         }
     }
 }
 
-/// The password, with why the last one didn't open the note, and then its hint.
+/// The password, with why the last one didn't open the note, and then its hint. What holds it gives it back the keyboard
+/// after a wrong one: Return takes it away on iOS.
 private struct NotesUnlockField: View {
     @Bindable var unlocking: NotesUnlockModel
     let submit: () -> Void
@@ -127,7 +166,7 @@ private struct DeviceUnlockButton: View {
                 }
             }
         } label: {
-            Label("Use \(unlocking.deviceCheck.title)", systemImage: unlocking.deviceCheck.symbolName)
+            Label("Use \(unlocking.deviceCheck.actionTitle)", systemImage: unlocking.deviceCheck.symbolName)
         }
         .disabled(unlocking.isUnlocking)
     }

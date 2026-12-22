@@ -16,8 +16,8 @@ final class MobileSystem: WindowSystem {
     /// Where exports are written before the picker takes them.
     static let exports = FileManager.default.temporaryDirectory.appending(path: "Exports", directoryHint: .isDirectory)
 
-    /// Whether the print panel shows, which the app has one of.
-    var isShowingPrintPanel = false
+    /// The print whose panel shows, which the app has one of.
+    var printPanel: PrintPanel?
 
     /// Clears what exports and imports left when the app last ended mid-way; none runs yet.
     init() {

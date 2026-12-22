@@ -15,15 +15,11 @@ package struct NotesPasswordSettingsPage: View {
         VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
             SettingsFormSection("Password") {
                 SettingsFormRow(showsDivider: false) {
-                    HStack(spacing: 8) {
-                        if notes.hasPassword {
-                            Button("Change Password…") { form = NotesPasswordModel(.change, notes: notes) }
-                            Button("Forgot Password…") { form = NotesPasswordModel(.reset, notes: notes) }
-                        } else {
-                            Button("Set Password…") { form = NotesPasswordModel(.set, notes: notes) }
-                        }
-                        Spacer(minLength: 0)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { passwordButtons }
+                        VStack(alignment: .leading, spacing: 16) { passwordButtons }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             SettingsFormSection("On This \(PlatformWords.device)") {
@@ -52,6 +48,15 @@ package struct NotesPasswordSettingsPage: View {
         }
         .sheet(item: $form) { form in
             NotesPasswordSheet(form: form)
+        }
+    }
+
+    @ViewBuilder private var passwordButtons: some View {
+        if notes.hasPassword {
+            Button("Change Password…") { form = NotesPasswordModel(.change, notes: notes) }
+            Button("Forgot Password…") { form = NotesPasswordModel(.reset, notes: notes) }
+        } else {
+            Button("Set Password…") { form = NotesPasswordModel(.set, notes: notes) }
         }
     }
 

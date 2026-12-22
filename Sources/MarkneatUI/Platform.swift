@@ -13,6 +13,7 @@ package enum PlatformWords {
     /// Where a deleted workspace can come back from, as in “Move it to the Trash here too, \(…)”.
     static let putBackHint = "where Finder can put it back"
     static let passcode = "Mac password"
+    static let passcodeAction = "Mac Password"
     /// After “Markneat is trying to”.
     static let unlockReason = "open your locked notes"
     static let replacePasswordReason = "replace your notes password"
@@ -32,6 +33,7 @@ package enum PlatformWords {
     static let trashWords = TrashWords.recentlyDeleted
     static let revealAction = "Show in Files"
     static let passcode = UIDevice.current.model + " passcode"
+    static let passcodeAction = UIDevice.current.model + " Passcode"
     static let unlockReason = "Open your locked notes."
     static let replacePasswordReason = "Replace your notes password."
     static let locksNotes = "Counted from when you last used Markneat. They also lock as soon as you leave it."
@@ -344,11 +346,15 @@ private struct FittedSheet: ViewModifier {
     @State private var height: CGFloat = 0
 
     func body(content: Content) -> some View {
-        content
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
-            .presentationDetents([.height(height)])
+        // A small iPhone's keyboard may leave less room than it takes.
+        ScrollView {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .presentationDetents([.height(height)])
     }
 }
 

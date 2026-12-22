@@ -117,6 +117,7 @@ extension SnapshotTests {
         defer { editor.close() }
         editor.show("A cat.\n\nConcat cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
         editor.view.engine.isEditable = false
+        try await poll { editor.view.canvas.textInteraction.textInteractionMode == .nonEditable }
         editor.view.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 1))
         try #require(editor.view.canvas.becomeFirstResponder())
         let interaction = editor.view.findInteraction
@@ -143,6 +144,7 @@ extension SnapshotTests {
         defer { editor.close() }
         editor.show("A cat.\n\nConcat cat.\n", caretAt: DocumentPosition(index: 0, offset: 0))
         editor.view.engine.isEditable = isEditable
+        try await poll { (editor.view.canvas.textInteraction.textInteractionMode == .editable) == isEditable }
         editor.view.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 1))
         try #require(editor.view.canvas.becomeFirstResponder())
         let field = UITextField()

@@ -84,9 +84,11 @@ extension WorkspaceWindowModelTests {
         try await app.services.notes.lock(note, in: note.deletingLastPathComponent())
         let printing = Task { await window.printDocument() }
         try await waitUntil { host.requests == 1 }
+        await window.open("B.md")
+        #expect(window.showsUnlockedNote)
         await app.services.notes.relock()
         await printing.value
-        #expect(!window.isPrinting)
+        #expect(!window.isPrinting && !window.showsUnlockedNote)
         #expect(app.system.printOperations.isEmpty)
         await window.deactivate()
     }

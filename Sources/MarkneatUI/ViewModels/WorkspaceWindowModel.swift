@@ -12,7 +12,7 @@ import SwiftUI
 @MainActor
 @Observable
 package final class WorkspaceWindowModel {
-    /// The workspace shown, which changes only in `followMovedFolder()`.
+    /// The workspace shown, which changes only in `followedMovedFolder()`.
     package private(set) var workspace: WorkspaceRef
     package let owner = SessionOwner()
     /// The folder shown, `nil` when a folder workspace's folder can't be found.
@@ -158,6 +158,8 @@ package final class WorkspaceWindowModel {
     @ObservationIgnored var outlineJumps = 0
     /// The print or PDF under way (`isPrinting`), from asking where a PDF goes until the print panel closes.
     var exporting: Task<Void, Never>?
+    /// Whether that's of a locked note, which another may have replaced in the window since.
+    @ObservationIgnored var printsLockedNote = false
     package var isPreparingShare = false
     @ObservationIgnored var folderTransferTask: Task<Bool, Never>?
     @ObservationIgnored var itemTransfer: ItemTransfer?
@@ -294,7 +296,7 @@ package final class WorkspaceWindowModel {
             return nil
         }
         isActive = true
-        followMovedFolder()
+        workspace = followedMovedFolder()
         services.windows.register(self)
         services.restoreSet.windowOpened(workspace)
         services.recents.noteOpened(workspace)
@@ -424,20 +426,6 @@ package final class WorkspaceWindowModel {
                 await reveal(file).value
             }
         }
-    }
-
-    /// A folder workspace whose folder moved since it was last open takes its new location, and what this Mac
-    /// remembers about it moves along.
-    private func followMovedFolder() {
-        guard case .folder(let location) = workspace, let resolved = location.resolved(), resolved.path != location.path else {
-            return
-        }
-        let moved = WorkspaceRef.folder(resolved)
-        services.workspaceState.workspaceMoved(from: workspace, to: moved)
-        moveTagCache(from: workspace, to: moved)
-        services.restoreSet.workspaceMoved(from: workspace, to: moved)
-        services.recents.remove(location)
-        workspace = moved
     }
 
     // MARK: - Tree
