@@ -56,6 +56,7 @@ extension WorkspaceSync {
             return
         }
         reconcileSettings()
+        reconcileNotesLock()
         reconcilePlacements()
         queuePins()
         if syncsWorkspaces {
@@ -412,6 +413,9 @@ extension WorkspaceSync {
             }
             let payload = SyncPayloads.settings(settings.settings)
             return (SyncRecord(id: id, type: .settings, payload: payload), SentRecord(base: .init(digest: SyncDigest.of(payload))))
+        }
+        if id == .notesLock {
+            return notesLockRecord()
         }
         if id.isPlacement {
             return placementRecord(for: id)

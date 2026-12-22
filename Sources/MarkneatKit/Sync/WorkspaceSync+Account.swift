@@ -7,8 +7,7 @@ extension WorkspaceSync {
     /// such as an ad hoc one, where `CKContainer` would trap, or in an ephemeral profile, which must never reach iCloud.
     public static func iCloud(
         profile: AppStorageProfile,
-        registry: InternalWorkspaceRegistry,
-        settings: SettingsStore,
+        stores: SyncedStores,
         host: any WorkspaceSyncHost,
         machine: SyncMachine
     ) -> WorkspaceSync? {
@@ -17,8 +16,9 @@ extension WorkspaceSync {
         }
         let staging = profile.syncDirectory.appendingPathComponent("Staging", isDirectory: true)
         return WorkspaceSync(
-            registry: registry,
-            settings: settings,
+            registry: stores.workspaces,
+            settings: stores.settings,
+            notesLock: stores.notesLock,
             host: host,
             transport: CloudKitSyncTransport(stagingDirectory: staging),
             directory: profile.syncDirectory,
@@ -96,6 +96,7 @@ extension WorkspaceSync {
     /// Starting fresh with a new account: every workspace here goes to the Trash, after the backup its first sync took,
     /// except Notes, whose files do, so there's always one to open. The new account's then come down as they are.
     func setAsideForNewAccount() async {
+        try? notesLock?.setAside()
         // So no window the removals below reopen is onto one about to go.
         registry.markUsed(.notes)
         for workspace in registry.workspaces where workspace.id != .notes {
@@ -183,5 +184,18 @@ extension WorkspaceSync {
     /// Clears what a previous connection left staged, sent or fetched.
     func removeStaging() {
         try? FileManager.default.removeItem(at: stagingDirectory)
+    }
+}
+
+/// What sync carries between the account's devices, as this one keeps it.
+public struct SyncedStores {
+    let workspaces: InternalWorkspaceRegistry
+    let settings: SettingsStore
+    let notesLock: NotesLockStore
+
+    public init(workspaces: InternalWorkspaceRegistry, settings: SettingsStore, notesLock: NotesLockStore) {
+        self.workspaces = workspaces
+        self.settings = settings
+        self.notesLock = notesLock
     }
 }

@@ -95,7 +95,7 @@ extension WorkspaceSync {
     }
 
     /// The workspace `url` is in, and its path there.
-    private func workspaceItem(at url: URL) -> (WorkspaceID, String)? {
+    func workspaceItem(at url: URL) -> (WorkspaceID, String)? {
         let path = Self.canonicalPath(of: url)
         let workspaces = registry.directory.canonicalFilePath + "/"
         guard path.hasPrefix(workspaces) else {

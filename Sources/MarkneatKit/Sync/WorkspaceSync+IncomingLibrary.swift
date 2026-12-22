@@ -1,8 +1,8 @@
 import Foundation
 
-/// The library zone as it arrives: workspaces' tombstones, whose withdrawal brings a deleted workspace back, the settings
-/// every Mac shares, where shared notes sit (`WorkspaceSync+Placements.swift`), and which notes are pinned
-/// (`WorkspaceSync+Pins.swift`).
+/// The library zone as it arrives, and what of it may go out: workspaces' tombstones, whose withdrawal brings a deleted
+/// workspace back, the settings every Mac shares, where shared notes sit (`WorkspaceSync+Placements.swift`), which notes
+/// are pinned (`WorkspaceSync+Pins.swift`), and the notes password (`WorkspaceSync+NotesLock.swift`).
 extension WorkspaceSync {
     func applyLibrary(_ fetched: SyncFetchedZone) {
         guard let store else {
@@ -22,7 +22,9 @@ extension WorkspaceSync {
             let owed = store.state.outgoingZoneDeletions.filter { store.base(.tombstone($0)) != nil }
             let known = store.state.tombstones.union(owed).union(store.state.outgoingWithdrawals)
             deleted += known.map { SyncRecordID.tombstone($0) }.filter { !present.contains($0) }
-            deleted += store.baseIDs(in: .library).filter { ($0.isPlacement || $0.isPin && takesPins) && !present.contains($0) }
+            deleted += store.baseIDs(in: .library).filter { id in
+                (id.isPlacement || id.isPin && takesPins || id == .notesLock) && !present.contains(id)
+            }
         }
         for id in deleted {
             store.removeBase(id)
@@ -39,6 +41,8 @@ extension WorkspaceSync {
             applyPlacement(record)
         } else if record.type == .pin, record.id.isPin {
             applyPin(record)
+        } else if record.type == .notesLock, record.id == .notesLock {
+            applyNotesLock(record)
         }
     }
 
@@ -51,6 +55,8 @@ extension WorkspaceSync {
             placementDeleted(id)
         } else if id.isPin {
             pinDeleted(id)
+        } else if id == .notesLock {
+            reconcileNotesLock()
         }
     }
 
@@ -97,5 +103,24 @@ extension WorkspaceSync {
         store.setBase(.settings, SyncBaseStore.Base(digest: SyncPayloads.settingsDigest(of: record.payload)).agreeing(with: record))
         // Fields edited here more recently go back out; settings matching the server's clear what was queued.
         reconcileSettings()
+    }
+
+    /// `mayGoOut` for the library's records.
+    func libraryRecordMayGoOut(_ change: SyncPendingChange, _ recordID: SyncRecordID, in store: SyncBaseStore) -> Bool {
+        if let workspace = recordID.tombstonedWorkspace {
+            // Only a withdrawal deletes one, once the workspace is up, so a Mac it stops asking finds it whole when it
+            // merges; one no longer owed, as after the workspace was deleted again, never goes.
+            guard case .delete = change else {
+                return store.state.sharingDeletions[workspace] == nil
+            }
+            return store.state.outgoingWithdrawals.contains(workspace) && isUp(workspace)
+        }
+        if recordID.isPlacement || recordID.isPin {
+            return placementMayGoOut(change, recordID, in: store)
+        }
+        if recordID == .notesLock {
+            return !store.state.notesLockDeferred
+        }
+        return recordID == .settings && syncsSettings && !store.state.settingsDeferred
     }
 }

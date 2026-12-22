@@ -182,6 +182,8 @@ extension SyncBaseStore {
         var deferred: Set<WorkspaceID> = []
         /// Whether the settings record was held back likewise.
         var settingsDeferred = false
+        /// Whether the notes password's record was held back likewise.
+        var notesLockDeferred = false
         /// `SyncBaseStore.version` when something was last deferred, so only an update fetches it all again.
         var deferredAt: Int?
         /// The transport's own state (`CKSyncEngine.State.Serialization`), saved only once what it covers is applied.
@@ -221,6 +223,8 @@ extension SyncBaseStore {
         /// Whether a whole fetch applied since this build took pins: an earlier one skipped their records, and its change
         /// token is past them.
         var pinsFetched = false
+        /// Whether a whole fetch applied since this build took the notes password, which an earlier one skipped likewise.
+        var notesLockFetched = false
         /// In the shared database's store, whether a damaged file lost records since a whole fetch last applied, so what
         /// they held here can't be known (`SharedNotesSync.claims`); unused in the private one.
         var recordsLost = false
@@ -253,6 +257,7 @@ extension SyncBaseStore {
             awaitingConfirmation = field(.awaitingConfirmation, [])
             deferred = field(.deferred, [])
             settingsDeferred = field(.settingsDeferred, false)
+            notesLockDeferred = field(.notesLockDeferred, false)
             deferredAt = field(.deferredAt, nil)
             transportState = field(.transportState, nil)
             needsRefetch = field(.needsRefetch, false)
@@ -268,6 +273,7 @@ extension SyncBaseStore {
             pins = field(.pins, [:])
             pinnedPaths = field(.pinnedPaths, [:])
             pinsFetched = field(.pinsFetched, false)
+            notesLockFetched = field(.notesLockFetched, false)
             recordsLost = field(.recordsLost, false)
             detachedNotes = field(.detachedNotes, [])
             leaving = field(.leaving, [:])

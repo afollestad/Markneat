@@ -201,4 +201,21 @@ extension WorkspaceSync {
         store?.update { $0.needsRefetch = true }
         refetchRaised = true
     }
+
+    /// Adds `issue` for Settings once, however often it recurs.
+    func report(_ issue: String) {
+        if !issues.contains(issue) {
+            issues.append(issue)
+        }
+    }
+
+    /// Shows a failure in Settings, unless sync is paused for a choice that saying so would hide.
+    func reportFailure(_ message: String) {
+        switch status {
+        case .accountChanged, .stopped, .off, .unavailable, .signedOut:
+            break
+        case .syncing, .upToDate, .failed:
+            status = .failed(message)
+        }
+    }
 }

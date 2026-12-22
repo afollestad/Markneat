@@ -12,6 +12,8 @@ public enum NoteLockError: LocalizedError, Sendable, Equatable {
     case cannotOpen
     /// The system couldn't derive a key.
     case derivationFailed
+    /// Another device set or changed the notes password meanwhile.
+    case passwordChanged
 
     public var errorDescription: String? {
         switch self {
@@ -23,6 +25,8 @@ public enum NoteLockError: LocalizedError, Sendable, Equatable {
             "This file couldn't be unlocked. The password may be wrong, or the file may have changed since it was locked."
         case .derivationFailed:
             "The password couldn't be used on this device."
+        case .passwordChanged:
+            "The notes password was changed on another device. Try again."
         }
     }
 }

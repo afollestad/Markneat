@@ -12,6 +12,7 @@ final class SyncTestMac {
     let profile: AppStorageProfile
     private(set) var registry: InternalWorkspaceRegistry
     let settings: SettingsStore
+    private(set) var notesLock: NotesLockStore
     let host = TestSyncHost()
     private(set) var cloud: SyncTestCloud
     private(set) var transport: SyncTestTransport
@@ -44,6 +45,7 @@ final class SyncTestMac {
         profile = .test()
         registry = InternalWorkspaceRegistry(profile: profile)
         settings = SettingsStore(preferences: profile.preferences)
+        notesLock = NotesLockStore(fileURL: profile.notesLockURL)
         transport = SyncTestTransport(cloud: cloud, staging: profile.syncDirectory.appendingPathComponent("Staging/Incoming", isDirectory: true))
         let sharedStaging = profile.syncDirectory.appendingPathComponent("Staging/Shared", isDirectory: true)
         sharedTransport = server.map { SyncTestSharedTransport(server: $0, home: cloud, staging: sharedStaging) }
@@ -55,6 +57,7 @@ final class SyncTestMac {
         WorkspaceSync(
             registry: registry,
             settings: settings,
+            notesLock: notesLock,
             host: host,
             transport: transport,
             directory: profile.syncDirectory,
@@ -86,6 +89,7 @@ final class SyncTestMac {
     func restart(configuring: (SyncTestTransport) -> Void = { _ in }, configuringShared: (SyncTestSharedTransport) -> Void = { _ in }) async {
         sync.stop()
         registry = InternalWorkspaceRegistry(profile: profile)
+        notesLock = NotesLockStore(fileURL: profile.notesLockURL)
         host.registry = registry
         transport = SyncTestTransport(cloud: cloud, staging: transport.staging)
         earlierSharedTransports += sharedTransport.map { [$0] } ?? []

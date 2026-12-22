@@ -64,21 +64,6 @@ extension WorkspaceSync {
         }
     }
 
-    private func libraryRecordMayGoOut(_ change: SyncPendingChange, _ recordID: SyncRecordID, in store: SyncBaseStore) -> Bool {
-        if let workspace = recordID.tombstonedWorkspace {
-            // Only a withdrawal deletes one, once the workspace is up, so a Mac it stops asking finds it whole when it
-            // merges; one no longer owed, as after the workspace was deleted again, never goes.
-            guard case .delete = change else {
-                return store.state.sharingDeletions[workspace] == nil
-            }
-            return store.state.outgoingWithdrawals.contains(workspace) && isUp(workspace)
-        }
-        if recordID.isPlacement || recordID.isPin {
-            return placementMayGoOut(change, recordID, in: store)
-        }
-        return recordID == .settings && syncsSettings && !store.state.settingsDeferred
-    }
-
     /// A fetch finished. A whole one reports no zone deletions, so each workspace zone synced here that it didn't deliver
     /// is judged as deleted, and none delivered at all means the account's data is gone.
     func finishFetching(wasWhole: Bool) {
@@ -233,6 +218,7 @@ extension WorkspaceSync {
                 // One while workspaces don't sync applied none of theirs, so whether the account holds an item isn't known.
                 state.wholeFetchApplied = state.wholeFetchApplied || self.syncsWorkspaces
                 state.pinsFetched = state.pinsFetched || self.syncsWorkspaces
+                state.notesLockFetched = true
                 state.rejoining = unapplied
                 state.mergingWithdrawn.subtract(rejoined)
             }
@@ -289,9 +275,10 @@ extension WorkspaceSync {
             return
         }
         guard case .workspace(let id) = zone else {
-            // Settings' zone goes only with a reset; this Mac's copy goes up again.
+            // The library goes only with a reset; this Mac's copy goes up again.
             store.forget(zone)
             reconcileSettings()
+            reconcileNotesLock()
             return
         }
         let state = store.state

@@ -35,6 +35,7 @@ public final class WorkspaceSync {
 
     @ObservationIgnored let registry: InternalWorkspaceRegistry
     @ObservationIgnored let settings: SettingsStore
+    @ObservationIgnored let notesLock: NotesLockStore?
     @ObservationIgnored weak var host: (any WorkspaceSyncHost)?
     @ObservationIgnored let transport: any SyncTransport
     @ObservationIgnored let directory: URL
@@ -178,6 +179,7 @@ public final class WorkspaceSync {
     init(
         registry: InternalWorkspaceRegistry,
         settings: SettingsStore,
+        notesLock: NotesLockStore? = nil,
         host: (any WorkspaceSyncHost)?,
         transport: any SyncTransport,
         directory: URL,
@@ -193,6 +195,7 @@ public final class WorkspaceSync {
     ) {
         self.registry = registry
         self.settings = settings
+        self.notesLock = notesLock
         self.host = host
         self.transport = transport
         self.directory = directory
@@ -237,6 +240,9 @@ public final class WorkspaceSync {
         settings.onLocalChange = { [weak self] in
             self?.settingsChanged()
         }
+        notesLock?.onLocalChange = { [weak self] in
+            self?.notesLockChanged()
+        }
         startWatchingFiles()
         transport.delegate = self
         await connect()
@@ -254,6 +260,7 @@ public final class WorkspaceSync {
         connection += 1
         registry.onLocalChange = nil
         settings.onLocalChange = nil
+        notesLock?.onLocalChange = nil
         monitor?.stop()
         monitor = nil
         stopHearingMoves()
@@ -442,6 +449,7 @@ public final class WorkspaceSync {
                 state.rejoining.formUnion(state.deferred)
                 state.deferred = []
                 state.settingsDeferred = false
+                state.notesLockDeferred = false
                 state.deferredAt = nil
             }
             requestRefetch()
@@ -452,28 +460,12 @@ public final class WorkspaceSync {
         uncompared = store.state.outgoingWithdrawals
         // Items held for a whole fetch that nothing asks for any more, as after a quit mid-removal or a crash, ask again.
         let stillHeld = store.state.rejoining.contains { registry.workspace($0) != nil && !store.state.deferred.contains($0) }
-        if syncsWorkspaces, !store.state.wholeFetchApplied || !store.state.pinsFetched || stillHeld, !store.state.needsRefetch {
+        let owesWorkspaces = syncsWorkspaces && (!store.state.wholeFetchApplied || !store.state.pinsFetched || stillHeld)
+        if owesWorkspaces || !store.state.notesLockFetched, !store.state.needsRefetch {
             requestRefetch()
         }
         store.save()
         await reconcileEverything()
-    }
-
-    /// Adds `issue` for Settings once, however often it recurs.
-    func report(_ issue: String) {
-        if !issues.contains(issue) {
-            issues.append(issue)
-        }
-    }
-
-    /// Shows a failure in Settings, unless sync is paused for a choice that saying so would hide.
-    func reportFailure(_ message: String) {
-        switch status {
-        case .accountChanged, .stopped, .off, .unavailable, .signedOut:
-            break
-        case .syncing, .upToDate, .failed:
-            status = .failed(message)
-        }
     }
 
     /// Writes what sync keeps on this device, before the app may end: as it quits or goes to the background. Changes

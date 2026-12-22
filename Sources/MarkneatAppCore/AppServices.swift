@@ -18,6 +18,7 @@ package final class AppServices {
     package let restoreSet: RestoreSetStore
     package let recents: RecentWorkspacesStore
     package let settings: SettingsStore
+    package let notesLock: NotesLockStore
     package let sessions: DocumentSessionRegistry
     package let files: FileOperations
     package let summaries: DocumentSummaries
@@ -47,8 +48,7 @@ package final class AppServices {
     package lazy var iCloud: ICloudSyncModel = {
         let sync = WorkspaceSync.iCloud(
             profile: profile,
-            registry: workspaces,
-            settings: settings,
+            stores: SyncedStores(workspaces: workspaces, settings: settings, notesLock: notesLock),
             host: syncHost,
             machine: machine
         )
@@ -100,6 +100,7 @@ package final class AppServices {
         restoreSet = RestoreSetStore(fileURL: profile.restoreSetURL)
         recents = RecentWorkspacesStore(fileURL: profile.recentWorkspacesURL)
         settings = SettingsStore(preferences: profile.preferences)
+        notesLock = NotesLockStore(fileURL: profile.notesLockURL)
         sessions = DocumentSessionRegistry(storage: storage, clock: clock)
         files = FileOperations(trash: profile.trash)
         summaries = DocumentSummaries(clock: clock, summarizer: summarizer, storeURL: profile.summariesURL)

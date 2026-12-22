@@ -98,10 +98,11 @@ enum SyncRecordType: String, Hashable, Sendable, CaseIterable {
     case file = "File"
     case placement = "Placement"
     case pin = "Pin"
+    case notesLock = "NotesLock"
 
     func belongs(in zone: SyncZone) -> Bool {
         switch (self, zone) {
-        case (.settings, .library), (.tombstone, .library), (.placement, .library), (.pin, .library): true
+        case (.settings, .library), (.tombstone, .library), (.placement, .library), (.pin, .library), (.notesLock, .library): true
         case (.workspace, .workspace), (.folder, .workspace), (.file, .workspace): true
         // A note and the media it embeds are all a share holds.
         case (.file, .shared): true
@@ -123,6 +124,7 @@ struct SyncRecordID: Hashable, Sendable, CustomStringConvertible, Comparable {
     }
 
     static let settings = SyncRecordID(zone: .library, name: "settings")
+    static let notesLock = SyncRecordID(zone: .library, name: "notes-lock")
     static let workspaceName = "workspace"
     /// `Welcome.md` in Notes: every Mac makes one on its first launch, and a fixed name lets them meet as one file.
     static let welcomeName = "welcome"

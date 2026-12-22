@@ -12,4 +12,5 @@
 - **Keep the container ID `iCloud.com.afollestad.markneat` the same in `SyncAvailability.swift`, `scripts/lib/provisioning_profile.py`, and `Config/Entitlements/`**; a mismatch quietly leaves sync unavailable (`scripts/lib/provisioning_profile_tests.py` checks).
 - **Await `CKSyncEngine`'s methods only from a detached task** (`CloudKitSyncTransport.detached`, `CloudKit/CloudKitEngineDelegate.swift`): a task begun inside an engine callback, as sync's often are, keeps its task-local values, and the engine traps on the await.
 - **Keep pins in their own library records (`WorkspaceSync+Pins.swift`), never in a note's file record:** a share would carry them to its people.
+- **Seal or drop what sync keeps of a note in the clear wherever a note is locked (`WorkspaceSync.notesLocked`)**; a new copy sync keeps on disk belongs there too.
 - **Never log a record, payload, name, path, or file content;** log through `SyncLog` in fixed text with counts, kinds, and CloudKit error codes.

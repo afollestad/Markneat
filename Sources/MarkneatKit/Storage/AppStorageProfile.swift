@@ -124,6 +124,11 @@ public struct AppStorageProfile: @unchecked Sendable {
         applicationSupportDirectory.appendingPathComponent("workspaces.json")
     }
 
+    /// The account's notes password, as its devices share it (`NotesLockStore`).
+    public var notesLockURL: URL {
+        applicationSupportDirectory.appendingPathComponent("notes-lock.json")
+    }
+
     /// What this Mac remembers per workspace: selection, expanded folders, auto-named files (`WorkspaceStateStore`).
     public var workspaceStateURL: URL {
         applicationSupportDirectory.appendingPathComponent("workspace-state.json")
