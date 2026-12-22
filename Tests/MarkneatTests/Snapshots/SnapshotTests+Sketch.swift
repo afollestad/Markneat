@@ -86,6 +86,7 @@ private struct SketchDocument: NSViewRepresentable {
         controller.showsImageHandle = true
         controller.drawSketch = { _, _ in nil }
         controller.attach(list.engine)
+        list.scrollerStyle = .overlay
         list.isEditable = true
         list.engine.imageStore = store
         list.engine.setImageSource(directory: folder, allowsRemote: false)
