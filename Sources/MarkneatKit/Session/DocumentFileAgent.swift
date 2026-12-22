@@ -6,7 +6,7 @@ enum SaveOutcome: Sendable {
     case upToDate
     /// Saving isn't allowed now: the file is read-only, deleted, in conflict, changed on disk, or closed.
     case skipped
-    case saved(SerializedDocument, generation: Int, mode: SaveMode, isProtected: Bool)
+    case saved(SerializedDocument, generation: Int, mode: SaveMode, key: NoteKey?)
     case failed(String, generation: Int)
     /// The file changed, or went away, since Markneat last read or wrote it, and nothing had said so yet; writing would
     /// have overwritten that change unseen.
@@ -39,7 +39,7 @@ enum SaveMode: Equatable, Sendable {
 /// What a look at the file on disk found.
 enum DiskCheck: Sendable {
     /// The content is what the session last read or wrote; only whether it's writable or locked may have changed.
-    case unchanged(ReadOnlyReason?, isProtected: Bool)
+    case unchanged(ReadOnlyReason?, key: NoteKey?)
     case changed(DiskVersion)
     /// No file at the URL checked, which the session compares with where its file is now: a rename the presenter
     /// hadn't reported yet makes a check of the old path find nothing.
@@ -197,7 +197,7 @@ actor DocumentFileAgent {
                 values.savedGeneration = max(values.savedGeneration, snapshot.generation)
                 values.presentsReplacedFile = values.presentsReplacedFile || mode == .recreating
             }
-            return .saved(serialized, generation: snapshot.generation, mode: mode, isProtected: key != nil)
+            return .saved(serialized, generation: snapshot.generation, mode: mode, key: key)
         }
         return .failed("The file keeps changing on disk.", generation: snapshot.generation)
     }
@@ -228,7 +228,7 @@ actor DocumentFileAgent {
         key = file.form.key
         // A session that shows nothing yet, its note locked until now, takes the text even when it's what it last knew.
         guard digest != knownDigest || state.snapshot.document == nil else {
-            return .unchanged(file.readOnlyReason, isProtected: key != nil)
+            return .unchanged(file.readOnlyReason, key: key)
         }
         let replacing = knownDigest
         knownDigest = digest

@@ -195,6 +195,25 @@ extension EditorWindowTests {
         try await waitUntil { edits.count == 1 }
         #expect(editing.markdown == "Before ![shot](shot.png)after.\n")
 
+        // The picker's own copies go once they're brought in, and when they can't be.
+        let copies = try TemporaryFolder()
+        defer { copies.cleanUp() }
+        let copied = copies.url.appendingPathComponent("0/copied.png")
+        let copy = {
+            try FileManager.default.createDirectory(at: copied.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Self.png(width: 4, height: 4).write(to: copied)
+        }
+        try copy()
+        editing.list.engine.chooseImagesToInsert()
+        try await waitUntil { panel.isOpen }
+        panel.answer([copied], copies: copies.url)
+        try await waitUntil { edits.count == 2 }
+        #expect(editing.markdown.contains("![copied](assets/copied.png)"))
+        #expect(await editing.list.engine.imageImport?.value == true)
+        #expect(!FileManager.default.fileExists(atPath: copies.url.path))
+
+        try copy()
+        editing.list.setDocument(MarkdownParser.parse(SourceBuffer("Before after.\n")), keepingPlace: false)
         editing.place(0, 7)
         editing.list.engine.chooseImagesToInsert()
         try await waitUntil { panel.isOpen }
@@ -202,9 +221,10 @@ extension EditorWindowTests {
         other.attach(editing.list.engine)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("Other file.\n")), keepingPlace: false)
         editing.place(0, 5)
-        panel.answer([shot])
-        try await waitUntil { panel.answered == 2 }
+        panel.answer([copied], copies: copies.url)
+        try await waitUntil { panel.answered == 3 }
         #expect(editing.markdown == "Other file.\n")
+        #expect(!FileManager.default.fileExists(atPath: copies.url.path))
     }
 
     /// Plain text beside image data pastes as the text, unless it's only the image's address (as a browser's Copy Image
@@ -286,18 +306,18 @@ extension EditorWindowTests {
 private final class ImagePanel {
     private(set) var isOpen = false
     var answered = 0
-    @ObservationIgnored private var answering: CheckedContinuation<[URL], Never>?
+    @ObservationIgnored private var answering: CheckedContinuation<ChosenImages, Never>?
 
-    func choose() async -> [URL] {
+    func choose() async -> ChosenImages {
         await withCheckedContinuation { continuation in
             answering = continuation
             isOpen = true
         }
     }
 
-    func answer(_ files: [URL]) {
+    func answer(_ files: [URL], copies: URL? = nil) {
         isOpen = false
-        answering?.resume(returning: files)
+        answering?.resume(returning: ChosenImages(files: files, copies: copies))
         answering = nil
     }
 }

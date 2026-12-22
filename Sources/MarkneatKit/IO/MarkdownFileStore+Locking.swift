@@ -42,11 +42,7 @@ extension MarkdownFileStore {
 
     /// Whether the file at `url` is a locked note's; `false` when there's none to read.
     static func isLocked(_ url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else {
-            return false
-        }
-        defer { try? handle.close() }
-        return (try? handle.read(upToCount: LockedNoteEnvelope.detectionLength)).map(LockedNoteEnvelope.isLocked) ?? false
+        LockHeader.start(of: url, count: LockedNoteEnvelope.detectionLength).map(LockedNoteEnvelope.isLocked) ?? false
     }
 
     /// Whether the file at `url` is a locked note's that `keys` can't open.
@@ -59,7 +55,7 @@ extension MarkdownFileStore {
 
     /// Replaces the file's bytes with what `change` makes of them (`nil` for nothing), again when a writer that doesn't
     /// coordinate changed them meanwhile.
-    private static func convert(_ url: URL, _ change: (Data) throws -> Data?) throws {
+    static func convert(_ url: URL, _ change: (Data) throws -> Data?) throws {
         // `.forMerging` has presenters save first, which `.forReplacing` doesn't: edits made to the old form are kept.
         try coordinatedWrite(url, options: .forMerging) { writeURL in
             for _ in 0..<rewriteAttempts {

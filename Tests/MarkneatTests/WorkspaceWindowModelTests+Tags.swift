@@ -206,6 +206,9 @@ extension WorkspaceWindowModelTests {
         try await FileWork.offMain { try MarkdownFileStore.lock(trip, with: key) }
         await session.checkDisk()
         #expect(session.phase == .ready)
+        let document = try #require(window.document)
+        #expect(document.renderedEditor.noteKey?() == key)
+        #expect(document.editor.noteKey?() == key)
         try await waitUntil { summary.state == .empty && summary.tasks == .none }
         #expect(try tags("Trip.md", in: window).isEmpty)
 

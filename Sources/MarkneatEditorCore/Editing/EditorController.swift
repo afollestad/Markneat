@@ -29,7 +29,7 @@ public final class EditorController {
     /// The workspace's tags, most used first, which the front matter header suggests as a tag is added.
     public var workspaceTags: (() -> [String])?
     /// Asks the person for image files to insert (Insert ▸ Image…), or none when they cancel.
-    public var chooseImages: (() async -> [URL])?
+    public var chooseImages: (() async -> ChosenImages)?
     /// Opens the canvas (Insert ▸ Sketch…) `width` points wide, on `editing` or a new sketch, giving back what the
     /// person drew, or `nil` when they cancel or change nothing.
     public var drawSketch: ((_ editing: SketchFile?, _ width: CGFloat) async -> SketchFile?)?
@@ -39,6 +39,8 @@ public final class EditorController {
     /// What takes images brought into the file into its share, when another person shares it with this account
     /// (`AssetClaim`), asked as a drop lands and as each batch's turn comes.
     public var assetClaim: (() -> (any AssetClaim)?)?
+    /// What a locked file is sealed with, as images brought into it are; asked as `assetClaim` is.
+    public var noteKey: (() -> NoteKey?)?
     #if DEBUG
     /// A demo screenshot's: the first image on screen shows its resize handle with no pointer over it.
     public var showsImageHandle = false

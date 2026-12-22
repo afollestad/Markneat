@@ -9,7 +9,8 @@ extension NoteEditor {
         case blocked
         /// Not there yet: offline, or a file sync hasn't written, as it may bring a note before its images.
         case unavailable
-        /// Never to load: not an image the watch decodes (SVG, PDF), or a server that refused it.
+        /// Never to load: not an image the watch decodes (SVG, PDF), a locked one without its key, or a server
+        /// that refused it.
         case unreadable
     }
 
@@ -21,7 +22,7 @@ extension NoteEditor {
         if case .remote = reference, !allowsRemoteImages {
             return .blocked
         }
-        return await Self.decode(reference, width: width)
+        return await Self.decode(reference, width: width, keys: keys)
     }
 
     /// Whether `image` comes from the web, which the note's allow decides.
@@ -46,11 +47,11 @@ extension NoteEditor {
     }
 
     @concurrent
-    private static func decode(_ reference: ImageReference, width: Int) async -> ImageLoad {
+    private static func decode(_ reference: ImageReference, width: Int, keys: NoteKeyring?) async -> ImageLoad {
         switch reference {
         case .file(let url):
             return await ImageReads.onReads {
-                guard let data = ImageReads.readFile(url) else {
+                guard let data = ImageReads.readFile(url, keys: keys) else {
                     return FileManager.default.fileExists(atPath: url.path) ? .unreadable : .unavailable
                 }
                 return loaded(data, width: width)

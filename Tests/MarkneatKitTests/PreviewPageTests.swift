@@ -99,7 +99,7 @@ struct PreviewPageTests {
     }
 
     /// Each image file is attached once and named by `cid:` wherever it shows, an HTML block's too; inline data stays,
-    /// and a missing file, or one that's no image, shows its alternative text.
+    /// and a missing file, one that's no image, or a locked image shows its alternative text.
     @Test
     func previewsAttachTheirImagesOnce() throws {
         let folder = try TemporaryFolder()
@@ -107,10 +107,11 @@ struct PreviewPageTests {
         let photo = try folder.write("png", to: "Notes/assets/photo one.png")
         let map = try folder.write("jpeg", to: "Notes/map.jpg")
         try folder.write("secret", to: "Notes/key.txt")
+        try LockedImageEnvelope.seal(Data("png".utf8), with: .unstretched()).write(to: folder.url.appendingPathComponent("Notes/locked.png"))
         let page = Self.page(of: """
         ![a](assets/photo%20one.png) ![b](map.jpg) ![again](assets/photo%20one.png)
 
-        ![gone](missing.png) ![key](key.txt) ![inline](data:image/png;base64,AAAA)
+        ![gone](missing.png) ![key](key.txt) ![locked](locked.png) ![inline](data:image/png;base64,AAAA)
 
         <p><img src="map.jpg" width="20"></p>
 
@@ -118,6 +119,7 @@ struct PreviewPageTests {
         #expect(page.html.contains(#"<img src="cid:image1" alt="a">"#) && page.html.contains(#"<img src="cid:image1" alt="again">"#))
         #expect(page.html.contains(#"<img src="cid:image2" alt="b">"#) && page.html.contains(#"<img src="cid:image2" alt="" width="20">"#))
         #expect(page.html.contains(#"<img src="" alt="gone">"#) && page.html.contains(#"<img src="" alt="key">"#))
+        #expect(page.html.contains(#"<img src="" alt="locked">"#))
         #expect(page.html.contains(#"<img src="data:image/png;base64,AAAA" alt="inline">"#))
         #expect(page.attachments.map(\.identifier) == ["image1", "image2"])
         #expect(page.attachments.map(\.file.standardizedFileURL) == [photo.standardizedFileURL, map.standardizedFileURL])

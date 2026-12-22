@@ -62,6 +62,16 @@ nonisolated public final class ImageStore: Sendable {
     package static let maxReloads = 3
 
     private let entries = Mutex<[String: Entry]>([:])
+    private let keyring = Mutex<NoteKeyring?>(nil)
+    /// What opens locked images; without one, they show as images that can't be read.
+    public var keys: NoteKeyring? {
+        get {
+            keyring.withLock { $0 }
+        }
+        set {
+            keyring.withLock { $0 = newValue }
+        }
+    }
     private let images = DecodedImages()
     /// How long a failure worth trying again (`Entry.isRetriable`) waits before it is.
     package static let retryDelay: Duration = .seconds(30)
@@ -114,7 +124,7 @@ nonisolated public final class ImageStore: Sendable {
             return known?.size
         }
         let limit = onMain ? ImageDecoder.maxProbedVectorBytesOnMain : ImageDecoder.maxProbedVectorBytes
-        let (probed, isDeferred) = ImageDecoder.probe(reference, vectorLimit: limit)
+        let (probed, isDeferred) = ImageDecoder.probe(reference, vectorLimit: limit, keys: keys)
         return entries.withLock { entries in
             var entry = entries[key] ?? Entry()
             entry.isProbed = !isDeferred
@@ -275,10 +285,11 @@ nonisolated public final class ImageStore: Sendable {
     /// offline would leave it soft.
     private func startLoading(_ reference: ImageReference, key: String, side: Int, fit: ImageFit? = nil) -> Task<DecodedImage?, Never> {
         let (side, fit) = reference.isRemote ? (ImageDecoder.maxPixelSize, nil) : (side, fit)
+        let read = { @Sendable [keys] (url: URL) in ImageReads.readFile(url, keys: keys) }
         return Task.detached(priority: .utility) { [self] in
             let decoded = side > 0
-                ? await ImageDecoder.decode(reference, side: side)
-                : await ImageDecoder.decode(reference, side: ImageDecoder.maxPixelSize, fit: fit)
+                ? await ImageDecoder.decode(reference, side: side, read: read)
+                : await ImageDecoder.decode(reference, side: ImageDecoder.maxPixelSize, fit: fit, read: read)
             finish(
                 key, decoded.image, stamp: decoded.stamp, retriable: decoded.isRetriable, fitted: side == 0 && fit != nil, sketch: decoded.isSketch
             )

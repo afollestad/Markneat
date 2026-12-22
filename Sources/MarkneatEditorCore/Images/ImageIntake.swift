@@ -13,8 +13,21 @@ package enum ImageImport: Equatable, Sendable {
     /// A dropped file, copied as `file` is, with a clone of it to copy instead if it's gone by then
     /// (`ImageIntake.held(_:outside:claim:)`).
     case held(URL, clone: URL)
-    /// A sketch's PNG (`SketchFile`), which goes in sized to its canvas, `size` in points.
-    case sketch(Data, size: CGSize)
+    /// A sketch's PNG (`SketchFile`), which goes in sized to its canvas, `size` in points. `key` opened the locked one it's
+    /// an edit of, and seals it in a note that isn't locked.
+    case sketch(Data, size: CGSize, key: NoteKey? = nil)
+}
+
+/// What Insert ▸ Image… chose.
+public struct ChosenImages: Sendable {
+    public let files: [URL]
+    /// The folder that holds `files`, when they're copies made for this: it goes once they're brought in, or not.
+    public let copies: URL?
+
+    public init(files: [URL], copies: URL? = nil) {
+        self.files = files
+        self.copies = copies
+    }
 }
 
 /// An image brought beside the document: what to write for it, and what bringing it there made.
@@ -79,27 +92,32 @@ package enum ImageIntake {
         return (held, folder)
     }
 
+    /// Removes `folder`, of copies made to bring in.
+    package static func letGo(_ folder: URL?) {
+        folder.map { try? FileManager.default.removeItem(at: $0) }
+    }
+
     /// `images` brought beside the document in `directory`, or `nil` with nothing left behind when one can't be, or
     /// `progress` is cancelled. On a Dispatch thread: a copy can block for as long as a volume takes to answer or a cloud
-    /// provider to download, which would hold one of Swift's shared threads.
+    /// provider to download, which would hold one of Swift's shared threads. `key`, a locked note's, seals them.
     package static func bringIn(
-        _ images: [ImageImport], into directory: URL, claim: (any AssetClaim)? = nil, progress: CopyProgress
+        _ images: [ImageImport], into directory: URL, claim: (any AssetClaim)? = nil, key: NoteKey? = nil, progress: CopyProgress
     ) async -> [BroughtImage]? {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: bringInNow(images, into: directory, claim: claim, progress: progress))
+                continuation.resume(returning: bringInNow(images, into: directory, claim: claim, key: key, progress: progress))
             }
         }
     }
 
     private nonisolated static func bringInNow(
-        _ images: [ImageImport], into directory: URL, claim: (any AssetClaim)?, progress: CopyProgress
+        _ images: [ImageImport], into directory: URL, claim: (any AssetClaim)?, key: NoteKey?, progress: CopyProgress
     ) -> [BroughtImage]? {
         progress.expect(images.reduce(0) { total, image in
             switch image {
             case .file(let url), .held(_, clone: let url):
                 total + AssetImporter.byteCount(of: url, into: directory, claim: claim)
-            case .data(let data, _), .tiff(let data), .sketch(let data, _):
+            case .data(let data, _), .tiff(let data), .sketch(let data, _, _):
                 total + Int64(data.count)
             }
         })
@@ -109,7 +127,7 @@ package enum ImageIntake {
                 guard !progress.isCancelled else {
                     throw CocoaError(.userCancelled)
                 }
-                brought.append(try bringIn(image, into: directory, claim: claim, progress: progress))
+                brought.append(try bringIn(image, into: directory, claim: claim, key: key, progress: progress))
             } catch {
                 AssetImporter.discard(brought.map(\.imported))
                 return nil
@@ -120,37 +138,37 @@ package enum ImageIntake {
 
     /// The image `image` becomes once it's beside the document (its source there, and its name as the description).
     private nonisolated static func bringIn(
-        _ image: ImageImport, into directory: URL, claim: (any AssetClaim)?, progress: CopyProgress
+        _ image: ImageImport, into directory: URL, claim: (any AssetClaim)?, key: NoteKey?, progress: CopyProgress
     ) throws -> BroughtImage {
         switch image {
         case let .held(url, clone):
             // Gone already (a link's target too: `copyfile` would copy the dead link itself), or as it copies.
             guard FileManager.default.fileExists(atPath: url.path) else {
-                return try bringIn(.file(clone), into: directory, claim: claim, progress: progress)
+                return try bringIn(.file(clone), into: directory, claim: claim, key: key, progress: progress)
             }
             do {
-                return try bringIn(.file(url), into: directory, claim: claim, progress: progress)
+                return try bringIn(.file(url), into: directory, claim: claim, key: key, progress: progress)
             } catch where !progress.isCancelled && !FileManager.default.fileExists(atPath: url.path) {
-                return try bringIn(.file(clone), into: directory, claim: claim, progress: progress)
+                return try bringIn(.file(clone), into: directory, claim: claim, key: key, progress: progress)
             }
         case .file(let url):
-            let imported = try AssetImporter.importFile(url, into: directory, claim: claim, progress: progress)
+            let imported = try AssetImporter.importFile(url, into: directory, claim: claim, key: key, progress: progress)
             return BroughtImage(spec: ImageSpec(source: imported.source, alt: url.deletingPathExtension().lastPathComponent), imported: imported)
         case let .data(data, pathExtension):
             let imported = try AssetImporter.importData(
-                data, named: "image", pathExtension: pathExtension, into: directory, claim: claim, progress: progress
+                data, named: "image", pathExtension: pathExtension, into: directory, claim: claim, key: key, progress: progress
             )
             return BroughtImage(spec: ImageSpec(source: imported.source, alt: ""), imported: imported)
-        case let .sketch(png, size):
+        case let .sketch(png, size, original):
             let imported = try AssetImporter.importData(
-                png, named: "sketch", pathExtension: "png", into: directory, claim: claim, progress: progress
+                png, named: "sketch", pathExtension: "png", into: directory, claim: claim, key: key ?? original, progress: progress
             )
             return BroughtImage(spec: ImageSpec(source: imported.source, alt: "Sketch"), imported: imported, size: size)
         case .tiff(let tiff):
             guard let png = png(fromTIFF: tiff) else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            let imported = try AssetImporter.importData(png, named: "image", pathExtension: "png", into: directory, claim: claim)
+            let imported = try AssetImporter.importData(png, named: "image", pathExtension: "png", into: directory, claim: claim, key: key)
             progress.advance(by: Int64(tiff.count))
             return BroughtImage(spec: ImageSpec(source: imported.source, alt: ""), imported: imported)
         }

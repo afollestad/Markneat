@@ -310,6 +310,36 @@ extension WorkspaceBrowserTests {
     }
 
     @Test
+    func aLockedImageLoadsOnlyWithItsKey() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let root = try notes(in: app, ["Lisbon.md": "![Tram](tram.png)\n"])
+        let key = try await NoteKey.derive(from: "password", parameters: .random())
+        try LockedImageEnvelope.seal(png(width: 400, height: 200), with: key).write(to: root.appendingPathComponent("tram.png"))
+        let browser = await browse(app)
+        let note = try #require(browser.open("Lisbon.md"))
+        try await waitUntil { note.reading != nil }
+        guard case .image(let image)? = note.reading?.blocks.first?.content else {
+            Issue.record("The note doesn't show its image")
+            return
+        }
+        guard case .unreadable = await note.load(image, width: 200) else {
+            Issue.record("It loaded without its key")
+            return
+        }
+
+        let keys = NoteKeyring()
+        keys.add(key)
+        let unlocked = NoteEditor(path: "Lisbon.md", session: note.session, allowsRemoteImages: false, keys: keys)
+        guard case .loaded(let tram, _) = await unlocked.load(image, width: 200) else {
+            Issue.record("It didn't load with its key")
+            return
+        }
+        #expect((tram.width, tram.height) == (200, 100))
+        await browser.deactivate()
+    }
+
+    @Test
     func aTallImageFillsTheWidthUpToFourWidthsHigh() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

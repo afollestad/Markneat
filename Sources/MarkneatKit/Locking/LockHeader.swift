@@ -7,7 +7,7 @@ struct LockHeader {
     static let prefix = "markneat-lock:"
     private static let version = "v1"
     private static let derivation = "pbkdf2-sha256"
-    private static let nonceLength = 12
+    static let nonceLength = 12
 
     let parameters: NoteKeyParameters
     let nonce: Data
@@ -42,9 +42,20 @@ struct LockHeader {
         }
     }
 
-    /// `contents` sealed under a nonce never used before, with the header that opens them.
-    static func seal(_ contents: Data, with key: NoteKey) throws -> (header: LockHeader, sealed: Data) {
-        let nonce = AES.GCM.Nonce()
+    /// The first `count` bytes of the file at `url`, or all of a shorter one; `nil` when there's none to read.
+    static func start(of url: URL, count: Int) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return nil
+        }
+        defer { try? handle.close() }
+        // `nil` at the end of an empty file.
+        return try? handle.read(upToCount: count) ?? Data()
+    }
+
+    /// `contents` sealed with the header that opens them. `nonce` must never seal two different contents with one key.
+    static func seal(
+        _ contents: Data, with key: NoteKey, nonce: AES.GCM.Nonce = AES.GCM.Nonce()
+    ) throws -> (header: LockHeader, sealed: Data) {
         let header = LockHeader(parameters: key.parameters, nonce: Data(nonce))
         let box = try AES.GCM.seal(contents, using: key.key, nonce: nonce, authenticating: Data(header.line.utf8))
         return (header, box.ciphertext + box.tag)

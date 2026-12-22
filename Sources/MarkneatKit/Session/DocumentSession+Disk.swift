@@ -160,8 +160,8 @@ extension DocumentSession {
         switch outcome {
         case .upToDate, .skipped:
             break
-        case .saved(let serialized, let generation, let mode, let isProtected):
-            setProtected(isProtected)
+        case .saved(let serialized, let generation, let mode, let key):
+            setKey(key)
             applySaved(serialized, generation: generation)
             if mode == .recreating {
                 restoreIfDeleted()
@@ -199,14 +199,14 @@ extension DocumentSession {
         case .unchanged where phase == .locked:
             // Compared with a document let go of since: the next look brings the text.
             requestDiskCheck()
-        case .unchanged(let reason, let isProtected):
-            fileIsUnchanged(reason, isProtected: isProtected)
+        case .unchanged(let reason, let key):
+            fileIsUnchanged(reason, key: key)
         case .changed(let version) where phase == .ready && version.digest == version.replacing:
             // A second look taken while the first one's text was still opening.
-            fileIsUnchanged(version.file.readOnlyReason, isProtected: version.file.form.key != nil)
+            fileIsUnchanged(version.file.readOnlyReason, key: version.file.form.key)
         case .changed(let version):
             restoreIfDeleted()
-            setProtected(version.file.form.key != nil)
+            setKey(version.file.form.key)
             if saveFailure == DocumentFileAgent.lockedMessage {
                 saveFailure = nil
             }
@@ -220,9 +220,9 @@ extension DocumentSession {
         }
     }
 
-    private func fileIsUnchanged(_ reason: ReadOnlyReason?, isProtected: Bool) {
+    private func fileIsUnchanged(_ reason: ReadOnlyReason?, key: NoteKey?) {
         restoreIfDeleted()
-        setProtected(isProtected)
+        setKey(key)
         turnReadOnly(reason)
         if saveFailure == DocumentFileAgent.lockedMessage {
             // Unlocked, so the edits it held up can be saved.

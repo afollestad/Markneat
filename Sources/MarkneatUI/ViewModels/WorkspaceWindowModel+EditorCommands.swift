@@ -40,7 +40,7 @@ extension WorkspaceWindowModel {
     /// What both editors' Format and Insert commands need from the app.
     func connectEditorCommands(of document: OpenDocument) {
         let system = editor.system
-        let chooseImages: () async -> [URL] = { await system.chooseImages() }
+        let chooseImages: () async -> ChosenImages = { await system.chooseImages() }
         let drawSketch: (SketchFile?, CGFloat) async -> SketchFile? = { [weak self] editing, width in
             await system.drawSketch(editing: editing, width: width, in: self?.hostWindow)
         }
@@ -52,6 +52,9 @@ extension WorkspaceWindowModel {
         }
         document.renderedEditor.assetClaim = assetClaim
         document.editor.assetClaim = assetClaim
+        let noteKey: () -> NoteKey? = { [weak document] in document?.session?.key }
+        document.renderedEditor.noteKey = noteKey
+        document.editor.noteKey = noteKey
         document.renderedEditor.chooseImages = chooseImages
         document.renderedEditor.drawSketch = drawSketch
         document.renderedEditor.onImportingImages = onImportingImages

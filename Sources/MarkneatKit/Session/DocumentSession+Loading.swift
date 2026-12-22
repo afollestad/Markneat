@@ -30,7 +30,7 @@ extension DocumentSession {
         guard phase == .loading else {
             return
         }
-        setProtected(file.form.key != nil)
+        setKey(file.form.key)
         await show(file, digest: nil)
         guard phase == .ready else {
             return
@@ -75,7 +75,13 @@ extension DocumentSession {
         phase = .failed(failure)
     }
 
-    func setProtected(_ isProtected: Bool) {
+    /// `key` is what the note's file is sealed with, `nil` for a plain one.
+    func setKey(_ key: NoteKey?) {
+        self.key = key
+        setProtected(key != nil)
+    }
+
+    private func setProtected(_ isProtected: Bool) {
         if self.isProtected != isProtected {
             self.isProtected = isProtected
         }
@@ -94,6 +100,7 @@ extension DocumentSession {
         }
         cancelAutosave()
         phase = .locked
+        key = nil
         dropDocument()
         // The text shown once it opens again is a reload to views that kept the old one's.
         reloadCount += 1

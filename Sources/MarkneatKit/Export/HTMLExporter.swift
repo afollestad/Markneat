@@ -17,13 +17,23 @@ public enum HTMLExporter {
         public let name: String
     }
 
-    /// Builds the page for `document` and writes it, and its images, to `destination`, off the main actor.
+    /// Builds the page for `document` and writes it, and its images, to `destination`, off the main actor. Locked images
+    /// are copied opened, with their key in `keys`.
     @concurrent
-    public static func export(_ document: MarkdownDocument, title: String, css: String, imagesIn directory: URL?, to destination: URL) async throws {
+    public static func export(
+        _ document: MarkdownDocument,
+        title: String,
+        css: String,
+        imagesIn directory: URL?,
+        keys: NoteKeyring? = nil,
+        to destination: URL
+    ) async throws {
         let folder = assetsFolderName(for: destination)
         let assetsDirectory = destination.deletingLastPathComponent().appendingPathComponent(folder, isDirectory: true)
-        let page = page(of: document, title: title, css: css, imagesIn: directory, assetsFolder: folder, assetsDirectory: assetsDirectory)
-        try write(page, to: destination)
+        let page = page(
+            of: document, title: title, css: css, imagesIn: directory, assetsFolder: folder, assetsDirectory: assetsDirectory, keys: keys
+        )
+        try write(page, keys: keys, to: destination)
     }
 
     /// The folder the page's images go in, beside it: as browsers save a page, `Trip_files` for `Trip.html`.
@@ -34,20 +44,25 @@ public enum HTMLExporter {
     /// `document` as a page titled `title`, its images from files on disk (resolved in `directory`, the document's
     /// folder) pointed into `assetsFolder`, each file once, however often it shows. Given `assetsDirectory`, where
     /// that folder is on disk, a name a different file already holds there is never reused: the document's own images
-    /// may live in it, and copying another over one would lose it.
+    /// may live in it, and copying another over one would lose it. A locked image `keys` can't open is left as written.
     public static func page(
         of document: MarkdownDocument,
         title: String,
         css: String,
         imagesIn directory: URL?,
         assetsFolder: String,
-        assetsDirectory: URL? = nil
+        assetsDirectory: URL? = nil,
+        keys: NoteKeyring? = nil
     ) -> Page {
         var assets: [Asset] = []
         var names: [URL: String] = [:]
         var taken: Set<String> = []
         let body = HTMLRenderer.html(of: document) { source in
             guard case .file(let url) = ImageReference(source: source, relativeTo: directory), isCopyableImage(url) else {
+                return source
+            }
+            let isLocked = LockedImageEnvelope.isLocked(url)
+            guard !isLocked || names[url] != nil || ImageReads.readFile(url, keys: keys) != nil else {
                 return source
             }
             let name = names[url] ?? {
@@ -57,6 +72,10 @@ public enum HTMLExporter {
                     }
                     let existing = assetsDirectory.appendingPathComponent(name)
                     // Compared byte for byte only when it's an image file export could have copied there itself.
+                    guard !isLocked else {
+                        return !FileManager.default.fileExists(atPath: existing.path)
+                            || isCopyableImage(existing) && (try? Data(contentsOf: existing)) == ImageReads.readFile(url, keys: keys)
+                    }
                     return !FileManager.default.fileExists(atPath: existing.path)
                         || isSameFile(existing, url)
                         || isCopyableImage(existing) && FileManager.default.contentsEqual(atPath: existing.path, andPath: url.path)
@@ -96,7 +115,7 @@ public enum HTMLExporter {
     /// Writes the page to `destination` and copies its images into the folder beside it, replacing files of the same
     /// names from an earlier export. An image already there, the document showing it from that folder, is left as it is:
     /// writing a copy over it would swap in a new file, parted from its hard links.
-    public static func write(_ page: Page, to destination: URL) throws {
+    public static func write(_ page: Page, keys: NoteKeyring? = nil, to destination: URL) throws {
         try CoordinatedFiles.write(Data(page.html.utf8), to: destination)
         guard !page.assets.isEmpty else {
             return
@@ -108,7 +127,8 @@ public enum HTMLExporter {
             guard !isSameFile(target, asset.source) else {
                 continue
             }
-            try CoordinatedFiles.write(try Data(contentsOf: asset.source.resolvingSymlinksInPath()), to: target)
+            let data = try Data(contentsOf: asset.source.resolvingSymlinksInPath())
+            try CoordinatedFiles.write(try LockedImageEnvelope.opened(data, with: keys).contents, to: target)
         }
     }
 

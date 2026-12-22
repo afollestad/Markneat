@@ -13,7 +13,8 @@ extension WorkspaceBrowser {
         guard isActive, let root, case .session(let session) = claim(path, in: root) else {
             return nil
         }
-        let opened = NoteEditor(path: path, session: session, allowsRemoteImages: services.workspaceState.allowsRemoteImages(path, in: workspace))
+        let allowsRemoteImages = services.workspaceState.allowsRemoteImages(path, in: workspace)
+        let opened = NoteEditor(path: path, session: session, allowsRemoteImages: allowsRemoteImages, keys: services.sessions.keys)
         follow(opened)
         return opened
     }

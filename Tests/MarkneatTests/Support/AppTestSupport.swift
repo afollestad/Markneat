@@ -48,8 +48,8 @@ final class FakeSystem: MacSystem {
         itemsToOpen
     }
 
-    func chooseImages() async -> [URL] {
-        []
+    func chooseImages() async -> ChosenImages {
+        ChosenImages(files: [])
     }
 
     /// Each canvas asked for, and what the person draws on it; `nil` cancels.

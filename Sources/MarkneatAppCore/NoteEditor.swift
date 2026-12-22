@@ -34,9 +34,13 @@ package final class NoteEditor {
     /// The `contentGeneration` `reading` shows, whose blocks an edit names; `nil` for a large file's preview.
     @ObservationIgnored private(set) var readGeneration: Int?
 
-    init(path: String, session: DocumentSession, allowsRemoteImages: Bool) {
+    /// What opens the locked images it shows.
+    @ObservationIgnored let keys: NoteKeyring?
+
+    init(path: String, session: DocumentSession, allowsRemoteImages: Bool, keys: NoteKeyring?) {
         self.path = path
         self.session = session
+        self.keys = keys
         self.allowsRemoteImages = allowsRemoteImages
     }
 

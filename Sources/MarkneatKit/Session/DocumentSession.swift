@@ -42,6 +42,8 @@ public final class DocumentSession {
     public internal(set) var readOnlyReason: ReadOnlyReason?
     /// Whether the note's file is locked, open here or not: what it says may not go into its name.
     public internal(set) var isProtected = false
+    /// What the open note is sealed with, which images brought into it are too (`AssetImporter`); `nil` for a plain one.
+    @ObservationIgnored public internal(set) var key: NoteKey?
     /// Why the note can't be changed here though its file can be written (`lock(_:)`).
     public internal(set) var shareLock: ShareLock?
     /// The document isn't what's on disk: edits await a save or an editor's commit, or a conflict awaits a choice.

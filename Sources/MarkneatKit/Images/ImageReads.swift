@@ -39,11 +39,17 @@ public enum ImageReads {
         return result
     }
 
-    /// `url`'s file, when it's one an image may be read from (`readableImageFile`).
-    public static func readFile(_ url: URL) -> Data? {
+    /// `url`'s file, when it's one an image may be read from (`readableImageFile`), a locked image's opened with its key;
+    /// `nil` when `keys` lacks that.
+    public static func readFile(_ url: URL, keys: NoteKeyring?) -> Data? {
+        openFile(url, keys: keys)?.contents
+    }
+
+    /// `readFile(_:keys:)`, with the key that opened a locked image: what's made from it is sealed with that.
+    public static func openFile(_ url: URL, keys: NoteKeyring?) -> (contents: Data, key: NoteKey?)? {
         // Read whole, not mapped: a file another app rewrites in place as it's decoded would take mapped pages from
         // under the decoder, which stops the app (`SIGBUS`). ImageIO holds as much as it decodes either way.
-        readableImageFile(url, local: false).flatMap { try? Data(contentsOf: $0.url) }
+        readableImageFile(url, local: false).flatMap { try? LockedImageEnvelope.opened(Data(contentsOf: $0.url), with: keys) }
     }
 
     /// `url`, past any symlinks, when it's an ordinary file small enough to be an image (not a device, a pipe, or a

@@ -17,12 +17,13 @@ extension SourceTextHosting {
             return
         }
         Task { [weak self, weak controller] in
-            let files = await choose()
+            let chosen = await choose()
             // Another file has another controller; a view put away keeps its last.
-            guard let self, !files.isEmpty, let controller, shows(controller) else {
+            guard let self, !chosen.files.isEmpty, let controller, shows(controller) else {
+                ImageIntake.letGo(chosen.copies)
                 return
             }
-            insertImages(files.map(ImageImport.file))
+            insertImages(chosen.files.map(ImageImport.file), held: chosen.copies)
         }
     }
 
@@ -59,10 +60,11 @@ extension SourceTextHosting {
     /// the app given their `ImageImportProgress` at once (`SourceEditorController.onImportingImages`). They replace the
     /// selection only if the text and selection are as they were; otherwise they go in at the caret. Their copies are
     /// taken back if they can't go in. The task tells whether they did; `nil` when they can't go in from the start.
-    /// `name` is the undo step's.
+    /// `held`, a folder of copies made for them, goes once they've gone in, or not. `name` is the undo step's.
     @discardableResult
-    package func insertImages(_ images: [ImageImport], named name: String = "Insert Image") -> Task<Bool, Never>? {
+    package func insertImages(_ images: [ImageImport], held: URL? = nil, named name: String = "Insert Image") -> Task<Bool, Never>? {
         guard isEditable, let directory = imageDirectory, !images.isEmpty, let controller, let highlighter else {
+            ImageIntake.letGo(held)
             beep()
             return nil
         }
@@ -71,15 +73,18 @@ extension SourceTextHosting {
         let asked = (selection: sourceSelection, edits: highlighter.edits)
         let previous = imageImport
         let task = Task { [weak self] in
-            defer { progress.finish() }
+            defer {
+                ImageIntake.letGo(held)
+                progress.finish()
+            }
             // In the order they were chosen, and never two copies racing for one name in the folder.
             _ = await previous?.value
             // Stopped while it waited its turn, or another file shown by then, or none: nothing to bring them in for.
             guard !progress.copy.isCancelled, let self, shows(controller), imageDirectory == directory else {
                 return false
             }
-            let claim = controller.assetClaim?()
-            guard let brought = await ImageIntake.bringIn(images, into: directory, claim: claim, progress: progress.copy) else {
+            let (claim, key) = (controller.assetClaim?(), controller.noteKey?())
+            guard let brought = await ImageIntake.bringIn(images, into: directory, claim: claim, key: key, progress: progress.copy) else {
                 if !progress.copy.isCancelled {
                     beep()
                 }
@@ -96,10 +101,8 @@ extension SourceTextHosting {
                 return false
             }
             commitComposition()
-            var selection = sourceSelection
-            if selection != asked.selection || highlighter.edits != asked.edits {
-                selection = NSRange(location: NSMaxRange(selection), length: 0)
-            }
+            let isAsAsked = sourceSelection == asked.selection && highlighter.edits == asked.edits
+            let selection = isAsAsked ? sourceSelection : NSRange(location: NSMaxRange(sourceSelection), length: 0)
             let markdown = brought.map { Self.markdown(of: $0) }
             guard let (text, states) = lineStates(),
                   let edit = SourceCommands.images(markdown, in: text, selection: selection, states: states) else {

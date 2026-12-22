@@ -142,6 +142,14 @@ extension SnapshotTests {
         defer { try? FileManager.default.removeItem(at: images.folder) }
         #expect(files.map(\.lastPathComponent) == ["Red square.png"])
         #expect(try Data(contentsOf: files[0]) == Data(contentsOf: file))
+
+        let chosen = ProvidedImages.gathered(files + files)
+        let copies = try #require(chosen.copies)
+        defer { try? FileManager.default.removeItem(at: copies) }
+        #expect(!FileManager.default.fileExists(atPath: files[0].path))
+        #expect(chosen.files.first == copies.appendingPathComponent("0/Red square.png"))
+        // Gone already, so left for the import to refuse.
+        #expect(chosen.files.last == files[0])
     }
 
     private static func imageFolder() throws -> URL {

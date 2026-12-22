@@ -171,6 +171,24 @@ enum CoordinatedFiles {
         }
     }
 
+    /// `url`'s bytes, read whole; `progress` stops the wait for it, as `copy(_:to:progress:)`'s.
+    static func read(_ url: URL, progress: CopyProgress? = nil) throws -> Data {
+        let coordinator = NSFileCoordinator()
+        guard progress?.waits(in: coordinator) ?? true else {
+            throw CocoaError(.userCancelled)
+        }
+        defer { _ = progress?.waits(in: nil) }
+        var coordinationError: NSError?
+        var result: Result<Data, any Error> = .failure(CocoaError(.fileReadUnknown))
+        coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { source in
+            result = Result { try Data(contentsOf: source) }
+        }
+        if let coordinationError {
+            throw coordinationError
+        }
+        return try result.get()
+    }
+
     /// Copies the file `source` to `destination` as `copy(_:to:progress:)` does, without coordinating: for a copy made
     /// inside a coordinated move, which holds both already (`FolderCopier`).
     static func copyUncoordinated(_ source: URL, to destination: URL, progress: CopyProgress) throws {
@@ -229,12 +247,15 @@ enum CoordinatedFiles {
     /// Writes `data` at `url`, atomically. A file there already keeps its creation date, permissions, and extended
     /// attributes, swapped for one holding `data` as an edit saved here is (`MarkdownFileStore.write`): written atomically
     /// alone, a file another Mac edits would be a new one, which a sidebar undo here takes for another item and refuses
-    /// (`FileIdentity`).
-    static func write(_ data: Data, to url: URL) throws {
+    /// (`FileIdentity`). `creating` throws rather than write over one, for a name that was free and may be taken by now.
+    static func write(_ data: Data, to url: URL, creating: Bool = false) throws {
         var coordinationError: NSError?
         var writeError: (any Error)?
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in
             do {
+                guard !creating || !FileManager.default.fileExists(atPath: target.path) else {
+                    throw CocoaError(.fileWriteFileExists)
+                }
                 try replace(target, with: data)
             } catch {
                 writeError = error

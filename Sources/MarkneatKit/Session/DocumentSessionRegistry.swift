@@ -30,6 +30,10 @@ public final class DocumentSessionRegistry {
     /// Rewrites of notes' links Markneat is making as what they point at moves, which open sessions merge into unsaved
     /// edits; every writer of such a rewrite expects it here first.
     public let rewrites: RewriteExpectations
+    /// What opens locked notes, and the images sealed with them.
+    public var keys: NoteKeyring? {
+        rewrites.keys
+    }
     /// Cleared by `suspendPresenting()` until `resumePresenting()`: a session claimed meanwhile presents nothing.
     @ObservationIgnored private var presentsFiles = true
     /// Run on each new session before it opens, so a test can stand in for its parsing (a large file's start shown first).

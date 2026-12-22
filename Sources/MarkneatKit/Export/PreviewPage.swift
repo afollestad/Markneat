@@ -44,7 +44,7 @@ public struct PreviewPage: Sendable, Equatable {
     /// `document` as a preview page titled `title`: its images from files (resolved in `directory`, the note's folder)
     /// attached, images from the web and ones that resolve to nothing left without an address, so their alternative
     /// text shows (as the editor loads no web image a person hasn't allowed: opening a note mustn't tell a site it
-    /// was opened), as does that of a file past the limits or one a cloud provider evicted, which reading would
+    /// was opened), as does that of a locked image, a file past the limits, or one a cloud provider evicted, which reading would
     /// download while the preview waits; and, when `isTruncated`, a last line saying the note goes on. Tests lower
     /// the image limits.
     static func page(
@@ -67,7 +67,8 @@ public struct PreviewPage: Sendable, Equatable {
                 if let identifier = identifiers[url] {
                     return "cid:" + identifier
                 }
-                guard HTMLExporter.isCopyableImage(url), let size = heldSize(of: url), size <= min(maxImageBytes, remainingBytes) else {
+                guard HTMLExporter.isCopyableImage(url), let size = heldSize(of: url), size <= min(maxImageBytes, remainingBytes),
+                      !LockedImageEnvelope.isLocked(url) else {
                     return ""
                 }
                 remainingBytes -= size

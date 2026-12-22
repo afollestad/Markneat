@@ -58,36 +58,38 @@ extension BlockListEngine {
             host.giveKeyboardToCanvas()
         }
         editsSketch = true
+        let keys = imageStore.keys
         // The host too, which the engine holds unowned (`insert(_:held:named:)`).
         Task { [weak self, weak controller, weak host] in
             defer {
                 self?.editsSketch = false
             }
             // Off the main actor: a file a cloud provider evicted downloads.
-            let png = await ImageReads.onReads { ImageReads.readFile(url) }
+            let original = await ImageReads.onReads { ImageReads.openFile(url, keys: keys) }
             guard let self, let controller, let host, shows(controller) else {
                 return
             }
-            guard let png, let payload = SketchChunk.payload(in: png) else {
+            guard let (png, key) = original, let payload = SketchChunk.payload(in: png) else {
                 host.beep()
                 return
             }
             guard let edited = await draw(SketchFile(png: png, size: payload.canvasSize), payload.canvasSize.width) else {
                 return
             }
-            await controller.engine?.place(edited, over: target, in: directory)
+            await controller.engine?.place(.sketch(edited.png, size: edited.size, key: key), size: edited.size, over: target, in: directory)
         }
     }
 
-    /// The sketch `edited` in a new file, `target` pointed at it. Called on the list showing the file once the canvas
+    /// The edited `sketch` in a new file, `target` pointed at it. Called on the list showing the file once the canvas
     /// closes, which may not be the one that opened it: an iPad window crossing size classes builds the note's list afresh.
-    private func place(_ edited: SketchFile, over target: ImageResizeTarget, in directory: URL) async {
+    private func place(_ sketch: ImageImport, size: CGSize, over target: ImageResizeTarget, in directory: URL) async {
         // The host held across the copy, as `insert(_:held:named:)` holds it.
         guard let controller, let host, imageDirectory == directory else {
             return
         }
-        let sketch = ImageImport.sketch(edited.png, size: edited.size)
-        let brought = await ImageIntake.bringIn([sketch], into: directory, claim: controller.assetClaim?(), progress: CopyProgress())
+        let brought = await ImageIntake.bringIn(
+            [sketch], into: directory, claim: controller.assetClaim?(), key: controller.noteKey?(), progress: CopyProgress()
+        )
         guard let image = brought?.first else {
             host.beep()
             return
@@ -101,7 +103,7 @@ extension BlockListEngine {
             return
         }
         var refused = false
-        replace(target, with: image.spec.source, size: edited.size) { refused = true }
+        replace(target, with: image.spec.source, size: size) { refused = true }
         guard refused else {
             return
         }

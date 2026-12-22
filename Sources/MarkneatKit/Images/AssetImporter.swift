@@ -3,7 +3,8 @@ import Foundation
 /// Brings a dropped, pasted, or chosen image into reach of the document it goes into, and says what to write as its
 /// source. A file already in the document's folder (or under it) is pointed at where it is; anything else is copied into
 /// an `assets` folder beside the document, under a name a Markdown destination holds without escaping. A note shared
-/// with this account takes its copies into its share (`AssetClaim`).
+/// with this account takes its copies into its share (`AssetClaim`), and a locked one's are sealed with its `key`, never
+/// written plain beside it.
 public enum AssetImporter {
     public static let folderName = "assets"
 
@@ -21,17 +22,17 @@ public enum AssetImporter {
     /// copies, which for a large file, or one a cloud provider has to download first, can take long: `progress` counts
     /// its bytes (`byteCount(of:into:)`) and stops it.
     public static func importFile(
-        _ file: URL, into documentDirectory: URL, claim: (any AssetClaim)? = nil, progress: CopyProgress? = nil
+        _ file: URL, into documentDirectory: URL, claim: (any AssetClaim)? = nil, key: NoteKey? = nil, progress: CopyProgress? = nil
     ) throws -> Imported {
         if let path = pointedAt(file, from: documentDirectory, claim: claim) {
             return Imported(source: path, copy: nil, madeFolder: false)
         }
-        return try copyFile(file, into: documentDirectory, claim: claim, progress: progress)
+        return try copyFile(file, into: documentDirectory, claim: claim, key: key, progress: progress)
     }
 
     /// `importFile`'s copy, made even of a file already under `documentDirectory`.
     static func copyFile(
-        _ file: URL, into documentDirectory: URL, claim: (any AssetClaim)? = nil, progress: CopyProgress? = nil
+        _ file: URL, into documentDirectory: URL, claim: (any AssetClaim)? = nil, key: NoteKey? = nil, progress: CopyProgress? = nil
     ) throws -> Imported {
         let original = file.resolvingSymlinksInPath()
         let stem = sanitizedStem(file.deletingPathExtension().lastPathComponent)
@@ -39,7 +40,12 @@ public enum AssetImporter {
         let pathExtension = (file.pathExtension.isEmpty ? original.pathExtension : file.pathExtension).lowercased()
         let (destination, madeFolder) = try uniqueDestination(stem: stem, pathExtension: pathExtension, claim: claim, in: documentDirectory)
         try making(destination, madeFolder: madeFolder, claim: claim) {
-            try CoordinatedFiles.copy(original, to: destination, progress: progress)
+            if let key, isLockable(original) {
+                let contents = try CoordinatedFiles.read(original, progress: progress)
+                try CoordinatedFiles.write(try sealed(contents, with: key), to: destination, creating: true)
+            } else {
+                try CoordinatedFiles.copy(original, to: destination, progress: progress)
+            }
         }
         progress?.advance(by: Int64((try? original.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))
         return Imported(source: "\(folderName)/\(destination.lastPathComponent)", copy: destination, madeFolder: madeFolder)
@@ -59,16 +65,26 @@ public enum AssetImporter {
     /// `assets` folder; `progress` counts its bytes once it's written.
     public static func importData(
         _ data: Data, named name: String, pathExtension: String, into documentDirectory: URL, claim: (any AssetClaim)? = nil,
-        progress: CopyProgress? = nil
+        key: NoteKey? = nil, progress: CopyProgress? = nil
     ) throws -> Imported {
         let (destination, madeFolder) = try uniqueDestination(
             stem: sanitizedStem(name), pathExtension: pathExtension.lowercased(), claim: claim, in: documentDirectory
         )
         try making(destination, madeFolder: madeFolder, claim: claim) {
-            try CoordinatedFiles.write(data, to: destination)
+            try CoordinatedFiles.write(try key.map { try sealed(data, with: $0) } ?? data, to: destination, creating: true)
         }
         progress?.advance(by: Int64(data.count))
         return Imported(source: "\(folderName)/\(destination.lastPathComponent)", copy: destination, madeFolder: madeFolder)
+    }
+
+    /// Whether `file` is one a locked note seals: an image, as a PDF or a video it shows still opens in other apps.
+    static func isLockable(_ file: URL) -> Bool {
+        HTMLExporter.isCopyableImage(file)
+    }
+
+    /// `contents` sealed with `key`, or as they are when they're sealed already.
+    static func sealed(_ contents: Data, with key: NoteKey) throws -> Data {
+        LockedImageEnvelope.isLocked(contents) ? contents : try LockedImageEnvelope.seal(contents, with: key)
     }
 
     /// Deletes the copies `images` made, and an `assets` folder made for them that they leave empty: images that

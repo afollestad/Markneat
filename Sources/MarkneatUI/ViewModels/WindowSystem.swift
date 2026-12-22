@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 package protocol WindowSystem: AppSystem {
     /// The image files the person picks to insert, or none when they cancel.
-    func chooseImages() async -> [URL]
+    func chooseImages() async -> ChosenImages
     /// The canvas, over `window`, `width` points wide, on `editing` or a new sketch: what the person drew, or
     /// `nil` when they cancel or change nothing.
     func drawSketch(editing: SketchFile?, width: CGFloat, in window: PlatformWindow?) async -> SketchFile?

@@ -338,6 +338,8 @@ struct TravellingDocument {
     struct Contents {
         let bytes: [UInt8]
         let parsed: MarkdownDocument
+        /// What a locked note is sealed with.
+        var key: NoteKey?
     }
 
     let origin: URL
@@ -361,7 +363,7 @@ struct TravellingDocument {
             digest: SHA256.hash(data: file.source.bytes),
             shownSources: MarkdownReferences.shownSources(in: parsed)
         )
-        return (document, Contents(bytes: file.source.bytes, parsed: parsed))
+        return (document, Contents(bytes: file.source.bytes, parsed: parsed, key: file.form.key))
     }
 
     /// The bytes a transfer reads, and then rewrites, of the note at `url`, as its progress counts them: none of one too

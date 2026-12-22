@@ -79,7 +79,8 @@ extension WorkspaceWindowModel {
         let title = exportTitle
         await editor.system.exportFile(suggestedName: title + ".html", type: .html, in: hostWindow) { url in
             do {
-                try await HTMLExporter.export(document, title: title, css: ExportStyle.css(for: exportTheme), imagesIn: folder, to: url)
+                let css = ExportStyle.css(for: exportTheme)
+                try await HTMLExporter.export(document, title: title, css: css, imagesIn: folder, keys: services.sessions.keys, to: url)
                 return true
             } catch {
                 self.error = WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", error)

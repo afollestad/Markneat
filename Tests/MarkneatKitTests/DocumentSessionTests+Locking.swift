@@ -35,11 +35,17 @@ extension DocumentSessionTests {
         await session.checkDisk()
         #expect(session.phase == .ready)
         #expect(session.isProtected)
+        #expect(session.key == Self.key)
         #expect(session.bodyText(at: 1) == "Body")
         session.edit { $0.setBody("Changed") }
         await session.flush()
         #expect(!session.hasUnsavedChanges)
         #expect(try text(in: url) == "# Title\n\nChanged\n")
+
+        try LockedNoteEnvelope.seal(Data(Self.original.utf8), with: .unstretched(salt: 2)).write(to: url)
+        await session.checkDisk()
+        #expect(session.phase == .locked)
+        #expect(session.key == nil)
         await session.close()
     }
 
@@ -70,6 +76,7 @@ extension DocumentSessionTests {
         let storage: any DocumentStorage = coarseClock ? CoarseClockStorage(keys: keys) : FileSystemDocumentStorage(keys: keys)
         let (session, url) = try await open(Self.original, in: folder, clock: ManualClock(), storage: storage)
         #expect(!session.isProtected)
+        #expect(session.key == nil)
         session.edit { $0.setBody("Unsaved") }
         try await lock(url)
         #expect(try text(in: url) == "# Title\n\nUnsaved\n")

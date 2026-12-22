@@ -1,17 +1,21 @@
 import Foundation
+import MarkneatEditorCore
 import UniformTypeIdentifiers
 
 /// Images other apps hand over (a drop, the photo picker), copied into a folder of their own in the temporary folder as
 /// they're given: a provider's file goes once it has handed it over, and a drop's providers give theirs only to a load
 /// started while the drop is performed, so the copies start as this is made.
 struct ProvidedImages {
+    /// Where images are copied before they're brought in.
+    static let copies = FileManager.default.temporaryDirectory.appending(path: "Images", directoryHint: .isDirectory)
+
     /// Holds one numbered folder per image, each with its copy.
     let folder: URL
     private let count: Int
     private let loads = DispatchGroup()
 
     init(_ providers: [NSItemProvider]) {
-        folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        folder = Self.copies.appendingPathComponent(UUID().uuidString, isDirectory: true)
         count = providers.count
         for (index, provider) in providers.enumerated() {
             let types = provider.registeredContentTypes.filter { $0.conforms(to: .image) }
@@ -63,5 +67,22 @@ struct ProvidedImages {
             return nil
         }
         return files
+    }
+
+    /// `files`, a picker's own copies, moved into one folder, for them to go together. One that won't move stays.
+    static func gathered(_ files: [URL]) -> ChosenImages {
+        let folder = copies.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let gathered = files.enumerated().map { index, file in
+            let slot = folder.appendingPathComponent("\(index)", isDirectory: true)
+            let place = slot.appendingPathComponent(file.lastPathComponent)
+            do {
+                try FileManager.default.createDirectory(at: slot, withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: file, to: place)
+                return place
+            } catch {
+                return file
+            }
+        }
+        return ChosenImages(files: gathered, copies: folder)
     }
 }

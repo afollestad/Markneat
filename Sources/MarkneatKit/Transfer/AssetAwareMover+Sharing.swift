@@ -46,12 +46,14 @@ extension AssetAwareMover {
     /// included, tools' folders (`unwalkedFolders`) left out. One image spelled two ways comes back once.
     /// `skippingUnread` takes a file it can't read, or a folder it can't list, to show none, as undoing a move does:
     /// there, keeping one would leave a copy behind at each undo while a workspace holds an evicted note.
+    /// `skippingLocked` takes locked notes to show none, as sealing an image does: they still show it sealed.
     static func unshared(
         _ images: Set<URL>,
         besides note: URL,
         in root: URL,
         unsaved: [URL] = [],
         skippingUnread: Bool = false,
+        skippingLocked: Bool = false,
         keys: NoteKeyring?
     ) -> Set<URL> {
         var remaining = sought(images)
@@ -84,7 +86,8 @@ extension AssetAwareMover {
             guard node != noteNode, MarkdownFileTypes.isMarkdown(url) || showingExtensions.contains(url.pathExtension.lowercased()) else {
                 continue
             }
-            guard let shown = shownImages(in: url, of: Array(remaining.values), root: root, keys: keys) ?? (skippingUnread ? [] : nil) else {
+            let read = shownImages(in: url, of: Array(remaining.values), root: root, skippingLocked: skippingLocked, keys: keys)
+            guard let shown = read ?? (skippingUnread ? [] : nil) else {
                 return []
             }
             for node in shown.compactMap(\.node) {
@@ -136,10 +139,16 @@ extension AssetAwareMover {
 
     /// Which of `images` the file at `url`, in the workspace at `root`, may show (`shown`); `nil` when it can't be read
     /// without holding things up, isn't text it can decode whole, or is a locked note `keys` can't open.
-    private static func shownImages(in url: URL, of images: [Sought], root: URL, keys: NoteKeyring?) -> [Sought]? {
+    /// `skippingLocked` is `unshared`'s.
+    private static func shownImages(in url: URL, of images: [Sought], root: URL, skippingLocked: Bool, keys: NoteKeyring?) -> [Sought]? {
         var info = stat()
-        guard stat(url.path, &info) == 0, WorkspaceSearcher.isReadable(info), let read = try? Data(contentsOf: url),
-              let data = try? MarkdownFileStore.opened(read, with: keys).contents else {
+        guard stat(url.path, &info) == 0, WorkspaceSearcher.isReadable(info), let read = try? Data(contentsOf: url) else {
+            return nil
+        }
+        guard !skippingLocked || !LockedNoteEnvelope.isLocked(read) else {
+            return []
+        }
+        guard let data = try? MarkdownFileStore.opened(read, with: keys).contents else {
             return nil
         }
         // Skipped unread when it holds none of the names' letters, where its bytes tell; an image whose name has none

@@ -50,12 +50,13 @@ extension BlockListEngine {
             return
         }
         Task { [weak self, weak controller] in
-            let files = await choose()
+            let chosen = await choose()
             // Another file has another controller; a view put away keeps its last.
-            guard let self, !files.isEmpty, let controller, shows(controller) else {
+            guard let self, !chosen.files.isEmpty, let controller, shows(controller) else {
+                ImageIntake.letGo(chosen.copies)
                 return
             }
-            insert(files.map(ImageImport.file))
+            insert(chosen.files.map(ImageImport.file), held: chosen.copies)
         }
     }
 
@@ -68,14 +69,13 @@ extension BlockListEngine {
     /// once they're copied, over the selection only if it's still the one they were brought in over, unless the view
     /// shows another file by then. `nil` when they can't go in from the start; the task tells whether they did.
     ///
-    /// `held`, a folder of clones `ImageIntake.held(_:outside:claim:)` made for them, goes once they've gone in, or not.
+    /// `held`, a folder of copies made for them, goes once they've gone in, or not.
     /// `name` is the undo step's.
     @discardableResult
     package func insert(_ images: [ImageImport], held: URL? = nil, named name: String = "Insert Image") -> Task<Bool, Never>? {
-        let letGo = { held.map { try? FileManager.default.removeItem(at: $0) } }
         guard takesImages, let directory = imageDirectory, !images.isEmpty, let controller, let document,
               let asked = pasteTarget(in: document) else {
-            letGo()
+            ImageIntake.letGo(held)
             host.beep()
             return nil
         }
@@ -86,7 +86,7 @@ extension BlockListEngine {
         // otherwise be freed under it.
         let task = Task { [weak self, weak host] in
             defer {
-                letGo()
+                ImageIntake.letGo(held)
                 progress.finish()
             }
             _ = await previous?.value
@@ -95,7 +95,9 @@ extension BlockListEngine {
             guard !progress.copy.isCancelled, let self, let host, shows(controller), imageDirectory == directory else {
                 return false
             }
-            let brought = await ImageIntake.bringIn(images, into: directory, claim: controller.assetClaim?(), progress: progress.copy)
+            let brought = await ImageIntake.bringIn(
+                images, into: directory, claim: controller.assetClaim?(), key: controller.noteKey?(), progress: progress.copy
+            )
             guard let brought else {
                 if !progress.copy.isCancelled {
                     host.beep()

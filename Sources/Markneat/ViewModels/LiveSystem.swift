@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatAppCore
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
 import UniformTypeIdentifiers
@@ -25,7 +26,7 @@ final class LiveSystem: MacSystem {
         }
     }
 
-    func chooseImages() async -> [URL] {
+    func chooseImages() async -> ChosenImages {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -33,7 +34,7 @@ final class LiveSystem: MacSystem {
         panel.allowedContentTypes = [.image]
         panel.prompt = "Insert"
         panel.message = "Choose images to insert. Any outside this file's folder are copied into an assets folder beside it."
-        return await panel.begin() == .OK ? panel.urls : []
+        return ChosenImages(files: await panel.begin() == .OK ? panel.urls : [])
     }
 
     func chooseFolderToImport(in window: NSWindow?) async -> URL? {

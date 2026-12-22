@@ -58,7 +58,7 @@ extension AssetAwareMover {
         var copies: [FileNode: AssetImporter.Imported] = [:]
         do {
             for (node, file) in needed.sorted(by: { $0.value.path < $1.value.path }) {
-                copies[node] = try AssetImporter.copyFile(file, into: folder)
+                copies[node] = try AssetImporter.copyFile(file, into: folder, key: contents.key)
             }
             return try pointAtCopies(document, contents, copies, rewrites: rewrites)
         } catch {

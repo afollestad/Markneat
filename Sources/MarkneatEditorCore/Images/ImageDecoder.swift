@@ -21,7 +21,7 @@ nonisolated package enum ImageDecoder {
         _ reference: ImageReference,
         side: Int = maxPixelSize,
         fit: ImageFit? = nil,
-        read: @escaping @Sendable (URL) -> Data? = ImageReads.readFile
+        read: @escaping @Sendable (URL) -> Data? = { ImageReads.readFile($0, keys: nil) }
     ) async -> Decode {
         switch reference {
         case .file(let url):
@@ -35,7 +35,7 @@ nonisolated package enum ImageDecoder {
                     stamp = FileStamp.of(url)
                 }
                 let isSketch = image != nil && data.map(SketchChunk.contains) == true
-                // There but not read (an iCloud download that failed, an I/O error), it may read later, unchanged. So is
+                // There but not read (an iCloud download that failed, an I/O error, a locked image), it may read later, unchanged. So is
                 // one never read (a folder named like an image, a file over `ImageReads.maxFileBytes`): each try again after
                 // `retryDelay` costs a stat, a turn on the read queue, and a `didLoad` laying out the blocks showing it.
                 return Decode(image: image, isRetriable: data == nil && stamp != nil, stamp: stamp, isSketch: isSketch)
@@ -86,8 +86,9 @@ nonisolated package enum ImageDecoder {
     }
 
     /// What reading an image's header for its size came to (`probeSize(_:)`), reading a vector image, which has no
-    /// header, only up to `vectorLimit` bytes: `isDeferred` when it's larger, so a read allowed more could find it.
-    package static func probe(_ reference: ImageReference, vectorLimit: Int) -> (size: CGSize?, isDeferred: Bool) {
+    /// header, only up to `vectorLimit` bytes: `isDeferred` when it's larger, so a read allowed more could find it. A
+    /// locked image, opened whole with its key in `keys`, has a limit of its own (`lockedBytesPerVectorByte`).
+    package static func probe(_ reference: ImageReference, vectorLimit: Int, keys: NoteKeyring? = nil) -> (size: CGSize?, isDeferred: Bool) {
         let source: CGImageSource?
         switch reference {
         case .remote:
@@ -99,7 +100,11 @@ nonisolated package enum ImageDecoder {
                 return (nil, false)
             }
             source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
-            if source.flatMap(ImageReads.pixelSize) == nil, file.bytes <= maxProbedVectorBytes {
+            let isVector = source.flatMap(ImageReads.pixelSize) == nil
+            if isVector, LockedImageEnvelope.isLocked(file.url) {
+                return probeLocked(file, vectorLimit: vectorLimit, keys: keys)
+            }
+            if isVector, file.bytes <= maxProbedVectorBytes {
                 guard file.bytes <= vectorLimit else {
                     return (nil, true)
                 }
@@ -107,18 +112,30 @@ nonisolated package enum ImageDecoder {
                 return (size ?? pdfSize(CGPDFDocument(file.url as CFURL)), false)
             }
         case .data(let url):
-            guard let data = try? Data(contentsOf: url) else {
-                return (nil, false)
-            }
-            source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
-            if source.flatMap(ImageReads.pixelSize) == nil, data.count <= maxProbedVectorBytes {
-                guard data.count <= vectorLimit else {
-                    return (nil, true)
-                }
-                return (PlatformImage(data: data).map(\.size).flatMap(ImageReads.sane) ?? pdfSize(pdfDocument(data)), false)
-            }
+            return (try? Data(contentsOf: url)).map { probe($0, vectorLimit: vectorLimit) } ?? (nil, false)
         }
         return (source.flatMap(ImageReads.pixelSize), false)
+    }
+
+    private static func probe(_ data: Data, vectorLimit: Int) -> (size: CGSize?, isDeferred: Bool) {
+        let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
+        guard source.flatMap(ImageReads.pixelSize) == nil, data.count <= maxProbedVectorBytes else {
+            return (source.flatMap(ImageReads.pixelSize), false)
+        }
+        guard data.count <= vectorLimit else {
+            return (nil, true)
+        }
+        return (PlatformImage(data: data).map(\.size).flatMap(ImageReads.sane) ?? pdfSize(pdfDocument(data)), false)
+    }
+
+    private static func probeLocked(_ file: (url: URL, bytes: Int), vectorLimit: Int, keys: NoteKeyring?) -> (size: CGSize?, isDeferred: Bool) {
+        guard file.bytes <= maxProbedVectorBytes * lockedBytesPerVectorByte else {
+            return (nil, false)
+        }
+        guard file.bytes <= vectorLimit * lockedBytesPerVectorByte else {
+            return (nil, true)
+        }
+        return ImageReads.readFile(file.url, keys: keys).map { probe($0, vectorLimit: vectorLimit) } ?? (nil, false)
     }
 
     /// `side` rounded up to a step, so an image shown a little larger (a window widening) isn't decoded again for every
@@ -132,6 +149,8 @@ nonisolated package enum ImageDecoder {
     package static let maxProbedVectorBytes = 2 * 1_024 * 1_024
     /// As `maxProbedVectorBytes`, on the main actor: parsing an SVG of 2 MB there takes 20–30 ms, a frame or more.
     package static let maxProbedVectorBytesOnMain = 256 * 1_024
+    /// How many bytes of a locked image are opened in the time one of an SVG is parsed.
+    private static let lockedBytesPerVectorByte = 16
 
     private static func decodeBitmap(_ data: Data, side: Int, fit: ImageFit?) -> DecodedImage? {
         guard let (source, size) = ImageReads.bitmap(data) else {

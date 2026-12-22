@@ -19,8 +19,9 @@ final class MobileSystem: WindowSystem {
     /// Whether the print panel shows, which the app has one of.
     var isShowingPrintPanel = false
 
-    /// Clears what exports left when the app last ended mid-way; none runs yet.
+    /// Clears what exports and imports left when the app last ended mid-way; none runs yet.
     init() {
+        try? FileManager.default.removeItem(at: ProvidedImages.copies)
         try? FileManager.default.removeItem(at: Self.exports)
     }
 
@@ -87,9 +88,9 @@ final class MobileSystem: WindowSystem {
         return SketchFile(png: png, size: finished.canvasSize)
     }
 
-    /// From Photos, which needs no permission, or from Files, copied: the copies are the photo picker's too, in the
-    /// temporary folder, which the system empties.
-    func chooseImages() async -> [URL] {
+    /// From Photos, which needs no permission, or from Files. Either picker hands over copies, which must not outlive the
+    /// import: a locked note's would stay readable in the temporary folder.
+    func chooseImages() async -> ChosenImages {
         let choices = [
             AlertChoice<ImageSource?>(title: "Photos", style: .default, answer: .photos),
             AlertChoice(title: "Files", style: .default, answer: .files),
@@ -102,13 +103,13 @@ final class MobileSystem: WindowSystem {
             configuration.selectionLimit = 0
             // JPEG for HEIC, which few Markdown renderers show.
             configuration.preferredAssetRepresentationMode = .compatible
-            return await pick(PHPickerViewController(configuration: configuration))
+            return ProvidedImages.gathered(await pick(PHPickerViewController(configuration: configuration)))
         case .files:
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
             picker.allowsMultipleSelection = true
-            return await pick(picker)
+            return ProvidedImages.gathered(await pick(picker))
         case nil:
-            return []
+            return ChosenImages(files: [])
         }
     }
 
@@ -405,7 +406,12 @@ private final class PickerDelegate: NSObject, UIDocumentPickerDelegate, PHPicker
         }
         let images = ProvidedImages(results.map(\.itemProvider))
         Task {
-            give(await images.files() ?? [])
+            let files = await images.files() ?? []
+            // Its scene went while they loaded, and no one waits for them.
+            if finish == nil {
+                try? FileManager.default.removeItem(at: images.folder)
+            }
+            give(files)
         }
     }
 

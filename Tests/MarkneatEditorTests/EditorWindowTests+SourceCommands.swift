@@ -174,7 +174,9 @@ extension EditorWindowTests {
         let controller = SourceEditorController()
         var imports = 0
         let changes = TextChanges()
-        controller.chooseImages = { [shot] }
+        let copies = try TemporaryFolder()
+        defer { copies.cleanUp() }
+        controller.chooseImages = { ChosenImages(files: [shot], copies: copies.url) }
         controller.onImportingImages = { _ in imports += 1 }
         controller.onTextChange = { changes.count += 1 }
         controller.load("Before after.\n")
@@ -188,6 +190,8 @@ extension EditorWindowTests {
         try await waitUntil { changes.count == 1 }
         #expect(view.string == "Before ![shot](shot.png)after.\n")
         #expect(imports == 1)
+        #expect(await view.imageImport?.value == true)
+        #expect(!FileManager.default.fileExists(atPath: copies.url.path))
         #expect(view.undoManager?.undoActionName == "Insert Image")
         controller.chooseImages = nil
         #expect(!view.validateUserInterfaceItem(image))

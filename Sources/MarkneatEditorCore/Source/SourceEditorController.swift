@@ -16,7 +16,7 @@ public final class SourceEditorController {
     public var onSpellingChange: ((Bool) -> Void)?
     public var onGrammarChange: ((Bool) -> Void)?
     /// Asks the person for image files to insert (Insert ▸ Image…), or none when they cancel.
-    public var chooseImages: (() async -> [URL])?
+    public var chooseImages: (() async -> ChosenImages)?
     /// Opens the canvas (Insert ▸ Sketch…) `width` points wide, on `editing` or a new sketch, giving back what the
     /// person drew, or `nil` when they cancel or change nothing.
     public var drawSketch: ((_ editing: SketchFile?, _ width: CGFloat) async -> SketchFile?)?
@@ -25,6 +25,8 @@ public final class SourceEditorController {
     /// What takes images brought into the file into its share, when another person shares it with this account
     /// (`AssetClaim`), asked as each batch's turn comes.
     public var assetClaim: (() -> (any AssetClaim)?)?
+    /// What a locked file is sealed with, as images brought into it are; asked as `assetClaim` is.
+    public var noteKey: (() -> NoteKey?)?
     /// The Format and Insert items the view's context menu leads with, made afresh for each menu: the app's, so their
     /// titles and key equivalents are the menu bar's.
     public var contextMenuItems: (() -> [PlatformMenuItem])?
