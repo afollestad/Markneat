@@ -145,8 +145,8 @@ extension WorkspaceWindowModelTests {
 
         let sleepers = app.clock.pendingSleepers + 1
         let moving = Task { await window.transfer("Trip.md", to: .workspace(.internal(work.id)), copying: false) }
-        try await waitUntil { hold.state.holding == 1 }
-        #expect(window.openFile == nil)
+        // The open note's own reads can be held first.
+        try await waitUntil { hold.state.holding >= 1 && window.openFile == nil }
         await app.clock.waitForSleepers(sleepers)
         app.clock.advance(by: WorkspaceWindowModel.printProgressDelay)
         try await waitUntil { window.folderTransfer != nil }

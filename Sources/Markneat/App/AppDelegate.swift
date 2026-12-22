@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private var powerStateObserver: (any NSObjectProtocol)?
+    private var notesRelocking: NotesRelocking?
     /// Whether Markneat should open Markdown files, asked once, at the first launch.
     private var launchQuestion: Task<Void, Never>?
     /// Share links opened before launch finished, which wait for that question.
@@ -90,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // CloudKit pushes another Mac's changes; they're silent, so this asks the person nothing.
             NSApp.registerForRemoteNotifications()
         }
+        notesRelocking = NotesRelocking(notes: services.notes)
         services.iCloud.start()
         services.widgets?.start()
         services.onOrphanedEdits = { [services] session, access in

@@ -98,6 +98,20 @@ struct NotesLockServiceTests {
     }
 
     @Test
+    func changingAnOpenNotesTextPutsOffTheTimeout() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (window, _) = try await openLocked("# Plans\n", in: app)
+        let opened = app.services.notes.lastActivity
+        app.clock.advance(by: .seconds(200))
+        let document = try #require(window.document)
+        document.editor.load("# Later plans\n")
+        document.editor.onTextChange?()
+        #expect(app.services.notes.lastActivity == opened + .seconds(200))
+        await window.deactivate()
+    }
+
+    @Test
     func aShorterTimeoutCountsFromTheLastUse() async throws {
         let app = TestApp()
         defer { app.cleanUp() }
@@ -108,6 +122,20 @@ struct NotesLockServiceTests {
         notes.setTimeout(.oneMinute)
         try await waitUntil { !notes.isUnlocked }
         #expect(app.services.settings.settings.notesTimeout == .oneMinute)
+    }
+
+    @Test
+    func aRelockEndsThePrintOfALockedNoteOnly() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (window, _) = try await openLocked("# Plans\n", in: app)
+        _ = try write("Text\n", to: "Plain.md", in: app)
+        let plain = await app.window(.internal(.notes))
+        await plain.open("Plain.md")
+        await app.services.notes.relock()
+        #expect(app.system.endedPrints == 1)
+        await plain.deactivate()
+        await window.deactivate()
     }
 
     @Test

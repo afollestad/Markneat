@@ -49,6 +49,14 @@ extension EditorWindowTests {
         #expect(bitmap.width == 459 && bitmap.height == 594 && bitmap.inkBounds == nil)
     }
 
+    @Test
+    func aLockedNotesThumbnailIsALockInTheMiddleOfTheSheet() throws {
+        let bitmap = Bitmap(try #require(DocumentThumbnail.lockedImage(pixelWidth: 459)))
+        let ink = try #require(bitmap.inkBounds)
+        #expect(bitmap.width == 459 && bitmap.height == 594)
+        #expect(abs(ink.minX + ink.maxX - 459) < 20 && abs(ink.minY + ink.maxY - 594) < 60)
+    }
+
     /// A divider, which has no text, draws its rule across the page's column.
     @Test
     func aThumbnailDrawsADividersRule() async throws {

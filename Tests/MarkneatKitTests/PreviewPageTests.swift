@@ -181,6 +181,18 @@ struct PreviewPageTests {
         #expect(cut.html.utf8.count < PreviewPage.sourceLimit + 16 * 1_024)
     }
 
+    @Test
+    func aLockedNotesPreviewSaysItsLockedAndShowsNoneOfTheEnvelope() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appendingPathComponent("Plans.md")
+        let key = NoteKey.unstretched()
+        try LockedNoteEnvelope.seal(Data("Secret".utf8), with: key).write(to: url)
+        let page = try PreviewPage.load(url, look: Self.look)
+        #expect(page.html.contains("This note is locked.") && page.html.contains("<title>Plans</title>"))
+        #expect(!page.html.contains("markneat-lock"))
+    }
+
     /// A file that isn't text has no preview of Markneat's; Quick Look falls back to its own.
     @Test
     func aBinaryFileHasNoPreview() throws {

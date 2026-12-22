@@ -29,6 +29,27 @@ extension SharedNotesSyncTests {
         expectNoViolations()
     }
 
+    /// The store is loaded once for the notes' paths, then again to open it.
+    @Test(arguments: [false, true])
+    func damagedRecordsReadOfflineStayUnknownOnceTheAccountIsRead(relaunches: Bool) async throws {
+        try await share(["Plan.md": "![Map](map.png)\n", "map.png": "map"])
+        let macP = try world.mac("Mac P")
+        try damageSharedStore(of: macP)
+        macP.cloud.accountFailure = URLError(.notConnectedToInternet)
+        await macP.restart()
+        macP.cloud.accountFailure = nil
+        if relaunches {
+            await macP.restart()
+        } else {
+            await macP.sync.connect()
+        }
+        #expect(await world.settle())
+
+        #expect(macP.cloud.fileID("Plan.md") == nil, "Not taken for the participant's own")
+        #expect(Set(macP.files().keys) == ["Welcome.md", "Plan.md", "map.png"])
+        expectNoViolations()
+    }
+
     @Test
     func damagedRecordsStayUnknownWhileANoteWaitsForUnsavedEdits() async throws {
         try await share()

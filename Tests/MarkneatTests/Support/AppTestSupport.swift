@@ -40,6 +40,8 @@ final class FakeSystem: MacSystem {
         opened.append(url)
     }
 
+    var deviceCheck = DeviceCheck.touchID
+
     func openICloudSettings() {
         openedICloudSettings += 1
     }
@@ -68,6 +70,12 @@ final class FakeSystem: MacSystem {
 
     func finishSketch(in window: NSWindow?) {
         onFinishSketch?()
+    }
+
+    var endedPrints = 0
+
+    func endPrint(in window: NSWindow?) {
+        endedPrints += 1
     }
 
     /// The folder Import Folder… picks, and the one Export Workspace… puts its copy in; `nil` cancels.

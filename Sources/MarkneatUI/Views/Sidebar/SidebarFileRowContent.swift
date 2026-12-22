@@ -46,6 +46,13 @@ package struct SidebarFileRowContent<Name: View>: View {
                 name
                     // Shown only with Show All Files, and dimmed, since Markneat opens only Markdown.
                     .opacity(node.kind == .other ? 0.5 : 1)
+                if summary?.isLocked == true {
+                    Image(systemName: "lock.fill")
+                        .imageScale(.small)
+                        .foregroundStyle(.secondary)
+                        .help("Locked")
+                        .accessibilityLabel("Locked")
+                }
                 if let folder, !folder.isEmpty {
                     Text(folder)
                         .foregroundStyle(.tertiary)

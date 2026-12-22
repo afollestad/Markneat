@@ -125,7 +125,7 @@ final class UpdatesModel {
             return
         }
         manager.dismissRestartPrompt()
-        if mac.system.askToRestartForUpdate(version: staged.release.version.description) {
+        if await mac.system.askToRestartForUpdate(version: staged.release.version.description) {
             await install()
         }
     }

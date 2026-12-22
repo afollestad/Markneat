@@ -187,7 +187,7 @@ extension WorkspaceWindowModel {
             // Shown here as this window's own drops are.
             await reveal(folder: folder)
         }
-        guard !mine.isEmpty else {
+        guard !mine.isEmpty, await unlocksToDrop(mine, copying: copying) else {
             return
         }
         let name = copying ? "Copy" : "Move"
@@ -236,6 +236,16 @@ extension WorkspaceWindowModel {
         return kept.filter { !isNote($0) } + kept.filter(isNote)
     }
 
+    private func unlocksToDrop(_ items: [DroppedItem], copying: Bool) async -> Bool {
+        for item in items {
+            let isImport = if case .outside = item { true } else { false }
+            if let url = url(of: item), await !unlocksToTransfer(url, copying: copying, isImport: isImport) {
+                return false
+            }
+        }
+        return true
+    }
+
     /// Moves or copies `url`, from outside every open workspace, into `folder`, as one from another workspace goes: the
     /// images its notes show from outside it come as copies, and links to other files stay as written. The step that
     /// undoes it, or `nil` when nothing went; throws `CancellationError`, having said nothing, when Cancel stopped it.
@@ -263,9 +273,9 @@ extension WorkspaceWindowModel {
     /// Undoes an import `undo` describes, and does it again: a move goes back where it came from, a copy to the Trash.
     private func importUndoStep(_ undo: AssetAwareMover.Undo, of url: URL, into folder: String, landings: DropLandings?) -> FileUndoStep {
         let copying = undo.mode == .copy
-        return FileUndoStep(copying ? "Copy" : "Move") { model in
+        return FileUndoStep(copying ? "Copy" : "Move", notes: undo.readNotes) { model in
             try await model.undoImport(undo)
-            return FileUndoStep(copying ? "Copy" : "Move") { model in
+            return FileUndoStep(copying ? "Copy" : "Move", notes: undo.landedLocked ? [] : [url]) { model in
                 let shown = model.error?.id
                 guard let step = try await model.performImport(url, into: folder, copying: copying, landings: landings) else {
                     // One refused before it moved anything has said nothing, as a workspace whose folder went.
@@ -318,7 +328,7 @@ extension FileUndoStep {
         guard steps.count > 1 else {
             return steps.first
         }
-        return FileUndoStep(name) { model in
+        return FileUndoStep(name, notes: steps.flatMap(\.notes)) { model in
             var back: [FileUndoStep] = []
             for step in steps.reversed() {
                 guard let run = step.run else {

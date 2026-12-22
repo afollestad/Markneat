@@ -33,6 +33,12 @@ extension MobileSystem {
         _ = await pick(UIDocumentPickerViewController(forExporting: written, asCopy: true), in: window)
     }
 
+    func endPrint(in window: PlatformWindow?) {
+        if isShowingPrintPanel {
+            UIPrintInteractionController.shared.dismiss(animated: false)
+        }
+    }
+
     /// The print panel over `pdf`, titled `title`, in `window`, once what the print showed there has closed, as `export`
     /// waits; `false` when the person cancels it, it fails, or another window's shows, as the app has one panel.
     func printPDF(_ pdf: Data, title: String, in window: UIWindow?) async -> Bool {

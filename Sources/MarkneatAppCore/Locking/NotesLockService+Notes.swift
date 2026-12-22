@@ -3,11 +3,22 @@ import MarkneatKit
 
 /// Locking notes and removing their locks, and what an unlock finishes for those locked before.
 extension NotesLockService {
-    package enum LockingError: Error, Equatable {
+    package enum LockingError: LocalizedError, Equatable {
         /// The account's password isn't set, or isn't unlocked.
         case needsPassword
         /// The note's open edits couldn't be saved, or wait on a conflict.
         case unsavedEdits
+        /// The device's check opened only what an earlier password locked (`resetPassword`).
+        case earlierKeys
+
+        package var errorDescription: String? {
+            switch self {
+            case .needsPassword: "Your notes locked again. Unlock them, then try again."
+            case .unsavedEdits: "Its changes couldn't be saved. Try again once they are."
+            case .earlierKeys: "This device can't open your locked notes: the password was changed on another one. Press Set "
+                + "Password again to go on without them."
+            }
+        }
     }
 
     /// A workspace's folder, with the access that reaches it.
@@ -34,6 +45,7 @@ extension NotesLockService {
             }
             await services.sessions.session(for: note)?.checkDisk()
             services.summaries.noteLocked(at: FileTreeLister.realPath(of: note))
+            services.windows.models.forEach { $0.noteLocked(at: note) }
             keysChanged()
             noteActivity()
             await services.iCloud.sync?.notesLocked([note], keys: own)
@@ -53,6 +65,7 @@ extension NotesLockService {
                 return try AssetAwareMover.openImages(of: note, in: root, keys: own)
             }
             await services.sessions.session(for: note)?.checkDisk()
+            services.summaries.lockRemoved(at: FileTreeLister.realPath(of: note))
             keysChanged()
             return sealed
         }
@@ -127,7 +140,7 @@ extension NotesLockService {
         guard let path = WorkspacePaths.relativePath(of: note, in: folder.root) else {
             return false
         }
-        return services.iCloud.receivedNote(at: path, in: folder.workspace) == nil
+        return !services.iCloud.isReceivedNote(at: path, in: folder.workspace)
     }
 
     private var unsaved: [URL] {

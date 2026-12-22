@@ -417,6 +417,16 @@ extension WorkspaceBrowser: WorkspaceWindowing {
         tagIndex = nil
     }
 
+    package func noteLocked(at url: URL) {
+        guard let root, let path = WorkspacePaths.relativePath(of: url, in: root) else {
+            return
+        }
+        tagIndex?.noteLocked(path)
+        if !searchQuery.isEmpty {
+            searchQueryChanged()
+        }
+    }
+
     /// `path` came back from Recently Deleted: what this device remembered of it comes back too.
     package func cameBack(_ path: String, marks: ItemMarks) async {
         services.workspaceState.restore(marks, in: workspace)

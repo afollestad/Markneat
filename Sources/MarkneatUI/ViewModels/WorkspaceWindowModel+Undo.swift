@@ -34,9 +34,14 @@ final class FileUndoStep {
     var registeredAt = 0
     /// Whether `dropAllFileUndo(through:)` took it off, which stops one already under way.
     var isDropped = false
+    /// The step this one, its other way, goes back to instead of running: that one couldn't be done yet.
+    var retried: FileUndoStep?
+    /// The notes it can't be done without reading (`WorkspaceWindowModel.checkUnlocked(_:)`).
+    var notes: [URL]
 
-    init(_ name: String, run: ((WorkspaceWindowModel) async throws -> FileUndoStep)? = nil) {
+    init(_ name: String, notes: [URL] = [], run: ((WorkspaceWindowModel) async throws -> FileUndoStep)? = nil) {
         self.name = name
+        self.notes = notes
         self.run = run
     }
 }
@@ -79,6 +84,7 @@ extension WorkspaceWindowModel {
                 return
             }
             step.run = done.run
+            step.notes = done.notes
         }
     }
 
@@ -114,6 +120,10 @@ extension WorkspaceWindowModel {
     /// on the stack across; it learns what to do once `step` is done. A step that can't be done leaves its alert, and the
     /// window's file steps go (`dropAllFileUndo`).
     private func runFileUndo(_ step: FileUndoStep) {
+        if let retried = step.retried {
+            registerFileUndo(retried)
+            return
+        }
         let undoing = fileUndoManager?.isUndoing != false
         let back = FileUndoStep(step.name)
         registerFileUndo(back)
@@ -128,13 +138,20 @@ extension WorkspaceWindowModel {
                 return
             }
             do {
-                back.run = try await run(self).run
+                try await checkUnlocked(step)
+                let done = try await run(self)
+                back.run = done.run
+                back.notes = done.notes
             } catch is CancellationError {
                 // Stopped by its Cancel before anything went (a redone copy, `performTransfer`), it leaves things as
                 // they were, which the steps before it still undo; only its own undo goes.
                 dropFileUndo(back)
             } catch {
-                dropAllFileUndo(through: back.registeredAt)
+                if case FileUndoError.locked = error, putBack(step, over: back, undoing: undoing) {
+                    // Done once its note is unlocked, with those before it.
+                } else {
+                    dropAllFileUndo(through: back.registeredAt)
+                }
                 if !(error is FileUndoReported) {
                     self.error = WorkspaceError("Couldn't \(undoing ? "Undo" : "Redo") \(step.name)", error)
                 }
@@ -157,7 +174,7 @@ extension WorkspaceWindowModel {
         leaving carried: StepHistories = StepHistories()
     ) -> FileUndoStep {
         let identity = (try? place(of: path)).flatMap(FileIdentity.init(of:))
-        return FileUndoStep("Rename") { model in
+        return FileUndoStep("Rename", notes: followed?.map(\.url) ?? []) { model in
             let url = try model.place(of: path)
             guard identity?.isSame(as: FileIdentity(of: url)) != false else {
                 throw FileUndoError.gone(url)
@@ -271,7 +288,8 @@ extension WorkspaceWindowModel {
         await cameBack(path, marks: marks)
         await reloadFolders(of: Array(trashed.companions.keys), beside: path)
         let identity = FileIdentity(of: url)
-        return FileUndoStep(PlatformWords.trashAction) { model in
+        // Its images went, so it was read.
+        return FileUndoStep(PlatformWords.trashAction, notes: trashed.companions.isEmpty ? [] : [url]) { model in
             let sharing = model.services.iCloud
             let again = answer.flatMap(sharing.letTrashStopSharing(again:))
             let step: FileUndoStep?
@@ -315,14 +333,16 @@ extension WorkspaceWindowModel {
         landings: DropLandings? = nil
     ) -> FileUndoStep {
         let copying = undo.mode == .copy
-        return FileUndoStep(copying ? "Copy" : "Move") { model in
+        return FileUndoStep(copying ? "Copy" : "Move", notes: undo.readNotes + followed.map(\.url)) { model in
             // What the redo before found, each note where it is once the item went back, and what this undo finds.
             var found = LinkFollower.histories(carried.fresh(at: model.operationsBegun.serial), movedFrom: undo.destination, to: undo.item)
             let access = model.access(to: destination)
             defer { withExtendedLifetime(access) {} }
             found.merge(try await model.undoTransfer(undo, of: path, marks: marks, followed: followed)) { $1 }
             let leaving = StepHistories(histories: found, operation: model.operationsBegun.serial)
-            return model.redoTransferStep(of: path, to: destination, copying: copying, leaving: leaving, landings: landings)
+            // One that went locked goes locked again.
+            let notes = undo.landedLocked ? [] : [undo.item]
+            return model.redoTransferStep(of: path, to: destination, copying: copying, reading: notes, leaving: leaving, landings: landings)
         }
     }
 

@@ -29,6 +29,12 @@ extension WorkspaceSync {
         return notes[path] ?? notes.first { $0.key.lowercased() == path.lowercased() }?.value
     }
 
+    /// Whether another person shares the note at `path` in `workspace`, as last known until the account is read.
+    public func isReceivedNote(at path: String, in workspace: WorkspaceID) -> Bool {
+        receivedNote(at: path, in: workspace) != nil
+            || lastReceivedPaths[workspace]?.contains { $0.lowercased() == path.lowercased() } == true
+    }
+
     /// The latest edits of the shared note at `path` in `workspace`, either way shared, newest first.
     public func shareEdits(ofNoteAt path: String, in workspace: WorkspaceID) -> [ShareEdit] {
         let lowercased = path.lowercased()
@@ -70,6 +76,30 @@ extension SharedNotesSync {
                 )
             })
         }
+    }
+
+    /// Fills `WorkspaceSync.lastReceivedPaths` by what the last account's store kept; `open(account:)` goes on with that
+    /// store, as loading a damaged one sets its file aside. Once until then: moves made meanwhile are only in the paths.
+    func readReceivedPaths() {
+        guard waitingStore == nil else {
+            return
+        }
+        guard let folder = sync.lastAccountFolder(),
+              FileManager.default.fileExists(atPath: directory.appendingPathComponent(folder, isDirectory: true).path) else {
+            sync.lastReceivedPaths = [:]
+            return
+        }
+        let store = SyncBaseStore(directory: directory, folder: folder)
+        waitingStore = store
+        // Keeps the mark that a damaged one's records are lost: the next load finds no file to tell by.
+        store.save()
+        var paths: [WorkspaceID: Set<String>] = [:]
+        for placed in store.state.placed.values {
+            if let workspace = placed.placement?.workspace, let root = placed.rootID, let path = store.entry(root)?.path {
+                paths[workspace, default: []].insert(path)
+            }
+        }
+        sync.lastReceivedPaths = paths
     }
 
     /// Mirrors the notes placed here, for `WorkspaceSync.receivedNotes`: only where they sync, as `sharedNote(at:)` finds them,

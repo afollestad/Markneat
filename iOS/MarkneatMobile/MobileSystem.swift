@@ -44,6 +44,8 @@ final class MobileSystem: WindowSystem {
     /// Never asked: Settings ▸ iCloud has no button for it on iOS (`PlatformWords.opensICloudSettings`).
     func openICloudSettings() {}
 
+    var deviceCheck: DeviceCheck { .current }
+
     /// Folders only: a file picked alone opens in its folder, which Files gives no access to. One at a time on iPhone,
     /// whose one scene shows one workspace.
     func chooseItemsToOpen() async -> [URL] {

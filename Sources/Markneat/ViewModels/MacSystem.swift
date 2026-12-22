@@ -20,5 +20,5 @@ protocol MacSystem: WindowSystem {
     /// Asks whether to quit though edits to `fileNames` couldn't be saved.
     func confirmQuitLosingEdits(fileNames: [String]) -> Bool
     /// Asks whether to quit and install the downloaded Markneat `version` now.
-    func askToRestartForUpdate(version: String) -> Bool
+    func askToRestartForUpdate(version: String) async -> Bool
 }

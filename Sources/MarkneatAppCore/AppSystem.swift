@@ -8,6 +8,8 @@ package protocol AppSystem: AnyObject {
     func openExternally(_ url: URL)
     /// The system's iCloud settings, where the person signs in or turns on iCloud Drive.
     func openICloudSettings()
+    /// What the device's own check asks for.
+    var deviceCheck: DeviceCheck { get }
     /// The files and folders the person picks in an Open panel, or none when they cancel.
     func chooseItemsToOpen() async -> [URL]
     /// Asks what to do with edits to `fileName` that couldn't be saved as its window closed: `true` does what
@@ -17,6 +19,15 @@ package protocol AppSystem: AnyObject {
     func askToStopSharing(_ message: String, detail: String) async -> Bool
     /// Tells the person something they can only acknowledge.
     func showNotice(_ message: String, detail: String)
+}
+
+/// How a device tells its owner, for what can open the notes in place of their password.
+package enum DeviceCheck: Sendable {
+    case touchID
+    case faceID
+    case opticID
+    /// Its passcode or login password alone.
+    case passcode
 }
 
 /// What stands between a closed window's edits and the disk.

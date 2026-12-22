@@ -13,6 +13,8 @@ package protocol WindowSystem: AppSystem {
     func drawSketch(editing: SketchFile?, width: CGFloat, in window: PlatformWindow?) async -> SketchFile?
     /// Ends the canvas open over `window`, as its Done does.
     func finishSketch(in window: PlatformWindow?)
+    /// Closes the print panel open over `window`, which shows the pages of a note locking now.
+    func endPrint(in window: PlatformWindow?)
     /// The folder the person picks to import into a new iCloud workspace, or `nil` when they cancel; reading it takes
     /// its security-scoped access.
     func chooseFolderToImport(in window: PlatformWindow?) async -> URL?

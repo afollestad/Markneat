@@ -17,13 +17,16 @@ public final class FileSummary {
 
     public internal(set) var state: State
     public internal(set) var tasks: TaskProgress
+    /// Whether a password locks the file, as last read.
+    public internal(set) var isLocked: Bool
     /// The file's real path, which the summary is kept by.
     @ObservationIgnored let path: String
 
-    init(path: String, state: State, tasks: TaskProgress = .none) {
+    init(path: String, state: State, tasks: TaskProgress = .none, isLocked: Bool = false) {
         self.path = path
         self.state = state
         self.tasks = tasks
+        self.isLocked = isLocked
     }
 }
 

@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Names a new iCloud workspace, or renames one.
 struct WorkspaceNameSheet: View {
-    let sheet: WorkspaceSheet
+    /// The workspace renamed; `nil` names a new one.
+    let renaming: WorkspaceID?
     let model: WorkspaceWindowModel
     @State private var name: String
     /// Why the last attempt failed, shown under the field rather than as an alert behind the sheet.
@@ -11,15 +12,10 @@ struct WorkspaceNameSheet: View {
     @FocusState private var isNaming: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(sheet: WorkspaceSheet, model: WorkspaceWindowModel) {
-        self.sheet = sheet
+    init(renaming: WorkspaceID?, model: WorkspaceWindowModel) {
+        self.renaming = renaming
         self.model = model
-        switch sheet {
-        case .newICloudWorkspace:
-            _name = State(initialValue: "")
-        case .renameICloudWorkspace(let id):
-            _name = State(initialValue: model.iCloudWorkspaces.first { $0.id == id }?.name ?? "")
-        }
+        _name = State(initialValue: model.iCloudWorkspaces.first { $0.id == renaming }?.name ?? "")
     }
 
     var body: some View {
@@ -54,29 +50,18 @@ struct WorkspaceNameSheet: View {
     }
 
     private var title: String {
-        switch sheet {
-        case .newICloudWorkspace:
-            "New iCloud Workspace"
-        case .renameICloudWorkspace:
-            "Rename iCloud Workspace"
-        }
+        renaming == nil ? "New iCloud Workspace" : "Rename iCloud Workspace"
     }
 
     private var actionTitle: String {
-        switch sheet {
-        case .newICloudWorkspace:
-            "Create"
-        case .renameICloudWorkspace:
-            "Rename"
-        }
+        renaming == nil ? "Create" : "Rename"
     }
 
     private func submit() {
-        failure = switch sheet {
-        case .newICloudWorkspace:
+        failure = if let renaming {
+            model.renameICloudWorkspace(renaming, to: name)
+        } else {
             model.createICloudWorkspace(named: name)
-        case .renameICloudWorkspace(let id):
-            model.renameICloudWorkspace(id, to: name)
         }
         if failure == nil {
             dismiss()

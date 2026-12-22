@@ -47,7 +47,7 @@ extension WorkspaceWindowModel {
         reportUnrewritten([], linking: follows.unrewritten, to: item.lastPathComponent)
         let leaving = StepHistories(histories: follows.histories, operation: operationsBegun.serial)
         let move = SharedNoteUndo(path: path, item: item, landed: landed, marks: marks, follows: follows.files)
-        return FileUndoStep("Move") { model in
+        return FileUndoStep("Move", notes: follows.files.flatMap { $0.followed.map(\.url) }) { model in
             let (found, back) = try await model.moveBack(move, leaving: leaving)
             return model.redoTransferStep(of: back, to: destination, copying: false, leaving: found, landings: landings)
         }

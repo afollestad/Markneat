@@ -32,6 +32,8 @@ final class WatchSystem: AppSystem {
 
     func openICloudSettings() {}
 
+    let deviceCheck = DeviceCheck.passcode
+
     func chooseItemsToOpen() async -> [URL] {
         []
     }

@@ -12,6 +12,8 @@ final class SharedNotesSync {
     unowned let sync: WorkspaceSync
     let transport: any SyncTransport
     var store: SyncBaseStore?
+    /// The last account's, loaded before the account is read (`readReceivedPaths()`).
+    var waitingStore: SyncBaseStore?
     /// Whether the transport runs for `store`'s account.
     var isStarted = false
     /// Records waiting for unsaved edits, a write that failed, their note to be placed, or the note that roots them.
@@ -57,7 +59,10 @@ final class SharedNotesSync {
 
     /// Opens `account`'s store. What a newer Markneat wrote, or records a damaged file lost, are fetched again whole.
     func open(account: String) {
-        let store = SyncBaseStore(directory: directory, account: account)
+        let folder = SyncBaseStore.folderName(for: account)
+        let store = waitingStore.flatMap { $0.directory.lastPathComponent == folder ? $0 : nil }
+            ?? SyncBaseStore(directory: directory, folder: folder)
+        waitingStore = nil
         if store.state.recordsLost || (store.state.deferredAt ?? .max) < SyncBaseStore.version {
             store.update { state in
                 state.needsRefetch = true

@@ -177,6 +177,10 @@ extension WorkspaceSync {
         if edits != sharedNoteEdits[workspace] {
             sharedNoteEdits[workspace] = edits
         }
+        if let paths = lastReceivedPaths[workspace] {
+            let named = Dictionary(uniqueKeysWithValues: paths.map { ($0, ()) })
+            lastReceivedPaths[workspace] = Set(Self.moving(named, from: old, to: new).keys)
+        }
     }
 
     private static func moving<Value>(_ notes: [String: Value], from old: String, to new: String) -> [String: Value] {

@@ -25,6 +25,9 @@ package struct OutlinePane<Table: View>: View {
             // A large file's start may already show; its headings come with the whole file.
             EmptyState(systemImage: "list.bullet.indent", title: "Opening…", message: "The headings show once the file has opened.")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if model.document?.session?.isShut == true {
+            EmptyState(systemImage: "list.bullet.indent", title: "No Outline", message: "Unlock this note to see its headings.")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             EmptyState(systemImage: "list.bullet.indent", title: "No Outline", message: "Open a file to see its headings.")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

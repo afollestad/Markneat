@@ -24,20 +24,33 @@ extension WorkspaceWindowModel {
     }
 
     /// Creates `Untitled.md` in `folder`, or `targetFolder`, opens it with the caret in the editor, and names it after its first line
-    /// as it's written (`AutoNamer`), until it's renamed by hand.
-    package func newFile(in folder: String? = nil) async {
-        guard let root else {
+    /// as it's written (`AutoNamer`), until it's renamed by hand. With `isLocked` it's a locked note from the start, whose
+    /// name would tell its text.
+    package func newFile(in folder: String? = nil, isLocked: Bool = false) async {
+        guard root != nil else {
             return
         }
         closeQuickOpen()
         let folder = folder ?? targetFolder
+        if isLocked {
+            guard await unlocksOwnNotes(to: "Unlock your notes to make another.") else {
+                return
+            }
+        }
+        guard let root else {
+            return
+        }
+        let key = isLocked ? services.notes.key : nil
         let files = services.files
         let parent = WorkspacePaths.url(of: folder, in: root)
         do {
-            let url = try await FileWork.offMain { try files.createFile(in: parent) }
+            let url = try await FileWork.offMain { try files.createFile(in: parent, key: key) }
             services.summaries.fileCreated(at: url)
+            if isLocked {
+                services.summaries.noteLocked(at: FileTreeLister.realPath(of: url))
+            }
             let path = Self.join(folder, url.lastPathComponent)
-            services.workspaceState.setAutoNamed(true, path, in: workspace)
+            services.workspaceState.setAutoNamed(!isLocked, path, in: workspace)
             await reveal(folder: folder)
             selectedPath = path
             keepListed(path)
@@ -164,6 +177,9 @@ extension WorkspaceWindowModel {
     /// Moves `path` to the Trash, letting go of the open file first when it's inside, and leaving the notes in it other
     /// people share with this account.
     package func moveToTrash(_ path: String) async {
+        guard await unlocksToTrash(path) else {
+            return
+        }
         // Its confirmation asked whether to stop sharing what it holds.
         let answer = trashStopsSharing(path) == nil ? nil : services.iCloud.letTrashStopSharing(at: path, in: workspace)
         var trashed = false
@@ -238,6 +254,8 @@ extension WorkspaceWindowModel {
 
     /// Typing in an auto-named file renames it after its first line once typing pauses.
     package func documentTextChanged() {
+        // Dictated text comes with no key press.
+        services.notes.noteActivity()
         guard let openFile, services.workspaceState.isAutoNamed(openFile, in: workspace) else {
             return
         }
@@ -259,19 +277,18 @@ extension WorkspaceWindowModel {
         documentTextChanged()
     }
 
-    private var asksToTrashOpenFile: Bool {
-        if case .moveToTrash(let path) = confirmation {
-            holdsOpenFile(path)
-        } else {
-            false
+    private var asksAboutOpenFile: Bool {
+        switch confirmation {
+        case .moveToTrash(let path), .lockNote(let path, _): holdsOpenFile(path)
+        default: false
         }
     }
 
     /// Whether the open file isn't named for now: it's being renamed by hand, asked to go to the Trash
-    /// (`confirmMoveToTrash(_:)`), or dragged out of the sidebar (`holdsNaming`), or it's locked, and its name would tell
+    /// (`confirmMoveToTrash(_:)`) or to be locked, or dragged out of the sidebar (`holdsNaming`), or it's locked, and its name would tell
     /// its text.
     private var keepsOpenFileName: Bool {
-        renaming != nil || asksToTrashOpenFile || holdsNaming || document?.session?.isProtected == true
+        renaming != nil || asksAboutOpenFile || holdsNaming || document?.session?.isProtected == true
     }
 
     /// Renames the open file after its first line, if it's still auto-named, nothing keeps its name

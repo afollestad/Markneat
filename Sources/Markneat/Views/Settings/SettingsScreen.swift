@@ -73,6 +73,8 @@ struct SettingsDetail: View {
                     GeneralSettingsPage(model: mac.defaultApp, settings: model)
                 case .iCloud:
                     ICloudSettingsPage(model: model.iCloud)
+                case .notesPassword:
+                    NotesPasswordSettingsPage(notes: model.notes)
                 case .updates:
                     UpdatesSettingsPage(model: mac.updates)
                 }

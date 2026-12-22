@@ -49,6 +49,16 @@ extension WorkspaceWindowModel {
         tagIndex = nil
     }
 
+    package func noteLocked(at url: URL) {
+        guard let path = itemPath(of: url) else {
+            return
+        }
+        tagIndex?.noteLocked(path)
+        if !searchQuery.isEmpty {
+            searchQueryChanged()
+        }
+    }
+
     /// Writes the tags read so far, as the app quits.
     func flushTags() async {
         await tagIndex?.flush()

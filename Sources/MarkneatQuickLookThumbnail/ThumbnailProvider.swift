@@ -17,8 +17,7 @@ final class ThumbnailProvider: QLThumbnailProvider {
         let completion = Completion(handler: handler)
         Task {
             do {
-                let start = try MarkdownFileStart(of: url, limit: Self.sourceLimit)
-                let image = try await Self.page(of: start.document, pixelWidth: pixelWidth)
+                let image = try await Self.image(of: url, pixelWidth: pixelWidth)
                 // Written here, off the main actor: Quick Look calls the drawing on a thread of its own, where a
                 // closure of the main actor's would trap.
                 completion.handler(QLThumbnailReply(contextSize: size) { context in
@@ -43,6 +42,18 @@ final class ThumbnailProvider: QLThumbnailProvider {
     /// How much of a file a thumbnail reads, in bytes: several times what fills its one page, which is all it shows,
     /// so a note of any size costs the same.
     private static let sourceLimit = 32 * 1_024
+
+    private static func image(of url: URL, pixelWidth: Int) async throws -> CGImage {
+        do {
+            let start = try MarkdownFileStart(of: url, limit: sourceLimit)
+            return try await page(of: start.document, pixelWidth: pixelWidth)
+        } catch MarkdownFileError.locked {
+            guard let image = await DocumentThumbnail.lockedImage(pixelWidth: pixelWidth) else {
+                throw MarkdownFileError.locked
+            }
+            return image
+        }
+    }
 
     /// The page's image, laid out by views, which belong to the main actor, in the app's accent (from the catalog
     /// `scripts/desktop/build.sh` gives each extension).

@@ -47,6 +47,7 @@ package enum MenuCommand: CaseIterable {
     case settings
     case makeDefaultMarkdownApp
     case newFile
+    case newLockedNote
     case newFolder
     case newICloudWorkspace
     case open
@@ -56,6 +57,8 @@ package enum MenuCommand: CaseIterable {
     case rename
     case revealInFinder
     case pinNote
+    case lockNote
+    case lockNow
     case moveToTrash
     case importFolder
     case exportWorkspace
@@ -125,6 +128,7 @@ package enum MenuCommand: CaseIterable {
         case .toggleSource: "Show Rendered"
         case .toggleOutline: "Hide Outline"
         case .pinNote: "Unpin Note"
+        case .lockNote: "Remove Lock"
         default: nil
         }
     }
@@ -136,6 +140,7 @@ package enum MenuCommand: CaseIterable {
         case .settings: "Settings…"
         case .makeDefaultMarkdownApp: "Make Markneat the Default Markdown App…"
         case .newFile: "New File"
+        case .newLockedNote: "New Locked Note"
         case .newFolder: "New Folder"
         case .newICloudWorkspace: "New iCloud Workspace…"
         case .open: "Open…"
@@ -145,6 +150,8 @@ package enum MenuCommand: CaseIterable {
         case .rename: "Rename…"
         case .revealInFinder: PlatformWords.revealAction
         case .pinNote: "Pin Note"
+        case .lockNote: "Lock Note…"
+        case .lockNow: "Lock Notes Now"
         case .moveToTrash: PlatformWords.trashAction + "…"
         case .importFolder: "Import Folder into iCloud Workspace…"
         case .exportWorkspace: "Export Workspace…"

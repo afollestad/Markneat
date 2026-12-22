@@ -12,6 +12,11 @@ package enum PlatformWords {
     static let revealAction = "Reveal in Finder"
     /// Where a deleted workspace can come back from, as in “Move it to the Trash here too, \(…)”.
     static let putBackHint = "where Finder can put it back"
+    static let passcode = "Mac password"
+    /// After “Markneat is trying to”.
+    static let unlockReason = "open your locked notes"
+    static let replacePasswordReason = "replace your notes password"
+    static let locksNotes = "Counted from when you last used Markneat. They also lock when your Mac sleeps or its screen locks, and when you quit."
     static let zoomHint: String? = "⌘+ and ⌘− change it too, and ⌘0 puts it back."
     static let showsAppFolders = true
     static let opensICloudSettings = true
@@ -26,6 +31,10 @@ package enum PlatformWords {
     static let device = UIDevice.current.model
     static let trashWords = TrashWords.recentlyDeleted
     static let revealAction = "Show in Files"
+    static let passcode = UIDevice.current.model + " passcode"
+    static let unlockReason = "Open your locked notes."
+    static let replacePasswordReason = "Replace your notes password."
+    static let locksNotes = "Counted from when you last used Markneat. They also lock as soon as you leave it."
     static let putBackHint = "where you can restore it"
     /// No keyboard is sure to be there to change it.
     static let zoomHint: String? = nil

@@ -35,7 +35,7 @@ struct LockedNoteReaderTests {
         defer { folder.cleanUp() }
         let url = try locked("---\ntags: [secret]\n---\n\n- [ ] Body\n", "Note.md", in: folder)
 
-        #expect(SummaryReader.read(url.path, known: nil) == .unreadable)
+        #expect(SummaryReader.read(url.path, known: nil) == .locked)
         guard case .read(_, let tags) = FrontMatterHead.read(url.path, known: nil) else {
             Issue.record("Its tags weren't read")
             return
@@ -118,7 +118,7 @@ struct LockedNoteReaderTests {
         #expect(!exists(image))
         let undo = try #require(outcome.undo)
         // Locked again since, it can't be checked.
-        #expect(throws: MarkdownFileError.locked) { try AssetAwareMover.undo(undo, trash: trash) }
+        #expect(throws: FileUndoError.locked(outcome.destination)) { try AssetAwareMover.undo(undo, trash: trash) }
         try AssetAwareMover.undo(undo, trash: trash, rewrites: rewrites)
         #expect(try text(of: note) == markdown)
         #expect(exists(image))

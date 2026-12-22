@@ -12,6 +12,8 @@ nonisolated package protocol NoteKeychain: Sendable {
     /// The keys, once the person passes the device's check, shown with `reason`. Throws when they don't.
     func load(reason: String) async throws -> [NoteKey]
     func removeAll() async
+    /// The device's check alone; `false` when it has none. Throws when the person doesn't pass.
+    func confirm(reason: String) async throws -> Bool
 }
 
 /// The system's Keychain. Its items stay on the device, out of backups, and go with its passcode.
@@ -93,6 +95,16 @@ nonisolated package struct DeviceNoteKeychain: NoteKeychain {
         SecItemDelete(query() as CFDictionary)
     }
 
+    @concurrent
+    package func confirm(reason: String) async throws -> Bool {
+        let context = LAContext()
+        defer { context.invalidate() }
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
+            return false
+        }
+        return try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason)
+    }
+
     private func query() -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
@@ -168,5 +180,14 @@ nonisolated package final class MemoryNoteKeychain: NoteKeychain {
 
     package func removeAll() async {
         state.withLock { $0.keys = [:] }
+    }
+
+    package func confirm(reason: String) async throws -> Bool {
+        try state.withLock { state in
+            guard !state.refuses else {
+                throw LAError(.userCancel)
+            }
+            return state.isAvailable
+        }
     }
 }

@@ -25,6 +25,7 @@ public final class DocumentSummaries {
         /// The model's line for `digest`, or while `.pending`, the line shown meanwhile.
         var summary: String?
         var tasks = TaskProgress.none
+        var isLocked = false
         var lastUsed: Int
         /// Trashes not yet put back, a note's and then its folder's, say: kept in memory only, for Put Back, until a
         /// check finds the file again.
@@ -122,7 +123,12 @@ public final class DocumentSummaries {
         if let summary = live[path]?.summary {
             return summary
         }
-        let summary = FileSummary(path: path, state: entries[path].map { Self.state(of: $0) } ?? .pending, tasks: shownTasks(at: path))
+        let summary = FileSummary(
+            path: path,
+            state: entries[path].map { Self.state(of: $0) } ?? .pending,
+            tasks: shownTasks(at: path),
+            isLocked: entries[path]?.isLocked ?? false
+        )
         live[path] = WeakSummary(summary: summary)
         if live.count >= sweepsLiveAt {
             live = live.filter { $0.value.summary != nil }
@@ -257,27 +263,6 @@ public final class DocumentSummaries {
         }
     }
 
-    /// Markneat moved the item at real path `path` to the Trash: the summaries this launch has of its files leave the disk
-    /// now, rather than lingering until newer ones push them out.
-    public func itemTrashed(at path: String) {
-        adopt(path)
-        countTrashes(under: path) { $0 += 1 }
-    }
-
-    /// What `itemTrashed(at:)` was told of came back to real path `path`, as Put Back does.
-    public func itemPutBack(at path: String) {
-        countTrashes(under: path) { $0 = max($0 - 1, 0) }
-    }
-
-    private func countTrashes(under path: String, _ change: (inout Int) -> Void) {
-        let prefix = path + "/"
-        for (key, var entry) in entries where key == path || key.hasPrefix(prefix) {
-            change(&entry.trashes)
-            entries[key] = entry
-        }
-        keptChanged()
-    }
-
     /// Quiet-period checks waiting.
     var pendingChecks: Int {
         quietChecks.count
@@ -379,6 +364,8 @@ public final class DocumentSummaries {
         case .unreadable:
             // Checked afresh each time: a download leaves its stamp as it was.
             blankEntry(at: path)
+        case .locked:
+            blankEntry(at: path, isLocked: true)
         case .read(let stamp, let input):
             adopt(path)
             useCount += 1
@@ -396,11 +383,11 @@ public final class DocumentSummaries {
     }
 
     /// Forgets what the file at `path` said, on disk too, as a note locked since may not leave it there.
-    func blankEntry(at path: String) {
+    func blankEntry(at path: String, isLocked: Bool = false) {
         adopt(path)
         forgetLine(at: path)
         useCount += 1
-        entries[path] = Entry(lastUsed: useCount)
+        entries[path] = Entry(isLocked: isLocked, lastUsed: useCount)
         evictIfFull()
         showEntry(at: path)
     }
@@ -411,6 +398,10 @@ public final class DocumentSummaries {
         }
         if summary.state != Self.state(of: entries[path]) {
             summary.state = Self.state(of: entries[path])
+        }
+        let isLocked = entries[path]?.isLocked ?? false
+        if summary.isLocked != isLocked {
+            summary.isLocked = isLocked
         }
         let tasks = shownTasks(at: path)
         if summary.tasks != tasks {

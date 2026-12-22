@@ -21,6 +21,7 @@ package final class SettingsModel {
     package private(set) var backPages: [SettingsPage] = []
     package private(set) var forwardPages: [SettingsPage] = []
     @ObservationIgnored package let iCloud: ICloudSyncModel
+    @ObservationIgnored package let notes: NotesLockService
     /// The families the Appearance page's font pickers offer.
     @ObservationIgnored package let fonts: InstalledFonts
     private var currentPage = SettingsPage.appearance
@@ -32,6 +33,7 @@ package final class SettingsModel {
     init(services: AppServices, iCloud: ICloudSyncModel? = nil) {
         store = services.settings
         self.iCloud = iCloud ?? services.iCloud
+        notes = services.notes
         fonts = services.installedFonts
         offeredCompanionApp = services.companionApp
         checksGrammar = services.checksGrammar
@@ -54,7 +56,7 @@ package final class SettingsModel {
         switch page {
         case .general: companionApp?.pageDescription ?? page.description
         case .editing: checksGrammar ? "Spelling and grammar checks as you type." : page.description
-        case .appearance, .iCloud, .updates: page.description
+        case .appearance, .iCloud, .notesPassword, .updates: page.description
         }
     }
 
@@ -97,6 +99,7 @@ package enum SettingsPage: String, CaseIterable, Identifiable {
     case editing
     case general
     case iCloud
+    case notesPassword
     case updates
 
     package var id: Self { self }
@@ -107,6 +110,7 @@ package enum SettingsPage: String, CaseIterable, Identifiable {
         case .editing: "Editing"
         case .general: "General"
         case .iCloud: "iCloud"
+        case .notesPassword: "Notes Password"
         case .updates: "Updates"
         }
     }
@@ -117,6 +121,7 @@ package enum SettingsPage: String, CaseIterable, Identifiable {
         case .editing: "pencil"
         case .general: "gearshape"
         case .iCloud: "icloud"
+        case .notesPassword: "lock"
         case .updates: "arrow.down.circle"
         }
     }
@@ -129,6 +134,7 @@ package enum SettingsPage: String, CaseIterable, Identifiable {
         // Without a companion app to offer, only the Mac has this page.
         case .general: "Which app opens Markdown files."
         case .iCloud: "Your iCloud workspaces and settings on every device you sign in to."
+        case .notesPassword: "The password that opens your locked notes."
         case .updates: "New versions of Markneat, downloaded and verified before they install."
         }
     }

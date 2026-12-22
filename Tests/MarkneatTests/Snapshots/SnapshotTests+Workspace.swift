@@ -204,7 +204,7 @@ extension SnapshotTests {
         defer { app.cleanUp() }
         let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services, editor: app.editor)
 
-        assertBothAppearances(WorkspaceNameSheet(sheet: .newICloudWorkspace, model: window), size: CGSize(width: 360, height: 170))
+        assertBothAppearances(WorkspaceNameSheet(renaming: nil, model: window), size: CGSize(width: 360, height: 170))
     }
 
     /// A sidebar move that's taken a while, which Cancel stops, after an import; ended, as its sheet slides away, still

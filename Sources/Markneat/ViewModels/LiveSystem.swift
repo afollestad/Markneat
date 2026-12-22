@@ -26,6 +26,8 @@ final class LiveSystem: MacSystem {
         }
     }
 
+    var deviceCheck: DeviceCheck { .current }
+
     func chooseImages() async -> ChosenImages {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -83,6 +85,12 @@ final class LiveSystem: MacSystem {
         }
         return await withCheckedContinuation { continuation in
             PrintOperationEnd.run(operation, in: window) { continuation.resume(returning: $0) }
+        }
+    }
+
+    func endPrint(in window: NSWindow?) {
+        if let window, PrintOperationEnd.windows.contains(window), let panel = window.attachedSheet {
+            window.endSheet(panel, returnCode: .cancel)
         }
     }
 
@@ -180,7 +188,7 @@ final class LiveSystem: MacSystem {
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    func askToRestartForUpdate(version: String) -> Bool {
+    func askToRestartForUpdate(version: String) async -> Bool {
         let alert = NSAlert()
         alert.messageText = "Restart to Update?"
         alert.informativeText = "Markneat \(version) is downloaded and verified. Markneat saves your changes, quits, installs it, and "
@@ -190,6 +198,14 @@ final class LiveSystem: MacSystem {
         // It can appear unasked, at launch or as a download ends, while someone is typing: a stray Return mustn't quit.
         install.keyEquivalent = ""
         later.keyEquivalent = "\u{1b}"
+        // As a sheet where one can show: run modally, it would hold off relocking the notes behind it until answered.
+        // No window is main while another app is active.
+        let windows = [NSApp.mainWindow].compactMap(\.self) + NSApp.orderedWindows
+        if let window = windows.first(where: { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }) {
+            // Settings can install meanwhile, which quits.
+            alert.window.preventsApplicationTerminationWhenModal = false
+            return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+        }
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -218,6 +234,9 @@ final class LiveSystem: MacSystem {
 /// Hears when a print operation run as a sheet ends: AppKit reports it to a selector, on an object it doesn't keep, so
 /// each keeps itself until then.
 private final class PrintOperationEnd: NSObject {
+    /// The windows one runs over, whose sheet is its panel, or its progress.
+    static let windows = NSHashTable<NSWindow>.weakObjects()
+
     private let done: (Bool) -> Void
     private var keptAlive: PrintOperationEnd?
 
@@ -226,8 +245,12 @@ private final class PrintOperationEnd: NSObject {
     }
 
     static func run(_ operation: NSPrintOperation, in window: NSWindow, done: @escaping (Bool) -> Void) {
-        let end = PrintOperationEnd(done)
+        let end = PrintOperationEnd { [weak window] success in
+            windows.remove(window)
+            done(success)
+        }
         end.keptAlive = end
+        windows.add(window)
         operation.runModal(for: window, delegate: end, didRun: #selector(printOperationDidRun(_:success:contextInfo:)), contextInfo: nil)
     }
 

@@ -25,8 +25,13 @@ extension DocumentSummaries {
     /// The note at real path `path` was locked: its row says nothing of its text from now, open or not.
     public func noteLocked(at path: String) {
         liveTasks[path] = nil
-        blankEntry(at: path)
+        blankEntry(at: path, isLocked: true)
         // After any read under way, which may have begun before the lock.
+        request(path)
+    }
+
+    /// The lock of the note at real path `path` was removed: its row reads it now rather than once it's quiet.
+    public func lockRemoved(at path: String) {
         request(path)
     }
 

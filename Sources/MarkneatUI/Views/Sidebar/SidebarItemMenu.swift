@@ -28,6 +28,9 @@ package struct SidebarItemMenu: View {
             SidebarPinButton(path: node.relativePath, model: model)
             Button("Tags…") { model.editTags(of: node.relativePath) }
                 .disabled(!model.canEditTags(of: node))
+            if model.canChangeLock(of: node.relativePath) {
+                Button(model.lockTitle(for: node.relativePath)) { Task { await model.changeLock(of: node.relativePath) } }
+            }
         }
         Divider()
         SidebarTransferMenu(path: node.relativePath, copying: false, model: model)

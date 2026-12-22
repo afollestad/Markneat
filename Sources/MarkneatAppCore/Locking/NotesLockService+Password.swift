@@ -23,6 +23,22 @@ extension NotesLockService {
         }
     }
 
+    /// Replaces a forgotten password, as `setPassword(_:hint:)` does. The new one opens the notes unlocked now, and those
+    /// under the keys this device kept, now or once they're next read, so the person passes the device's check first,
+    /// shown with `reason`, or anyone at the device could set theirs; one with no check locks the notes instead. Throws
+    /// when they don't pass, and `LockingError.earlierKeys` when the kept keys can't open the notes locked last, unless
+    /// `leavingNotes`, the person having been told.
+    package func resetPassword(_ password: String, hint: String?, reason: String, leavingNotes: Bool = false) async throws {
+        if opensWithDevice {
+            guard try await unlockWithDevice(reason: reason) == .opened || leavingNotes else {
+                throw LockingError.earlierKeys
+            }
+        } else if holdsKeys, try await !keychain.confirm(reason: reason) {
+            await relock()
+        }
+        try await setPassword(password, hint: hint)
+    }
+
     /// Replaces `password` with `new`, and seals this account's notes and images again under it. `nil` when `password` is
     /// wrong, else how many files couldn't be, which the new password opens all the same.
     package func changePassword(from password: String, to new: String, hint: String?) async throws -> Int? {

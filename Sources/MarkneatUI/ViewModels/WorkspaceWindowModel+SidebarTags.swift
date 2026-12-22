@@ -1,3 +1,4 @@
+import Foundation
 import MarkneatAppCore
 import MarkneatKit
 
@@ -5,6 +6,10 @@ import MarkneatKit
 extension WorkspaceWindowModel {
     package func canEditTags(of node: FileTreeNode) -> Bool {
         guard node.kind == .markdown, services.tagRefusal(of: node.relativePath, in: workspace) == nil else {
+            return false
+        }
+        // The popover reads tags from the index, which keeps none of a locked note's: only its editor shows them.
+        if isLocked(node.relativePath), node.relativePath != openFile || hidesEditor || document?.session?.isShut != false {
             return false
         }
         return node.relativePath != openFile || document?.session?.isEditable != false
@@ -77,7 +82,7 @@ extension WorkspaceWindowModel {
     private func tagsUndoStep(
         _ name: String, _ edit: FrontMatterEdit, undoing written: NoteTagWriter.Written?, at path: String
     ) -> FileUndoStep {
-        FileUndoStep(name) { model in
+        FileUndoStep(name, notes: tagged(path)) { model in
             if let written {
                 await model.saveOpenNotes()
                 try await model.services.undoTags(written)
@@ -87,8 +92,12 @@ extension WorkspaceWindowModel {
         }
     }
 
+    private func tagged(_ path: String) -> [URL] {
+        (try? place(of: path)).map { [$0] } ?? []
+    }
+
     private func tagsRedoStep(_ name: String, _ edit: FrontMatterEdit, at path: String) -> FileUndoStep {
-        FileUndoStep(name) { model in
+        FileUndoStep(name, notes: tagged(path)) { model in
             let written = try await model.writeTags(edit, of: path)
             return model.tagsUndoStep(name, edit, undoing: written, at: path)
         }

@@ -54,6 +54,7 @@ targets:
             LSItemContentTypes: [net.daringfireball.markdown]
         LSSupportsOpeningDocumentsInPlace: true
         CKSharingSupported: true
+        NSFaceIDUsageDescription: Face ID opens your locked notes in place of your notes password.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UIBackgroundModes: [remote-notification]

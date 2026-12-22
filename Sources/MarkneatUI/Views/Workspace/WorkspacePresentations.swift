@@ -14,8 +14,8 @@ package struct WorkspacePresentations: ViewModifier {
 
     package func body(content: Content) -> some View {
         content
-            .sheet(item: $model.sheet) { sheet in
-                WorkspaceNameSheet(sheet: sheet, model: model)
+            .sheet(item: $model.sheet, onDismiss: model.sheetClosed) { sheet in
+                WorkspaceSheetContent(sheet: sheet, model: model)
             }
             .confirmationDialog(
                 confirmationTitle,
@@ -70,6 +70,10 @@ package struct WorkspacePresentations: ViewModifier {
             model.trashQuestion(path).title
         case .openLink(let url):
             "Open “\(url.absoluteString)”?"
+        case .lockNote(let path, _):
+            "Lock “\((path as NSString).lastPathComponent)”?"
+        case .shareLockedNote:
+            "Share a Locked Note?"
         case nil:
             ""
         }
@@ -85,6 +89,28 @@ package struct WorkspacePresentations: ViewModifier {
             model.trashQuestion(path).message
         case .openLink:
             "This link opens another app."
+        case .lockNote(let path, let readableImages):
+            model.lockQuestion(path, readableImages: readableImages)
+        case .shareLockedNote:
+            "People need your notes password to open it, and that password opens all your locked notes."
+        }
+    }
+}
+
+private struct WorkspaceSheetContent: View {
+    let sheet: WorkspaceSheet
+    let model: WorkspaceWindowModel
+
+    var body: some View {
+        switch sheet {
+        case .newICloudWorkspace:
+            WorkspaceNameSheet(renaming: nil, model: model)
+        case .renameICloudWorkspace(let id):
+            WorkspaceNameSheet(renaming: id, model: model)
+        case .setNotesPassword:
+            NotesPasswordSheet(form: model.newNotesPassword())
+        case .unlockNotes(let request):
+            NotesUnlockSheet(request: request, model: model)
         }
     }
 }
@@ -107,6 +133,10 @@ private struct WorkspaceConfirmationActions: View {
             }
         case .openLink(let url):
             Button("Open") { model.confirmOpenLink(url) }
+        case .lockNote(let path, _):
+            Button("Lock") { Task { await model.lockNote(path) } }
+        case .shareLockedNote:
+            Button("Share…") { Task { await model.confirmShareLockedNote() } }
         }
         Button("Cancel", role: .cancel) { model.cancelConfirmation() }
     }

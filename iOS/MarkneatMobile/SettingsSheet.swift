@@ -6,7 +6,7 @@ import SwiftUI
 struct SettingsSheet: View {
     /// The Mac's default app and Updates have nothing to offer on iOS, so General shows only for the companion app.
     static func pages(showingGeneral: Bool) -> [SettingsPage] {
-        showingGeneral ? [.appearance, .editing, .general, .iCloud] : [.appearance, .editing, .iCloud]
+        showingGeneral ? [.appearance, .editing, .general, .iCloud, .notesPassword] : [.appearance, .editing, .iCloud, .notesPassword]
     }
 
     let model: SettingsModel
@@ -87,6 +87,8 @@ struct SettingsPageScreen: View {
                     EditingSettingsPage(model: model)
                 case .iCloud:
                     ICloudSettingsPage(model: model.iCloud)
+                case .notesPassword:
+                    NotesPasswordSettingsPage(notes: model.notes)
                 case .general:
                     CompanionAppSection(model: model)
                 case .updates:

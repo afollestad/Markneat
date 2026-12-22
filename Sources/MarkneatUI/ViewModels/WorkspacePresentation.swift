@@ -5,6 +5,9 @@ import MarkneatKit
 package enum WorkspaceSheet: Identifiable, Equatable {
     case newICloudWorkspace
     case renameICloudWorkspace(WorkspaceID)
+    /// The account's first notes password, before a note is locked with it.
+    case setNotesPassword
+    case unlockNotes(NotesUnlockRequest)
 
     package var id: String {
         switch self {
@@ -12,6 +15,10 @@ package enum WorkspaceSheet: Identifiable, Equatable {
             "new"
         case .renameICloudWorkspace(let id):
             "rename-\(id.rawValue)"
+        case .setNotesPassword:
+            "set-notes-password"
+        case .unlockNotes(let request):
+            "unlock-\(request.note?.path ?? "")"
         }
     }
 }
@@ -27,6 +34,10 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
     case moveToTrash(String)
     /// A link whose scheme could open any app, ⌘-clicked.
     case openLink(URL)
+    /// Locking a note, and how many of its images stay readable.
+    case lockNote(String, readableImages: Int)
+    /// Sharing a locked note, which asks people for the account's password.
+    case shareLockedNote(String)
 
     package var id: String {
         switch self {
@@ -34,11 +45,44 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
             "trash-\(path)"
         case .openLink(let url):
             "link-\(url.absoluteString)"
+        case .lockNote(let path, _):
+            "lock-\(path)"
+        case .shareLockedNote(let path):
+            "share-\(path)"
         case .deleteICloudWorkspace(let id):
             "delete-\(id.rawValue)"
         case .discardUnsavedEdits(let file, let then, let trashing):
             "discard-\(file)-\(then ?? "")-\(trashing ?? "")"
         }
+    }
+}
+
+/// What asks for the notes password before it goes on.
+package struct NotesUnlockRequest: Equatable {
+    /// The note it needs open; `nil` for the account's own key alone.
+    let note: URL?
+    let reason: String
+    /// The button that goes on without unlocking, where that can be done.
+    var skip: String?
+}
+
+/// Holds a command until the sheet it asks for the notes password with closes.
+@MainActor
+final class NotesPrompt {
+    /// Whether the person chose to go on without unlocking.
+    var isSkipped = false
+    /// Where the share sheet a warning holds up goes.
+    var sharingAnchor: SharingAnchor?
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func closed() async {
+        close()
+        await withCheckedContinuation { waiter = $0 }
+    }
+
+    func close() {
+        waiter?.resume()
+        waiter = nil
     }
 }
 

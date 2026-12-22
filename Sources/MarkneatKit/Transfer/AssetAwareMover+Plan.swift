@@ -229,12 +229,14 @@ struct TransferPlan {
         // Each copy with the folder of the note it was made for.
         let copies = carried.values.filter(made.contains).map { ($0, destination.deletingLastPathComponent()) }
             + outsideCopies.filter { made.contains($0.value) }.map { ($0.value, $0.key.directory) }
+        let lockedNotes = unread.filter(MarkdownFileStore.isLocked)
         return AssetAwareMover.Undo(
             mode: request.mode,
             item: item,
             destination: destination,
             notes: landedNotes,
-            locked: request.mode == .move ? unread.filter(MarkdownFileStore.isLocked).compactMap(AssetAwareMover.LockedNote.init) : [],
+            locked: request.mode == .move ? lockedNotes.compactMap(AssetAwareMover.LockedNote.init) : [],
+            landedLocked: !lockedNotes.isEmpty,
             copies: copies.compactMap { AssetAwareMover.LandedFile(url: $0.0, noteFolder: $0.1) },
             moved: moved.map {
                 AssetAwareMover.MovedFile(origin: $0.origin, landing: $0.landing, noteFolder: destination.deletingLastPathComponent())

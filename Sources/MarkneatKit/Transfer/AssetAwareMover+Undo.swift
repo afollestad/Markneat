@@ -97,6 +97,8 @@ extension AssetAwareMover {
         let notes: [LandedNote]
         /// The locked notes a move landed without their key.
         let locked: [LockedNote]
+        /// Whether it moved or copied a locked note without its key.
+        package let landedLocked: Bool
         let copies: [LandedFile]
         /// The images a move took along rather than copying (`TransferPlan.add`).
         let moved: [MovedFile]
@@ -115,6 +117,11 @@ extension AssetAwareMover {
         /// The workspace's folder, when its notes' wiki links by name were followed, for what their names lead to as
         /// they go back.
         let root: URL?
+
+        /// The notes undoing a move reads, whose key it needs; a copy only goes to the Trash.
+        package var readNotes: [URL] {
+            mode == .move ? notes.map(\.url) : []
+        }
     }
 
     /// Undoes `undo`'s transfer, and returns the notes whose links couldn't be put back, as when one changed while it
@@ -133,6 +140,9 @@ extension AssetAwareMover {
         case .copy:
             // Anything added to the copy, or changed in it, since would go with it.
             guard matches(undo.tree, at: undo.destination, keys: keys) else {
+                if let locked = undo.notes.first(where: { MarkdownFileStore.isLocked($0.url, to: keys) }) {
+                    throw FileUndoError.locked(locked.url)
+                }
                 throw FileUndoError.changed(undo.destination)
             }
             _ = try trash.trash(undo.destination)
@@ -246,7 +256,7 @@ extension AssetAwareMover {
             }
             guard digest(of: note.url, keys: keys) == note.digest else {
                 guard !MarkdownFileStore.isLocked(note.url, to: keys) else {
-                    throw MarkdownFileError.locked
+                    throw FileUndoError.locked(note.url)
                 }
                 throw FileUndoError.changed(note.url)
             }

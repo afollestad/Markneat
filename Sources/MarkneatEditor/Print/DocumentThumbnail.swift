@@ -39,6 +39,24 @@ public enum DocumentThumbnail {
             pages.setFrameOrigin(NSPoint(x: margin, y: margin))
             sheet.addSubview(pages)
         }
+        return picture(of: sheet, pixelWidth: pixelWidth)
+    }
+
+    /// A locked note's: a lock on the empty sheet.
+    public static func lockedImage(pixelWidth: Int) -> CGImage? {
+        let sheet = Sheet(frame: NSRect(origin: .zero, size: pageSize))
+        let symbol = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 150, weight: .regular).applying(.init(hierarchicalColor: .gray)))
+        if let symbol {
+            let lock = NSImageView(image: symbol)
+            lock.setFrameSize(symbol.size)
+            lock.setFrameOrigin(NSPoint(x: (pageSize.width - symbol.size.width) / 2, y: (pageSize.height - symbol.size.height) / 2))
+            sheet.addSubview(lock)
+        }
+        return picture(of: sheet, pixelWidth: pixelWidth)
+    }
+
+    private static func picture(of sheet: Sheet, pixelWidth: Int) -> CGImage? {
         let pixelHeight = Int((pageSize.height * CGFloat(pixelWidth) / pageSize.width).rounded())
         // A bitmap of its own size in pixels and the sheet's in points, which AppKit scales the drawing between: one
         // from the view would take the screen's scale, and a thumbnail is asked for at any.

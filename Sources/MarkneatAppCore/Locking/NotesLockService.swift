@@ -12,13 +12,11 @@ import Observation
 package final class NotesLockService {
     package enum Unlocking: Equatable, Sendable {
         case opened
-        /// Right for this account's notes, which are open now, but the note is under another password.
+        /// Right for other notes, which are open now, but what was asked for is under another password.
         case otherPassword
         case wrong
     }
 
-    /// Whether the account's own key is unlocked, which locking a note takes.
-    package private(set) var isUnlocked = false
     /// Whether Touch ID, Face ID or the device's passcode can open the notes in place of the password.
     package private(set) var opensWithDevice = false
     /// Counts unlocks and relocks: what's drawn from a sealed file is stale after each.
@@ -30,7 +28,7 @@ package final class NotesLockService {
     @ObservationIgnored unowned let services: AppServices
     @ObservationIgnored let keychain: any NoteKeychain
     @ObservationIgnored private let elapsed: () -> Duration
-    @ObservationIgnored private var lastActivity = Duration.zero
+    @ObservationIgnored private(set) var lastActivity = Duration.zero
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private(set) var last: Task<Void, Never>?
     /// What unlocking goes on to do with the notes' files, which tests wait for.
@@ -54,7 +52,21 @@ package final class NotesLockService {
 
     /// The account's own key, while unlocked: what a note is locked, or made locked, with.
     package var key: NoteKey? {
-        services.notesLock.lock.flatMap { keys.key(for: $0.parameters) }
+        // The keyring isn't observed.
+        _ = keyChanges
+        return services.notesLock.lock.flatMap { keys.key(for: $0.parameters) }
+    }
+
+    /// Whether the account's own key is unlocked, which locking a note takes; not once another device changes the
+    /// password, until the new one is typed.
+    package var isUnlocked: Bool {
+        key != nil
+    }
+
+    /// Whether any note is unlocked, one under another password included.
+    package var holdsKeys: Bool {
+        _ = keyChanges
+        return !keys.isEmpty
     }
 
     // MARK: - Unlocking
@@ -90,7 +102,9 @@ package final class NotesLockService {
             opened += services.notesLock.unlock(with: keys.all + opened).filter { !opened.contains($0) }
             await keep(opened)
             await take(opened)
-            return own.map { keys.key(for: $0) != nil } ?? true ? .opened : .otherPassword
+            // Without a note, only the account's present password will do: an earlier one opens no key to lock with.
+            let isOpen = own.map { keys.key(for: $0) != nil } ?? isUnlocked
+            return isOpen ? .opened : .otherPassword
         }
     }
 
@@ -188,15 +202,24 @@ package final class NotesLockService {
     }
 
     func keysChanged() {
-        let isOwn = key != nil
-        if isUnlocked != isOwn {
-            isUnlocked = isOwn
-        }
         keyChanges += 1
         onKeysChanged()
     }
 
     // MARK: - The device's check
+
+    /// Whether this device is to keep the keys behind its own check; `opensWithDevice` says whether it has any.
+    package var keepsForDevice: Bool {
+        services.settings.settings.opensNotesWithDevice
+    }
+
+    package var deviceCheck: DeviceCheck {
+        services.system.deviceCheck
+    }
+
+    package var timeout: NotesTimeout {
+        services.settings.settings.notesTimeout
+    }
 
     /// Whether this device keeps the keys behind its own check. Off, it forgets those it has.
     package func setOpensWithDevice(_ opens: Bool) async {

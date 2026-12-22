@@ -27,6 +27,8 @@ public final class WorkspaceSync {
     public internal(set) var sharedNotes: [WorkspaceID: [String: ShareAudience]] = [:]
     /// The notes other people share with this account, by the workspace and path they're placed at here.
     public internal(set) var receivedNotes: [WorkspaceID: [String: ReceivedNote]] = [:]
+    /// The paths of those last known here, until the account is read, as while offline (`isReceivedNote(at:in:)`).
+    var lastReceivedPaths: [WorkspaceID: Set<String>] = [:]
     /// Each of `sharedNotes`' latest edits, newest first, kept apart so an edit doesn't redraw everything that reads which
     /// notes are shared.
     public internal(set) var sharedNoteEdits: [WorkspaceID: [String: [ShareEdit]]] = [:]
@@ -307,6 +309,7 @@ public final class WorkspaceSync {
         connection += 1
         let attempt = connection
         dropConnection()
+        shared?.readReceivedPaths()
         let account: String?
         do {
             account = try await transport.accountID()
@@ -346,6 +349,7 @@ public final class WorkspaceSync {
         takeAppPins()
         // Once the store says which workspaces sync.
         shared?.publishReceivedNotes()
+        lastReceivedPaths = [:]
         status = .syncing
         removeStaging()
         guard await prepare(store, choosing: choice, attempt: attempt) else {

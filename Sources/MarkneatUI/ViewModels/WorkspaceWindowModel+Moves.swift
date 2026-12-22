@@ -97,6 +97,10 @@ extension WorkspaceWindowModel {
     /// while the first runs would read paths and images the first is changing.
     /// `landings` records where it went, and reads where items moved before it in the same drop went.
     package func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool, landings: DropLandings? = nil) async {
+        // Outside the order: a relock waits for what's in it, and the prompt waits on the person.
+        guard let item = try? place(of: path), await unlocksToTransfer(item, copying: copying) else {
+            return
+        }
         await undoably(copying ? "Copy" : "Move") { [self] in
             try? await performTransfer(path, to: destination, copying: copying, landings: landings)
         }
@@ -216,15 +220,16 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// The step that transfers `path` to `destination` again, as a redo does.
+    /// The step that transfers `path` to `destination` again, as a redo does, `reading` its note.
     func redoTransferStep(
         of path: String,
         to destination: TransferDestination.Place,
         copying: Bool,
+        reading notes: [URL] = [],
         leaving: StepHistories,
         landings: DropLandings? = nil
     ) -> FileUndoStep {
-        FileUndoStep(copying ? "Copy" : "Move") { model in
+        FileUndoStep(copying ? "Copy" : "Move", notes: notes) { model in
             let shown = model.error?.id
             let found = leaving.fresh(at: model.operationsBegun.serial)
             guard let step = try await model.performTransfer(path, to: destination, copying: copying, leaving: found, landings: landings) else {

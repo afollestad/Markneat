@@ -41,12 +41,12 @@ extension MarkdownFileStore {
     }
 
     /// Whether the file at `url` is a locked note's; `false` when there's none to read.
-    static func isLocked(_ url: URL) -> Bool {
+    package static func isLocked(_ url: URL) -> Bool {
         LockHeader.start(of: url, count: LockedNoteEnvelope.detectionLength).map(LockedNoteEnvelope.isLocked) ?? false
     }
 
     /// Whether the file at `url` is a locked note's that `keys` can't open.
-    static func isLocked(_ url: URL, to keys: NoteKeyring?) -> Bool {
+    package static func isLocked(_ url: URL, to keys: NoteKeyring?) -> Bool {
         guard isLocked(url), let data = try? Data(contentsOf: url) else {
             return false
         }

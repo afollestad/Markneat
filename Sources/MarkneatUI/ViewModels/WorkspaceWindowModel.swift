@@ -33,6 +33,7 @@ package final class WorkspaceWindowModel {
     package var renameSession = 0
     package var sheet: WorkspaceSheet?
     package var confirmation: WorkspaceConfirmation?
+    @ObservationIgnored let notesPrompt = NotesPrompt()
     package var error: WorkspaceError?
     package var columnVisibility = NavigationSplitViewVisibility.all {
         didSet { services.workspaceState.update(workspace) { $0.showsSidebar = columnVisibility != .detailOnly } }
@@ -194,8 +195,8 @@ package final class WorkspaceWindowModel {
     @ObservationIgnored package let editor: EditorServices
     @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
     @ObservationIgnored var autoNameTimer: Task<Void, Never>?
-    /// Set while a drag out of the sidebar carries the open note (`SidebarDragController.handOff()`): naming it after
-    /// its first line then would leave the drag carrying a path that's gone, so `autoName()` waits.
+    /// Set while a drag out of the sidebar carries the open note (`SidebarDragController.handOff()`), or locking it waits
+    /// for the password: naming it after its first line then would leave them a path that's gone, so `autoName()` waits.
     @ObservationIgnored package var holdsNaming = false
     @ObservationIgnored var isActive = false
     /// The open file's real path as FSEvents reports it, to tell its changes from others'.
@@ -324,6 +325,7 @@ package final class WorkspaceWindowModel {
         defer { rootAccess = nil } // Once the open file is saved.
         // The window that undoes its file steps is closing.
         dropAllFileUndo()
+        notesPrompt.close()
         monitor?.stop()
         monitor = nil
         autoNameTimer?.cancel()

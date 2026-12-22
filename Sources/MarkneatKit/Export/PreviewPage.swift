@@ -28,18 +28,32 @@ public struct PreviewPage: Sendable, Equatable {
     static let maxImageBytes = 16 * 1_024 * 1_024
     static let maxTotalImageBytes = 64 * 1_024 * 1_024
 
-    /// The preview of the note at `url` in `look`, reading no more of the file than `sourceLimit`. Throws when the
-    /// file can't be read or isn't text (`MarkdownFileError.binary`).
+    /// The preview of the note at `url` in `look`, reading no more of the file than `sourceLimit`; of a locked one, that
+    /// it's locked. Throws when the file can't be read or isn't text (`MarkdownFileError.binary`).
     public static func load(_ url: URL, look: ExportStyle.Look) throws -> PreviewPage {
-        let start = try MarkdownFileStart(of: url, limit: sourceLimit)
-        return page(
-            of: start.document,
-            title: url.deletingPathExtension().lastPathComponent,
-            look: look,
-            imagesIn: url.deletingLastPathComponent(),
-            isTruncated: start.isCut
-        )
+        let title = url.deletingPathExtension().lastPathComponent
+        do {
+            let start = try MarkdownFileStart(of: url, limit: sourceLimit)
+            return page(
+                of: start.document,
+                title: title,
+                look: look,
+                imagesIn: url.deletingLastPathComponent(),
+                isTruncated: start.isCut
+            )
+        } catch MarkdownFileError.locked {
+            let html = HTMLExporter.shell(title: title, css: ExportStyle.css(for: look) + lockedStyle, body: lockedBody)
+            return PreviewPage(html: html, attachments: [], isTruncated: false)
+        }
     }
+
+    private static let lockedBody = "<div class=\"preview-locked\"><strong>This note is locked.</strong><br>"
+        + "Open it in Markneat with its password.</div>\n"
+
+    private static let lockedStyle = """
+        main > .preview-locked { margin-top: 30vh; text-align: center; color: var(--secondary); }
+
+        """
 
     /// `document` as a preview page titled `title`: its images from files (resolved in `directory`, the note's folder)
     /// attached, images from the web and ones that resolve to nothing left without an address, so their alternative

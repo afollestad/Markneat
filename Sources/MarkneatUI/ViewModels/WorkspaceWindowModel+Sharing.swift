@@ -15,8 +15,20 @@ extension WorkspaceWindowModel {
     }
 
     /// Shows the share sheet over the open note, saved first, at `anchor`.
-    package func shareOpenFile(anchor: SharingAnchor? = nil) async {
-        guard !isPreparingShare, let path = openFile, let url = document?.session?.url else {
+    /// A locked note nobody has yet takes unlocking first, and a warning (`warns`) that it asks people for the account's password.
+    package func shareOpenFile(anchor: SharingAnchor? = nil, warns: Bool = true) async {
+        guard !isPreparingShare, let path = openFile, let session = document?.session else {
+            return
+        }
+        let url = session.url
+        if session.isShut, !isShared(path) {
+            guard await unlocks(url, to: "Unlock this note to share it."), openFile == path else {
+                return
+            }
+        }
+        if warns, warnsOfSharing(path) {
+            notesPrompt.sharingAnchor = anchor
+            confirmation = .shareLockedNote(path)
             return
         }
         isPreparingShare = true
@@ -55,6 +67,23 @@ extension WorkspaceWindowModel {
         editor.system.showSharingPicker(provider, extras: extras, in: hostWindow, anchor: anchor) { [weak self] extra in
             self?.chose(extra)
         }
+    }
+
+    /// Whether `path` is a locked note of this account's that nobody has yet.
+    private func warnsOfSharing(_ path: String) -> Bool {
+        document?.session?.isProtected == true && !isShared(path)
+    }
+
+    /// Either way, by this account or with it: its share needs nothing of its text.
+    private func isShared(_ path: String) -> Bool {
+        services.iCloud.isReceivedNote(at: path, in: workspace) || services.iCloud.sharedAudience(of: path, in: workspace) != nil
+    }
+
+    /// Goes on with the share a warning held up.
+    package func confirmShareLockedNote() async {
+        let anchor = notesPrompt.sharingAnchor
+        notesPrompt.sharingAnchor = nil
+        await shareOpenFile(anchor: anchor, warns: false)
     }
 
     /// The notes whose edits still aren't on disk after saving this workspace's, as a note is shared.

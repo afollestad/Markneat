@@ -24,6 +24,8 @@ package protocol WorkspaceWindowing: AnyObject {
     func suspendWatching()
     func resumeWatching()
     func dropTags()
+    /// The note at `url` was locked, open or not: lets go of what its tags and the search showed of its text.
+    func noteLocked(at url: URL)
     func cameBack(_ path: String, marks: ItemMarks) async
     func reloadFolders(of companions: [String], beside path: String) async
     /// Lands everything under way before the app quits: stops folder transfers and image imports, lets a move finish.

@@ -8,6 +8,8 @@ public enum FileUndoError: Error, Equatable, Sendable, LocalizedError {
     case placeTaken(URL)
     /// It changed since, which undoing would write over.
     case changed(URL)
+    /// It's a locked note, whose key undoing needs.
+    case locked(URL)
 
     public var errorDescription: String? {
         switch self {
@@ -17,6 +19,8 @@ public enum FileUndoError: Error, Equatable, Sendable, LocalizedError {
             "Something named “\(url.lastPathComponent)” is already where it would go back to."
         case .changed(let url):
             "“\(url.lastPathComponent)” changed since, so Markneat won't undo this: it could lose or break that change."
+        case .locked(let url):
+            "“\(url.lastPathComponent)” is locked. Unlock it, then try again."
         }
     }
 }

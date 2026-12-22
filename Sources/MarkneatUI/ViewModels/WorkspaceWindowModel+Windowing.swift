@@ -25,6 +25,7 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
             await document.editor.sketching?.value
             document.renderedEditor.finishFrontMatterInput()
             cancelExport()
+            editor.system.endPrint(in: hostWindow)
         }
         await finishForBackground()
     }

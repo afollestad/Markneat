@@ -73,7 +73,9 @@ private struct SessionPane<Source: View, Rendered: View>: View {
             }
         } else if session.isShut {
             PlaceholderPane {
-                EmptyState(systemImage: "lock", title: "This Note Is Locked", message: "It opens with its password.", size: .pane)
+                LockedNoteGate(note: session.url, model: model)
+                    // Another note's keeps nothing typed for this one.
+                    .id(ObjectIdentifier(session))
             }
         } else if session.phase == .ready || (session.phase == .loading && session.preview != nil) {
             // One branch for a large file's start while the rest parses and for the whole file, so the rendered view

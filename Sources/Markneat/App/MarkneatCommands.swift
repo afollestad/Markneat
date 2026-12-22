@@ -38,7 +38,7 @@ struct MarkneatCommands: Commands {
             FileCreationCommands(services: services, window: window)
         }
         CommandGroup(after: .saveItem) {
-            FileCommands(window: window)
+            FileCommands(window: window, notes: services.notes)
         }
         CommandGroup(replacing: .printItem) {
             PrintCommands(window: window, printer: mac.printer)
@@ -93,6 +93,8 @@ private struct FileCreationCommands: View {
         Button(MenuCommand.newFile.title) { Task { await window?.newFile() } }
             .menuShortcut(.newFile)
             .disabled(window?.root == nil)
+        Button(MenuCommand.newLockedNote.title) { Task { await window?.newFile(isLocked: true) } }
+            .disabled(window?.root == nil)
         Button(MenuCommand.newFolder.title) { Task { await window?.newFolder() } }
             .menuShortcut(.newFolder)
             .disabled(window?.root == nil)
@@ -135,6 +137,7 @@ private struct FileCreationCommands: View {
 
 private struct FileCommands: View {
     let window: WorkspaceWindowModel?
+    let notes: NotesLockService
 
     var body: some View {
         let session = window?.document?.session
@@ -156,6 +159,9 @@ private struct FileCommands: View {
         }
         .disabled(window?.selectedPath == nil && window?.openFile == nil)
         PinNoteCommand(window: window)
+        LockNoteCommand(window: window)
+        Button(MenuCommand.lockNow.title) { Task { await notes.relock() } }
+            .disabled(!notes.holdsKeys)
         Button(window?.trashTitle(for: window?.selectedPath) ?? MenuCommand.moveToTrash.title) {
             if let path = window?.selectedPath {
                 window?.confirmMoveToTrash(path)
@@ -178,6 +184,20 @@ private struct PinNoteCommand: View {
         Button(window?.pinTitle(for: path) ?? MenuCommand.pinNote.title) {
             if let path, let window {
                 window.setPinned(!window.isPinned(path), path)
+            }
+        }
+        .disabled(path == nil)
+    }
+}
+
+private struct LockNoteCommand: View {
+    let window: WorkspaceWindowModel?
+
+    var body: some View {
+        let path = window?.lockCommandPath
+        Button(window?.lockTitle(for: path) ?? MenuCommand.lockNote.title) {
+            if let path, let window {
+                Task { await window.changeLock(of: path) }
             }
         }
         .disabled(path == nil)

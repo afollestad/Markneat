@@ -1,0 +1,107 @@
+import Foundation
+import MarkneatKit
+import Observation
+
+/// Setting, changing, or replacing the account's notes password, as a form fills it in.
+@MainActor
+@Observable
+package final class NotesPasswordModel: Identifiable {
+    package enum Purpose: Sendable {
+        case set
+        case change
+        /// In place of a forgotten one.
+        case reset
+    }
+
+    package let purpose: Purpose
+    package var current = ""
+    package var password = ""
+    package var confirmation = ""
+    package var hint = ""
+    package var opensWithDevice: Bool
+    package private(set) var failure: String?
+    package private(set) var isSaving = false
+    /// Whether the device's check turned out not to open the notes locked last, which saving again leaves as they are.
+    private var leavesNotes = false
+    /// What a saved change left undone, to be read before the form goes.
+    package private(set) var notice: String?
+    @ObservationIgnored private let notes: NotesLockService
+
+    package init(_ purpose: Purpose, notes: NotesLockService) {
+        self.purpose = purpose
+        self.notes = notes
+        opensWithDevice = notes.keepsForDevice
+        hint = purpose == .change ? notes.hint ?? "" : ""
+    }
+
+    package var deviceCheck: DeviceCheck {
+        notes.deviceCheck
+    }
+
+    /// Whether a replaced password's notes open with the new one: the device's check opens them first.
+    package var carriesNotesOver: Bool {
+        notes.opensWithDevice && !leavesNotes
+    }
+
+    package var canSave: Bool {
+        !isSaving && !password.isEmpty && !confirmation.isEmpty && (purpose != .change || !current.isEmpty)
+    }
+
+    /// Saves the password; whether the form is done with. `reason` is shown with the device's check, which a reset may ask.
+    package func save(reason: String) async -> Bool {
+        guard canSave else {
+            return false
+        }
+        guard password == confirmation else {
+            failure = "The passwords don't match."
+            return false
+        }
+        let hint = hint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !hint.localizedCaseInsensitiveContains(password) else {
+            failure = "The hint can't contain the password: it's kept where anyone at your devices can read it."
+            return false
+        }
+        isSaving = true
+        failure = nil
+        defer { isSaving = false }
+        do {
+            return try await save(hint: hint.isEmpty ? nil : hint, reason: reason)
+        } catch {
+            failure = NotesUnlockModel.describe(error)
+            return false
+        }
+    }
+
+    private func save(hint: String?, reason: String) async throws -> Bool {
+        switch purpose {
+        case .set:
+            // Another device's arrived meanwhile, which this would replace as if it were forgotten.
+            guard !notes.hasPassword else {
+                failure = "Another of your devices set a notes password already. Cancel, then use that one."
+                return false
+            }
+            try await notes.setPassword(password, hint: hint)
+        case .reset:
+            do {
+                try await notes.resetPassword(password, hint: hint, reason: reason, leavingNotes: leavesNotes)
+            } catch NotesLockService.LockingError.earlierKeys {
+                leavesNotes = true
+                throw NotesLockService.LockingError.earlierKeys
+            }
+        case .change:
+            guard let left = try await notes.changePassword(from: current, to: password, hint: hint) else {
+                failure = "The current password isn't right."
+                return false
+            }
+            if left > 0 {
+                notice = "\(left == 1 ? "One file" : "\(left) files") couldn't be locked again under the new password. "
+                    + "It opens them all the same, but so does the old one."
+                return false
+            }
+        }
+        if purpose != .change, opensWithDevice != notes.keepsForDevice {
+            await notes.setOpensWithDevice(opensWithDevice)
+        }
+        return true
+    }
+}

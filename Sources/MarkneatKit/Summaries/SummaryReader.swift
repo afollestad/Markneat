@@ -26,8 +26,10 @@ enum SummaryRead: Sendable, Equatable {
     case unchanged
     /// No longer there.
     case gone
-    /// Not something to read: not an ordinary file, evicted by a cloud provider, locked, or not text.
+    /// Not something to read: not an ordinary file, evicted by a cloud provider, or not text.
     case unreadable
+    /// Locked with a password.
+    case locked
     case read(SummaryStamp, SummaryInput)
 }
 
@@ -49,11 +51,18 @@ enum SummaryReader {
             return .unchanged
         }
         let url = URL(fileURLWithPath: path)
-        guard isReadable(info), let start = try? MarkdownFileStart(of: url, limit: SummaryInput.readLimit) else {
+        guard isReadable(info) else {
             return .unreadable
         }
-        let name = url.deletingPathExtension().lastPathComponent
-        return .read(stamp, SummaryInput(document: start.document, isCut: start.isCut, name: name, budget: budget))
+        do {
+            let start = try MarkdownFileStart(of: url, limit: SummaryInput.readLimit)
+            let name = url.deletingPathExtension().lastPathComponent
+            return .read(stamp, SummaryInput(document: start.document, isCut: start.isCut, name: name, budget: budget))
+        } catch MarkdownFileError.locked {
+            return .locked
+        } catch {
+            return .unreadable
+        }
     }
 
     /// Whether the reader opens a file: an ordinary one (a pipe named like Markdown would never finish reading), held

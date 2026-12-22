@@ -11,6 +11,14 @@ extension ICloudSyncModel {
         return sync?.receivedNote(at: path, in: id)
     }
 
+    /// Whether another person shares the note at `path` in `workspace`, known offline too (`WorkspaceSync.isReceivedNote`).
+    package func isReceivedNote(at path: String, in workspace: WorkspaceRef) -> Bool {
+        guard case .internal(let id) = workspace else {
+            return false
+        }
+        return sync?.isReceivedNote(at: path, in: id) == true
+    }
+
     /// The share of the note at `path` in `workspace`, shared either way, as of now.
     package func shareStatus(ofNoteAt path: String, in workspace: WorkspaceRef) -> NoteShareStatus? {
         guard case .internal(let id) = workspace, let sync else {
