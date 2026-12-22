@@ -73,12 +73,7 @@ extension WorkspaceWindowModel {
                 return
             }
             let note = try place(of: path)
-            let unsaved = services.sessions.sessionsWithUnsavedChanges.map(\.url)
-            let keys = NoteKeyring(services.noteKeys.all)
-            let images = try await FileWork.onQueue {
-                try AssetAwareMover.lockableImages(of: note, in: root, unsaved: unsaved, keys: keys)
-            }
-            confirmation = .lockNote(path, readableImages: images.readable.count)
+            confirmation = .lockNote(path, readableImages: try await services.readableImages(lockingNote: note, in: root))
         } catch {
             self.error = WorkspaceError("Couldn't Lock “\((path as NSString).lastPathComponent)”", error)
         }
@@ -108,9 +103,8 @@ extension WorkspaceWindowModel {
                 return
             }
             let sealed = try await services.notes.removeLock(note, in: root)
-            if !sealed.isEmpty {
-                error = WorkspaceError("Some Images Are Still Locked", message: "“\(name)” isn't locked anymore, but "
-                    + "\(WorkspaceError.names(sealed)) couldn't be opened, and won't show in other apps.")
+            if let locked = WorkspaceError.imagesStillLocked(sealed, in: name) {
+                error = locked
             }
         } catch {
             self.error = WorkspaceError("Couldn't Remove the Lock on “\(name)”", error)
@@ -119,16 +113,7 @@ extension WorkspaceWindowModel {
 
     /// What asks about locking the note at `path`.
     package func lockQuestion(_ path: String, readableImages: Int) -> String {
-        var locks = "Only your notes password will open it, here and on your other devices."
-        if services.iCloud.sharedAudience(of: path, in: workspace) != nil {
-            locks += " People you share it with will need that password too, which opens all your locked notes."
-        }
-        return switch readableImages {
-        case 0: locks + " The images only it shows are locked too."
-        case 1: locks + " One of its images stays readable: another note shows or links to it, or it's outside this workspace."
-        default: locks + " \(readableImages) of its images stay readable: other notes show or link to them, or they're outside "
-            + "this workspace."
-        }
+        services.lockQuestion(path, readableImages: readableImages, in: workspace)
     }
 
     // MARK: - Asking for the password
@@ -172,14 +157,14 @@ extension WorkspaceWindowModel {
 
     /// Whether the note at `note` can be read, asking for its password first; `reason` says why.
     func unlocks(_ note: URL, to reason: String, skip: String? = nil) async -> Bool {
-        guard await isShut(note) else {
+        guard await services.isShut(note) else {
             return true
         }
         await show(.unlockNotes(NotesUnlockRequest(note: note, reason: reason, skip: skip)))
         if notesPrompt.isSkipped {
             return true
         }
-        return await !isShut(note)
+        return await !services.isShut(note)
     }
 
     /// As `unlocks(_:to:skip:)`, before `item` moves or is copied: locked, a note's images and links can't follow it.
@@ -206,14 +191,6 @@ extension WorkspaceWindowModel {
         )
     }
 
-    private func isShut(_ note: URL) async -> Bool {
-        guard MarkdownFileTypes.isMarkdown(note) else {
-            return false
-        }
-        let keys = services.noteKeys
-        return await FileWork.onQueue { MarkdownFileStore.isLocked(note, to: keys) }
-    }
-
     private func isReceived(_ path: String) -> Bool {
         services.iCloud.isReceivedNote(at: path, in: workspace)
     }
@@ -222,7 +199,7 @@ extension WorkspaceWindowModel {
 
     /// Refuses `step`, before it changes anything, while a note it reads is locked: a group of steps can't stop partway.
     func checkUnlocked(_ step: FileUndoStep) async throws {
-        for note in step.notes where await isShut(note) {
+        for note in step.notes where await services.isShut(note) {
             throw FileUndoError.locked(note)
         }
     }

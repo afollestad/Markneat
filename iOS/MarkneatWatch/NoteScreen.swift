@@ -9,6 +9,7 @@ struct NoteScreen: View {
     let openNote: (String) -> Void
     /// The system's: this screen sets its own `openURL` below itself.
     @Environment(\.openURL) private var openWeb
+    @Environment(\.scenePhase) private var phase
     @State private var note: NoteEditor?
     /// The `path` `note` was opened for, as a request replacing the navigation may hand this view another.
     @State private var opened: String?
@@ -39,22 +40,23 @@ struct NoteScreen: View {
                 }
             }
             .sheet(item: $edited) { edited in
-                EditBlockSheet(edited: edited, note: note) { text in
+                EditBlockSheet(browser: browser, edited: edited, note: note) { text in
                     note?.replace(edited.block, from: edited.markdown, withMarkdown: text) == true
                         ? nil : refusal(otherwise: "The note changed meanwhile, so this couldn't be saved.")
                 }
             }
             .sheet(isPresented: $isAdding) {
-                AddSheet(note: note) { text, addition in
+                AddSheet(browser: browser, note: note) { text, addition in
                     note?.append(text, as: addition) == true ? nil : refusal(otherwise: "This note can't change now.")
                 }
             }
             .sheet(isPresented: $showsOutline) {
-                OutlineSheet(headings: note?.headings ?? []) { heading in
+                OutlineSheet(headings: note.flatMap { $0.isHidden(in: phase) ? nil : $0.headings } ?? []) { heading in
                     jump = note?.reading?.block(showing: heading.leaf)?.id
                     showsOutline = false
                 }
             }
+            .onChange(of: note?.isLocked == true) { showsOutline = false }
             .environment(\.openURL, OpenURLAction { url in
                 guard !editing else {
                     return .discarded
@@ -113,8 +115,8 @@ struct NoteScreen: View {
             .message("This note can't be opened.")
         } else if note?.isDeleted == true {
             .message("This note was deleted.")
-        } else if note?.isLocked == true {
-            .message("This note is locked.")
+        } else if let note, note.isHidden(in: phase) {
+            .locked(note)
         } else if let failure = note?.failure {
             .message(failure == .binary ? "This file isn't text." : "This note can't be read.")
         } else if let note, let reading = note.reading {
@@ -142,6 +144,8 @@ struct NoteScreen: View {
         switch shown {
         case .message(let text):
             message(text)
+        case .locked(let note):
+            NoteGate(browser: browser, note: note)
         case .reading(let note, let reading):
             NoteBlocks(
                 note: note,
@@ -231,6 +235,7 @@ private struct NoteBlocks: View {
                 }
                 .scenePadding(.horizontal)
             }
+            .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { _, _ in note.used() }
             .onChange(of: jump) {
                 if let jump {
                     proxy.scrollTo(jump, anchor: .top)
@@ -269,6 +274,7 @@ private struct OutlineSheet: View {
 private enum Shown {
     /// Why the note's blocks don't show.
     case message(String)
+    case locked(NoteEditor)
     case reading(NoteEditor, NoteReading)
     case loading
 }

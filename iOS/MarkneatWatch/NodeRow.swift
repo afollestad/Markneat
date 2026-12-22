@@ -2,7 +2,7 @@ import MarkneatAppCore
 import MarkneatKit
 import SwiftUI
 
-/// A folder or a note in a list, which opens it, renames or deletes it from a swipe, and pins a note.
+/// A folder or a note in a list, which opens it, renames or deletes it from a swipe, and pins or locks a note.
 struct NodeRow: View {
     let browser: WorkspaceBrowser
     let node: FileTreeNode
@@ -40,6 +40,13 @@ struct NodeRow: View {
                     browser.setPinned(!isPinned, node.relativePath)
                 }
                 .tint(.orange)
+                if browser.canChangeLock(of: node.relativePath) {
+                    let isLocked = summary?.isLocked == true
+                    Button(isLocked ? "Remove Lock" : "Lock", systemImage: isLocked ? "lock.open" : "lock") {
+                        act(isLocked ? .removeLock(node.relativePath) : .lock(node.relativePath))
+                    }
+                    .tint(.blue)
+                }
             }
         }
     }
@@ -51,11 +58,20 @@ struct NoteRowContent: View {
     let excerpt: String?
     let tasks: TaskProgress
     let tags: [String]
+    var isLocked = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(Self.title(of: name))
-                .lineLimit(2)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(Self.title(of: name))
+                    .lineLimit(2)
+                if isLocked {
+                    Image(systemName: "lock.fill")
+                        .imageScale(.small)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Locked")
+                }
+            }
             if let excerpt {
                 Text(excerpt)
                     .font(.footnote)
@@ -105,7 +121,8 @@ private struct NoteRowLabel: View {
             name: name,
             excerpt: summary.flatMap(NoteRowContent.excerpt),
             tasks: summary?.tasks ?? .none,
-            tags: tags?.tags ?? []
+            tags: tags?.tags ?? [],
+            isLocked: summary?.isLocked == true
         )
     }
 }

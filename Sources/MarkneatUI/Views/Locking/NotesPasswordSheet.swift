@@ -35,7 +35,7 @@ struct NotesPasswordSheet: View {
     }
 
     @ViewBuilder private var fields: some View {
-        Text(explanation)
+        Text(form.explanation(confirmingWith: form.deviceCheck.phrase))
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -91,7 +91,7 @@ struct NotesPasswordSheet: View {
         Button("Cancel", role: .cancel) { dismiss() }
             .keyboardShortcut(.cancelAction)
             .disabled(form.isSaving)
-        Button(action, action: save)
+        Button(form.action, action: save)
             .keyboardShortcut(.defaultAction)
             .disabled(!form.canSave)
     }
@@ -102,25 +102,6 @@ struct NotesPasswordSheet: View {
         case .change: "Change Your Notes Password"
         case .reset: "Replace a Forgotten Password"
         }
-    }
-
-    private var explanation: String {
-        switch form.purpose {
-        case .set:
-            "One password opens all your locked notes, on all your devices. Nobody can recover it: if you forget it, your "
-                + "locked notes stay locked."
-        case .change:
-            "Your locked notes are locked again under the new password. People you share them with need it too."
-        case .reset:
-            form.carriesNotesOver
-                ? "You'll confirm with \(form.deviceCheck.phrase), so the new password also opens the notes you've already locked."
-                : "The new password is for notes you lock from now on. Notes already locked still need the old one, "
-                + "unless they're unlocked now."
-        }
-    }
-
-    private var action: String {
-        form.purpose == .change ? "Change Password" : "Set Password"
     }
 
     private var firstField: NotesPasswordModel.Field {

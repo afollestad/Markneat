@@ -1,0 +1,112 @@
+import Foundation
+@testable import MarkneatAppCore
+@testable import MarkneatKit
+import MarkneatTestSupport
+import Testing
+
+@testable import Markneat
+
+extension WorkspaceBrowserTests {
+    @Test
+    func aNewLockedNoteIsSealedFromTheStartUnderTheNameTyped() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let root = try notes(in: app, ["Lisbon.md"])
+        let browser = await browse(app)
+        guard case .failed = await browser.newNote("# Secret", in: "", isLocked: true) else {
+            Issue.record("A note was locked with no password")
+            return
+        }
+        try await app.services.notes.setPassword("one", hint: nil)
+        let key = try #require(app.services.notes.key)
+
+        #expect(await browser.newNote("# Secret", in: "", isLocked: true) == .done("Untitled.md"))
+        #expect(await browser.newNote("# Secret", in: "", named: "Plans", isLocked: true) == .done("Plans.md"))
+        guard case .failed(let error) = await browser.newNote("Other", in: "", named: "plans", isLocked: true) else {
+            Issue.record("A taken name was made")
+            return
+        }
+        #expect(error.message == "Something with that name is already there.")
+        for name in ["Untitled.md", "Plans.md"] {
+            let data = try Data(contentsOf: root.appendingPathComponent(name))
+            #expect(try LockedNoteEnvelope.open(data, with: key) == Data("# Secret\n".utf8))
+            let node = try #require(browser.items(in: "").first { $0.name == name })
+            #expect(browser.summary(for: node)?.isLocked == true)
+        }
+        await browser.deactivate()
+    }
+
+    @Test
+    func lockingANoteSaysWhatStaysReadableAndRemovingItsLockPutsItBack() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let root = try notes(in: app, ["Kyoto.md": "![](a.png) ![](b.png)\n", "Lisbon.md": "![](b.png)\n"])
+        for name in ["a.png", "b.png"] {
+            try Data(name.utf8).write(to: root.appendingPathComponent(name))
+        }
+        let browser = await browse(app)
+        try await app.services.notes.setPassword("one", hint: nil)
+
+        #expect(try await browser.lockQuestion("Kyoto.md").contains("One of its images stays readable"))
+        #expect(await browser.lock("Kyoto.md") == .done("Kyoto.md"))
+        #expect(LockedImageEnvelope.isLocked(root.appendingPathComponent("a.png")))
+        #expect(!LockedImageEnvelope.isLocked(root.appendingPathComponent("b.png")))
+        #expect(await !browser.isShut("Kyoto.md"))
+
+        await app.services.notes.relock()
+        #expect(await browser.isShut("Kyoto.md"))
+        #expect(await browser.leavesImages(trashing: "Kyoto.md"))
+        #expect(await !browser.leavesImages(trashing: "Lisbon.md"))
+        guard case .failed = await browser.removeLock("Kyoto.md") else {
+            Issue.record("A shut note's lock was removed")
+            return
+        }
+        #expect(browser.notesUnlock(for: "Kyoto.md").prompt == "Enter your notes password to open it.")
+        #expect(try await app.services.notes.unlock("one") == .opened)
+        #expect(await browser.removeLock("Kyoto.md") == .done("Kyoto.md"))
+        #expect(try String(contentsOf: root.appendingPathComponent("Kyoto.md"), encoding: .utf8) == "![](a.png) ![](b.png)\n")
+        #expect(try Data(contentsOf: root.appendingPathComponent("a.png")) == Data("a.png".utf8))
+        await browser.deactivate()
+    }
+
+    @Test
+    func aNoteLockedWhileSearchedLosesItsMatches() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        try notes(in: app, ["Kyoto.md": "Temples\n"])
+        let browser = await browse(app)
+        try await app.services.notes.setPassword("one", hint: nil)
+        browser.searchQuery = "temples"
+        // The idle timer sleeps too.
+        await app.clock.waitForSleepers(2)
+        app.clock.advance(by: WorkspaceBrowser.searchDelay)
+        try await waitUntil { browser.searchResults.map(\.path) == ["Kyoto.md"] && !browser.isSearching }
+
+        #expect(await browser.lock("Kyoto.md") == .done("Kyoto.md"))
+        await app.clock.waitForSleepers(2)
+        app.clock.advance(by: WorkspaceBrowser.searchDelay)
+        try await waitUntil { browser.searchResults.isEmpty && !browser.isSearching }
+        await browser.deactivate()
+    }
+
+    @Test
+    func editingOrScrollingANotePutsOffTheRelock() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        try notes(in: app, ["Kyoto.md": "Temples\n"])
+        let service = app.services.notes
+        let browser = await browse(app)
+        try await service.setPassword("one", hint: nil)
+        #expect(await browser.lock("Kyoto.md") == .done("Kyoto.md"))
+        let note = try #require(browser.open("Kyoto.md"))
+        try await waitUntil { note.canEdit && note.isProtected }
+
+        app.clock.advance(by: .seconds(100))
+        #expect(note.append("Gardens", as: .paragraph))
+        #expect(service.lastActivity == .seconds(100))
+        app.clock.advance(by: .seconds(100))
+        note.used()
+        #expect(service.lastActivity == .seconds(200))
+        await browser.deactivate()
+    }
+}

@@ -9,6 +9,8 @@ enum FileAction: Identifiable {
     case newFolder(String)
     case rename(FileTreeNode)
     case delete(String)
+    case lock(String)
+    case removeLock(String)
 
     var id: String {
         switch self {
@@ -16,6 +18,8 @@ enum FileAction: Identifiable {
         case .newFolder(let folder): "folder:" + folder
         case .rename(let node): "rename:" + node.relativePath
         case .delete(let path): "delete:" + path
+        case .lock(let path): "lock:" + path
+        case .removeLock(let path): "unlock:" + path
         }
     }
 }
@@ -44,8 +48,8 @@ private struct FileActionSheets: ViewModifier {
         } content: { action in
             switch action {
             case .newNote(let folder):
-                NewNoteSheet { text in
-                    let outcome = await browser.newNote(text, in: folder)
+                NewNoteSheet(notes: browser.services.notes) { text, name, isLocked in
+                    let outcome = await browser.newNote(text, in: folder, named: name, isLocked: isLocked)
                     if case .done(let path, _) = outcome {
                         made = path
                     }
@@ -58,7 +62,11 @@ private struct FileActionSheets: ViewModifier {
                     SheetResult(await browser.rename(node.relativePath, to: $0))
                 }
             case .delete(let path):
-                TrashSheet(question: browser.trashQuestion(path)) { SheetResult(await browser.moveToTrash(path)) }
+                TrashSheet(browser: browser, path: path)
+            case .lock(let path):
+                LockNoteSheet(browser: browser, path: path)
+            case .removeLock(let path):
+                RemoveLockSheet(browser: browser, path: path)
             }
         }
     }
@@ -145,87 +153,82 @@ struct NameSheet: View {
     }
 }
 
-/// A new note's text, from which it takes its name.
+/// A new note's text, from which it takes its name; or, locked, the name typed for it.
 struct NewNoteSheet: View {
-    let create: (String) async -> SheetResult
+    let notes: NotesLockService
+    let create: (_ text: String, _ name: String?, _ isLocked: Bool) async -> SheetResult
     @State private var text = ""
+    @State private var name = ""
+    @State private var isLocked = false
+    /// Whether it was locked with the notes unlocked. From then on only unlocking shows its text.
+    @State private var needsUnlock = false
     @State private var refusal: String?
     @State private var isSaving = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         NavigationStack {
-            List {
-                if let refusal {
-                    Text(refusal)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
+            fields
+                .shut(isShut) {
+                    OwnNotesGate(
+                        notes: notes, reason: "Unlock your notes to make another.",
+                        skip: needsUnlock ? nil : NotesUnlockForm.Skip(title: "Don't Lock This Note") { isLocked = false }
+                    )
                 }
-                TextField("Text", text: $text, axis: .vertical)
-            }
-            .navigationTitle("New Note")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Create", systemImage: "checkmark") {
-                        Task {
-                            isSaving = true
-                            let result = await create(text)
-                            isSaving = false
-                            refusal = result.notice
-                            refusal.map { AccessibilityNotification.Announcement($0).post() }
-                            if refusal == nil {
-                                dismiss()
-                            }
-                        }
-                    }
-                    .disabled(isSaving || text.allSatisfy(\.isWhitespace))
-                }
-            }
         }
         .interactiveDismissDisabled(isSaving)
-    }
-}
-
-/// What deleting an item asks, as sync's questions do (`QuestionContent`), and the deletion once it's confirmed. Asked as
-/// it was first: deleting changes what the browser would ask, while the sheet is still up.
-struct TrashSheet: View {
-    @State private var asked: WatchQuestion
-    @State private var failed: WatchQuestion?
-    let trash: () async -> SheetResult
-    @State private var isTrashing = false
-    @Environment(\.dismiss) private var dismiss
-
-    init(question: TrashQuestion, trash: @escaping () async -> SheetResult) {
-        let choices = [
-            WatchQuestion.Choice(title: question.action, role: .destructive, answer: true),
-            WatchQuestion.Choice(title: "Cancel", role: .cancel, answer: false)
-        ]
-        _asked = State(initialValue: WatchQuestion(message: question.title, detail: question.message, choices: choices) { _ in })
-        self.trash = trash
+        .onChange(of: text) { notes.noteActivity() }
+        .onChange(of: isLocked) { needsUnlock = isLocked && notes.isUnlocked }
+        .onChange(of: notes.isUnlocked) { needsUnlock = needsUnlock || isLocked && notes.isUnlocked }
     }
 
-    var body: some View {
-        ScrollView {
-            QuestionContent(question: failed ?? asked) { confirmed in
-                guard confirmed else {
-                    dismiss()
-                    return
+    /// As a locked note's text is hidden (`NoteEditor.isHidden(in:)`).
+    private var isShut: Bool {
+        isLocked && (!notes.isUnlocked || phase != .active)
+    }
+
+    private var fields: some View {
+        List {
+            if let refusal {
+                Text(refusal)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            TextField("Text", text: $text, axis: .vertical)
+            Section {
+                Toggle("Lock", isOn: $isLocked)
+                if isLocked {
+                    TextField("Name (Optional)", text: $name)
                 }
-                Task {
-                    isTrashing = true
-                    let refusal = await trash().notice
-                    isTrashing = false
-                    guard let refusal else {
-                        dismiss()
-                        return
-                    }
-                    failed = WatchQuestion(message: asked.message, detail: refusal, choices: [.init(title: "OK", role: nil, answer: false)]) { _ in }
-                    AccessibilityNotification.Announcement(refusal).post()
+            } footer: {
+                if isLocked {
+                    Text("Anyone can read a locked note's name.")
                 }
             }
-            .disabled(isTrashing)
         }
-        .interactiveDismissDisabled(isTrashing)
-        .toolbarVisibility(.hidden, for: .navigationBar)
+        .navigationTitle(isShut ? "" : "New Note")
+        .toolbar {
+            if !isShut {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create", systemImage: "checkmark", action: save)
+                        .disabled(isSaving || text.allSatisfy(\.isWhitespace))
+                }
+            }
+        }
+    }
+
+    private func save() {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        Task {
+            isSaving = true
+            let result = await create(text, isLocked && !name.isEmpty ? name : nil, isLocked)
+            isSaving = false
+            refusal = result.notice
+            refusal.map { AccessibilityNotification.Announcement($0).post() }
+            if refusal == nil {
+                dismiss()
+            }
+        }
     }
 }

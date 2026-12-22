@@ -56,6 +56,26 @@ package final class NotesPasswordModel: Identifiable {
         !isSaving && !password.isEmpty && !confirmation.isEmpty && (purpose != .change || !current.isEmpty)
     }
 
+    /// What saving does, `check` naming the device's, as it reads after "with".
+    package func explanation(confirmingWith check: String) -> String {
+        switch purpose {
+        case .set:
+            "One password opens all your locked notes, on all your devices. Nobody can recover it: if you forget it, your "
+                + "locked notes stay locked."
+        case .change:
+            "Your locked notes are locked again under the new password. People you share them with need it too."
+        case .reset:
+            carriesNotesOver
+                ? "You'll confirm with \(check), so the new password also opens the notes you've already locked."
+                : "The new password is for notes you lock from now on. Notes already locked still need the old one, "
+                + "unless they're unlocked now."
+        }
+    }
+
+    package var action: String {
+        purpose == .change ? "Change Password" : "Set Password"
+    }
+
     /// Saves the password; whether the form is done with. `reason` is shown with the device's check, which a reset may ask.
     package func save(reason: String) async -> Bool {
         guard canSave else {

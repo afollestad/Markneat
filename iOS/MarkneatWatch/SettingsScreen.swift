@@ -2,7 +2,7 @@ import MarkneatAppCore
 import MarkneatKit
 import SwiftUI
 
-/// iCloud sync, where it stands and the choices only the person can make, and the version.
+/// iCloud sync, where it stands and the choices only the person can make, the notes password, and the version.
 struct SettingsScreen: View {
     let iCloud: ICloudSyncModel
 
@@ -57,6 +57,11 @@ struct SettingsScreen: View {
                         Button("Sync “\(workspace.name)” Again") { iCloud.syncAgain(workspace.id) }
                             .disabled(!iCloud.syncsWorkspaces)
                     }
+                }
+            }
+            Section {
+                NavigationLink(value: BrowserPlace.notesPassword) {
+                    Label("Notes Password", systemImage: "lock")
                 }
             }
             Section {

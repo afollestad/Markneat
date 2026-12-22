@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import MarkneatKit
 import Observation
 
@@ -16,6 +17,9 @@ package final class NotesLockService {
         case otherPassword
         case wrong
     }
+
+    /// How long the app may take to come back in front after the device's check.
+    nonisolated static let returnLimit = Duration.seconds(2)
 
     /// Whether Touch ID, Face ID or the device's passcode can open the notes in place of the password.
     package private(set) var opensWithDevice = false
@@ -109,14 +113,20 @@ package final class NotesLockService {
     }
 
     /// Unlocks with the keys this device kept, once the person passes its check, shown with `reason`. `wrong` when they
-    /// open nothing, and a password is still needed, as after another device changed it. Throws when they don't pass,
-    /// and `NoteLockError` for a note no key opens.
+    /// open nothing, and a password is still needed, as after another device changed it. Throws when they don't pass
+    /// or leave the app, and `NoteLockError` for a note no key opens.
     package func unlockWithDevice(for note: URL? = nil, reason: String) async throws -> Unlocking {
         // Outside the order: the check waits on the person, and a relock mustn't.
         let kept = try await keychain.load(reason: reason)
+        guard await isInFront() else {
+            // Left meanwhile: opened now, the notes would stay open unseen. Not `wrong`, which a reset leaves notes over.
+            throw LAError(.appCancel)
+        }
         return try await serially { [self] in
-            // Left meanwhile: opened now, the notes would stay open unseen.
-            guard !services.lifecycle.isInBackground, !kept.isEmpty else {
+            guard !services.lifecycle.isInBackground else {
+                throw LAError(.appCancel)
+            }
+            guard !kept.isEmpty else {
                 return .wrong
             }
             let own = try await parameters(of: note)
@@ -128,6 +138,23 @@ package final class NotesLockService {
         }
     }
 
+    /// Whether the app is in front, or is within a moment: a watch's passcode screen may put it behind until it closes.
+    func isInFront() async -> Bool {
+        let lifecycle = services.lifecycle
+        guard lifecycle.isInBackground else {
+            return true
+        }
+        let (clock, asked) = (services.clock, elapsed())
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { await lifecycle.inForeground() }
+            group.addTask { try? await clock.sleep(for: Self.returnLimit) }
+            await group.next()
+            group.cancelAll()
+        }
+        // Suspended meanwhile, both end together however long it was.
+        return !lifecycle.isInBackground && elapsed() - asked < Self.returnLimit
+    }
+
     private func parameters(of note: URL?) async throws -> NoteKeyParameters? {
         guard let note else {
             return nil
@@ -136,7 +163,7 @@ package final class NotesLockService {
         return try await FileWork.onQueue { try LockedFiles.parameters(of: note, keeping: kept) }
     }
 
-    private func take(_ opened: [NoteKey]) async {
+    func take(_ opened: [NoteKey]) async {
         opened.forEach(keys.add)
         keysChanged()
         noteActivity()

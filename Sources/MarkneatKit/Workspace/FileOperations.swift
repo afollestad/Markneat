@@ -39,14 +39,23 @@ public struct FileOperations: Sendable {
         return url
     }
 
-    /// Creates a note of `text`, trimmed, in `folder`, named after its first line as ⌘N's notes come to be (`AutoNamer`).
-    /// With `key` it's locked from the start, and untitled: its name would tell its text.
-    public func createNote(in folder: URL, text: String, key: NoteKey? = nil) throws -> URL {
+    /// Creates a note of `text`, trimmed, in `folder`, named after its first line as ⌘N's notes come to be (`AutoNamer`),
+    /// or `name`, which it takes as `rename(_:to:)` does. With `key` it's locked from the start, and untitled unless
+    /// named: a name made from its text would tell it.
+    public func createNote(in folder: URL, text: String, named name: String? = nil, key: NoteKey? = nil) throws -> URL {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let markdown = trimmed.isEmpty ? "" : trimmed + "\n"
-        let stem = key == nil ? AutoNamer.stem(for: MarkdownParser.parse(SourceBuffer(markdown))) : Self.untitledName
+        let url: URL
+        if let name {
+            url = folder.appendingPathComponent(Self.markdownName(try Self.validated(name), pathExtension: "md"))
+            guard !FileNames.isTaken(url, excluding: nil) else {
+                throw FileOperationError.nameTaken
+            }
+        } else {
+            let stem = key == nil ? AutoNamer.stem(for: MarkdownParser.parse(SourceBuffer(markdown))) : Self.untitledName
+            url = FileNames.unique(stem: stem, pathExtension: "md", in: folder)
+        }
         let contents = try MarkdownFileForm(encoding: .utf8(byteOrderMark: false), key: key).data(of: Array(markdown.utf8))
-        let url = FileNames.unique(stem: stem, pathExtension: "md", in: folder)
         try CoordinatedFiles.create(url) { try contents.write(to: $0, options: .withoutOverwriting) }
         return url
     }
@@ -74,8 +83,8 @@ public struct FileOperations: Sendable {
     public func rename(_ url: URL, to name: String) throws -> URL {
         var name = try Self.validated(name)
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-        if !isFolder, MarkdownFileTypes.isMarkdown(url), !MarkdownFileTypes.isMarkdown(URL(fileURLWithPath: name)) {
-            name += ".\(url.pathExtension)"
+        if !isFolder, MarkdownFileTypes.isMarkdown(url) {
+            name = Self.markdownName(name, pathExtension: url.pathExtension)
         }
         let destination = url.deletingLastPathComponent().appendingPathComponent(name)
         guard destination.lastPathComponent != url.lastPathComponent else {
@@ -201,6 +210,10 @@ public struct FileIdentity: Sendable, Equatable {
 }
 
 extension FileOperations {
+    private static func markdownName(_ name: String, pathExtension: String) -> String {
+        MarkdownFileTypes.isMarkdown(URL(fileURLWithPath: name)) ? name : "\(name).\(pathExtension)"
+    }
+
     /// `name`, trimmed, unless it's one an item can't take.
     private static func validated(_ name: String) throws -> String {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -14,6 +14,8 @@ package final class NoteEditor {
     package private(set) var failure: DocumentLoadFailure?
     /// The note is locked, and its key isn't unlocked.
     package private(set) var isLocked = false
+    /// The session's, mirrored as `isEditable` is: the note's file is locked, open here or not.
+    package private(set) var isProtected = false
     package private(set) var allowsRemoteImages: Bool
     /// Whether an image it shows comes from the web.
     package private(set) var hasRemoteImages = false
@@ -66,6 +68,11 @@ package final class NoteEditor {
         session.isDeleted
     }
 
+    /// The person scrolled it or typed in it, which puts off the notes' relock.
+    package func used() {
+        notes?.noteActivity()
+    }
+
     func remoteImagesAllowed() {
         allowsRemoteImages = true
     }
@@ -96,13 +103,13 @@ package final class NoteEditor {
                 _ = session.document
                 return (
                     session.phase, session.contentGeneration, session.reloadCount, session.preview != nil, session.url,
-                    session.isEditable, session.shareLock, session.hasConflict, session.isShut
+                    session.isEditable, session.shareLock, session.hasConflict, session.isShut, session.isProtected
                 )
             }
             var lastURL = session.url
             // The content shown, so a move alone reads nothing again.
             var shown: (generation: Int, reloads: Int)?
-            for await (phase, generation, reloads, _, url, isEditable, lock, hasConflict, isShut) in changes {
+            for await (phase, generation, reloads, _, url, isEditable, lock, hasConflict, isShut, isProtected) in changes {
                 guard let self else {
                     return
                 }
@@ -110,7 +117,8 @@ package final class NoteEditor {
                     lastURL = url
                     onMove(url)
                 }
-                mirror(isEditable: isEditable && !hasConflict, shareLock: lock, hasConflict: hasConflict, isShut: isShut)
+                mirror(isEditable: isEditable && !hasConflict, shareLock: lock, hasConflict: hasConflict)
+                mirror(isShut: isShut, isProtected: isProtected)
                 guard !isShut else {
                     letGoOfReading()
                     shown = nil
@@ -174,12 +182,18 @@ package final class NoteEditor {
         }
     }
 
-    private func mirror(isEditable: Bool, shareLock: ShareLock?, hasConflict: Bool, isShut: Bool) {
+    private func mirror(isEditable: Bool, shareLock: ShareLock?, hasConflict: Bool) {
         if (self.isEditable, self.shareLock, self.hasConflict) != (isEditable, shareLock, hasConflict) {
             (self.isEditable, self.shareLock, self.hasConflict) = (isEditable, shareLock, hasConflict)
         }
+    }
+
+    private func mirror(isShut: Bool, isProtected: Bool) {
         if isLocked != isShut {
             isLocked = isShut
+        }
+        if self.isProtected != isProtected {
+            self.isProtected = isProtected
         }
     }
 

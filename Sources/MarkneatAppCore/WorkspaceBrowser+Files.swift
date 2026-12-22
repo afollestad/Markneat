@@ -4,10 +4,16 @@ import MarkneatKit
 /// Notes and folders made, renamed, and deleted from the watch, by the sidebar's rules (`AppServices+Items.swift`), but
 /// with nothing to undo: Recently Deleted keeps what goes.
 extension WorkspaceBrowser {
-    /// Makes a note of `text` in `folder`, named after its first line.
-    package func newNote(_ text: String, in folder: String) async -> FileOutcome {
-        await create("Couldn't Create a Note", in: folder) { files, parent in
-            try files.createNote(in: parent, text: text)
+    /// Makes a note of `text` in `folder`, named after its first line. With `isLocked`, which takes the notes unlocked, it's
+    /// locked from the start, and named `name`, or left untitled.
+    package func newNote(_ text: String, in folder: String, named name: String? = nil, isLocked: Bool = false) async -> FileOutcome {
+        let failure = "Couldn't Create a Note"
+        let key = isLocked ? services.notes.key : nil
+        guard !isLocked || key != nil else {
+            return .failed(WorkspaceError(failure, NotesLockService.LockingError.needsPassword))
+        }
+        return await create(failure, in: folder, isLocked: isLocked) { files, parent in
+            try files.createNote(in: parent, text: text, named: name, key: key)
         }
     }
 
@@ -119,10 +125,10 @@ extension WorkspaceBrowser {
         return .done(path)
     }
 
-    private static let unreadable = "This workspace's folder can't be read."
+    static let unreadable = "This workspace's folder can't be read."
 
     private func create(
-        _ failure: String, in folder: String, _ make: @escaping @Sendable (FileOperations, URL) throws -> URL
+        _ failure: String, in folder: String, isLocked: Bool = false, _ make: @escaping @Sendable (FileOperations, URL) throws -> URL
     ) async -> FileOutcome {
         guard let root else {
             return .failed(WorkspaceError(failure, message: Self.unreadable))
@@ -133,6 +139,10 @@ extension WorkspaceBrowser {
             let url = try await FileWork.offMain { try make(files, parent) }
             if !url.hasDirectoryPath {
                 services.summaries.fileCreated(at: url)
+            }
+            if isLocked {
+                services.summaries.noteLocked(at: FileTreeLister.realPath(of: url))
+                services.notes.noteActivity()
             }
             await load(folder)
             return .done(Self.join(folder, url.lastPathComponent))

@@ -10,6 +10,7 @@ enum BrowserPlace: Hashable {
     case workspaces
     case recentlyDeleted
     case settings
+    case notesPassword
 }
 
 /// A workspace's root: Pinned, Recent, and its items, or what search or the tag filter finds.
@@ -170,6 +171,8 @@ struct BrowserScreen: View {
             RecentlyDeletedScreen(services: services)
         case .settings:
             SettingsScreen(iCloud: services.iCloud)
+        case .notesPassword:
+            NotesPasswordScreen(notes: services.notes)
         }
     }
 }

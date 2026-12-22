@@ -12,14 +12,17 @@ struct EditedBlock: Identifiable {
 
 /// Edits a block's text. `save` answers why it was refused, which the sheet says, keeping the text.
 struct EditBlockSheet: View {
+    let browser: WorkspaceBrowser
     let edited: EditedBlock
     let note: NoteEditor?
     let save: (String) -> String?
     @State private var text: String
     @State private var refusal: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
 
-    init(edited: EditedBlock, note: NoteEditor?, save: @escaping (String) -> String?) {
+    init(browser: WorkspaceBrowser, edited: EditedBlock, note: NoteEditor?, save: @escaping (String) -> String?) {
+        self.browser = browser
         self.edited = edited
         self.note = note
         self.save = save
@@ -27,38 +30,50 @@ struct EditBlockSheet: View {
     }
 
     var body: some View {
+        let isShut = note?.isHidden(in: phase) == true
         NavigationStack {
             List {
                 SheetNotice(note: note, refusal: refusal)
                 TextField("Text", text: $text, axis: .vertical)
             }
             .onChange(of: note?.hasConflict == true) { refusal = nil }
-            .navigationTitle("Edit")
+            .navigationTitle(isShut ? "" : "Edit")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") {
-                        refusal = save(text)
-                        SheetNotice.announce(refusal)
-                        if refusal == nil {
-                            dismiss()
+                if !isShut {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", systemImage: "checkmark") {
+                            refusal = save(text)
+                            SheetNotice.announce(refusal)
+                            if refusal == nil {
+                                dismiss()
+                            }
                         }
                     }
                 }
             }
+            .shut(isShut) {
+                if let note {
+                    NoteGate(browser: browser, note: note)
+                }
+            }
         }
+        .onChange(of: text) { note?.used() }
     }
 }
 
 /// Adds text at the note's end. `add` answers why it was refused, as `EditBlockSheet`'s `save` does.
 struct AddSheet: View {
+    let browser: WorkspaceBrowser
     let note: NoteEditor?
     let add: (String, NoteEditor.Addition) -> String?
     @State private var text = ""
     @State private var addition = NoteEditor.Addition.paragraph
     @State private var refusal: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
+        let isShut = note?.isHidden(in: phase) == true
         NavigationStack {
             List {
                 SheetNotice(note: note, refusal: refusal)
@@ -70,20 +85,28 @@ struct AddSheet: View {
                 }
             }
             .onChange(of: note?.hasConflict == true) { refusal = nil }
-            .navigationTitle("Add")
+            .navigationTitle(isShut ? "" : "Add")
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Add", systemImage: "checkmark") {
-                        refusal = add(text, addition)
-                        SheetNotice.announce(refusal)
-                        if refusal == nil {
-                            dismiss()
+                if !isShut {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Add", systemImage: "checkmark") {
+                            refusal = add(text, addition)
+                            SheetNotice.announce(refusal)
+                            if refusal == nil {
+                                dismiss()
+                            }
                         }
+                        .disabled(text.allSatisfy(\.isWhitespace))
                     }
-                    .disabled(text.allSatisfy(\.isWhitespace))
+                }
+            }
+            .shut(isShut) {
+                if let note {
+                    NoteGate(browser: browser, note: note)
                 }
             }
         }
+        .onChange(of: text) { note?.used() }
     }
 }
 

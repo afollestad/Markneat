@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 import MarkneatKit
 
 /// Setting and changing the account's notes password.
@@ -33,8 +34,17 @@ extension NotesLockService {
             guard try await unlockWithDevice(reason: reason) == .opened || leavingNotes else {
                 throw LockingError.earlierKeys
             }
-        } else if holdsKeys, try await !keychain.confirm(reason: reason) {
-            await relock()
+        } else if holdsKeys {
+            let held = keys.all
+            if try await keychain.confirm(reason: reason) {
+                guard await isInFront() else {
+                    throw LAError(.appCancel)
+                }
+                // Back, if the check put a watch's app behind, which relocks it: the new password is to open the notes they did.
+                await serially { [self] in await take(held) }
+            } else {
+                await relock()
+            }
         }
         try await setPassword(password, hint: hint)
     }

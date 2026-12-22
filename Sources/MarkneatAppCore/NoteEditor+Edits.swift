@@ -115,6 +115,7 @@ extension NoteEditor {
             return false
         }
         session.edit(change)
+        used()
         return true
     }
 

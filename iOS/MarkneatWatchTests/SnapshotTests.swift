@@ -57,4 +57,17 @@ struct SnapshotTests {
             NoteRowContent(name: "Notes from the planning meeting about the spring trip.md", excerpt: nil, tasks: .none, tags: [])
         )
     }
+
+    @Test func lockedNoteRow() throws {
+        try assertWatchSnapshot(NoteRowContent(name: "Journal.md", excerpt: nil, tasks: .none, tags: [], isLocked: true))
+    }
+
+    @Test func lockedNoteAfterAWrongPassword() throws {
+        try assertWatchSnapshot(
+            VStack(spacing: 8) {
+                LockedNotice(title: "This Note Is Locked", detail: "Enter your notes password to open it.")
+                UnlockFailure(failure: "That password isn't right.", hint: "The usual one, with the year")
+            }
+        )
+    }
 }

@@ -137,6 +137,7 @@ nonisolated package final class MemoryNoteKeychain: NoteKeychain {
         var keys: [NoteKeyParameters: NoteKey] = [:]
         var isAvailable = true
         var refuses = false
+        var whileConfirming: @Sendable () async -> Void = {}
     }
 
     private let state = Mutex(State())
@@ -153,6 +154,12 @@ nonisolated package final class MemoryNoteKeychain: NoteKeychain {
     package var refuses: Bool {
         get { state.withLock { $0.refuses } }
         set { state.withLock { $0.refuses = newValue } }
+    }
+
+    /// What happens around the person while the device's check shows.
+    package var whileConfirming: @Sendable () async -> Void {
+        get { state.withLock { $0.whileConfirming } }
+        set { state.withLock { $0.whileConfirming = newValue } }
     }
 
     package func holdsKeys() async -> Bool {
@@ -183,7 +190,8 @@ nonisolated package final class MemoryNoteKeychain: NoteKeychain {
     }
 
     package func confirm(reason: String) async throws -> Bool {
-        try state.withLock { state in
+        await whileConfirming()
+        return try state.withLock { state in
             guard !state.refuses else {
                 throw LAError(.userCancel)
             }

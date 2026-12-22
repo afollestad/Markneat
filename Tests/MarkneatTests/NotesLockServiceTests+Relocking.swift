@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 @testable import MarkneatAppCore
 @testable import MarkneatKit
 import MarkneatTestSupport
@@ -192,7 +193,78 @@ extension NotesLockServiceTests {
         let notes = app.services.notes
         try await notes.setPassword("one", hint: nil)
         await app.services.lifecycle.enterBackground()
-        #expect(try await notes.unlockWithDevice(reason: "Open") == .wrong)
+        let unlocking = Task { try await notes.unlockWithDevice(reason: "Open") }
+        await app.clock.waitForSleepers(1)
+        app.clock.advance(by: NotesLockService.returnLimit)
+        await #expect(throws: LAError(.appCancel)) { try await unlocking.value }
         #expect(app.services.noteKeys.isEmpty)
+    }
+
+    /// Taken for a check that opened nothing, a second try would leave the notes under the forgotten password.
+    @Test
+    func leavingTheAppDuringAResetsCheckLeavesNoNotesBehind() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = app.services.notes
+        try await notes.setPassword("one", hint: nil)
+        await app.services.lifecycle.enterBackground()
+        let form = NotesPasswordModel(.reset, notes: notes)
+        (form.password, form.confirmation) = ("two", "two")
+        let saving = Task { await form.save(reason: "Replace") }
+        await app.clock.waitForSleepers(1)
+        app.clock.advance(by: NotesLockService.returnLimit)
+        #expect(await !saving.value)
+        #expect(form.carriesNotesOver)
+        #expect(form.failure == nil)
+    }
+
+    @Test
+    func aResetWhoseCheckRelocksTheNotesStillOpensThem() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = app.services.notes
+        await notes.setOpensWithDevice(false)
+        try await notes.setPassword("one", hint: nil)
+        let lifecycle = app.services.lifecycle
+        let keychain = try #require(notes.keychain as? MemoryNoteKeychain)
+        keychain.whileConfirming = {
+            await lifecycle.enterBackground()
+            await lifecycle.enterForeground()
+        }
+        try await notes.resetPassword("two", hint: nil, reason: "Replace")
+        #expect(app.services.notesLock.lock?.passwords.count == 2)
+    }
+
+    @Test
+    func aResetLeftDuringItsCheckKeepsTheNotesLockedUnderTheOldPassword() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = app.services.notes
+        await notes.setOpensWithDevice(false)
+        try await notes.setPassword("one", hint: nil)
+        let old = app.services.notesLock.lock
+        let lifecycle = app.services.lifecycle
+        let keychain = try #require(notes.keychain as? MemoryNoteKeychain)
+        keychain.whileConfirming = { await lifecycle.enterBackground() }
+        let resetting = Task { try await notes.resetPassword("two", hint: nil, reason: "Replace") }
+        await app.clock.waitForSleep(until: app.clock.now.advanced(by: NotesLockService.returnLimit))
+        app.clock.advance(by: NotesLockService.returnLimit)
+        await #expect(throws: LAError(.appCancel)) { try await resetting.value }
+        #expect(app.services.noteKeys.isEmpty)
+        #expect(app.services.notesLock.lock == old)
+    }
+
+    @Test
+    func theDevicesCheckOpensTheNotesOnceItsScreenGivesTheAppBack() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = app.services.notes
+        try await notes.setPassword("one", hint: nil)
+        await app.services.lifecycle.enterBackground()
+        let unlocking = Task { try await notes.unlockWithDevice(reason: "Open") }
+        await app.clock.waitForSleepers(1)
+        app.services.lifecycle.enterForeground()
+        #expect(try await unlocking.value == .opened)
+        #expect(notes.isUnlocked)
     }
 }

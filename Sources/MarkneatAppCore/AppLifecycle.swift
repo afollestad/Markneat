@@ -1,9 +1,11 @@
 import Foundation
 import MarkneatKit
+import Observation
 
 /// Saving everything before the app goes, and edits a closed window left behind, apart from the app's delegate so
 /// tests can drive them.
 @MainActor
+@Observable
 package final class AppLifecycle {
     private unowned let services: AppServices
     package private(set) var isInBackground = false
@@ -55,6 +57,13 @@ package final class AppLifecycle {
         services.windows.models.forEach { $0.resumeWatching() }
         services.sessions.resumePresenting()
         services.iCloud.enterForeground()
+    }
+
+    /// Returns once the app is in front, or as the task is cancelled.
+    func inForeground() async {
+        for await isAway in Observations({ [self] in isInBackground }) where !isAway {
+            return
+        }
     }
 
     private func flush() async {

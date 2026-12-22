@@ -40,7 +40,7 @@ package struct NotesPasswordSettingsPage: View {
                             "Lock notes after",
                             selection: Binding(get: { notes.timeout }, set: { notes.setTimeout($0) }),
                             options: NotesTimeout.allCases,
-                            label: Self.title
+                            label: \.title
                         )
                     }
                 }
@@ -57,16 +57,6 @@ package struct NotesPasswordSettingsPage: View {
             Button("Forgot Password…") { form = NotesPasswordModel(.reset, notes: notes) }
         } else {
             Button("Set Password…") { form = NotesPasswordModel(.set, notes: notes) }
-        }
-    }
-
-    private static func title(_ timeout: NotesTimeout) -> String {
-        switch timeout {
-        case .oneMinute: "1 minute"
-        case .fiveMinutes: "5 minutes"
-        case .fifteenMinutes: "15 minutes"
-        case .oneHour: "1 hour"
-        case .never: "Never"
         }
     }
 }
