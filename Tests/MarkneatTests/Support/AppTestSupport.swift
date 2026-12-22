@@ -58,7 +58,16 @@ final class FakeSystem: MacSystem {
 
     func drawSketch(editing: SketchFile?, width: CGFloat, in window: NSWindow?) async -> SketchFile? {
         sketchRequests.append((editing, width))
+        await whileSketching?()
         return drawsSketch
+    }
+
+    /// What holds the canvas open, and how many times the app ended one itself.
+    var whileSketching: (@MainActor () async -> Void)?
+    var onFinishSketch: (@MainActor () -> Void)?
+
+    func finishSketch(in window: NSWindow?) {
+        onFinishSketch?()
     }
 
     /// The folder Import Folder… picks, and the one Export Workspace… puts its copy in; `nil` cancels.
@@ -247,7 +256,7 @@ struct TestApp {
         summarizer: any DocumentSummarizer = UnavailableSummarizer(),
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = { _, _ in nil },
         companionApp: CompanionApp? = nil,
-        storage: any DocumentStorage = FileSystemDocumentStorage()
+        storage: (any DocumentStorage)? = nil
     ) {
         mac = MacServices(
             profile: profile,

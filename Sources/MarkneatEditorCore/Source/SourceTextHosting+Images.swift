@@ -44,7 +44,7 @@ extension SourceTextHosting {
         let readable = EditorMetrics.readableColumnWidth
         let width = sourceTextWidth > 0 ? min(sourceTextWidth, readable) : readable
         let selection = sourceSelection
-        Task { [weak self, weak controller] in
+        controller.sketching = Task { [weak self, weak controller] in
             guard let sketch = await draw(nil, width), let host = controller?.host else {
                 return
             }
@@ -52,7 +52,7 @@ extension SourceTextHosting {
             if host !== self, NSMaxRange(selection) <= (host.string as NSString).length {
                 host.selectSource(selection)
             }
-            host.insertImages([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")
+            _ = await host.insertImages([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")?.value
         }
     }
 

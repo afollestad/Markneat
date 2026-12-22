@@ -17,7 +17,7 @@ package struct OutlinePane<Table: View>: View {
     }
 
     package var body: some View {
-        if let document = model.document, let session = document.session, session.phase == .ready {
+        if let document = model.document, let session = document.session, session.phase == .ready, !session.isShut {
             OutlineList(document: document, session: session, model: model, table: table)
                 // Each file's own: two files' generations can match, and the headings would never be read.
                 .id(ObjectIdentifier(document))

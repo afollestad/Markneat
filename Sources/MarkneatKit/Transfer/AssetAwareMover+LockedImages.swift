@@ -70,6 +70,20 @@ extension AssetAwareMover {
         }
     }
 
+    /// The web images the note at `note` shows, whose copies in the cache would tell what it holds.
+    public static func remoteImages(of note: URL, keys: NoteKeyring) throws -> [URL] {
+        remoteImages(in: MarkdownParser.parse(try MarkdownFileStore.read(note, keys: keys).source))
+    }
+
+    public static func remoteImages(in document: MarkdownDocument) -> [URL] {
+        MarkdownReferences.shownSources(in: document).sorted().compactMap { source in
+            guard case .remote(let url) = ImageReference(source: source, relativeTo: nil) else {
+                return nil
+            }
+            return url
+        }
+    }
+
     private static func lockableImages(
         shownBy file: LoadedMarkdownFile, at note: URL, in root: URL, unsaved: [URL], keys: NoteKeyring?
     ) -> LockableImages {

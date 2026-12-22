@@ -88,6 +88,18 @@ final class MobileSystem: WindowSystem {
         return SketchFile(png: png, size: finished.canvasSize)
     }
 
+    func finishSketch(in window: PlatformWindow?) {
+        var top = live(window)?.rootViewController
+        while let presented = top?.presentedViewController {
+            if let screen = (presented as? UINavigationController)?.viewControllers.first as? SketchScreen {
+                // In the background, a transition might never end, which `drawSketch` waits for.
+                screen.end(done: true, animated: false)
+                return
+            }
+            top = presented
+        }
+    }
+
     /// From Photos, which needs no permission, or from Files. Either picker hands over copies, which must not outlive the
     /// import: a locked note's would stay readable in the temporary folder.
     func chooseImages() async -> ChosenImages {

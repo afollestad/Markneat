@@ -28,7 +28,7 @@ extension WorkspaceWindowModel {
             return
         }
         // As File's Export items: until a large note has parsed, there's nothing to export.
-        var extras: [SharingExtra] = document?.session?.phase == .ready ? [.exportPDF, .exportHTML] : []
+        var extras: [SharingExtra] = document?.session?.phase == .ready && document?.session?.isShut == false ? [.exportPDF, .exportHTML] : []
         if PlatformWords.sharesPrint, !extras.isEmpty {
             extras.append(.print)
         }

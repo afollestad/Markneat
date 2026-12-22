@@ -63,6 +63,26 @@ extension SnapshotTests {
         try assertMobileSnapshot(SketchScreenHost().ignoresSafeArea(), named: colorScheme == .dark ? "dark" : nil, colorScheme: colorScheme)
     }
 
+    /// As a relock ends it, with PencilKit's color picker perhaps still up.
+    @Test func endingASketchTakesDownWhatStandsOverIt() async throws {
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let screen = SketchScreen(editing: nil, width: 300, ink: .black)
+        screen.finish = { _ in }
+        root.present(UINavigationController(rootViewController: screen), animated: false)
+        try await waitUntil { screen.viewIfLoaded?.window != nil }
+        let over = UIViewController()
+        screen.present(over, animated: false)
+        try await waitUntil { over.viewIfLoaded?.window != nil }
+
+        screen.end(done: true, animated: false)
+
+        try await waitUntil { root.presentedViewController == nil }
+    }
+
     /// A sketch named `name`, its stroke reaching `reaching` across, beside the document in `folder`, loaded as the list
     /// would; its bytes.
     private static func loadSketch(_ name: String, reaching: CGFloat, in view: BlockListUIView, store: ImageStore, folder: URL) throws -> Data {

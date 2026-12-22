@@ -32,7 +32,7 @@ extension DocumentSession {
         }
         setKey(file.form.key)
         await show(file, digest: nil)
-        guard phase == .ready else {
+        guard phase == .ready || phase == .locked else {
             return
         }
         // Started only now, so notices that arrived while loading wait in the stream until there's a document.
@@ -55,7 +55,7 @@ extension DocumentSession {
             guard phase == .loading else {
                 return
             }
-            preview = start
+            preview = isRelocked(file.form.key) ? nil : start
             parsed = await parseRest(file.source, start)
         } else {
             parsed = await MarkdownParser.parseInBackground(file.source)
@@ -63,9 +63,22 @@ extension DocumentSession {
         guard let parsed, phase == .loading else {
             return
         }
-        adopt(parsed, from: file, digest: digest)
         preview = nil
+        guard !isRelocked(file.form.key) else {
+            letGo()
+            return
+        }
+        isGated = false
+        adopt(parsed, from: file, digest: digest)
         phase = .ready
+    }
+
+    /// Whether `key` opened a file before the keys were let go of, and what it opened mustn't show now.
+    func isRelocked(_ key: NoteKey?) -> Bool {
+        guard let key, let keys = rewrites?.keys else {
+            return false
+        }
+        return keys.key(for: key.parameters) != key
     }
 
     func fail(_ failure: DocumentLoadFailure) {
@@ -79,6 +92,10 @@ extension DocumentSession {
     func setKey(_ key: NoteKey?) {
         self.key = key
         setProtected(key != nil)
+        let isRelocked = isRelocked(key)
+        if isGated != isRelocked {
+            isGated = isRelocked
+        }
     }
 
     private func setProtected(_ isProtected: Bool) {
@@ -98,8 +115,41 @@ extension DocumentSession {
             saveFailure = DocumentFileAgent.lockedMessage
             return
         }
+        letGo()
+    }
+
+    /// The notes' keys were let go of: lets go of a locked note's document too, or, while it holds edits that aren't
+    /// saved, only gates it, its key kept to save them.
+    func relock() {
+        guard isProtected, phase == .ready || phase == .loading else {
+            return
+        }
+        // A loading one is let go of once it's parsed (`show(_:digest:)`).
+        isGated = true
+        preview = nil
+        lockIfSaved()
+    }
+
+    /// Finishes `relock()` once what it waited for is saved. A deleted note's text is all that's left to restore it from.
+    func lockIfSaved() {
+        guard isGated, phase == .ready, !hasUnsavedChanges, !isDeleted else {
+            return
+        }
+        letGo()
+    }
+
+    /// Opens the gate once the key kept behind it is unlocked again, which a file that's gone couldn't tell. A note with
+    /// no key, locked elsewhere over edits here, waits for its file to open.
+    func openGate() {
+        if isGated, phase == .ready, let key {
+            setKey(key)
+        }
+    }
+
+    private func letGo() {
         cancelAutosave()
         phase = .locked
+        isGated = false
         key = nil
         dropDocument()
         // The text shown once it opens again is a reload to views that kept the old one's.
@@ -117,6 +167,8 @@ extension DocumentSession {
         saveFailure = nil
         state.update { values in
             values.encoding = file.form.encoding
+            // Let go of while this was parsed; what the agent read since is newer.
+            values.key = values.key ?? file.form.key
             values.isReadOnly = file.readOnlyReason != nil
             if let digest {
                 values.clearUnreviewed(digest)

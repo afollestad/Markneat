@@ -19,6 +19,11 @@ package final class AppServices {
     package let recents: RecentWorkspacesStore
     package let settings: SettingsStore
     package let notesLock: NotesLockStore
+    /// The locked notes' keys unlocked now, which everything that reads a note's files shares.
+    package let noteKeys = NoteKeyring()
+    package private(set) lazy var notes = NotesLockService(
+        services: self, keys: noteKeys, keychain: profile.keychainService.map(DeviceNoteKeychain.init) ?? MemoryNoteKeychain()
+    )
     package let sessions: DocumentSessionRegistry
     package let files: FileOperations
     package let summaries: DocumentSummaries
@@ -50,7 +55,8 @@ package final class AppServices {
             profile: profile,
             stores: SyncedStores(workspaces: workspaces, settings: settings, notesLock: notesLock),
             host: syncHost,
-            machine: machine
+            machine: machine,
+            keys: noteKeys
         )
         return ICloudSyncModel(
             sync: sync,
@@ -82,7 +88,7 @@ package final class AppServices {
         checksGrammar: Bool,
         clock: any Clock<Duration> = ContinuousClock(),
         tagClock: any Clock<Duration> = ContinuousClock(),
-        storage: any DocumentStorage = FileSystemDocumentStorage(),
+        storage: (any DocumentStorage)? = nil,
         summarizer: any DocumentSummarizer
     ) {
         self.profile = profile
@@ -101,8 +107,8 @@ package final class AppServices {
         recents = RecentWorkspacesStore(fileURL: profile.recentWorkspacesURL)
         settings = SettingsStore(preferences: profile.preferences)
         notesLock = NotesLockStore(fileURL: profile.notesLockURL)
-        sessions = DocumentSessionRegistry(storage: storage, clock: clock)
-        files = FileOperations(trash: profile.trash)
+        sessions = DocumentSessionRegistry(storage: storage ?? FileSystemDocumentStorage(keys: noteKeys), clock: clock, keys: noteKeys)
+        files = FileOperations(trash: profile.trash, keys: noteKeys)
         summaries = DocumentSummaries(clock: clock, summarizer: summarizer, storeURL: profile.summariesURL)
         workspaceState.onPinsChanged = { [weak self] workspace, paths in
             self?.iCloud.pinsChanged(paths, in: workspace)
@@ -115,12 +121,12 @@ package final class AppServices {
     }
 
     /// `root(of:)`, with a folder workspace's access, which an iOS build must hold to reach it (`FolderAccess`).
-    package func open(_ workspace: WorkspaceRef) -> (url: URL, access: FolderAccess?)? {
+    package func open(_ workspace: WorkspaceRef, mounting: Bool = true) -> (url: URL, access: FolderAccess?)? {
         switch workspace {
         case .internal(let id):
             workspaces.directory(for: id).map { ($0, nil) }
         case .folder(let location):
-            location.open().map { ($0.location.url, $0.access) }
+            location.open(mounting: mounting).map { ($0.location.url, $0.access) }
         }
     }
 

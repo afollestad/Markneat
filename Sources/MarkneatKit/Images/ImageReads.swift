@@ -119,7 +119,7 @@ public enum ImageReads {
     /// declared length or what has arrived passes the limit, never downloaded whole into memory first.
     public static func remoteData(_ url: URL, limit: Int) async -> RemoteRead {
         let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 30)
-        let read = CappedRead(limit: limit)
+        let read = CappedRead(url: url, limit: limit)
         // `URLSession.shared`, whose loading tests stand in for: the read is this task's own delegate.
         let task = URLSession.shared.dataTask(with: request)
         task.delegate = read
@@ -131,6 +131,19 @@ public enum ImageReads {
         } onCancel: {
             task.cancel()
         }
+    }
+
+    private static let privateURLs = Mutex<Set<URL>>([])
+
+    /// Keeps the web images at `urls`, which a locked note shows, out of `URLCache` until the app quits, and takes out
+    /// those there: it would keep them, and their addresses, readable on disk.
+    public static func keepPrivate(_ urls: [URL]) {
+        let added = privateURLs.withLock { known in urls.filter { known.insert($0).inserted } }
+        added.forEach { URLCache.shared.removeCachedResponse(for: URLRequest(url: $0)) }
+    }
+
+    static func isPrivate(_ url: URL) -> Bool {
+        privateURLs.withLock { $0.contains(url) }
     }
 }
 
@@ -144,10 +157,12 @@ private final class CappedRead: NSObject, URLSessionDataDelegate, Sendable {
     }
 
     private let limit: Int
+    private let url: URL
     private let state = Mutex(State())
 
-    init(limit: Int) {
+    init(url: URL, limit: Int) {
         self.limit = limit
+        self.url = url
     }
 
     func wait(_ waiter: CheckedContinuation<ImageReads.RemoteRead, Never>) {
@@ -199,6 +214,15 @@ private final class CappedRead: NSObject, URLSessionDataDelegate, Sendable {
             finish(.refused)
             dataTask.cancel()
         }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        willCacheResponse proposedResponse: CachedURLResponse,
+        completionHandler: @escaping @Sendable (CachedURLResponse?) -> Void
+    ) {
+        completionHandler(ImageReads.isPrivate(url) ? nil : proposedResponse)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {

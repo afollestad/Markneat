@@ -33,6 +33,8 @@ public final class EditorController {
     /// Opens the canvas (Insert ▸ Sketch…) `width` points wide, on `editing` or a new sketch, giving back what the
     /// person drew, or `nil` when they cancel or change nothing.
     public var drawSketch: ((_ editing: SketchFile?, _ width: CGFloat) async -> SketchFile?)?
+    /// Runs from the canvas opening until its sketch is in, or isn't.
+    package var sketching: Task<Void, Never>?
     /// Told as images pasted, dropped, or inserted start coming in (`BlockListEngine.insert(_:held:)`), which the app shows
     /// once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?

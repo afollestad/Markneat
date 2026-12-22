@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import MarkneatEditor
-import MarkneatKit
+@testable import MarkneatKit
 import MarkneatTestSupport
 @testable import MarkneatUI
 import PDFKit
@@ -32,6 +32,63 @@ extension WorkspaceWindowModelTests {
         try await waitUntil { session.phase == .ready }
         window.allowRemoteImages()
         return window
+    }
+
+    /// Typed in source mode, which never loads it.
+    @Test
+    func aLockedNotesPrintKeepsItsWebImagesOutOfTheCache() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = TestImageHost(serving: try Self.servedPNG())
+        defer { host.remove() }
+        let window = try await Self.printingWindow(app, host: host)
+        let session = try #require(window.document?.session)
+        try await app.services.notes.setPassword("one", hint: nil)
+        try await app.services.notes.lock(session.url, in: session.url.deletingLastPathComponent())
+        let added = host.url("added.png")
+        session.edit { $0 = MarkdownParser.parse(SourceBuffer("![photo](\(added.absoluteString))\n")) }
+        #expect(!ImageReads.isPrivate(added))
+        await window.printDocument()
+        #expect(ImageReads.isPrivate(added))
+        await window.deactivate()
+    }
+
+    @Test
+    func aLockedNotesPrintKeepsItsTitleAsAnotherOpens() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = TestImageHost(serving: try Self.servedPNG())
+        defer { host.remove() }
+        let window = try await Self.printingWindow(app, host: host)
+        let note = try #require(window.document?.session?.url)
+        try await app.services.notes.setPassword("one", hint: nil)
+        try await app.services.notes.lock(note, in: note.deletingLastPathComponent())
+        let printing = Task { await window.printDocument() }
+        await Task.yield()
+        await window.open("B.md")
+        await printing.value
+        let view = try #require(app.system.printOperations.first?.view as? DocumentPrintView)
+        #expect(view.title == "A")
+        await window.deactivate()
+    }
+
+    @Test
+    func relockingStopsALockedNotesPrint() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = TestImageHost(serving: try Self.servedPNG(), holds: true)
+        defer { host.remove() }
+        let window = try await Self.printingWindow(app, host: host)
+        let note = try #require(window.document?.session?.url)
+        try await app.services.notes.setPassword("one", hint: nil)
+        try await app.services.notes.lock(note, in: note.deletingLastPathComponent())
+        let printing = Task { await window.printDocument() }
+        try await waitUntil { host.requests == 1 }
+        await app.services.notes.relock()
+        await printing.value
+        #expect(!window.isPrinting)
+        #expect(app.system.printOperations.isEmpty)
+        await window.deactivate()
     }
 
     /// A print waiting on a slow web image shows its progress after a moment, refuses a PDF asked for meanwhile without

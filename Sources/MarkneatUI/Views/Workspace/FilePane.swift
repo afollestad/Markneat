@@ -71,7 +71,7 @@ private struct SessionPane<Source: View, Rendered: View>: View {
                     Button("Close") { Task { await model.closeDeletedFile() } }
                 }
             }
-        } else if session.phase == .locked {
+        } else if session.isShut {
             PlaceholderPane {
                 EmptyState(systemImage: "lock", title: "This Note Is Locked", message: "It opens with its password.", size: .pane)
             }

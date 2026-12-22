@@ -89,8 +89,6 @@ actor DocumentFileAgent {
     private var knownDigest: Data?
     /// The file's stamp as of the last read or write, which each save expects to find inside its coordinated write.
     private var knownStamp: FileStamp?
-    /// What the file is locked with as of the last read, which saves seal it with; `nil` for a plain note.
-    private var key: NoteKey?
     private var sequence = 0
     static let lockedMessage = "The note was locked since you opened it. Unlock it to save your changes."
 
@@ -116,7 +114,7 @@ actor DocumentFileAgent {
         }
         knownDigest = Self.digest(file.source.bytes)
         knownStamp = file.stamp
-        key = file.form.key
+        state.update { $0.key = file.form.key }
         return file
     }
 
@@ -167,7 +165,7 @@ actor DocumentFileAgent {
             do {
                 knownStamp = try storage.write(
                     serialized.bytes,
-                    as: MarkdownFileForm(encoding: snapshot.encoding, key: key),
+                    as: MarkdownFileForm(encoding: snapshot.encoding, key: current.key),
                     to: current.url,
                     presenter: presenter,
                     expecting: expectation
@@ -197,7 +195,7 @@ actor DocumentFileAgent {
                 values.savedGeneration = max(values.savedGeneration, snapshot.generation)
                 values.presentsReplacedFile = values.presentsReplacedFile || mode == .recreating
             }
-            return .saved(serialized, generation: snapshot.generation, mode: mode, key: key)
+            return .saved(serialized, generation: snapshot.generation, mode: mode, key: current.key)
         }
         return .failed("The file keeps changing on disk.", generation: snapshot.generation)
     }
@@ -218,6 +216,12 @@ actor DocumentFileAgent {
         } catch MarkdownFileError.locked {
             // The known stamp stays, so no save takes the locked file for the one it read.
             noticeReplacement(stamp)
+            // An earlier look may have ended after the relock and brought it back.
+            state.update { values in
+                if values.document == nil {
+                    values.key = nil
+                }
+            }
             return .locked
         } catch {
             return .unreadable(error)
@@ -225,10 +229,10 @@ actor DocumentFileAgent {
         let digest = Self.digest(file.source.bytes)
         noticeReplacement(file.stamp)
         knownStamp = file.stamp
-        key = file.form.key
+        state.update { $0.key = file.form.key }
         // A session that shows nothing yet, its note locked until now, takes the text even when it's what it last knew.
         guard digest != knownDigest || state.snapshot.document == nil else {
-            return .unchanged(file.readOnlyReason, key: key)
+            return .unchanged(file.readOnlyReason, key: file.form.key)
         }
         let replacing = knownDigest
         knownDigest = digest

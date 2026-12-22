@@ -264,4 +264,27 @@ extension WorkspaceSyncTests {
 
         #expect(macA.sync.store?.baseContent(note) != nil)
     }
+
+    /// The background relocks before it sends, when the keys can't tell what the note shows any more.
+    @Test
+    func anImageAddedJustBeforeARelockJoinsItsNotesShare() async throws {
+        let keys = NoteKeyring(Self.first)
+        let phone = SyncTestMac(cloud: cloud, name: "iPhone", keys: keys)
+        defer { phone.cleanUp() }
+        await phone.start()
+        let note = phone.folder().appendingPathComponent("Plan.md")
+        try LockedNoteEnvelope.seal(Data("Plan\n".utf8), with: Self.first).write(to: note)
+        await phone.sync()
+        let root = try #require(cloud.fileID("Plan.md"))
+        _ = try #require(cloud.share(root))
+        await phone.sync()
+
+        try LockedNoteEnvelope.seal(Data("![Map](map.png)\n".utf8), with: Self.first).write(to: note)
+        let image = phone.folder().appendingPathComponent("map.png")
+        try LockedImageEnvelope.seal(Data("map".utf8), with: Self.first).write(to: image)
+        await phone.sync.notesWillLock()
+        keys.removeAll()
+        await phone.sync.enterBackground()
+        #expect(cloud.fileID("map.png").flatMap { cloud.record($0)?.parent } == root.name)
+    }
 }

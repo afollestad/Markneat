@@ -9,7 +9,8 @@ extension WorkspaceSync {
         profile: AppStorageProfile,
         stores: SyncedStores,
         host: any WorkspaceSyncHost,
-        machine: SyncMachine
+        machine: SyncMachine,
+        keys: NoteKeyring
     ) -> WorkspaceSync? {
         guard !profile.isEphemeral, machine.isEntitled else {
             return nil
@@ -26,7 +27,8 @@ extension WorkspaceSync {
             deviceName: machine.deviceName(),
             personName: machine.personName,
             monitorFactory: machine.monitorFactory,
-            sharedTransport: CloudKitSyncTransport(stagingDirectory: staging.appendingPathComponent("Shared", isDirectory: true), scope: .shared)
+            sharedTransport: CloudKitSyncTransport(stagingDirectory: staging.appendingPathComponent("Shared", isDirectory: true), scope: .shared),
+            keys: keys
         )
     }
 

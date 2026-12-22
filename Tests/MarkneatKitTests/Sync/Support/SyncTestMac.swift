@@ -28,6 +28,7 @@ final class SyncTestMac {
     /// The login account's name (`WorkspaceSync.personName`).
     let personName: String?
     private let monitorFactory: WorkspaceChangeMonitorFactory?
+    private let keys: NoteKeyring?
 
     init(
         cloud: SyncTestCloud,
@@ -35,8 +36,10 @@ final class SyncTestMac {
         server: SyncTestServer? = nil,
         welcomeTemplates: [String] = WelcomeTemplate.versions,
         personName: String? = nil,
-        monitorFactory: WorkspaceChangeMonitorFactory? = nil
+        monitorFactory: WorkspaceChangeMonitorFactory? = nil,
+        keys: NoteKeyring? = nil
     ) {
+        self.keys = keys
         self.name = name
         self.monitorFactory = monitorFactory
         self.personName = personName
@@ -68,7 +71,8 @@ final class SyncTestMac {
             now: { [unowned self] in cloud.now().addingTimeInterval(clockOffset) },
             sleep: { _ in throw CancellationError() },
             welcomeTemplates: welcomeTemplates,
-            sharedTransport: sharedTransport
+            sharedTransport: sharedTransport,
+            keys: keys
         )
     }
 

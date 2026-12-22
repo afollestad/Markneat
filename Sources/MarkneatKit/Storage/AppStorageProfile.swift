@@ -19,6 +19,8 @@ public struct AppStorageProfile: @unchecked Sendable {
     /// Where the widgets' snapshot goes (`WidgetSnapshotFile`); `nil` for a profile that must leave the build's widgets
     /// alone.
     public private(set) var widgetSnapshotURL: URL?
+    /// What the device's Keychain keeps the notes' keys under; `nil` for a profile that must stay out of it.
+    public private(set) var keychainService: String?
 
     /// Scoped by bundle identifier, so "Markneat Dev" (`com.afollestad.markneat.debug`) keeps its own Application Support
     /// folder and preferences domain beside the release build's.
@@ -29,7 +31,8 @@ public struct AppStorageProfile: @unchecked Sendable {
             preferences: UserDefaults.standard,
             isEphemeral: false,
             systemTrash: SystemTrash(),
-            widgetSnapshotURL: WidgetEnvironment.main?.snapshotURL
+            widgetSnapshotURL: WidgetEnvironment.main?.snapshotURL,
+            keychainService: keychainService(bundleIdentifier)
         )
     }
 
@@ -46,8 +49,13 @@ public struct AppStorageProfile: @unchecked Sendable {
             isEphemeral: false,
             keepsRecentlyDeleted: true,
             systemTrash: systemTrash,
-            widgetSnapshotURL: WidgetSnapshotFile.url(inContainer: container)
+            widgetSnapshotURL: WidgetSnapshotFile.url(inContainer: container),
+            keychainService: keychainService(bundleIdentifier)
         )
+    }
+
+    private static func keychainService(_ name: String) -> String {
+        name + ".notes-keys"
     }
 
     // An unbundled run (`swift run`) is never a release build, so it shares the dev build's data instead.
@@ -84,7 +92,8 @@ public struct AppStorageProfile: @unchecked Sendable {
             applicationSupportDirectory: userApplicationSupportDirectory.appendingPathComponent(name, isDirectory: true),
             preferences: preferences,
             isEphemeral: false,
-            systemTrash: SystemTrash()
+            systemTrash: SystemTrash(),
+            keychainService: keychainService(name)
         )
     }
 

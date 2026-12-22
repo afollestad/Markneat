@@ -141,7 +141,7 @@ public enum LinkFollower {
                 continue
             }
             let bytes = note.reversal.undo(file.source.bytes)
-            rewrites?.expect(rewriting: file.source.bytes, into: bytes)
+            rewrites?.expect(rewriting: file.source.bytes, into: bytes, isLocked: file.form.key != nil)
             if (try? MarkdownFileStore.write(bytes, as: file.form, to: url, expecting: expectation(for: file))) == nil {
                 changed.append(url)
                 histories[url] = note.history

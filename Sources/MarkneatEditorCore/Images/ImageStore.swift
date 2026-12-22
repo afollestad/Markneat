@@ -52,6 +52,8 @@ nonisolated public final class ImageStore: Sendable {
         package var pixels: Int?
         /// Whether the image the cache holds is a sketch's (`ImageDecoder.Decode.isSketch`).
         package var isSketch = false
+        /// Whether its file is a locked image, which `forgetSealed()` lets go of.
+        package var isSealed = false
 
         package var isLoading: Bool {
             loading != nil
@@ -61,7 +63,7 @@ nonisolated public final class ImageStore: Sendable {
     /// Loads of one image while the same blocks show it, past which it waits for one to be shown afresh.
     package static let maxReloads = 3
 
-    private let entries = Mutex<[String: Entry]>([:])
+    let entries = Mutex<[String: Entry]>([:])
     private let keyring = Mutex<NoteKeyring?>(nil)
     /// What opens locked images; without one, they show as images that can't be read.
     public var keys: NoteKeyring? {
@@ -72,7 +74,9 @@ nonisolated public final class ImageStore: Sendable {
             keyring.withLock { $0 = newValue }
         }
     }
-    private let images = DecodedImages()
+    /// Counts `forgetSealed()`, so a load begun before one brings nothing of a locked image after it.
+    let keyChanges = Atomic(0)
+    let images = DecodedImages()
     /// How long a failure worth trying again (`Entry.isRetriable`) waits before it is.
     package static let retryDelay: Duration = .seconds(30)
     /// The time since the store was made, on its clock.
@@ -83,7 +87,7 @@ nonisolated public final class ImageStore: Sendable {
     private let pinned: [DecodedImage]
     /// Where files are checked against their images: off Swift's shared threads, which a stat stuck on a network volume
     /// that stopped answering would hold, and side by side, so one stuck holds up no other.
-    private static let checks = DispatchQueue(label: "Markneat image checks", qos: .utility, attributes: .concurrent)
+    static let checks = DispatchQueue(label: "Markneat image checks", qos: .utility, attributes: .concurrent)
 
     package convenience init(clock: some Clock<Duration> & Sendable = ContinuousClock()) {
         self.init(clock: clock, pinning: nil)
@@ -124,13 +128,14 @@ nonisolated public final class ImageStore: Sendable {
             return known?.size
         }
         let limit = onMain ? ImageDecoder.maxProbedVectorBytesOnMain : ImageDecoder.maxProbedVectorBytes
-        let (probed, isDeferred) = ImageDecoder.probe(reference, vectorLimit: limit, keys: keys)
+        let probe = ImageDecoder.probe(reference, vectorLimit: limit, keys: keys)
         return entries.withLock { entries in
             var entry = entries[key] ?? Entry()
-            entry.isProbed = !isDeferred
-            entry.isDeferred = isDeferred
+            entry.isProbed = !probe.isDeferred
+            entry.isDeferred = probe.isDeferred
+            entry.isSealed = entry.isSealed || probe.isSealed
             if entry.size == nil {
-                entry.size = probed
+                entry.size = probe.size
             }
             entries[key] = entry
             return entry.size
@@ -285,13 +290,15 @@ nonisolated public final class ImageStore: Sendable {
     /// offline would leave it soft.
     private func startLoading(_ reference: ImageReference, key: String, side: Int, fit: ImageFit? = nil) -> Task<DecodedImage?, Never> {
         let (side, fit) = reference.isRemote ? (ImageDecoder.maxPixelSize, nil) : (side, fit)
+        let begun = keyChanges.load(ordering: .sequentiallyConsistent)
         let read = { @Sendable [keys] (url: URL) in ImageReads.readFile(url, keys: keys) }
         return Task.detached(priority: .utility) { [self] in
             let decoded = side > 0
                 ? await ImageDecoder.decode(reference, side: side, read: read)
                 : await ImageDecoder.decode(reference, side: ImageDecoder.maxPixelSize, fit: fit, read: read)
             finish(
-                key, decoded.image, stamp: decoded.stamp, retriable: decoded.isRetriable, fitted: side == 0 && fit != nil, sketch: decoded.isSketch
+                key, decoded.image, stamp: decoded.stamp, retriable: decoded.isRetriable, fitted: side == 0 && fit != nil,
+                sketch: decoded.isSketch, sealedAt: decoded.isSealed ? begun : nil
             )
             return decoded.image
         }
@@ -399,15 +406,24 @@ nonisolated public final class ImageStore: Sendable {
     /// Records a load's result, with the stamp of the file it read (`nil` for none, or a test's result, which no
     /// check then reloads), and tells the lists; a test's way to load an image without waiting on one.
     /// `fitted` when the load worked its side out from the image's header (`ImageFit`), which later loads then take too;
-    /// any other load's side (a print's, whole) is its own.
+    /// any other load's side (a print's, whole) is its own. `sealedAt` is `keyChanges` as a locked image's load began.
     package func finish(
-        _ key: String, _ decoded: DecodedImage?, stamp: FileStamp? = nil, retriable: Bool = false, fitted: Bool = false, sketch: Bool = false
+        _ key: String, _ decoded: DecodedImage?, stamp: FileStamp? = nil, retriable: Bool = false, fitted: Bool = false, sketch: Bool = false,
+        sealedAt: Int? = nil
     ) {
         entries.withLock { entries in
+            guard sealedAt.map({ $0 == keyChanges.load(ordering: .sequentiallyConsistent) }) ?? true else {
+                // The blocks showing it, told below, load it anew.
+                entries[key] = nil
+                images.remove(key)
+                return
+            }
             var entry = entries[key] ?? Entry()
             entry.loading = nil
             let changed = stamp != entry.stamp
             entry.stamp = stamp
+            // One deleted since stays a locked image, for a relock to let go of its picture (`goneImage(for:)`).
+            entry.isSealed = sealedAt != nil || stamp == nil && entry.isSealed
             if let decoded {
                 entry.size = decoded.size
                 entry.hasLoaded = true
@@ -425,7 +441,11 @@ nonisolated public final class ImageStore: Sendable {
                 if changed {
                     // Deleted or broken since it loaded: it shows as missing, not as it was, but where gone images show
                     // (`goneImage(for:)`).
-                    images.retire(key)
+                    if sealedAt != nil {
+                        images.remove(key)
+                    } else {
+                        images.retire(key)
+                    }
                     entry.isSketch = false
                 }
             }

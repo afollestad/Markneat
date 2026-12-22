@@ -38,6 +38,82 @@ extension EditorWindowTests {
         }
     }
 
+    @Test
+    func lockedImagesAreForgottenAsKeysComeAndGo() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (key, keys) = try await Self.key()
+        let (sealed, plain) = (folder.url.appendingPathComponent("a.png"), folder.url.appendingPathComponent("b.png"))
+        try LockedImageEnvelope.seal(Self.png(width: 40, height: 30), with: key).write(to: sealed)
+        try Self.png(width: 40, height: 30).write(to: plain)
+        let (locked, other) = (ImageReference.file(sealed.standardizedFileURL), ImageReference.file(plain.standardizedFileURL))
+        let store = ImageStore()
+        store.keys = keys
+        #expect(await store.loadNow(locked) != nil)
+        #expect(await store.loadNow(other) != nil)
+        store.forgetSealed()
+        #expect(store.image(for: locked.key) != nil)
+
+        keys.removeAll()
+        store.forgetSealed()
+        #expect(store.image(for: locked.key) == nil)
+        #expect(store.image(for: other.key) != nil)
+        #expect(await store.loadNow(locked) == nil)
+        #expect(store.goneImage(for: locked.key) == nil)
+
+        keys.add(key)
+        store.forgetSealed()
+        #expect(store.naturalSize(of: locked) == CGSize(width: 40, height: 30))
+        #expect(await store.loadNow(locked) != nil)
+    }
+
+    /// As when the note showing it is locked.
+    @Test
+    func anImageSealedSinceItLoadedIsForgotten() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = folder.url.appendingPathComponent("a.png")
+        let data = try Self.png(width: 40, height: 30)
+        try data.write(to: url)
+        let image = ImageReference.file(url.standardizedFileURL)
+        let store = ImageStore()
+        #expect(await store.loadNow(image) != nil)
+        try LockedImageEnvelope.seal(data, with: await Self.key().0).write(to: url)
+        let loads = ImageLoads(store)
+        store.forgetSealed()
+        try await waitUntil { loads.count > 0 && store.image(for: image.key) == nil }
+    }
+
+    /// Begun before a relock and ended after it.
+    @Test
+    func aLockedImageThatLoadsAsTheKeysGoIsDropped() async throws {
+        let store = ImageStore()
+        let image = ImageDecoder.decode(try Self.png(width: 4, height: 4))
+        store.forgetSealed()
+        store.finish("late", image, sealedAt: 0)
+        #expect(store.image(for: "late") == nil)
+        #expect(store.entry(for: "late") == nil)
+        store.finish("late", image, sealedAt: 1)
+        #expect(store.image(for: "late") != nil)
+        // Loading again, larger, as it shows.
+        store.keys = try await Self.key().1
+        store.forgetSealed()
+        store.finish("late", image, sealedAt: 1)
+        #expect(store.image(for: "late") == nil)
+    }
+
+    @Test
+    func aDeletedLockedImageGoesWithTheKeys() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let store = ImageStore()
+        store.finish("gone", ImageDecoder.decode(try Self.png(width: 4, height: 4)), stamp: FileStamp.of(folder.url), sealedAt: 0)
+        store.finish("gone", nil)
+        #expect(store.goneImage(for: "gone") != nil)
+        store.forgetSealed()
+        #expect(store.goneImage(for: "gone") == nil)
+    }
+
     /// Opened whole to be measured, a large one waits to be off the main actor.
     @Test
     func aLargeLockedImageIsMeasuredOffTheMainActor() async throws {

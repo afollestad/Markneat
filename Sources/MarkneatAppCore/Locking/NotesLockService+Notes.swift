@@ -1,0 +1,149 @@
+import Foundation
+import MarkneatKit
+
+/// Locking notes and removing their locks, and what an unlock finishes for those locked before.
+extension NotesLockService {
+    package enum LockingError: Error, Equatable {
+        /// The account's password isn't set, or isn't unlocked.
+        case needsPassword
+        /// The note's open edits couldn't be saved, or wait on a conflict.
+        case unsavedEdits
+    }
+
+    /// A workspace's folder, with the access that reaches it.
+    struct WorkspaceFolder: Sendable {
+        let workspace: WorkspaceRef
+        let root: URL
+        let access: FolderAccess?
+    }
+
+    /// Locks the note at `note`, in the workspace whose folder is `root`, with the images only locked notes show; those
+    /// that stay readable. Open, it stays open until the next relock.
+    @discardableResult
+    package func lock(_ note: URL, in root: URL) async throws -> [URL] {
+        try await serially { [self] in
+            guard let key else {
+                throw LockingError.needsPassword
+            }
+            try await settle(note)
+            let (own, unsaved) = (NoteKeyring(keys.all), unsaved)
+            let readable = try await FileWork.onQueue {
+                try MarkdownFileStore.lock(note, with: key)
+                ImageReads.keepPrivate(try AssetAwareMover.remoteImages(of: note, keys: own))
+                return try AssetAwareMover.sealImages(of: note, in: root, unsaved: unsaved, keys: own)
+            }
+            await services.sessions.session(for: note)?.checkDisk()
+            services.summaries.noteLocked(at: FileTreeLister.realPath(of: note))
+            keysChanged()
+            noteActivity()
+            await services.iCloud.sync?.notesLocked([note], keys: own)
+            return readable
+        }
+    }
+
+    /// Makes the note at `note` plain again, with the images it shows; those that couldn't be. Throws
+    /// `MarkdownFileError.locked` while its key isn't unlocked.
+    @discardableResult
+    package func removeLock(_ note: URL, in root: URL) async throws -> [URL] {
+        try await serially { [self] in
+            try await settle(note)
+            let own = NoteKeyring(keys.all)
+            let sealed = try await FileWork.onQueue {
+                try MarkdownFileStore.removeLock(note, keys: own)
+                return try AssetAwareMover.openImages(of: note, in: root, keys: own)
+            }
+            await services.sessions.session(for: note)?.checkDisk()
+            keysChanged()
+            return sealed
+        }
+    }
+
+    /// Lands and saves the edits of the note at `note`, if it's open.
+    private func settle(_ note: URL) async throws {
+        guard let session = services.sessions.session(for: note) else {
+            return
+        }
+        if let owner = services.sessions.owner(of: session) {
+            await services.windows.model(owning: owner)?.finishForBackground()
+        }
+        await session.flush()
+        guard !session.hasUnsavedChanges else {
+            throw LockingError.unsavedEdits
+        }
+    }
+
+    /// Seals the images added to the open notes since they were, which only their keys can.
+    func sealImagesOfOpenNotes() async {
+        let folders = workspaceFolders()
+        let notes = services.sessions.sessions.filter { $0.key != nil }.compactMap { session in
+            folders.first { isOwned(session.url, in: $0) }.map { (session.url, $0.root) }
+        }
+        await sealImages(of: notes)
+        withExtendedLifetime(folders) {}
+    }
+
+    /// What another device's lock, a crash, or a change cut short left undone, now that the keys are here.
+    func catchUp() {
+        let previous = catchingUp
+        catchingUp = Task { [self, services] in
+            await previous?.value
+            guard !keys.isEmpty else {
+                return
+            }
+            let own = NoteKeyring(keys.all)
+            await finishResealing()
+            var notes: [(note: URL, root: URL)] = []
+            let folders = workspaceFolders()
+            for folder in folders {
+                let found = await FileWork.onQueue {
+                    let found = LockedFiles.notes(in: folder.root)
+                    // Cached here before another device locked them.
+                    ImageReads.keepPrivate(found.flatMap { (try? AssetAwareMover.remoteImages(of: $0, keys: own)) ?? [] })
+                    return found
+                }
+                notes += found.filter { isOwned($0, in: folder) }.map { ($0, folder.root) }
+            }
+            await sealImages(of: notes, keys: own)
+            withExtendedLifetime(folders) {}
+            await services.iCloud.sync?.notesLocked(notes.map(\.note), keys: own)
+            services.iCloud.sync?.notesUnlocked()
+        }
+    }
+
+    private func sealImages(of notes: [(note: URL, root: URL)], keys own: NoteKeyring? = nil) async {
+        guard !notes.isEmpty else {
+            return
+        }
+        let (own, unsaved) = (own ?? NoteKeyring(keys.all), unsaved)
+        await FileWork.onQueue {
+            for (note, root) in notes {
+                _ = try? AssetAwareMover.sealImages(of: note, in: root, unsaved: unsaved, keys: own)
+            }
+        }
+    }
+
+    /// Not one another person shares: only its owner can see which of its images their other notes show.
+    private func isOwned(_ note: URL, in folder: WorkspaceFolder) -> Bool {
+        guard let path = WorkspacePaths.relativePath(of: note, in: folder.root) else {
+            return false
+        }
+        return services.iCloud.receivedNote(at: path, in: folder.workspace) == nil
+    }
+
+    private var unsaved: [URL] {
+        services.sessions.sessionsWithUnsavedChanges.map(\.url)
+    }
+
+    /// The iCloud workspaces' folders and those windows show, and, when asked, the ones opened lately; none on a
+    /// server that isn't mounted, which waiting for would hold the main actor.
+    func workspaceFolders(includingRecents: Bool = false) -> [WorkspaceFolder] {
+        var workspaces = services.workspaces.workspaces.map { WorkspaceRef.internal($0.id) }
+        workspaces += services.windows.models.map(\.workspace).filter { !workspaces.contains($0) }
+        if includingRecents {
+            workspaces += services.recents.folders.map(WorkspaceRef.folder).filter { !workspaces.contains($0) }
+        }
+        return workspaces.compactMap { workspace in
+            services.open(workspace, mounting: false).map { WorkspaceFolder(workspace: workspace, root: $0.url, access: $0.access) }
+        }
+    }
+}

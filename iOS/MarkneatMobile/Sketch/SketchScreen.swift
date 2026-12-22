@@ -209,14 +209,15 @@ final class SketchScreen: UIViewController {
         return item
     }
 
-    func end(done: Bool) {
+    func end(done: Bool, animated: Bool = true) {
         guard let finish else {
             return
         }
         self.finish = nil
         toolPicker.setVisible(false, forFirstResponder: canvas)
         // Begun before the answer goes, so its caller waits the dismissal out.
-        dismiss(animated: true)
+        // By what presented it: dismissing itself takes down only what stands over it.
+        (presentingViewController ?? self).dismiss(animated: animated)
         finish(done && sketch != original ? sketch : nil)
     }
 }

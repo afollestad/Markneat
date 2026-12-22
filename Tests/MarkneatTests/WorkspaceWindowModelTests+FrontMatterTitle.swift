@@ -44,9 +44,9 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aLockedNotesTitleIsNotShown() async throws {
-        let keys = NoteKeyring()
-        let app = TestApp(storage: FileSystemDocumentStorage(keys: keys))
+        let app = TestApp()
         defer { app.cleanUp() }
+        let keys = app.services.noteKeys
         let (window, session) = try await openKyoto(app, sourceMode: false)
         let url = session.url
         let key = try await NoteKey.derive(from: "password", parameters: .random())

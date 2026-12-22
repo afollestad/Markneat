@@ -14,6 +14,7 @@ public final class RewriteExpectations: Sendable {
 
     private struct Entry {
         let text: [UInt8]
+        let isLocked: Bool
         /// When it came, last.
         var order: Int
         /// How many notes it's expected for, as two holding the same text are rewritten the same way.
@@ -41,8 +42,8 @@ public final class RewriteExpectations: Sendable {
         self.keys = keys
     }
 
-    /// Notes that `rewritten`, about to be written, rewrote `base`.
-    public func expect(rewriting base: [UInt8], into rewritten: [UInt8]) {
+    /// Notes that `rewritten`, about to be written, rewrote `base`, a locked note's text or not (`forgetLocked()`).
+    public func expect(rewriting base: [UInt8], into rewritten: [UInt8], isLocked: Bool) {
         let key = Key(base: MarkdownFileStore.digest(ofText: base), rewritten: MarkdownFileStore.digest(ofText: rewritten))
         entries.withLock { entries in
             if var entry = entries.bases[key] {
@@ -50,7 +51,7 @@ public final class RewriteExpectations: Sendable {
                 entry.count += 1
                 entries.bases[key] = entry
             } else {
-                entries.bases[key] = Entry(text: base, order: entries.next, count: 1)
+                entries.bases[key] = Entry(text: base, isLocked: isLocked, order: entries.next, count: 1)
                 entries.total += base.count
             }
             entries.order.append((key, entries.next))
@@ -67,6 +68,14 @@ public final class RewriteExpectations: Sendable {
                 entries.order = entries.order[entries.start...].filter { entries.bases[$0.key]?.order == $0.order }
                 entries.start = 0
             }
+        }
+    }
+
+    /// Lets go of locked notes' texts, as their keys go.
+    func forgetLocked() {
+        entries.withLock { entries in
+            entries.bases = entries.bases.filter { !$0.value.isLocked }
+            entries.total = entries.bases.values.reduce(0) { $0 + $1.text.count }
         }
     }
 

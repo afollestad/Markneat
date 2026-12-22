@@ -38,7 +38,10 @@ nonisolated package enum ImageDecoder {
                 // There but not read (an iCloud download that failed, an I/O error, a locked image), it may read later, unchanged. So is
                 // one never read (a folder named like an image, a file over `ImageReads.maxFileBytes`): each try again after
                 // `retryDelay` costs a stat, a turn on the read queue, and a `didLoad` laying out the blocks showing it.
-                return Decode(image: image, isRetriable: data == nil && stamp != nil, stamp: stamp, isSketch: isSketch)
+                return Decode(
+                    image: image, isRetriable: data == nil && stamp != nil, stamp: stamp, isSketch: isSketch,
+                    isSealed: ImageReads.readableImageFile(url, local: false).map { LockedImageEnvelope.isLocked($0.url) } == true
+                )
             }
         case .data(let url):
             return Decode(image: await ImageReads.onReads { (try? Data(contentsOf: url)).flatMap { decode($0, side: side, fit: fit) } })
@@ -64,6 +67,8 @@ nonisolated package enum ImageDecoder {
         package var stamp: FileStamp?
         /// Whether the file is a sketch that reopens to edit (`SketchChunk`).
         package var isSketch = false
+        /// Whether the file is a locked image, opened or not.
+        package var isSealed = false
     }
 
     /// `data` decoded: a bitmap with no side longer than `side` pixels, or as `fit` comes to for its size (or its own,
@@ -87,34 +92,43 @@ nonisolated package enum ImageDecoder {
 
     /// What reading an image's header for its size came to (`probeSize(_:)`), reading a vector image, which has no
     /// header, only up to `vectorLimit` bytes: `isDeferred` when it's larger, so a read allowed more could find it. A
-    /// locked image, opened whole with its key in `keys`, has a limit of its own (`lockedBytesPerVectorByte`).
-    package static func probe(_ reference: ImageReference, vectorLimit: Int, keys: NoteKeyring? = nil) -> (size: CGSize?, isDeferred: Bool) {
+    /// locked image (`isSealed`), opened whole with its key in `keys`, has a limit of its own (`lockedBytesPerVectorByte`).
+    package static func probe(_ reference: ImageReference, vectorLimit: Int, keys: NoteKeyring? = nil) -> Probe {
         let source: CGImageSource?
         switch reference {
         case .remote:
-            return (nil, false)
+            return Probe()
         case .file(let url):
             // Read on the main actor as a block is laid out: only an ordinary file, on this device, already downloaded. A
             // device or a pipe could block forever, and a network share or an iCloud download for seconds.
             guard let file = ImageReads.readableImageFile(url, local: true) else {
-                return (nil, false)
+                return Probe()
             }
             source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
             let isVector = source.flatMap(ImageReads.pixelSize) == nil
             if isVector, LockedImageEnvelope.isLocked(file.url) {
-                return probeLocked(file, vectorLimit: vectorLimit, keys: keys)
+                let (size, isDeferred) = probeLocked(file, vectorLimit: vectorLimit, keys: keys)
+                return Probe(size: size, isDeferred: isDeferred, isSealed: true)
             }
             if isVector, file.bytes <= maxProbedVectorBytes {
                 guard file.bytes <= vectorLimit else {
-                    return (nil, true)
+                    return Probe(isDeferred: true)
                 }
                 let size = PlatformImage.make(contentsOf: file.url).map(\.size).flatMap(ImageReads.sane)
-                return (size ?? pdfSize(CGPDFDocument(file.url as CFURL)), false)
+                return Probe(size: size ?? pdfSize(CGPDFDocument(file.url as CFURL)))
             }
         case .data(let url):
-            return (try? Data(contentsOf: url)).map { probe($0, vectorLimit: vectorLimit) } ?? (nil, false)
+            let (size, isDeferred) = (try? Data(contentsOf: url)).map { probe($0, vectorLimit: vectorLimit) } ?? (nil, false)
+            return Probe(size: size, isDeferred: isDeferred)
         }
-        return (source.flatMap(ImageReads.pixelSize), false)
+        return Probe(size: source.flatMap(ImageReads.pixelSize))
+    }
+
+    /// What `probe(_:vectorLimit:keys:)` came to.
+    package struct Probe: Sendable {
+        package var size: CGSize?
+        package var isDeferred = false
+        package var isSealed = false
     }
 
     private static func probe(_ data: Data, vectorLimit: Int) -> (size: CGSize?, isDeferred: Bool) {

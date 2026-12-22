@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatAppCore
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatKitMac
 import MarkneatUI
@@ -9,6 +10,12 @@ import SystemConfiguration
 @MainActor
 final class MacServices {
     static let shared: MacServices = {
+        let mac = launched()
+        mac.services.openLockedImages(in: .shared)
+        return mac
+    }()
+
+    private static func launched() -> MacServices {
         #if DEBUG
         if let demo = DemoMode.current {
             return demo.makeServices()
@@ -22,7 +29,7 @@ final class MacServices {
         }
         #endif
         return MacServices(profile: .production, system: LiveSystem())
-    }()
+    }
 
     let services: AppServices
     let editor: EditorServices
@@ -41,7 +48,7 @@ final class MacServices {
         system: any MacSystem,
         clock: any Clock<Duration> = ContinuousClock(),
         tagClock: any Clock<Duration> = ContinuousClock(),
-        storage: any DocumentStorage = FileSystemDocumentStorage(),
+        storage: (any DocumentStorage)? = nil,
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = FSEventsWorkspaceMonitor.factory,
         updates: AppUpdateManager? = nil,
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),

@@ -20,17 +20,18 @@ struct NoteImageView: View {
                 }
             }
             .accessibilityAddTraits(image.link == nil ? [] : .isLink)
-            .task(id: key) {
+            .task(id: Reading(key: key, keyChanges: note?.keyChanges ?? 0)) {
                 // One that may load later tries again as its row comes back; the rest stay.
-                guard let note, loaded.map({ $0.key != key || $0.isUnavailable }) ?? true else {
+                guard let note, loaded.map({ $0.key != key || $0.mayLoad(after: note.keyChanges) }) ?? true else {
                     return
                 }
+                let keyChanges = note.keyChanges
                 let load = await note.load(image, width: Int(Self.width * scale))
                 // Cancelled as its row scrolled away, a web read comes back unreachable, not unreadable.
                 guard !Task.isCancelled else {
                     return
                 }
-                loaded = Loaded(key: key, load: load)
+                loaded = Loaded(key: key, keyChanges: keyChanges, load: load)
             }
     }
 
@@ -45,7 +46,7 @@ struct NoteImageView: View {
     @ViewBuilder
     private var content: some View {
         switch loaded.flatMap({ $0.key == key ? $0.load : nil }) {
-        case .loaded(let decoded, let isSketch):
+        case .loaded(let decoded, let isSketch, _):
             LoadedImage(image: decoded, alt: image.alt, isSketch: isSketch)
         case .blocked:
             alt(systemImage: "network")
@@ -86,14 +87,21 @@ private struct LoadKey: Hashable {
     let allowsRemote: Bool
 }
 
+private struct Reading: Hashable {
+    let key: LoadKey
+    let keyChanges: Int
+}
+
 private struct Loaded {
     let key: LoadKey
+    let keyChanges: Int
     let load: NoteEditor.ImageLoad
 
-    var isUnavailable: Bool {
-        if case .unavailable = load {
-            return true
+    func mayLoad(after keyChanges: Int) -> Bool {
+        switch load {
+        case .unavailable: true
+        case .unreadable, .loaded(_, _, isLocked: true): keyChanges != self.keyChanges
+        case .loaded, .blocked: false
         }
-        return false
     }
 }

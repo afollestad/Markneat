@@ -441,6 +441,10 @@ extension WorkspaceBrowser: WorkspaceWindowing {
     package func finishForBackground() async {
         await tagIndex?.flush()
     }
+
+    package func finishForRelock() async {
+        await finishForBackground()
+    }
 }
 
 /// What `WorkspaceBrowser.items(in:)` listed, and what it listed them from.

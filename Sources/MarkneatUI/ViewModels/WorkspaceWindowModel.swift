@@ -236,7 +236,7 @@ package final class WorkspaceWindowModel {
     }
 
     package var title: String {
-        document?.frontMatterTitle ?? openFile.map { ($0 as NSString).lastPathComponent } ?? name
+        document.flatMap { $0.session?.isShut == true ? nil : $0.frontMatterTitle } ?? openFile.map { ($0 as NSString).lastPathComponent } ?? name
     }
 
     var openFileURL: URL? {

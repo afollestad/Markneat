@@ -11,6 +11,8 @@ package protocol WindowSystem: AppSystem {
     /// The canvas, over `window`, `width` points wide, on `editing` or a new sketch: what the person drew, or
     /// `nil` when they cancel or change nothing.
     func drawSketch(editing: SketchFile?, width: CGFloat, in window: PlatformWindow?) async -> SketchFile?
+    /// Ends the canvas open over `window`, as its Done does.
+    func finishSketch(in window: PlatformWindow?)
     /// The folder the person picks to import into a new iCloud workspace, or `nil` when they cancel; reading it takes
     /// its security-scoped access.
     func chooseFolderToImport(in window: PlatformWindow?) async -> URL?

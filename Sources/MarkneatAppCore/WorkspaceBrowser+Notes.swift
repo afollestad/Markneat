@@ -14,7 +14,9 @@ extension WorkspaceBrowser {
             return nil
         }
         let allowsRemoteImages = services.workspaceState.allowsRemoteImages(path, in: workspace)
-        let opened = NoteEditor(path: path, session: session, allowsRemoteImages: allowsRemoteImages, keys: services.sessions.keys)
+        let opened = NoteEditor(
+            path: path, session: session, allowsRemoteImages: allowsRemoteImages, keys: services.sessions.keys, notes: services.notes
+        )
         follow(opened)
         return opened
     }

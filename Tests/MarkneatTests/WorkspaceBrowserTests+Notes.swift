@@ -7,9 +7,9 @@ import Testing
 extension WorkspaceBrowserTests {
     @Test
     func aNoteLockedWhileItShowsIsNotShownUntilItsKeyIsUnlocked() async throws {
-        let keys = NoteKeyring()
-        let app = TestApp(storage: FileSystemDocumentStorage(keys: keys))
+        let app = TestApp()
         defer { app.cleanUp() }
+        let keys = app.services.noteKeys
         let root = try notes(in: app, ["Lisbon.md": "# Lisbon\n"])
         let browser = await browse(app)
         let note = try #require(browser.open("Lisbon.md"))
@@ -133,6 +133,32 @@ extension WorkspaceBrowserTests {
         #expect(app.services.workspaceState.state(for: .internal(.notes)).recentFiles.first == "Travel/Lisbon.md")
         try await waitUntil { lisbon.session.phase == .ready }
         #expect(app.services.sessions.sessions.map { WorkspacePaths.relativePath(of: $0.url, in: root) } == ["Travel/Lisbon.md"])
+        await browser.deactivate()
+    }
+
+    @Test
+    func aRelockClearsALockedNoteLeftUnderAnother() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let root = try notes(in: app, ["Lisbon.md", "Porto.md"])
+        let service = app.services.notes
+        try await service.setPassword("one", hint: nil)
+        try await service.lock(root.appendingPathComponent("Lisbon.md"), in: root)
+        let browser = await browse(app)
+        let lisbon = try #require(browser.open("Lisbon.md"))
+        try await waitUntil { lisbon.reading != nil }
+        _ = browser.open("Porto.md")
+        #expect(lisbon.reading != nil)
+
+        await service.relock()
+
+        try await waitUntil { lisbon.reading == nil }
+        #expect(lisbon.session.document == nil && lisbon.session.key == nil)
+        #expect(browser.reopen(lisbon))
+        try await waitUntil { lisbon.isLocked }
+        #expect(lisbon.reading == nil)
+        #expect(try await service.unlock("one") == .opened)
+        try await waitUntil { lisbon.reading != nil }
         await browser.deactivate()
     }
 
@@ -263,7 +289,7 @@ extension WorkspaceBrowserTests {
         } ?? []
         try #require(images.count == 5)
 
-        guard case .loaded(let tram, _) = await note.load(images[0], width: 200) else {
+        guard case .loaded(let tram, _, _) = await note.load(images[0], width: 200) else {
             Issue.record("The local image didn't load")
             return
         }
@@ -299,8 +325,8 @@ extension WorkspaceBrowserTests {
         } ?? []
         try #require(images.count == 2)
 
-        guard case .loaded(_, let tram) = await note.load(images[0], width: 200),
-              case .loaded(_, let sketch) = await note.load(images[1], width: 200) else {
+        guard case .loaded(_, let tram, _) = await note.load(images[0], width: 200),
+              case .loaded(_, let sketch, _) = await note.load(images[1], width: 200) else {
             Issue.record("The images didn't load")
             return
         }
@@ -331,7 +357,7 @@ extension WorkspaceBrowserTests {
         let keys = NoteKeyring()
         keys.add(key)
         let unlocked = NoteEditor(path: "Lisbon.md", session: note.session, allowsRemoteImages: false, keys: keys)
-        guard case .loaded(let tram, _) = await unlocked.load(image, width: 200) else {
+        guard case .loaded(let tram, _, isLocked: true) = await unlocked.load(image, width: 200) else {
             Issue.record("It didn't load with its key")
             return
         }
@@ -357,8 +383,8 @@ extension WorkspaceBrowserTests {
         } ?? []
         try #require(images.count == 2)
 
-        guard case .loaded(let shot, _) = await note.load(images[0], width: 200),
-              case .loaded(let strip, _) = await note.load(images[1], width: 200) else {
+        guard case .loaded(let shot, _, _) = await note.load(images[0], width: 200),
+              case .loaded(let strip, _, _) = await note.load(images[1], width: 200) else {
             Issue.record("The images didn't load")
             return
         }

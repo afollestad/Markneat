@@ -22,7 +22,7 @@ extension BlockListEngine {
         }
         let width = min(textWidth(ofLeafAt: target.start), SketchChunk.maxCanvasSide)
         let block = document.leaves[target.start.index].id
-        Task { [weak controller] in
+        controller.sketching = Task { [weak controller] in
             guard let sketch = await draw(nil, width), let engine = controller?.engine else {
                 return
             }
@@ -35,7 +35,7 @@ extension BlockListEngine {
                     engine.placeCaret(at: start)
                 }
             }
-            engine.insert([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")
+            _ = await engine.insert([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")?.value
         }
     }
 
@@ -60,7 +60,7 @@ extension BlockListEngine {
         editsSketch = true
         let keys = imageStore.keys
         // The host too, which the engine holds unowned (`insert(_:held:named:)`).
-        Task { [weak self, weak controller, weak host] in
+        controller.sketching = Task { [weak self, weak controller, weak host] in
             defer {
                 self?.editsSketch = false
             }
@@ -109,7 +109,7 @@ extension BlockListEngine {
         }
         // Only when refused, as `place(_:from:for:over:named:)` takes its images back.
         AssetImporter.discard([image.imported])
-        insert([sketch], named: "Insert Sketch")
+        _ = await insert([sketch], named: "Insert Sketch")?.value
     }
 
     /// The sketch under `point` (in the canvas) that Edit Sketch… reopens.

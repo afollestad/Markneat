@@ -31,16 +31,19 @@ package final class NoteEditor {
     @ObservationIgnored private(set) var session: DocumentSession
     @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var locking: Task<Void, Never>?
+    @ObservationIgnored private var forgetting: Task<Void, Never>?
     /// The `contentGeneration` `reading` shows, whose blocks an edit names; `nil` for a large file's preview.
     @ObservationIgnored private(set) var readGeneration: Int?
 
     /// What opens the locked images it shows.
     @ObservationIgnored let keys: NoteKeyring?
+    @ObservationIgnored private let notes: NotesLockService?
 
-    init(path: String, session: DocumentSession, allowsRemoteImages: Bool, keys: NoteKeyring?) {
+    init(path: String, session: DocumentSession, allowsRemoteImages: Bool, keys: NoteKeyring?, notes: NotesLockService? = nil) {
         self.path = path
         self.session = session
         self.keys = keys
+        self.notes = notes
         self.allowsRemoteImages = allowsRemoteImages
     }
 
@@ -51,6 +54,11 @@ package final class NoteEditor {
 
     package var url: URL {
         session.url
+    }
+
+    /// Counts the notes' keys coming and going, after which a locked image that couldn't be read may be.
+    package var keyChanges: Int {
+        notes?.keyChanges ?? 0
     }
 
     /// Deleted by another app or device, as sync does; the file may come back.
@@ -80,19 +88,21 @@ package final class NoteEditor {
         guard following == nil else {
             return
         }
+        forgetting?.cancel()
+        forgetting = nil
         following = Task { [weak self, session] in
             let changes = Observations { [session] in
                 // An edit changes `document`, which nothing else read here follows.
                 _ = session.document
                 return (
                     session.phase, session.contentGeneration, session.reloadCount, session.preview != nil, session.url,
-                    session.isEditable, session.shareLock, session.hasConflict
+                    session.isEditable, session.shareLock, session.hasConflict, session.isShut
                 )
             }
             var lastURL = session.url
             // The content shown, so a move alone reads nothing again.
             var shown: (generation: Int, reloads: Int)?
-            for await (phase, generation, reloads, _, url, isEditable, lock, hasConflict) in changes {
+            for await (phase, generation, reloads, _, url, isEditable, lock, hasConflict, isShut) in changes {
                 guard let self else {
                     return
                 }
@@ -100,11 +110,11 @@ package final class NoteEditor {
                     lastURL = url
                     onMove(url)
                 }
-                if (self.isEditable, self.shareLock, self.hasConflict) != (isEditable && !hasConflict, lock, hasConflict) {
-                    (self.isEditable, self.shareLock, self.hasConflict) = (isEditable && !hasConflict, lock, hasConflict)
-                }
-                if self.isLocked != (phase == .locked) {
-                    self.isLocked = phase == .locked
+                mirror(isEditable: isEditable && !hasConflict, shareLock: lock, hasConflict: hasConflict, isShut: isShut)
+                guard !isShut else {
+                    letGoOfReading()
+                    shown = nil
+                    continue
                 }
                 switch phase {
                 case .failed(let failure):
@@ -116,14 +126,11 @@ package final class NoteEditor {
                     }
                     shown = (generation, reloads)
                     await show(document, generation: generation)
-                case .locked:
-                    (reading, headings, hasRemoteImages) = (nil, [], false)
-                    (readGeneration, shown) = (nil, nil)
                 case .loading:
                     if reading == nil, let preview = session.preview {
                         await show(preview.document, generation: nil)
                     }
-                case .closed:
+                case .locked, .closed:
                     break
                 }
             }
@@ -136,6 +143,24 @@ package final class NoteEditor {
         following = nil
         locking?.cancel()
         locking = nil
+        forgetAtRelock()
+    }
+
+    /// A screen under another's keeps a stopped note's reading, which no session's relock clears.
+    private func forgetAtRelock() {
+        guard forgetting == nil, session.isProtected, let notes, let keys else {
+            return
+        }
+        forgetting = Task { [weak self] in
+            for await _ in Observations({ notes.keyChanges }) {
+                guard let self else {
+                    return
+                }
+                if keys.isEmpty {
+                    letGoOfReading()
+                }
+            }
+        }
     }
 
     private func followLock(_ shareLock: @escaping @MainActor @Sendable () -> ShareLock?) {
@@ -147,6 +172,20 @@ package final class NoteEditor {
                 session.lock(lock)
             }
         }
+    }
+
+    private func mirror(isEditable: Bool, shareLock: ShareLock?, hasConflict: Bool, isShut: Bool) {
+        if (self.isEditable, self.shareLock, self.hasConflict) != (isEditable, shareLock, hasConflict) {
+            (self.isEditable, self.shareLock, self.hasConflict) = (isEditable, shareLock, hasConflict)
+        }
+        if isLocked != isShut {
+            isLocked = isShut
+        }
+    }
+
+    private func letGoOfReading() {
+        (reading, headings, hasRemoteImages) = (nil, [], false)
+        readGeneration = nil
     }
 
     private func show(_ document: MarkdownDocument, generation: Int?) async {

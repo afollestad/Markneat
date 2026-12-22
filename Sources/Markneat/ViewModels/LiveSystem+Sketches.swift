@@ -24,6 +24,10 @@ extension LiveSystem {
         return SketchFile(png: png, size: sketch.canvasSize)
     }
 
+    func finishSketch(in window: NSWindow?) {
+        (window?.attachedSheet?.contentViewController as? NSHostingController<SketchSheet>)?.rootView.finish(true)
+    }
+
     /// Shows `model`'s canvas until the person ends it, saying whether they chose Done.
     private func present(_ model: SketchCanvasModel, in window: NSWindow?) async -> Bool {
         let canvas = model.sketch.canvasSize

@@ -189,9 +189,9 @@ extension WorkspaceWindowModelTests {
     /// Unlocked or not, its row says nothing of its text.
     @Test
     func aNoteLockedWhileOpenShowsNoTagsTasksOrSummary() async throws {
-        let keys = NoteKeyring()
-        let app = TestApp(storage: FileSystemDocumentStorage(keys: keys))
+        let app = TestApp()
         defer { app.cleanUp() }
+        let keys = app.services.noteKeys
         let (window, trip) = try await tripWindow(app, sourceMode: false)
         try Data("---\ntags: [travel]\n---\n\nPlan. More.\n\n- [ ] One\n".utf8).write(to: trip)
         let node = try #require(window.children(of: "").first { $0.name == "Trip.md" })

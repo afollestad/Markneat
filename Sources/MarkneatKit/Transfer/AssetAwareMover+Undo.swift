@@ -198,7 +198,7 @@ extension AssetAwareMover {
                 continue
             }
             let bytes = note.reversal.undo(file.source.bytes)
-            rewrites?.expect(rewriting: file.source.bytes, into: bytes)
+            rewrites?.expect(rewriting: file.source.bytes, into: bytes, isLocked: file.form.key != nil)
             if (try? MarkdownFileStore.write(bytes, as: file.form, to: back, expecting: LinkFollower.expectation(for: file))) == nil {
                 unrestored.append(back)
             } else if undone.map({ !note.wikiTargets.allSatisfy($0.wikiLeadsToItem) }) == true {

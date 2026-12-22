@@ -4,7 +4,8 @@ import MarkneatKit
 
 extension NoteEditor {
     package enum ImageLoad: Sendable {
-        case loaded(CGImage, isSketch: Bool)
+        /// `isLocked` is a locked image's, which a relock takes off the screen.
+        case loaded(CGImage, isSketch: Bool, isLocked: Bool)
         /// From the web, which the note doesn't allow yet (`WorkspaceBrowser.allowRemoteImages(in:)`).
         case blocked
         /// Not there yet: offline, or a file sync hasn't written, as it may bring a note before its images.
@@ -21,6 +22,9 @@ extension NoteEditor {
         }
         if case .remote = reference, !allowsRemoteImages {
             return .blocked
+        }
+        if case .remote(let url) = reference, session.isProtected {
+            ImageReads.keepPrivate([url])
         }
         return await Self.decode(reference, width: width, keys: keys)
     }
@@ -51,10 +55,10 @@ extension NoteEditor {
         switch reference {
         case .file(let url):
             return await ImageReads.onReads {
-                guard let data = ImageReads.readFile(url, keys: keys) else {
+                guard let file = ImageReads.openFile(url, keys: keys) else {
                     return FileManager.default.fileExists(atPath: url.path) ? .unreadable : .unavailable
                 }
-                return loaded(data, width: width)
+                return loaded(file.contents, width: width, isLocked: file.key != nil)
             }
         case .data(let url):
             return await ImageReads.onReads {
@@ -72,8 +76,8 @@ extension NoteEditor {
         }
     }
 
-    private nonisolated static func loaded(_ data: Data, width: Int) -> ImageLoad {
-        decode(data, width: width).map { .loaded($0, isSketch: SketchChunk.contains(data)) } ?? .unreadable
+    private nonisolated static func loaded(_ data: Data, width: Int, isLocked: Bool = false) -> ImageLoad {
+        decode(data, width: width).map { .loaded($0, isSketch: SketchChunk.contains(data), isLocked: isLocked) } ?? .unreadable
     }
 
     /// A tall image is decoded at most `tallest` widths high, so a long strip doesn't hold a screen's width all the way.

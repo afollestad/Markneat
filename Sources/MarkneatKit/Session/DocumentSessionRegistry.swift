@@ -166,6 +166,22 @@ public final class DocumentSessionRegistry {
         }
     }
 
+    /// Lets go of every key, and of what they opened. Flush first: a locked note with unsaved edits stays open, gated
+    /// (`DocumentSession.isGated`), until they save.
+    public func relock() {
+        keys?.removeAll()
+        rewrites.forgetLocked()
+        sessions.forEach { $0.relock() }
+    }
+
+    /// Opens the locked notes whose keys were unlocked, and saves the edits a lock made elsewhere held up.
+    public func checkShut() async {
+        for session in sessions where session.isShut || session.saveFailure == DocumentFileAgent.lockedMessage {
+            session.openGate()
+            await session.checkDisk()
+        }
+    }
+
     /// Sessions whose edits aren't on disk after a flush: their save failed, the file was deleted, or it's in conflict.
     public var sessionsWithUnsavedChanges: [DocumentSession] {
         sessions.filter(\.hasUnsavedChanges)

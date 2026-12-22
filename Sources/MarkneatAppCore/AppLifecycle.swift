@@ -31,6 +31,7 @@ package final class AppLifecycle {
             await model.finishForBackground()
         }
         await flush()
+        await services.notes.relock()
         // Back already, while that ran: sync's monitor, which this would suspend, stayed presenting.
         guard isInBackground else {
             return

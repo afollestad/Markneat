@@ -1,3 +1,4 @@
+import MarkneatAppCore
 import MarkneatEditorCore
 
 /// What every workspace window shares beside `AppServices` that needs the editor or a window, made once at launch by
@@ -13,5 +14,13 @@ package final class EditorServices {
         self.printer = printer
         self.editorContextMenu = editorContextMenu
         self.system = system
+    }
+}
+
+extension AppServices {
+    /// Opens locked images in what `store` shows, with the keys unlocked now, for the one app whose windows share it.
+    package func openLockedImages(in store: ImageStore) {
+        store.keys = noteKeys
+        notes.onKeysChanged = { store.forgetSealed() }
     }
 }

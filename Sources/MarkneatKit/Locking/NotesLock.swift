@@ -61,8 +61,7 @@ public struct NotesLock: Codable, Equatable, Sendable {
         }
         var lock = self
         for added in keys where !lock.passwords.contains(added.parameters) {
-            let raw = added.key.withUnsafeBytes { Data($0) }
-            guard let sealed = try AES.GCM.seal(raw, using: key.key, authenticating: Self.authenticated(added.parameters)).combined else {
+            guard let sealed = try AES.GCM.seal(added.raw, using: key.key, authenticating: Self.authenticated(added.parameters)).combined else {
                 throw NoteLockError.cannotOpen
             }
             lock.earlierKeys.append(EarlierKey(parameters: added.parameters, sealed: sealed))
@@ -71,7 +70,7 @@ public struct NotesLock: Codable, Equatable, Sendable {
     }
 
     /// Every password it opens notes of, its own included.
-    var passwords: Set<NoteKeyParameters> {
+    package var passwords: Set<NoteKeyParameters> {
         Set(earlierKeys.map(\.parameters)).union([parameters])
     }
 

@@ -31,7 +31,7 @@ extension DocumentSessionTests {
         let (session, url) = try await openExpecting(rewrites, in: folder, clock: clock)
 
         session.edit { $0.setBody("Mine") }
-        rewrites.expect(rewriting: Array(Self.linked.utf8), into: Array(Self.rewritten.utf8))
+        rewrites.expect(rewriting: Array(Self.linked.utf8), into: Array(Self.rewritten.utf8), isLocked: false)
         try coordinatedWrite(Self.rewritten, to: url)
         try await waitUntil { session.reloadCount > 0 || session.hasConflict }
 
@@ -54,7 +54,7 @@ extension DocumentSessionTests {
 
         session.edit { $0.replaceContent(at: 2, with: .inline(InlineContent(plain: "mine"))) }
         if expected {
-            rewrites.expect(rewriting: Array(Self.linked.utf8), into: Array(Self.rewritten.utf8))
+            rewrites.expect(rewriting: Array(Self.linked.utf8), into: Array(Self.rewritten.utf8), isLocked: false)
         }
         try coordinatedWrite(Self.rewritten, to: url)
         try await waitUntil { session.hasConflict }
@@ -75,7 +75,7 @@ extension DocumentSessionTests {
         let rewritten = "# Their title\n\nBody\n\n[o](Archive/Other.md)\n"
 
         session.edit { $0.setBody("Mine") }
-        rewrites.expect(rewriting: Array(theirs.utf8), into: Array(rewritten.utf8))
+        rewrites.expect(rewriting: Array(theirs.utf8), into: Array(rewritten.utf8), isLocked: false)
         try coordinatedWrite(rewritten, to: url)
         try await waitUntil { session.hasConflict }
         await session.close(discardingChanges: true)
@@ -86,7 +86,7 @@ extension DocumentSessionTests {
     func expectationsLetTheOldestGo() {
         let rewrites = RewriteExpectations(byteLimit: 10)
         func expect(_ text: String) {
-            rewrites.expect(rewriting: Array(text.utf8), into: Array((text + "!").utf8))
+            rewrites.expect(rewriting: Array(text.utf8), into: Array((text + "!").utf8), isLocked: false)
         }
         func base(_ text: String) -> [UInt8]? {
             rewrites.base(of: MarkdownFileStore.digest(ofText: Array((text + "!").utf8)), over: MarkdownFileStore.digest(ofText: Array(text.utf8)))
@@ -108,8 +108,8 @@ extension DocumentSessionTests {
         let rewrites = RewriteExpectations()
         let base = Array("[i](../Index.md)\n".utf8)
         let rewritten = Array("[i](../../Index.md)\n".utf8)
-        rewrites.expect(rewriting: base, into: rewritten)
-        rewrites.expect(rewriting: base, into: rewritten)
+        rewrites.expect(rewriting: base, into: rewritten, isLocked: false)
+        rewrites.expect(rewriting: base, into: rewritten, isLocked: false)
         let digest = MarkdownFileStore.digest(ofText: rewritten)
         let over = MarkdownFileStore.digest(ofText: base)
         rewrites.take(digest, over: over)

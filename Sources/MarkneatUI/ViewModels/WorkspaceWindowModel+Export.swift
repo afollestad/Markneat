@@ -54,15 +54,24 @@ extension WorkspaceWindowModel {
     }
 
     /// The open file's document with everything typed so far, and its folder; `nil` with nothing open.
-    private func exportedDocument() async -> (document: MarkdownDocument, folder: URL)? {
+    private func exportedDocument() async -> Exported? {
         guard let open = document, let session = open.session else {
             return nil
         }
         await open.commitPendingText()
-        guard self.document === open, let document = session.document else {
+        guard self.document === open, !session.isShut, let document = session.document else {
             return nil
         }
-        return (document, session.url.deletingLastPathComponent())
+        return Exported(document: document, folder: session.url.deletingLastPathComponent(), session: session)
+    }
+
+    /// Whether `session`'s note may still be written out, or was locked while the person picked where, which they're told.
+    private func mayExport(_ session: DocumentSession, to url: URL) -> Bool {
+        guard session.isShut else {
+            return true
+        }
+        error = WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", message: "The note was locked. Unlock it, then export it again.")
+        return false
     }
 
     /// The theme exports and printing take their look from: Settings ▸ Appearance's, in the app's accent.
@@ -72,15 +81,20 @@ extension WorkspaceWindowModel {
 
     /// File ▸ Export as HTML…: a page beside a folder of its images, wherever the person saves it.
     package func exportHTML() async {
-        guard let (document, folder) = await exportedDocument() else {
+        guard let exported = await exportedDocument() else {
             return
         }
         // The file's name as its document was read: another file may open while the person picks where it goes.
         let title = exportTitle
         await editor.system.exportFile(suggestedName: title + ".html", type: .html, in: hostWindow) { url in
+            guard mayExport(exported.session, to: url) else {
+                return false
+            }
+            // Its own keys, so a relock meanwhile leaves no image out.
+            let keys = services.sessions.keys.map { NoteKeyring($0.all) }
             do {
                 let css = ExportStyle.css(for: exportTheme)
-                try await HTMLExporter.export(document, title: title, css: css, imagesIn: folder, keys: services.sessions.keys, to: url)
+                try await HTMLExporter.export(exported.document, title: title, css: css, imagesIn: exported.folder, keys: keys, to: url)
                 return true
             } catch {
                 self.error = WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", error)
@@ -120,17 +134,21 @@ extension WorkspaceWindowModel {
             defer {
                 self?.exporting = nil
             }
-            guard let self, let (document, folder) = await exportedDocument() else {
+            guard let self, let exported = await exportedDocument() else {
                 return
             }
             // The file as ⌘P found it: another may open while the person picks where its PDF goes.
-            let paper = Paper(document: document, title: exportTitle, folder: folder, allowsRemoteImages: allowsRemoteImages)
+            let paper = Paper(document: exported.document, title: exportTitle, folder: exported.folder, allowsRemoteImages: allowsRemoteImages)
+            if exported.session.isProtected {
+                // Typed in source mode, they've never been shown, which would have kept them so.
+                await FileWork.onQueue { ImageReads.keepPrivate(AssetAwareMover.remoteImages(in: exported.document)) }
+            }
             guard savingPDF else {
                 _ = await print(paper, savingPDFTo: nil)
                 return
             }
             await editor.system.exportFile(suggestedName: paper.title + ".pdf", type: .pdf, in: hostWindow) { url in
-                guard !Task.isCancelled else {
+                guard self.mayExport(exported.session, to: url), !Task.isCancelled else {
                     return false
                 }
                 return await self.print(paper, savingPDFTo: url)
@@ -190,6 +208,12 @@ extension WorkspaceWindowModel {
             return false
         }
     }
+}
+
+private struct Exported {
+    let document: MarkdownDocument
+    let folder: URL
+    let session: DocumentSession
 }
 
 /// What prints, as it was when printing began.

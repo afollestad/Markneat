@@ -94,7 +94,7 @@ extension AssetAwareMover {
         guard SHA256.hash(data: current.source.bytes) == document.digest else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: document.origin])
         }
-        rewrites?.expect(rewriting: current.source.bytes, into: rewrite.bytes)
+        rewrites?.expect(rewriting: current.source.bytes, into: rewrite.bytes, isLocked: current.form.key != nil)
         try MarkdownFileStore.write(rewrite.bytes, as: current.form, to: document.origin, expecting: LinkFollower.expectation(for: current))
         AssetImporter.discard(copies.filter { !used.contains($0.key) }.map(\.value))
         let files = Set(copies.filter { used.contains($0.key) }.compactMap { $0.value.copy })

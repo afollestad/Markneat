@@ -16,6 +16,19 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
         await commitTyping()
     }
 
+    package func finishForRelock() async {
+        if let document, document.session?.isProtected == true {
+            // First: a sketch waits its turn behind them, and one still downloading would keep the notes open.
+            await stopImageImports()
+            editor.system.finishSketch(in: hostWindow)
+            await document.renderedEditor.sketching?.value
+            await document.editor.sketching?.value
+            document.renderedEditor.finishFrontMatterInput()
+            cancelExport()
+        }
+        await finishForBackground()
+    }
+
     private func commitTyping() async {
         await document?.commitPendingText()
         await flushTags()

@@ -34,7 +34,7 @@ extension MarkdownFileStore {
             if let reason = file.readOnlyReason {
                 return .readOnly(reason)
             }
-            rewrites?.expect(rewriting: file.source.bytes, into: bytes)
+            rewrites?.expect(rewriting: file.source.bytes, into: bytes, isLocked: file.form.key != nil)
             do {
                 try write(bytes, as: file.form, to: url, expecting: LinkFollower.expectation(for: file))
                 return .written(read: file.source.bytes, wrote: bytes)

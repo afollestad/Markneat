@@ -113,9 +113,9 @@ extension WorkspaceWindowModelTests {
 
     @Test
     func aLockedNoteIsNotNamedAfterItsText() async throws {
-        let keys = NoteKeyring()
-        let app = TestApp(storage: FileSystemDocumentStorage(keys: keys))
+        let app = TestApp()
         defer { app.cleanUp() }
+        let keys = app.services.noteKeys
         let window = await app.window(.internal(.notes))
         await window.newFile()
         let document = try #require(window.document)

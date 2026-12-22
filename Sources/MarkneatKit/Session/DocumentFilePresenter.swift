@@ -9,6 +9,9 @@ final class SessionState: Sendable {
         /// The latest document, `nil` until loaded and while the note is locked.
         var document: MarkdownDocument?
         var encoding = TextEncoding.utf8(byteOrderMark: false)
+        /// What the file is locked with as of the last read, which saves seal it with; `nil` for a plain note, and once
+        /// the session lets go of a locked one's document.
+        var key: NoteKey?
         /// Counts edits; `savedGeneration` is the one whose bytes are on disk.
         var generation = 0
         var savedGeneration = 0

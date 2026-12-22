@@ -2,6 +2,21 @@ import MarkneatKit
 import Observation
 
 extension OpenDocument {
+    func followTasksAndLock(in session: DocumentSession) -> [Task<Void, Never>] {
+        [
+            Self.followTasks(in: session, clock: clock) { [weak self, session] tasks in
+                if !session.isProtected {
+                    self?.onTasksChange?(tasks)
+                }
+            },
+            Task { [weak self, session] in
+                for await isProtected in Observations({ [session] in session.isProtected }) where isProtected {
+                    self?.onLock?()
+                }
+            }
+        ]
+    }
+
     /// Tells `changed` the task count of `session`'s document as it loads, then again once edits pause for
     /// `outlineDelay`, whenever it differs.
     static func followTasks(

@@ -74,6 +74,7 @@ extension DocumentSession {
         adopt(parsed, from: version.file, digest: version.digest)
         reloadCount += 1
         onDocumentReplaced?()
+        lockIfSaved()
         // The version was read when the conflict was found: whether the file can be written now is the disk's to say.
         requestDiskCheck()
     }
@@ -118,6 +119,7 @@ extension DocumentSession {
                 await apply(outcome)
             }
             presentAgainIfReplaced()
+            lockIfSaved()
             finishedApplying(finding.sequence)
         }
     }

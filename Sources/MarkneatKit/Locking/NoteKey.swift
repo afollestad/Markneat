@@ -42,7 +42,7 @@ public struct NoteKeyParameters: Hashable, Sendable {
     public let salt: Data
     public let iterations: UInt32
 
-    init?(salt: Data, iterations: UInt32) {
+    package init?(salt: Data, iterations: UInt32) {
         guard salt.count == Self.saltLength, Self.allowedIterations.contains(iterations) else {
             return nil
         }
@@ -65,6 +65,24 @@ public struct NoteKeyParameters: Hashable, Sendable {
 public struct NoteKey: Sendable, Equatable {
     public let parameters: NoteKeyParameters
     let key: SymmetricKey
+
+    init(parameters: NoteKeyParameters, key: SymmetricKey) {
+        self.parameters = parameters
+        self.key = key
+    }
+
+    /// The key whose `raw` bytes these are, as the device's Keychain keeps them.
+    package init?(parameters: NoteKeyParameters, raw: Data) {
+        guard raw.count == SymmetricKeySize.bits256.bitCount / 8 else {
+            return nil
+        }
+        self.init(parameters: parameters, key: SymmetricKey(data: raw))
+    }
+
+    /// Only for the device's Keychain: whoever holds these opens everything the key sealed.
+    package var raw: Data {
+        key.withUnsafeBytes { Data($0) }
+    }
 
     /// The key `password` makes. Slow by design, so it runs off the caller's actor.
     @concurrent

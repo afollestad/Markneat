@@ -66,9 +66,13 @@ extension BlockListEngine {
     func noteImages(in text: NSAttributedString, width: CGFloat) {
         var blocksRemote = false
         let scale = host.displayScale
+        let isLocked = controller?.noteKey?() != nil
         text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, _, _ in
             guard let cell = AttachmentCell.of(value as? NSTextAttachment) as? ImageCell else {
                 return
+            }
+            if isLocked, case .remote(let url)? = cell.reference {
+                ImageReads.keepPrivate([url])
             }
             cell.loadAfresh(fitting: width, scale: scale)
             blocksRemote = blocksRemote || cell.isBlocked

@@ -1,4 +1,5 @@
 import MarkneatAppCore
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
 import MarkneatWidgetData
@@ -16,6 +17,7 @@ final class MobileServices {
         #if DEBUG
         if let demo = DemoLaunch.current {
             let mobile = MobileServices(profile: .demo(), summarizer: UnavailableSummarizer())
+            mobile.services.openLockedImages(in: .shared)
             demo.prepare(mobile.services)
             return mobile
         }
@@ -29,6 +31,7 @@ final class MobileServices {
             fatalError("No App Group to open; check MarkneatAppGroup and MarkneatURLScheme in iOS/project.yml, and the entitlements.")
         }
         let mobile = MobileServices(profile: profile)
+        mobile.services.openLockedImages(in: .shared)
         mobile.services.widgets?.start()
         NewNoteRequests.handler = { [services = mobile.services] key in
             services.router.follow(.new(workspace: key))

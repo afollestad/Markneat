@@ -277,7 +277,7 @@ private struct PrintCommands: View {
 
     var body: some View {
         // Only the whole file: while a large one's start shows, there's no document to export or print yet.
-        let hasDocument = window?.document?.session?.phase == .ready
+        let hasDocument = window?.document?.session?.phase == .ready && window?.document?.session?.isShut == false
         let isCopyingFolder = window?.showsFolderTransfer == true
         Button(MenuCommand.importFolder.title) { Task { await window?.importFolder() } }
             .disabled(window == nil || isCopyingFolder)

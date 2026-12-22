@@ -16,14 +16,17 @@ public enum SettingsField: String, CaseIterable, Sendable {
     case syncsWorkspaces
     case syncsSettings
     case hidesCompanionApp
+    case notesTimeout
+    case opensNotesWithDevice
 
     /// Fields that describe this Mac rather than the person, which settings sync never sends or applies. Text size and
     /// column width suit a screen: a laptop and a large display rarely want the same ones. Whether to check for updates
     /// is each Mac's own call, as a managed Mac may update another way, and so is what this Mac syncs. The companion app
-    /// each device offers is the other platform's.
+    /// each device offers is the other platform's. How locked notes open and lock again is up to who can reach each device.
     public var isPerMac: Bool {
         switch self {
-        case .textSize, .columnWidth, .checksForUpdatesAutomatically, .syncsWorkspaces, .syncsSettings, .hidesCompanionApp: true
+        case .textSize, .columnWidth, .checksForUpdatesAutomatically, .syncsWorkspaces, .syncsSettings, .hidesCompanionApp, .notesTimeout,
+             .opensNotesWithDevice: true
         default: false
         }
     }
@@ -65,6 +68,10 @@ public struct AppSettings: Hashable, Sendable, Codable {
     public var syncsSettings = true
     /// Whether Settings ▸ General hides its row offering the other platform's app.
     public var hidesCompanionApp = false
+    /// How long unused locked notes stay unlocked here.
+    public var notesTimeout = NotesTimeout.fiveMinutes
+    /// Whether Touch ID, Face ID or the device's passcode opens locked notes once their password was typed here.
+    public var opensNotesWithDevice = true
     public internal(set) var editedAt: [SettingsField: Date] = [:]
 
     public init() {}
@@ -88,6 +95,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
         syncsWorkspaces = (try? container.decodeIfPresent(Bool.self, forKey: .syncsWorkspaces)) ?? defaults.syncsWorkspaces
         syncsSettings = (try? container.decodeIfPresent(Bool.self, forKey: .syncsSettings)) ?? defaults.syncsSettings
         hidesCompanionApp = (try? container.decodeIfPresent(Bool.self, forKey: .hidesCompanionApp)) ?? defaults.hidesCompanionApp
+        notesTimeout = (try? container.decodeIfPresent(NotesTimeout.self, forKey: .notesTimeout)) ?? defaults.notesTimeout
+        opensNotesWithDevice = (try? container.decodeIfPresent(Bool.self, forKey: .opensNotesWithDevice)) ?? defaults.opensNotesWithDevice
         let stamps = (try? container.decodeIfPresent([String: Date].self, forKey: .editedAt)) ?? [:]
         // A field a newer version added is dropped rather than failing the rest.
         editedAt = Dictionary(uniqueKeysWithValues: stamps.compactMap { key, date in SettingsField(rawValue: key).map { ($0, date) } })
@@ -109,6 +118,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
         try container.encode(syncsWorkspaces, forKey: .syncsWorkspaces)
         try container.encode(syncsSettings, forKey: .syncsSettings)
         try container.encode(hidesCompanionApp, forKey: .hidesCompanionApp)
+        try container.encode(notesTimeout, forKey: .notesTimeout)
+        try container.encode(opensNotesWithDevice, forKey: .opensNotesWithDevice)
         try container.encode(Dictionary(uniqueKeysWithValues: editedAt.map { ($0.key.rawValue, $0.value) }), forKey: .editedAt)
     }
 
@@ -158,6 +169,10 @@ public struct AppSettings: Hashable, Sendable, Codable {
                 syncsSettings != other.syncsSettings
             case .hidesCompanionApp:
                 hidesCompanionApp != other.hidesCompanionApp
+            case .notesTimeout:
+                notesTimeout != other.notesTimeout
+            case .opensNotesWithDevice:
+                opensNotesWithDevice != other.opensNotesWithDevice
             }
         }
     }
@@ -192,6 +207,10 @@ public struct AppSettings: Hashable, Sendable, Codable {
             syncsSettings = other.syncsSettings
         case .hidesCompanionApp:
             hidesCompanionApp = other.hidesCompanionApp
+        case .notesTimeout:
+            notesTimeout = other.notesTimeout
+        case .opensNotesWithDevice:
+            opensNotesWithDevice = other.opensNotesWithDevice
         }
     }
 
@@ -229,6 +248,8 @@ public struct AppSettings: Hashable, Sendable, Codable {
         case syncsWorkspaces
         case syncsSettings
         case hidesCompanionApp
+        case notesTimeout
+        case opensNotesWithDevice
         case editedAt
     }
 }

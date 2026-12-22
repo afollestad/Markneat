@@ -44,6 +44,13 @@ public final class DocumentSession {
     public internal(set) var isProtected = false
     /// What the open note is sealed with, which images brought into it are too (`AssetImporter`); `nil` for a plain one.
     @ObservationIgnored public internal(set) var key: NoteKey?
+    /// The note was locked again over edits that aren't saved yet: nothing shows it until its key is unlocked, and it
+    /// lets go of its document as soon as they save (`relock()`).
+    public internal(set) var isGated = false
+    /// Whether the note's text may not show, its key not being unlocked.
+    public var isShut: Bool {
+        phase == .locked || isGated
+    }
     /// Why the note can't be changed here though its file can be written (`lock(_:)`).
     public internal(set) var shareLock: ShareLock?
     /// The document isn't what's on disk: edits await a save or an editor's commit, or a conflict awaits a choice.
@@ -69,6 +76,7 @@ public final class DocumentSession {
                 // A timer came due meanwhile, the deadline perhaps: the save is due now.
                 Task { await performSave(.edits) }
             }
+            lockIfSaved()
         }
     }
     /// Called as the document is replaced by one no editor made, once the session has taken it, and never from inside an
@@ -100,7 +108,8 @@ public final class DocumentSession {
 
     /// Not reading `document`, which a ready session always has, so views that ask aren't redrawn at each edit.
     public var isEditable: Bool {
-        phase == .ready && readOnlyReason == nil && shareLock == nil
+        // Gated, it still takes the typing an editor holds, which would be lost otherwise.
+        phase == .ready && readOnlyReason == nil && shareLock == nil && (!isGated || hasUncommittedEdits)
     }
 
     @ObservationIgnored let state: SessionState
@@ -238,6 +247,11 @@ public final class DocumentSession {
         let waiting = waiters
         waiters = []
         waiting.forEach { $0.continuation.resume() }
+        if isProtected {
+            // A view may hold the closed session on, which no relock reaches.
+            key = nil
+            dropDocument()
+        }
         return true
     }
 
@@ -304,6 +318,7 @@ public final class DocumentSession {
         let generation = generation
         state.update { values in
             values.document = nil
+            values.key = nil
             values.generation = generation
             values.savedGeneration = generation
         }

@@ -9,7 +9,7 @@ public final class NotesLockStore {
     public private(set) var lock: NotesLock?
     /// Locks with keys the account's lacks, as a password set offline while another device set one: kept until
     /// `unlock(with:)` has both passwords' keys, since notes may still be under theirs.
-    private(set) var superseded: [NotesLock]
+    package private(set) var superseded: [NotesLock]
     @ObservationIgnored private let file: StoredJSON<NotesLockFile>
     /// Told of each change made here, for sync to send (`WorkspaceSync`); never of one `take(_:)` brings.
     @ObservationIgnored var onLocalChange: (() -> Void)?

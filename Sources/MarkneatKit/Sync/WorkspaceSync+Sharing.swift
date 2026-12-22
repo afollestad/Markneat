@@ -168,6 +168,32 @@ extension WorkspaceSync {
         queueLocal(changes)
     }
 
+    /// Reads the notes this account shares that were locked until now, whose new images wait to join their shares.
+    public func notesUnlocked() {
+        guard let store else {
+            return
+        }
+        for workspace in registry.workspaces {
+            let notes = sharedNotes(in: .workspace(workspace.id), store)
+            if notes.contains(where: { sharedMedia[$0.id]?.read != $0 }) {
+                dirtyWorkspaces.insert(workspace.id)
+            }
+        }
+        scheduleLocalSync()
+    }
+
+    /// Compares the workspaces with shared notes while the keys that read those are still here: an image just added to a
+    /// locked one would go without its share otherwise, and participants miss it until the next unlock.
+    public func notesWillLock() async {
+        guard isRunning, let store else {
+            return
+        }
+        for workspace in registry.workspaces where !sharedNotes(in: .workspace(workspace.id), store).isEmpty {
+            await reconcile(workspace.id)
+        }
+        scheduleLocalSync()
+    }
+
     /// Notes that another Mac's version of a shared note arrived, which may show media not in its share yet, and may be an
     /// edit to list.
     func sharedNoteArrived(_ record: SyncRecord, from before: SyncBaseStore.Base?, as agreed: SyncBaseStore.Base) {

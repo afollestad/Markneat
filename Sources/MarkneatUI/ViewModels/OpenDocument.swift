@@ -65,7 +65,7 @@ package final class OpenDocument {
     @ObservationIgnored package let editor = SourceEditorController()
     /// The rendered view's handle, which keeps the place in the file while source mode shows instead.
     @ObservationIgnored package let renderedEditor = EditorController()
-    @ObservationIgnored private let clock: any Clock<Duration>
+    @ObservationIgnored let clock: any Clock<Duration>
     /// Called after each keystroke, and when the session follows its file to a new URL.
     @ObservationIgnored private let onTextChange: @MainActor () -> Void
     @ObservationIgnored private let onMove: @MainActor (URL) -> Void
@@ -182,17 +182,7 @@ package final class OpenDocument {
                 guard let self else {
                     return
                 }
-                // The rendered view forgets its undo history itself as it shows a reloaded document
-                // (`MarkdownEditorView`); a reset from here would arrive a turn late, after the next keystroke's step.
-                if phase == .ready, reloadCount != loadedReloadCount {
-                    if needsText {
-                        loadText(from: session, reloadCount: reloadCount)
-                    } else if hasPendingText {
-                        // Source typing a reload replaced (Use Theirs) can't be committed any more; it goes with the
-                        // text it was typed into, as in `finishEditing`. Source mode loads the new text when it shows.
-                        hasPendingText = false
-                    }
-                }
+                sessionLoaded(session, phase: phase, reloadCount: reloadCount)
                 if url != lastURL {
                     lastURL = url
                     onMove(url)
@@ -215,19 +205,35 @@ package final class OpenDocument {
         followers += followTasksAndLock(in: session)
     }
 
-    private func followTasksAndLock(in session: DocumentSession) -> [Task<Void, Never>] {
-        [
-            Self.followTasks(in: session, clock: clock) { [weak self, session] tasks in
-                if !session.isProtected {
-                    self?.onTasksChange?(tasks)
-                }
-            },
-            Task { [weak self, session] in
-                for await isProtected in Observations({ [session] in session.isProtected }) where isProtected {
-                    self?.onLock?()
-                }
-            }
-        ]
+    private func sessionLoaded(_ session: DocumentSession, phase: DocumentSession.Phase, reloadCount: Int) {
+        if phase == .locked {
+            letGoOfText()
+        }
+        // The rendered view forgets its undo history itself as it shows a reloaded document
+        // (`MarkdownEditorView`); a reset from here would arrive a turn late, after the next keystroke's step.
+        guard phase == .ready, reloadCount != loadedReloadCount else {
+            return
+        }
+        if needsText {
+            loadText(from: session, reloadCount: reloadCount)
+        } else if hasPendingText {
+            // Source typing a reload replaced (Use Theirs) can't be committed any more; it goes with the
+            // text it was typed into, as in `finishEditing`. Source mode loads the new text when it shows.
+            hasPendingText = false
+        }
+    }
+
+    /// Drops all that says what the note does, as its session has.
+    private func letGoOfText() {
+        cancelPendingCommit()
+        revision += 1
+        hasPendingText = false
+        editor.load("")
+        (sourceBaseline, baselineIsWrittenOut, preparedSource) = (nil, false, nil)
+        (loadedReloadCount, loadedGeneration) = (nil, nil)
+        (headings, hasReadHeadings, headingsGeneration) = ([], false, nil)
+        (frontMatterTitle, selectedWords) = (nil, nil)
+        renderedEditor.resetUndo()
     }
 
     func stop() {
@@ -372,6 +378,9 @@ package final class OpenDocument {
         // Kept with the generation and reload it's of: `loadText` passes it over once an edit or reload lands.
         let (generation, reloads) = (session.contentGeneration, session.reloadCount)
         let source = await Self.sourceInBackground(of: document)
+        guard session.phase == .ready else {
+            return
+        }
         preparedSource = PreparedSource(generation: generation, reloads: reloads, source: source)
     }
 
@@ -399,7 +408,7 @@ package final class OpenDocument {
         }
         let found = await DocumentOutline.headingsInBackground(of: document)
         // An edit landed meanwhile; the outline asks again for it.
-        guard session.contentGeneration == generation, !Task.isCancelled else {
+        guard session.contentGeneration == generation, session.document != nil, !Task.isCancelled else {
             return
         }
         headingsGeneration = generation

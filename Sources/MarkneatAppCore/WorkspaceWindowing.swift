@@ -30,4 +30,7 @@ package protocol WorkspaceWindowing: AnyObject {
     func finishForQuit() async
     /// Lands what's typed, after any move under way, while folder transfers and image imports go on.
     func finishForBackground() async
+    /// Before the notes lock again: ends what a locked note has under way, the sketch being drawn landing in it, then as
+    /// `finishForBackground()`.
+    func finishForRelock() async
 }
