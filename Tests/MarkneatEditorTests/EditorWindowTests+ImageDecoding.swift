@@ -49,10 +49,41 @@ extension EditorWindowTests {
         #expect(printed.count == ImageDecoder.maxPixelSize)
         // Let go of and drawn again, it decodes as the window asked, not as the print did.
         let before = loads.count
+        Self.replaceLoaded(key, in: store)
         store.evict(key)
         store.load(.file(file.standardizedFileURL), side: 600)
-        try await waitUntil { loads.count == before + 1 }
+        try await waitUntil { loads.count == before + 2 }
         #expect(try pixelsWide(store.image(for: key)) == 1_536)
+    }
+
+    /// Emptied under memory pressure or in the background, more often than a cache too small for its images may load one
+    /// again (`ImageStore.maxReloads`).
+    @Test
+    func anImageLoadsAgainEachTimeTheCacheIsEmptied() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = folder.url.appendingPathComponent("a.png")
+        try Self.png(width: 40, height: 30).write(to: file)
+        let reference = ImageReference.file(file.standardizedFileURL)
+        let store = ImageStore()
+        let loads = ImageLoads(store)
+        store.load(reference)
+        try await waitUntil { loads.count == 1 }
+        for emptied in 1...ImageStore.maxReloads + 1 {
+            Self.replaceLoaded(reference.key, in: store)
+            store.emptyCache()
+            #expect(store.image(for: reference.key) == nil)
+            store.load(reference)
+            try await waitUntil { loads.count == 2 * emptied + 1 }
+        }
+    }
+
+    /// Puts an image only the cache holds in place of `key`'s, which counts as a load (`ImageLoads`). The task that loaded
+    /// `key`'s can hold it past `didLoad`, and the store finds an image something holds even once its cache let go.
+    private static func replaceLoaded(_ key: String, in store: ImageStore) {
+        autoreleasepool {
+            store.finish(key, DecodedImage(image: PlatformImage(), size: .zero, bytes: 1))
+        }
     }
 
     /// A web image decodes whole, so showing it larger (a wider window, a print) never fetches it again.

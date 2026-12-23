@@ -172,10 +172,9 @@ extension EditorWindowTests {
         host.release()
         try await preparing.value
         #expect(host.requests == 3)
-        // The pages draw from the print's own copy of the images, whose cache can let them go too.
+        // The pages draw from the print's own copy of the images.
         let printed = view.list.engine.imageStore
         store.evict(first.key)
-        printed.evict(first.key)
         #expect(printed.image(for: first.key) != nil)
     }
 

@@ -72,6 +72,8 @@ final class MobileServices {
         let center = NotificationCenter.default
         observers = [
             center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [services] _ in
+                // The less memory a suspended app holds, the longer iOS keeps it.
+                ImageStore.shared.emptyCache()
                 Task { @MainActor in
                     let task = BackgroundTask {
                         services.lifecycle.stopFollowingFiles()

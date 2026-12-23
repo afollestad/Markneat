@@ -1,48 +1,34 @@
 import Foundation
 import Synchronization
 
-/// Decoded images by key, which macOS may empty under memory pressure; an image the cache let go of that something else
-/// still holds (a print laying out every image of a document at once) is still found, by a weak reference.
-/// `@unchecked`: `NSCache` is thread-safe, and the weak table is read and written under its lock.
-nonisolated final class DecodedImages: @unchecked Sendable {
-    private let cache: NSCache<NSString, ImageBox> = {
-        let cache = NSCache<NSString, ImageBox>()
-        cache.totalCostLimit = 256 * 1_024 * 1_024
-        return cache
-    }()
+/// Decoded images by key, the least recently used let go of past a limit; an image the cache let go of that something
+/// else still holds (a print laying out every image of a document at once) is still found, by a weak reference.
+///
+/// Not an `NSCache`: while memory is critically short, one keeps nothing put in it, so no image would show.
+nonisolated final class DecodedImages: Sendable {
+    private let cache: Mutex<ImageCache>
     private let held = Mutex(NSMapTable<NSString, PlatformImage>(keyOptions: .copyIn, valueOptions: .weakMemory))
-    /// Images whose files went since they loaded (`retire(_:)`), oldest first, `goneLimit` bytes at most. Not an
-    /// `NSCache`: iOS empties those as the app goes to the background, and nothing can load these again.
+    /// Images whose files went since they loaded (`retire(_:)`), oldest first, `goneLimit` bytes at most. Kept apart from
+    /// the cache, which `empty()` empties alone: nothing can load these again.
     private let gone = Mutex<[(key: String, box: ImageBox)]>([])
     private static let goneLimit = 64 * 1_024 * 1_024
-    /// Empties `gone` when memory runs short, which the cache lets go of on its own.
-    private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility))
 
-    init() {
-        pressure.setEventHandler { [weak self] in
-            self?.gone.withLock { $0.removeAll() }
-        }
-        pressure.activate()
-    }
-
-    deinit {
-        pressure.cancel()
+    init(limit: Int = 256 * 1_024 * 1_024) {
+        cache = Mutex(ImageCache(limit: limit))
     }
 
     func image(for key: String) -> PlatformImage? {
-        cache.object(forKey: key as NSString)?.image ?? held.withLock { $0.object(forKey: key as NSString) }
+        cache.withLock { $0.use(key)?.image } ?? held.withLock { $0.object(forKey: key as NSString) }
     }
 
     func insert(_ decoded: DecodedImage, for key: String) {
-        // An object costing more than the limit is let go of as soon as it's put in.
-        let cost = min(decoded.bytes, cache.totalCostLimit / 4)
-        cache.setObject(ImageBox(image: decoded.image, bytes: decoded.bytes), forKey: key as NSString, cost: cost)
+        cache.withLock { $0.insert(ImageBox(image: decoded.image, bytes: decoded.bytes), for: key) }
         held.withLock { $0.setObject(decoded.image, forKey: key as NSString) }
         gone.withLock { $0.removeAll { $0.key == key } }
     }
 
     func remove(_ key: String) {
-        cache.removeObject(forKey: key as NSString)
+        evict(key)
         held.withLock { $0.removeObject(forKey: key as NSString) }
         gone.withLock { $0.removeAll { $0.key == key } }
     }
@@ -50,7 +36,7 @@ nonisolated final class DecodedImages: @unchecked Sendable {
     /// Takes `key`'s image out of the cache, keeping it among the gone (`goneImage(for:)`), the oldest of which go to
     /// make room.
     func retire(_ key: String) {
-        let box = cache.object(forKey: key as NSString)
+        let box = cache.withLock { $0.remove(key) }
         remove(key)
         guard let box, box.bytes <= Self.goneLimit else {
             return
@@ -69,7 +55,75 @@ nonisolated final class DecodedImages: @unchecked Sendable {
     }
 
     func evict(_ key: String) {
-        cache.removeObject(forKey: key as NSString)
+        _ = cache.withLock { $0.remove(key) }
+    }
+
+    func empty() {
+        cache.withLock { $0.removeAll() }
+    }
+
+    func emptyGone() {
+        gone.withLock { $0.removeAll() }
+    }
+}
+
+/// A decoded image and what it costs to keep.
+nonisolated package struct DecodedImage: @unchecked Sendable {
+    /// Immutable once made; drawn only on the main actor.
+    package let image: PlatformImage
+    package let size: CGSize
+    package let bytes: Int
+    /// The longest side in pixels it was decoded for, when that's smaller than the image's
+    /// (`ImageDecoder.decode(_:side:fit:)`); `nil` at its own size, or a vector image's, which draws sharp at any.
+    package var pixels: Int?
+}
+
+private nonisolated struct ImageCache {
+    private struct Slot {
+        let box: ImageBox
+        let cost: Int
+        var lastUse: Int
+    }
+
+    private let limit: Int
+    private var slots: [String: Slot] = [:]
+    private var total = 0
+    private var uses = 0
+
+    init(limit: Int) {
+        self.limit = limit
+    }
+
+    mutating func use(_ key: String) -> ImageBox? {
+        uses += 1
+        slots[key]?.lastUse = uses
+        return slots[key]?.box
+    }
+
+    mutating func insert(_ box: ImageBox, for key: String) {
+        remove(key)
+        // Capped, so the image just put in always fits.
+        let cost = min(box.bytes, limit / 4)
+        uses += 1
+        slots[key] = Slot(box: box, cost: cost, lastUse: uses)
+        total += cost
+        while total > limit, let oldest = slots.min(by: { $0.value.lastUse < $1.value.lastUse }) {
+            remove(oldest.key)
+        }
+    }
+
+    @discardableResult
+    mutating func remove(_ key: String) -> ImageBox? {
+        guard let slot = slots.removeValue(forKey: key) else {
+            return nil
+        }
+        total -= slot.cost
+        return slot.box
+    }
+
+    mutating func removeAll() {
+        slots = [:]
+        total = 0
     }
 }
 

@@ -5,8 +5,8 @@ import Synchronization
 ///
 /// Layout reads an image's natural size on any thread (`ImageCell` asks while the measurer lays a block out off the main
 /// actor); drawing reads the decoded image on the main actor. Sizes are kept for good, but decoded images live in a cache
-/// that lets them go under memory pressure, after which drawing one loads it again, unless something still holds it (a
-/// print, `loadNow(_:)`). When a load finishes, lists lay out again the blocks that show it (`didLoad`,
+/// that lets them go past its limit and as memory runs critically short, after which drawing one loads it again, unless something
+/// still holds it (a print, `loadNow(_:)`). When a load finishes, lists lay out again the blocks that show it (`didLoad`,
 /// `BlockListEngine+Images.swift`). One load of an image runs at a time, which everyone asking for it shares.
 ///
 /// Nothing is final: a block shown afresh checks its file's image against the file (`FileStamp.of(_:)`), and tries a
@@ -14,7 +14,7 @@ import Synchronization
 /// showing it was shown afresh or not, tries a file's image that failed again, and a web image as a block shown afresh
 /// would, then cuts its pages around a `snapshot(of:)` of them, which nothing changes.
 nonisolated public final class ImageStore: Sendable {
-    public static let shared = ImageStore()
+    public static let shared = ImageStore(clock: ContinuousClock(), followsMemoryPressure: true)
     /// Posted on the main actor with the loaded image's key under `keyInfo`, whether it loaded or failed.
     package static let didLoad = Notification.Name("MarkneatImageStoreDidLoad")
     package static let keyInfo = "key"
@@ -31,8 +31,8 @@ nonisolated public final class ImageStore: Sendable {
         package var isDeferred = false
         /// Whether it has loaded, so a load now is the cache having let it go.
         package var hasLoaded = false
-        /// Loads since a block showing it was last shown afresh. A cache too small for the images on screen (or under
-        /// memory pressure) lets each go as another arrives, and drawing would load them in turn forever.
+        /// Loads since a block showing it was last shown afresh, or the cache was emptied. A cache too small for the images
+        /// on screen lets each go as another arrives, and drawing would load them in turn forever.
         package var reloads = 0
         /// A file's stamp as its last load found it (`nil` with no file there), which a block shown afresh checks the
         /// file against.
@@ -77,33 +77,39 @@ nonisolated public final class ImageStore: Sendable {
     /// Counts `forgetSealed()`, so a load begun before one brings nothing of a locked image after it.
     let keyChanges = Atomic(0)
     let images = DecodedImages()
+    /// The shared store's only, so a test's images stay whatever else the Mac runs.
+    private let memoryPressure: (any DispatchSourceMemoryPressure)?
     /// How long a failure worth trying again (`Entry.isRetriable`) waits before it is.
     package static let retryDelay: Duration = .seconds(30)
     /// The time since the store was made, on its clock.
     private let elapsed: @Sendable () -> Duration
     /// Whether this is a `snapshot(of:)`, which loads and checks nothing.
     private let isFrozen: Bool
-    /// A snapshot's images, held for as long as it is: its cache could let them go, and nothing would load them again.
-    private let pinned: [DecodedImage]
     /// Where files are checked against their images: off Swift's shared threads, which a stat stuck on a network volume
     /// that stopped answering would hold, and side by side, so one stuck holds up no other.
     static let checks = DispatchQueue(label: "Markneat image checks", qos: .utility, attributes: .concurrent)
 
     package convenience init(clock: some Clock<Duration> & Sendable = ContinuousClock()) {
-        self.init(clock: clock, pinning: nil)
+        self.init(clock: clock, isFrozen: false)
     }
 
     /// A store that holds no image and never loads one, so each shows as its placeholder: a file's thumbnail reads
     /// nothing but the file (`DocumentThumbnail`).
     package static func loadingNothing() -> ImageStore {
-        ImageStore(clock: ContinuousClock(), pinning: [])
+        ImageStore(clock: ContinuousClock(), isFrozen: true)
     }
 
-    /// `pinning` makes a frozen store, holding those images.
-    private init(clock: some Clock<Duration> & Sendable, pinning pinned: [DecodedImage]?) {
+    private init(clock: some Clock<Duration> & Sendable, isFrozen: Bool = false, followsMemoryPressure: Bool = false) {
         elapsed = Self.elapsed(on: clock)
-        isFrozen = pinned != nil
-        self.pinned = pinned ?? []
+        self.isFrozen = isFrozen
+        memoryPressure = followsMemoryPressure
+            ? DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .global(qos: .utility)) : nil
+        memoryPressure?.setEventHandler { [weak self] in
+            if let self, let memoryPressure {
+                memoryRanShort(memoryPressure.data)
+            }
+        }
+        memoryPressure?.activate()
     }
 
     private static func elapsed<C: Clock<Duration> & Sendable>(on clock: C) -> @Sendable () -> Duration {
@@ -148,7 +154,26 @@ nonisolated public final class ImageStore: Sendable {
         images.remove(key)
     }
 
-    /// A test's stand-in for memory pressure or a full cache letting go of `key`'s decoded image.
+    /// Lets go of every decoded image, to load again as it's drawn, but those `goneImage(for:)` keeps, which can't.
+    public func emptyCache() {
+        entries.withLock { entries in
+            for key in entries.keys {
+                entries[key]?.reloads = 0
+            }
+            images.empty()
+        }
+    }
+
+    /// Images that may be on screen stay at a warning: letting them go would flicker, and offline a web image may not load
+    /// again.
+    func memoryRanShort(_ event: DispatchSource.MemoryPressureEvent) {
+        images.emptyGone()
+        if event.contains(.critical) {
+            emptyCache()
+        }
+    }
+
+    /// A test's stand-in for a full cache letting go of `key`'s decoded image.
     package func evict(_ key: String) {
         images.evict(key)
     }
@@ -345,12 +370,13 @@ nonisolated public final class ImageStore: Sendable {
                 let key = reference.key
                 let size = entries[key]?.size
                 let decoded = images.image(for: key).flatMap { image in
+                    // Costing nothing, so the copy's cache never lets it go: nothing would load it again.
                     size.map { DecodedImage(image: image, size: $0, bytes: 0, pixels: entries[key]?.pixels) }
                 }
                 return (key, size, decoded)
             }
         }
-        let copy = ImageStore(clock: ContinuousClock(), pinning: known.compactMap(\.2))
+        let copy = ImageStore(clock: ContinuousClock(), isFrozen: true)
         copy.entries.withLock { copied in
             for (key, size, decoded) in known {
                 var entry = Entry()
@@ -455,17 +481,6 @@ nonisolated public final class ImageStore: Sendable {
             NotificationCenter.default.post(name: Self.didLoad, object: self, userInfo: [Self.keyInfo: key])
         }
     }
-}
-
-/// A decoded image and what it costs to keep.
-nonisolated package struct DecodedImage: @unchecked Sendable {
-    /// Immutable once made; drawn only on the main actor.
-    package let image: PlatformImage
-    package let size: CGSize
-    package let bytes: Int
-    /// The longest side in pixels it was decoded for, when that's smaller than the image's
-    /// (`ImageDecoder.decode(_:side:fit:)`); `nil` at its own size, or a vector image's, which draws sharp at any.
-    package var pixels: Int?
 }
 
 /// One wait, on a load or a stat, resumed once: by its end or by the waiting task's cancellation, whichever comes first.
