@@ -19,17 +19,28 @@ enum ContainerPrefixes {
     /// this one's would be (nested with a tab, or four spaces) stay its siblings.
     static func firstLine(_ path: ContainerPath, opening: Int, blank: Bool = false) -> [UInt8] {
         var prefix: [UInt8] = []
+        appendFirstLine(path, opening: opening, blank: blank, to: &prefix)
+        return prefix
+    }
+
+    /// `firstLine(_:opening:blank:)` written onto `output`, with no array made for it: a save renumbering a long list
+    /// writes thousands.
+    static func appendFirstLine(_ path: ContainerPath, opening: Int, blank: Bool = false, to output: inout [UInt8]) {
         for (index, frame) in path.frames.enumerated() {
             switch frame {
             case .quote:
-                prefix += Array("> ".utf8)
+                output.append(UInt8(ascii: ">"))
+                output.append(UInt8(ascii: " "))
             case .listItem(let item) where index >= opening:
-                prefix += blank && index == path.frames.count - 1 && item.task == nil ? blankMarker(of: item) : marker(of: item)
+                if blank, index == path.frames.count - 1, item.task == nil {
+                    appendBlankMarker(of: item, to: &output)
+                } else {
+                    appendMarker(of: item, to: &output)
+                }
             case .listItem(let item):
-                prefix += repeatElement(UInt8(ascii: " "), count: item.contentIndent)
+                appendSpaces(item.contentIndent, to: &output)
             }
         }
-        return prefix
     }
 
     /// The prefix of every line of a leaf but its first.
@@ -63,30 +74,37 @@ enum ContainerPrefixes {
         }
     }
 
-    /// The bytes `marker` writes: its `description`, without formatting a string for it.
-    static func bytes(of marker: ListMarker) -> [UInt8] {
+    /// Writes `marker`'s `description` onto `output`, without formatting a string for it.
+    private static func append(_ marker: ListMarker, to output: inout [UInt8]) {
         switch marker {
         case .bullet(let character):
-            return [character]
+            output.append(character)
         case let .ordered(_, number, delimiter):
-            var digits: [UInt8] = []
-            var rest = number.magnitude
-            repeat {
-                digits.append(UInt8(ascii: "0") + UInt8(rest % 10))
-                rest /= 10
-            } while rest > 0
             if number < 0 {
-                digits.append(UInt8(ascii: "-"))
+                output.append(UInt8(ascii: "-"))
             }
-            return digits.reversed() + [delimiter]
+            let magnitude = number.magnitude
+            var place: UInt = 1
+            while magnitude / place >= 10 {
+                place *= 10
+            }
+            while place > 0 {
+                output.append(UInt8(ascii: "0") + UInt8(magnitude / place % 10))
+                place /= 10
+            }
+            output.append(delimiter)
         }
+    }
+
+    private static func appendSpaces(_ count: Int, to output: inout [UInt8]) {
+        output.append(contentsOf: repeatElement(UInt8(ascii: " "), count: count))
     }
 
     /// An empty item's opening: its marker, with as many of its content indent's columns before it as CommonMark allows,
     /// since nothing comes after it.
-    private static func blankMarker(of item: ListItemFrame) -> [UInt8] {
-        let before = min(max(item.contentIndent - width(of: item.marker) - 1, 0), 3)
-        return repeatElement(UInt8(ascii: " "), count: before) + bytes(of: item.marker)
+    private static func appendBlankMarker(of item: ListItemFrame, to output: inout [UInt8]) {
+        appendSpaces(min(max(item.contentIndent - width(of: item.marker) - 1, 0), 3), to: &output)
+        append(item.marker, to: &output)
     }
 
     /// Columns `bytes` spans from a line's start, a tab reaching the next multiple of 4.
@@ -103,14 +121,12 @@ enum ContainerPrefixes {
     /// An item's opening: its marker, spaces out to its content indent, and its task box. A content indent that leaves
     /// more than 4 spaces after the marker would turn the content into indented code, so the excess goes before the
     /// marker, where CommonMark allows up to 3.
-    private static func marker(of item: ListItemFrame) -> [UInt8] {
-        let width = width(of: item.marker)
-        let after = min(max(item.contentIndent - width, 1), 4)
-        var text = repeatElement(UInt8(ascii: " "), count: indent(of: item)) + bytes(of: item.marker)
-        text += repeatElement(UInt8(ascii: " "), count: after)
+    private static func appendMarker(of item: ListItemFrame, to output: inout [UInt8]) {
+        appendSpaces(indent(of: item), to: &output)
+        append(item.marker, to: &output)
+        appendSpaces(min(max(item.contentIndent - width(of: item.marker), 1), 4), to: &output)
         if let checked = item.task {
-            text += Array((checked ? "[x] " : "[ ] ").utf8)
+            output.append(contentsOf: (checked ? "[x] " : "[ ] ").utf8)
         }
-        return text
     }
 }

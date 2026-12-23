@@ -7,7 +7,8 @@ import Foundation
 /// its numbers as written, however odd.
 struct ListNumbering {
     private var markers: [UInt64: (marker: ListMarker, indentChange: Int)] = [:]
-    private var cache: [ObjectIdentifier: ContainerPath] = [:]
+    /// The last path renumbered, which an item's leaves share.
+    private var last: (path: ContainerPath, renumbered: ContainerPath)?
 
     init(_ document: MarkdownDocument) {
         guard !document.restructuredLists.isEmpty else {
@@ -32,25 +33,26 @@ struct ListNumbering {
         guard !markers.isEmpty else {
             return path
         }
-        if let cached = cache[ObjectIdentifier(path)] {
-            return cached
+        if let last, last.path === path {
+            return last.renumbered
         }
-        // Most paths of a long list keep their numbers (those before the edit): looked up as cheaply as they'd be cached.
-        guard path.frames.contains(where: { $0.listItem.map { markers[$0.itemID] != nil } ?? false }) else {
-            return path
-        }
-        let frames = path.frames.map { frame -> ContainerFrame in
-            guard case .listItem(var item) = frame, let update = markers[item.itemID] else {
-                return frame
+        var frames = path.frames
+        var changes = false
+        for index in path.frames.indices {
+            guard case .listItem(var item) = path.frames[index], let update = markers[item.itemID] else {
+                continue
             }
             item.marker = update.marker
             item.contentIndent = max(item.contentIndent + update.indentChange, ContainerPrefixes.width(of: update.marker) + 1)
-            return .listItem(item)
+            frames[index] = .listItem(item)
+            changes = true
         }
-        // Kept for the item's other leaves, which share its path.
-        let result = ContainerPath(frames)
-        cache[ObjectIdentifier(path)] = result
-        return result
+        guard changes else {
+            return path
+        }
+        let renumbered = ContainerPath(frames)
+        last = (path, renumbered)
+        return renumbered
     }
 
     private mutating func renumber(_ items: [(id: UInt64, marker: ListMarker)]) {

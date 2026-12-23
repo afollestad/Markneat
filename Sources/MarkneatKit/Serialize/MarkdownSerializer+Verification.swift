@@ -170,10 +170,13 @@ extension Writer {
         }
         let groups = WindowGroups(level: 0, run: leaves.indices, in: self)
         var windows: [ClosedRange<Int>] = []
+        var group = 0
         for index in leaves.indices where rewritten[index] {
             // The group containing the leaf, plus one group on each side past any that are only empty paragraphs: their
             // blank lines leave what's beyond them (a list, indented code) to meet the leaf's group.
-            let group = Self.lastIndex(in: groups.starts, notAfter: index)
+            while group + 1 < groups.starts.count, groups.starts[group + 1] <= index {
+                group += 1
+            }
             let lowerGroup = group > 0 ? max(groups.lastShowing(atOrBefore: group - 1, in: self), 0) : 0
             var lower = groups.starts[lowerGroup]
             // A window can't start right after the first leaf: what follows it decides whether `---` there opens

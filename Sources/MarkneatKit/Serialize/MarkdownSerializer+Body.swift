@@ -59,7 +59,7 @@ extension Writer {
             // Code's indent is its own; a list ending right above would claim it, and one starting on its line
             // would count it toward the item's.
             return regenerated(leaf, containers: containers, opening: opening, escapesBox: boxOpensItem)
-        case _ where boxOpensItem && Self.startsWithBox(lines.first.map { String(utf8: $0.text) } ?? ""):
+        case _ where boxOpensItem && Self.startsWithBox(lines.first?.text ?? []):
             // A paragraph or setext heading that now opens an item, starting with `[ ]` or `[x]`, would read as the item's
             // checkbox.
             return regenerated(leaf, containers: containers, opening: opening, escapesBox: boxOpensItem)
@@ -107,7 +107,10 @@ extension Writer {
     /// Writes lines under `containers`' prefixes, the first after the markers of the frames from `opening` on.
     mutating func emit(_ lines: [Line], containers: ContainerPath, opening: Int) {
         for (index, line) in lines.enumerated() {
-            if index == 0 {
+            if index == 0, line.prefix == nil, !line.text.isEmpty {
+                ContainerPrefixes.appendFirstLine(containers, opening: opening, to: &output)
+                output += line.text
+            } else if index == 0 {
                 var fresh = ContainerPrefixes.firstLine(containers, opening: opening, blank: line.text.isEmpty)
                 if line.text.isEmpty, !blankMarkerFits(fresh, containers: containers) {
                     fresh = ContainerPrefixes.firstLine(containers, opening: opening)
@@ -369,10 +372,13 @@ extension Writer {
 
     /// Whether `line` starts (past its indent) with `[ ]`, `[x]`, or `[X]` and then a space or tab: as a list item's first
     /// text, the item's checkbox. (cmark-gfm wants the space, and reads no checkbox in a quote.)
-    private static func startsWithBox(_ line: String) -> Bool {
-        let text = line.drop { $0 == " " || $0 == "\t" }
-        let after = text.dropFirst(3).first
-        return ["[ ]", "[x]", "[X]"].contains(text.prefix(3)) && (after == " " || after == "\t")
+    private static func startsWithBox(_ line: some Collection<UInt8>) -> Bool {
+        var text = line.drop { $0 == 32 || $0 == 9 }.makeIterator()
+        guard text.next() == UInt8(ascii: "["), let mark = text.next(), [32, UInt8(ascii: "x"), UInt8(ascii: "X")].contains(mark),
+              text.next() == UInt8(ascii: "]") else {
+            return false
+        }
+        return text.next().map { $0 == 32 || $0 == 9 } ?? false
     }
 
     /// Whether a box a leaf of `kind` starts with would follow the marker of an item opening on its line (`frames`, the
@@ -407,7 +413,7 @@ extension Writer {
     /// A leaf's lines with a checkbox its first line starts with escaped, when `escaping` (`boxFollowsMarker`): `[ ]` as
     /// `\[ ]`, and `[x]` as `[x\]` (cmark-gfm, unlike Markneat, checks a task whose first line holds `[x]` anywhere).
     private static func escapingBox(_ lines: [String], escaping: Bool) -> [String] {
-        guard escaping, let first = lines.first, startsWithBox(first) else {
+        guard escaping, let first = lines.first, startsWithBox(first.utf8) else {
             return lines
         }
         let indent = first.prefix { $0 == " " || $0 == "\t" }

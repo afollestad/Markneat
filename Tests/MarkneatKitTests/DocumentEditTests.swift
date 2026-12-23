@@ -53,6 +53,23 @@ struct DocumentEditTests {
         #expect(written(document) == "1. a\n2. c\n")
     }
 
+    /// An item's blocks on both sides of its nested list, renumbered too, move together as its number loses a digit.
+    @Test
+    func renumberedItemsKeepTheirBlocksAroundNestedLists() {
+        func item(_ number: Int, _ first: Int) -> String {
+            let indent = String(repeating: " ", count: "\(number). ".count)
+            return "\(number). item\n\n\(indent)\(first). x\n\(indent)\(first + 1). y\n\n\(indent)more\n"
+        }
+        let before = (1...12).map { item($0, 1) }.joined(separator: "\n")
+        var document = MarkdownParser.parse(SourceBuffer(before))
+        document.delete(0..<4)
+        #expect(written(document) == (1...11).map { item($0, 1) }.joined(separator: "\n"))
+        // The first nested item of the seventh item left.
+        document.delete(25..<26)
+        let expected = (1...11).map { $0 == 7 ? item($0, 1).replacingOccurrences(of: "   1. x\n   2. y", with: "   1. y") : item($0, 1) }
+        #expect(written(document) == expected.joined(separator: "\n"))
+    }
+
     @Test
     func movedBlocksJoinTheirNewContainers() throws {
         var document = MarkdownParser.parse(SourceBuffer("Moved *text*\n\n> quoted\n"))
