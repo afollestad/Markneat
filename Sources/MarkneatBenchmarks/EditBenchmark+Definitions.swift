@@ -11,13 +11,17 @@ extension EditBenchmark {
     static func definitions(_ scenario: String, into report: inout Report) {
         switch scenario {
         case "definitionLabel":
-            let shown = keystrokes(scenario, in: bracketedParagraphsUnderADefinition(), at: (0, 6), keys: definitionKeys, into: &report)
+            let shown = keystrokes(
+                scenario, in: bracketedParagraphsUnderADefinition(), at: (0, 6), keys: retypedLetters, growth: letters.count, into: &report
+            )
             // Typed into the label, each key defining another.
-            guard shown.references.definition(for: "label" + definitionKeys.joined()) != nil else {
+            guard shown.references.definition(for: "label" + letters.joined()) != nil else {
                 fatalError("\(scenario): the keys didn't retype the label")
             }
         case "definitionDestination":
-            _ = keystrokes(scenario, in: bracketedParagraphsUnderADefinition(), at: (0, .max), keys: definitionKeys, into: &report)
+            _ = keystrokes(
+                scenario, in: bracketedParagraphsUnderADefinition(), at: (0, .max), keys: retypedLetters, growth: letters.count, into: &report
+            )
         default:
             definitionsReplaceAll(into: &report)
         }
@@ -29,22 +33,26 @@ extension EditBenchmark {
     static func footnotes(_ scenario: String, into report: inout Report) {
         if scenario == "footnoteReference" {
             let reference = [" ", "[", "^", "n", "1", "]"]
-            let keys = Array(repeating: reference, count: 5).flatMap(\.self)
             // Each reference shows as a space and its marker.
-            let shown = keystrokes(scenario, in: notedParagraphs(), at: (0, .max), keys: keys, growth: 5 * 2, into: &report)
+            let growth = 5 * 2
+            let keys = retyping(Array(repeating: reference, count: 5).flatMap(\.self), growth: growth)
+            let shown = keystrokes(scenario, in: notedParagraphs(), at: (0, .max), keys: keys, growth: growth, into: &report)
             guard shown.content(at: 0).asInline.spans.count(where: { $0.style == .footnoteReference(label: "n1") }) == 5 else {
                 fatalError("\(scenario): the references typed didn't become markers")
             }
         } else if scenario == "footnoteLabel" {
             let shown = keystrokes(
-                scenario, in: bracketedParagraphsUnderAFootnote(), at: (0, 7), keys: definitionKeys, edited: [1], into: &report
+                scenario, in: bracketedParagraphsUnderAFootnote(), at: (0, 7), keys: retypedLetters, growth: letters.count, edited: [1],
+                into: &report
             )
-            guard shown.references.definesFootnote("label" + definitionKeys.joined()) else {
+            guard shown.references.definesFootnote("label" + letters.joined()) else {
                 fatalError("\(scenario): the keys didn't retype the label")
             }
         } else {
             let opening = "[^n0]: Note 0 says this".count
-            let shown = keystrokes(scenario, in: notedParagraphs(), at: (notedParagraphCount, opening), keys: definitionKeys, into: &report)
+            let shown = keystrokes(
+                scenario, in: notedParagraphs(), at: (notedParagraphCount, opening), keys: retypedLetters, growth: letters.count, into: &report
+            )
             guard shown.references.footnotes.count == notedParagraphCount else {
                 fatalError("\(scenario): the keys changed the labels defined")
             }
@@ -76,7 +84,8 @@ extension EditBenchmark {
         }
     }
 
-    private static let definitionKeys = (0..<30).map { String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
+    private static let letters = (0..<30).map { String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
+    private static let retypedLetters = retyping(letters, growth: letters.count)
 
     /// A link definition, `[label]: /url`, over `replacedDefinitions` footnotes, a quote each, whose labels no key
     /// changes, so only each one's first line is read, and `bracketedParagraphs` paragraphs whose brackets name no

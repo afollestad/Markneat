@@ -10,9 +10,10 @@ extension EditBenchmark {
     static func table(_ scenario: String, into report: inout Report) {
         if scenario == "tableWidestCell" {
             // Narrow letters: some 470 points of them, which the cell's column still has room for in the benchmark's
-            // 900-point window (about 630), so every key widens it. Past that room the column stops widening.
-            let keys = (0..<60).map { String(Array("abcde ")[$0 % 6]) }
-            _ = keystrokes(scenario, in: widestCellTable(), at: (6, .max), keys: keys, into: &report)
+            // 900-point window (about 630), so every key widens or narrows it. Past that room the column stops widening.
+            let letters = (0..<60).map { String(Array("abcde ")[$0 % 6]) }
+            let keys = retyping(letters, growth: letters.count)
+            _ = keystrokes(scenario, in: widestCellTable(), at: (6, .max), keys: keys, growth: letters.count, into: &report)
         } else {
             report.pasteIntoCellMilliseconds = pasteIntoCell(into: &report)
         }
@@ -58,7 +59,7 @@ extension EditBenchmark {
 
     /// A table of `tableRows` rows whose columns have room to widen in the window, its fourth row's last cell its
     /// column's widest (leaf 6), among the rows its columns are sized from (`BlockListEngine.sampledTableRows`): each key
-    /// typed there widens the column, and every row on screen with it.
+    /// there resizes the column, and every row on screen with it.
     private static func widestCellTable() -> String {
         let rows = (0..<tableRows).map { $0 == 3 ? "| Row 3 | The widest value |" : "| Row \($0) | Value \($0) |" }
         return "Above the table.\n\n| Name | Value |\n|---|---|\n" + rows.joined(separator: "\n") + "\n\nBelow the table.\n"

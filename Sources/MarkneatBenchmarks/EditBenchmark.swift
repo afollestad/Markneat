@@ -188,20 +188,15 @@ enum EditBenchmark {
     }
 
     /// Keys in the middle of a block shown in segments: two letters then Return in code, as each line is typed, which
-    /// stays in the segment typed in; letters, a space after each five, in a paragraph. Enough of them that the p99
-    /// leaves out the first, which reads the block whole, and one or two the system holds up.
+    /// stays in the segment typed in; letters, a space after each five, in a paragraph.
     private static func typeInSegments(_ scenario: String, into report: inout Report) {
         let code = scenario == "segmentedCode"
         let markdown = code ? Fixtures.codeFence(megabytes: segmentedMegabytes) : Fixtures.longParagraph(megabytes: segmentedMegabytes)
         let keys = code
-            ? (0..<300).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
-            : (0..<300).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
+            ? listKeys
+            : (0..<keyCount).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
         _ = keystrokes(scenario, in: markdown, at: (0, markdown.utf16.count / 2), keys: keys, returnsMakeBlocks: !code, into: &report)
     }
-
-    /// Two letters then Return, over and over, at the end of a list's item: each Return makes an item that the next
-    /// letters go into, so none ends the list.
-    private static let listKeys = (0..<60).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
 
     /// `document` with its leaves at `indices` edited, their content whole, as typing in them leaves it.
     private static func editing(_ indices: [Int], of document: MarkdownDocument) -> MarkdownDocument {
@@ -214,11 +209,11 @@ enum EditBenchmark {
     }
 
     /// Shows `markdown`, puts the caret `place.offset` into its leaf (at most its end), and presses `keys` there, a frame
-    /// each ("\n" is Return), returning the document they made. With `typingAfterSave`, then saves it as autosave does
-    /// and types a key, a scenario of its own (`<name>AfterSave`, which `--scenario <name>` runs too): the view goes on
-    /// from the document the save wrote, as a session's does. `growth` is how many units the keys add to the text, where
-    /// not one each (an input rule turning some into a marker). `edited` leaves are edited before it's shown
-    /// (`editing(_:of:)`). Without `returnsMakeBlocks`, Return is a line of the block, as in code.
+    /// each ("\n" is Return, "\u{8}" Backspace), returning the document they made. With `typingAfterSave`, then saves it as
+    /// autosave does and types a key, a scenario of its own (`<name>AfterSave`, which `--scenario <name>` runs too): the
+    /// view goes on from the document the save wrote, as a session's does. `growth` is how many units the keys add to the
+    /// text, where not one each (Backspace, or an input rule turning some into a marker). `edited` leaves are edited
+    /// before it's shown (`editing(_:of:)`). Without `returnsMakeBlocks`, Return is a line of the block, as in code.
     static func keystrokes(
         _ name: String,
         in markdown: String,
@@ -243,24 +238,15 @@ enum EditBenchmark {
             // frame's, its time not counted.
             benchmark.frame(.jumped) {}
             benchmark.startTiming()
-            for key in keys {
-                benchmark.frame(.edited) {
-                    if key == "\n" {
-                        benchmark.list.pressReturn()
-                    } else {
-                        benchmark.list.typeAtCaret(key)
-                    }
-                }
-            }
+            press(keys, in: benchmark, for: name)
         }
         report.scenarios.append(scenario)
         report.artifacts += scenario.artifacts
-        // Every key landed, a letter or a block's break each: a key the view with the keyboard didn't take would time
-        // nothing.
+        // `press` checked only that each key changed the text, not that together they made the text they should have.
         let returns = returnsMakeBlocks ? keys.filter { $0 == "\n" }.count : 0
         guard let shown = benchmark.list.shownDocument, shown.leaves.count == shownBefore.leaves.count + returns,
               DocumentText(shown).length == DocumentText(shownBefore).length + (growth ?? keys.count) else {
-            fatalError("\(name): not every key landed")
+            fatalError("\(name): the keys didn't make the text they should have")
         }
         if typingAfterSave {
             var session = MarkdownSerializer.serialize(shown).document
