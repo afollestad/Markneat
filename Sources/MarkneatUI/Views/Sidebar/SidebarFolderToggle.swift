@@ -21,7 +21,7 @@ package struct SidebarFolderToggle: View {
             EmptyView()
         }
         .buttonStyle(SidebarFolderToggleStyle(isExpanded: isExpanded))
-        .help(isExpanded ? "Collapse folder" : "Expand folder")
+        .tooltipOnly(isExpanded ? "Collapse folder" : "Expand folder")
         .accessibilityLabel(isExpanded ? "Collapse folder" : "Expand folder")
     }
 }

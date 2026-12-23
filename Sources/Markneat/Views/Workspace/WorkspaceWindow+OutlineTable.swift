@@ -166,6 +166,8 @@ final class OutlineHeadingCell: NSTableCellView {
         label.textColor = heading.title.isEmpty ? .secondaryLabelColor : .labelColor
         leading?.constant = indent
         toolTip = heading.title
+        // Else VoiceOver reads the tooltip, the title again, after the label.
+        setAccessibilityHelp("")
         setAccessibilityLabel("\(title), heading level \(heading.level)")
         self.press = press
     }

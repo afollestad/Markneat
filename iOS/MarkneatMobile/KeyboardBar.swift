@@ -103,7 +103,7 @@ private struct KeyboardBarContent: View {
                         .frame(width: controlHeight, height: controlHeight)
                         .contentShape(.circle)
                 }
-                .help("Hide Keyboard")
+                .tooltipOnly("Hide Keyboard")
                 .accessibilityLabel("Hide Keyboard")
                 .glassEffect(.regular, in: .circle)
             }
@@ -137,7 +137,7 @@ private struct KeyboardTableMenu: View {
             Label("Table", systemImage: InsertCommand.table.symbolName)
         }
         .menuOrder(.fixed)
-        .help("Table")
+        .tooltipOnly("Table")
         .accessibilityLabel("Table")
     }
 }

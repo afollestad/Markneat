@@ -24,7 +24,7 @@ package struct SourceToggle: View {
             Label(Self.title(isOn: isOn), systemImage: Self.symbol)
         }
         .toggleStyle(.button)
-        .help(Self.title(isOn: isOn))
+        .tooltipOnly(Self.title(isOn: isOn))
         // VoiceOver reads the toggle's state after it, so its name stays put.
         .accessibilityLabel(MenuCommand.toggleSource.title)
     }

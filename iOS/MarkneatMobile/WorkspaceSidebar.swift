@@ -81,7 +81,7 @@ struct WorkspaceSidebar: View {
                     .accessibilityShowsLargeContentViewer {
                         Label("iCloud Sync", systemImage: SidebarSyncStatus.symbol(for: sync))
                     }
-                    .help(SidebarSyncStatus.description(of: sync))
+                    .tooltipOnly(SidebarSyncStatus.description(of: sync))
                     .accessibilityValue(SidebarSyncStatus.description(of: sync))
                 }
             }

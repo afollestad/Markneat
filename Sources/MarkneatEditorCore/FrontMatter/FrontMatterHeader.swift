@@ -114,7 +114,7 @@ package struct FrontMatterHeader<Field: View>: View {
                         .padding(-(size * EditorMetrics.frontMatterTagSpacing).rounded())
                         .buttonStyle(.borderless)
                         .foregroundStyle(Color(platform: content.theme.accent).opacity(0.7))
-                        .help(Text("Remove this tag"))
+                        .tooltipOnly("Remove this tag")
                         .accessibilityLabel(Text("Remove tag \(tag)"))
                     }
                 }
@@ -135,7 +135,7 @@ package struct FrontMatterHeader<Field: View>: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
-                .help(Text("Add a tag"))
+                .tooltipOnly("Add a tag")
                 .accessibilityLabel(Text("Add Tag"))
             }
             // Not while a tag is typed: on iOS, an item taking the keyboard from its input as the menu closes breaks the
@@ -162,7 +162,7 @@ package struct FrontMatterHeader<Field: View>: View {
                 }
                 .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
-                .help(Text("Add the tag “\(tag)”"))
+                .tooltipOnly("Add the tag “\(tag)”")
                 .accessibilityLabel(Text("Add tag \(tag)"))
             }
         }
@@ -250,7 +250,7 @@ package struct FrontMatterHeader<Field: View>: View {
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
-        .help(Text(help))
+        .tooltipOnly(help)
         .accessibilityLabel(Text(label))
     }
 

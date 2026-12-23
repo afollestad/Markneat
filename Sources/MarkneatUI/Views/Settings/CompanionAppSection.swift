@@ -29,7 +29,7 @@ package struct CompanionAppSection: View {
                         .padding(-15)
                         .buttonStyle(.borderless)
                         .foregroundStyle(.secondary)
-                        .help("Hide")
+                        .tooltipOnly("Hide")
                         .accessibilityLabel("Hide \(app.name)")
                     }
                 }

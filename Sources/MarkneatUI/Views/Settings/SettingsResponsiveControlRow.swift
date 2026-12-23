@@ -195,7 +195,7 @@ private struct SettingsHelpIcon: View {
         Image(systemName: "info.circle")
             .font(.system(size: 11, weight: .medium))
             .foregroundStyle(.secondary)
-            .help(text)
+            .tooltipOnly(text)
             .accessibilityLabel("More information")
             .accessibilityValue(text)
             .helpOnTap(text)

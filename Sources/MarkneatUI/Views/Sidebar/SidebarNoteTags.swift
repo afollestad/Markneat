@@ -43,7 +43,7 @@ package struct SidebarNoteTags: View {
                             }
                         }
                         .buttonStyle(ChipStyle(isSelected: true, isCompact: isCompact))
-                        .help("Remove the tag “\(tag)”")
+                        .tooltipOnly("Remove the tag “\(tag)”")
                         .accessibilityLabel("Remove tag \(tag)")
                     }
                 }
@@ -70,7 +70,7 @@ package struct SidebarNoteTags: View {
                                 .labelStyle(SuggestionLabelStyle())
                         }
                         .buttonStyle(ChipStyle(isSelected: false, isCompact: isCompact))
-                        .help("Add the tag “\(tag)”")
+                        .tooltipOnly("Add the tag “\(tag)”")
                         .accessibilityLabel("Add tag \(tag)")
                     }
                 }

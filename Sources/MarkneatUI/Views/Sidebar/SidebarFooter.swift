@@ -133,7 +133,7 @@ package struct SidebarSyncStatus: View {
                 Self.image(for: sync)
             }
             .buttonStyle(.borderless)
-            .help(description)
+            .tooltipOnly(description)
             .accessibilityLabel("iCloud Sync")
             .accessibilityValue(description)
         }

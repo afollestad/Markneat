@@ -57,7 +57,7 @@ package struct FormattingToolbar: ToolbarContent {
                     Label("Format", systemImage: "bold.italic.underline")
                 }
                 .menuOrder(.fixed)
-                .help("Format")
+                .tooltipOnly("Format")
                 .accessibilityLabel("Format")
                 .disabled(!takesCommands)
             } else {
@@ -99,7 +99,7 @@ package struct StyleMenu: View {
         }
         // As listed, not reversed for a menu opening upward from the keyboard bar.
         .menuOrder(.fixed)
-        .help("Style")
+        .tooltipOnly("Style")
         // A toolbar menu's own name, without which VoiceOver reads its pulldown arrow's symbol.
         .accessibilityLabel("Style")
     }
@@ -121,7 +121,7 @@ package struct InsertMenu: View {
             Label("Insert", systemImage: MenuCommand.insertSymbol)
         }
         .menuOrder(.fixed)
-        .help("Insert")
+        .tooltipOnly("Insert")
         .accessibilityLabel("Insert")
     }
 }
@@ -142,7 +142,7 @@ package struct InlineFormatButtons: View {
             } label: {
                 Label(command.title, systemImage: command.symbol ?? "")
             }
-            .help(command.title)
+            .tooltipOnly(command.title)
         }
     }
 }

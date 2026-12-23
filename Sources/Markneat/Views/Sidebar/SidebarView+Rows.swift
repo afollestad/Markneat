@@ -66,6 +66,8 @@ private struct SidebarFolderRow: View, Equatable {
         .sidebarDrag(node.relativePath, drag: drag, isEnabled: model.renaming == nil)
         .tag(node.relativePath)
         .help(node.isCycle ? "This folder leads back to a folder above it" : node.name)
+        // The name is in the row already, so only a cycle is worth a hint.
+        .accessibilityHint("", isEnabled: !node.isCycle)
         .contextMenu {
             SidebarItemMenu(node: node, folder: node.relativePath, model: model)
         }

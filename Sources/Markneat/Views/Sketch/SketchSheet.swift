@@ -44,7 +44,7 @@ private struct SketchToolbar: View {
             .labelsHidden()
             .frame(width: 80)
             .disabled(model.tool == .eraser)
-            .help("Width")
+            .tooltipOnly("Width")
             .accessibilityLabel("Width")
             ControlGroup {
                 Button("Undo", systemImage: "arrow.uturn.backward") { model.undo() }
@@ -94,7 +94,7 @@ private struct SketchColors: View {
                         .padding(3)
                 }
                 .buttonStyle(.plain)
-                .help(swatch.name)
+                .tooltipOnly(swatch.name)
                 .accessibilityLabel(swatch.name)
                 .accessibilityAddTraits(isPicked(swatch.color) ? .isSelected : [])
             }

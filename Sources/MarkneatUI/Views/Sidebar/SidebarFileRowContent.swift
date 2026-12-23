@@ -50,7 +50,7 @@ package struct SidebarFileRowContent<Name: View>: View {
                     Image(systemName: "lock.fill")
                         .imageScale(.small)
                         .foregroundStyle(.secondary)
-                        .help("Locked")
+                        .tooltipOnly("Locked")
                         .accessibilityLabel("Locked")
                 }
                 if let folder, !folder.isEmpty {
@@ -88,7 +88,7 @@ private struct SidebarSharedIcon: View {
             tint: isDetached ? .secondary : Color(platform: accent),
             scale: .small
         )
-        .help(mark.label)
+        .tooltipOnly(mark.label)
         .accessibilityElement()
         .accessibilityLabel(mark.label)
     }

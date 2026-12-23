@@ -83,7 +83,7 @@ private struct SidebarSearchFileHeader: View, Equatable {
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(result.isTruncated ? "More than \(result.matches.count) matches" : "\(result.matches.count) matches")
         }
-        .help(result.path)
+        .tooltipOnly(result.path)
     }
 }
 

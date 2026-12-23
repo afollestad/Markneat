@@ -24,7 +24,7 @@ package struct SidebarTagFilterButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Filter by Tags")
+        .tooltipOnly("Filter by Tags")
         .accessibilityLabel("Filter by Tags")
         .accessibilityValue(isFiltering ? model.tagFilters.joined(separator: ", ") : "Off")
         .popover(isPresented: $model.showsTagPicker, arrowEdge: .bottom) {
@@ -156,7 +156,7 @@ package struct SidebarFilterChips: View {
                     }
                 }
                 .buttonStyle(ChipStyle(isSelected: true, isCompact: true))
-                .help("Remove Filter")
+                .tooltipOnly("Remove Filter")
                 .accessibilityLabel("Remove filter \(tag)")
             }
         }

@@ -1,7 +1,7 @@
 ## SwiftUI View Composition
 
 - Prefer extracted `View` types over `some View` extension properties.
-- **Every icon-only interactive control needs `.help(...)` and an `.accessibilityLabel`.** Without visible text, the tooltip is the only discoverable name for sighted users and the label the only one for VoiceOver.
+- **Every icon-only interactive control needs a tooltip and an `.accessibilityLabel`.** Use `.tooltipOnly(...)`, not `.help(...)`, for a tooltip that repeats the label or value.
 - **Define every custom color for both light and dark appearances.** Use asset-catalog colors, semantic system colors, or an explicit per-`ColorScheme` palette.
 - **Draw the accent from the `appAccent` environment value, never `Color.accentColor` or `controlAccentColor`,** which render the system blue in tests.
 - **Never hold a setting in `@AppStorage` or `UserDefaults`:** write it through `SettingsStore.update`, which stamps each changed field for iCloud sync.

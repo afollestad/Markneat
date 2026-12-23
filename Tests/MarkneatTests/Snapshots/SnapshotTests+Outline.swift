@@ -120,6 +120,7 @@ extension SnapshotTests {
         let cell = try #require(table.view(atColumn: 0, row: 2, makeIfNecessary: true) as? OutlineHeadingCell)
         #expect(cell.accessibilityRole() == .button)
         #expect(cell.accessibilityLabel() == "Usage, heading level 1")
+        #expect(cell.toolTip == "Usage" && cell.accessibilityHelp()?.isEmpty != false)
         #expect(cell.accessibilityPerformPress())
         #expect(jumps == ["Usage"])
 
