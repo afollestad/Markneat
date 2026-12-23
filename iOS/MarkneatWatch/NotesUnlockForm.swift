@@ -38,6 +38,11 @@ struct NotesUnlockForm: View {
                         attempt { await unlocking.unlockWithDevice(note, reason: "Open your locked notes.") }
                     }
                 }
+                // Above too: the field unlocks as its text input closes.
+                if unlocking.couldOpenWithDevice {
+                    Toggle("Use Passcode next time", isOn: $unlocking.keepsForDevice)
+                        .font(.footnote)
+                }
                 SecureField("Password", text: $unlocking.password)
                     .onSubmit { attempt { await unlocking.unlock(note) } }
                 if unlocking.isUnlocking {

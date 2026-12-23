@@ -161,12 +161,12 @@ extension SnapshotTests {
     }
 
     /// The model of a window showing a locked note, unlocked.
-    private func openLockedNote(in profile: AppStorageProfile) async throws -> WorkspaceWindowModel {
+    func openLockedNote(in profile: AppStorageProfile, text: String = "---\ntags: [beach]\n---\n\n# Secret\n") async throws -> WorkspaceWindowModel {
         let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
         let services = mobile.services
         let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
         let note = root.appendingPathComponent("Secret.md")
-        try Data("---\ntags: [beach]\n---\n\n# Secret\n".utf8).write(to: note)
+        try Data(text.utf8).write(to: note)
         try await services.notes.setPassword("one", hint: nil)
         _ = try await services.notes.lock(note, in: root)
         let model = WorkspaceWindowModel(workspace: .internal(services.workspaces.lastUsedID), services: services, editor: mobile.editor)

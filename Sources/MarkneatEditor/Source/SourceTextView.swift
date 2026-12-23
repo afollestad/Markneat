@@ -152,6 +152,10 @@ final class SourceTextView: NSTextView, SourceTextHosting {
         history.removeAllActions()
     }
 
+    func scrollBack(to range: NSRange) {
+        scrollRangeToVisible(range)
+    }
+
     /// Lays out only what's shown, but that much it must: with non-contiguous layout, asking without layout finds only
     /// what happened to be laid out already, as little as the first line of a file just loaded.
     func shownCharacters() -> NSRange? {

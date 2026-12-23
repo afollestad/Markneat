@@ -75,6 +75,10 @@ package final class RenderedEditorBinding {
     }
 
     package func update(_ engine: BlockListEngine, showing inputs: RenderedEditorInputs) {
+        // SwiftUI also updates a view that's leaving, after its replacement took over.
+        guard inputs.controller.engine == nil || inputs.controller.engine === engine else {
+            return
+        }
         engine.setTheme(inputs.theme)
         engine.showsGoneImages = inputs.showsGoneImages
         let controller = inputs.controller
@@ -101,6 +105,9 @@ package final class RenderedEditorBinding {
                 // A document the view wasn't shown as the app took it: the whole of a file whose start showed, or a
                 // reload, which the history's steps don't fit; or a save the file read back differently from, which they
                 // still do. Shown first, as `EditorController.show` does.
+                if inputs.document == nil {
+                    controller.keepPlace(in: engine)
+                }
                 engine.setDocument(inputs.document, wholeFileBytes: inputs.wholeFileBytes)
                 controller.takeUndo(from: shownGeneration, to: inputs.generation, reread: inputs.rereadGeneration)
             }

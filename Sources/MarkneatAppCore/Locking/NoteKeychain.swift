@@ -7,6 +7,8 @@ import Synchronization
 nonisolated package protocol NoteKeychain: Sendable {
     /// Whether it holds any, told without asking the person.
     func holdsKeys() async -> Bool
+    /// Whether it holds the key made with `parameters`, told as `holdsKeys()` is.
+    func holdsKey(for parameters: NoteKeyParameters) async -> Bool
     /// Keeps `keys` beside those it has; `false` when this device can't, having no passcode, or the build no entitlement.
     func save(_ keys: [NoteKey]) async -> Bool
     /// The keys, once the person passes the device's check, shown with `reason`. Throws when they don't.
@@ -27,9 +29,20 @@ nonisolated package struct DeviceNoteKeychain: NoteKeychain {
 
     @concurrent
     package func holdsKeys() async -> Bool {
+        holds(query())
+    }
+
+    @concurrent
+    package func holdsKey(for parameters: NoteKeyParameters) async -> Bool {
+        var item = query()
+        item[kSecAttrAccount] = Self.account(of: parameters)
+        return holds(item)
+    }
+
+    private func holds(_ item: [CFString: Any]) -> Bool {
         let context = LAContext()
         context.interactionNotAllowed = true
-        var query = query()
+        var query = item
         query[kSecUseAuthenticationContext] = context
         query[kSecReturnData] = true
         let status = SecItemCopyMatching(query as CFDictionary, nil)
@@ -166,6 +179,10 @@ nonisolated package final class MemoryNoteKeychain: NoteKeychain {
         state.withLock { !$0.keys.isEmpty }
     }
 
+    package func holdsKey(for parameters: NoteKeyParameters) async -> Bool {
+        state.withLock { $0.keys[parameters] != nil }
+    }
+
     package func save(_ keys: [NoteKey]) async -> Bool {
         state.withLock { state in
             guard state.isAvailable else {
@@ -177,7 +194,8 @@ nonisolated package final class MemoryNoteKeychain: NoteKeychain {
     }
 
     package func load(reason: String) async throws -> [NoteKey] {
-        try state.withLock { state in
+        await whileConfirming()
+        return try state.withLock { state in
             guard !state.refuses else {
                 throw LAError(.userCancel)
             }

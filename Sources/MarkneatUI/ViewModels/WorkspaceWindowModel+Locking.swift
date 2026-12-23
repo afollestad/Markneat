@@ -120,9 +120,14 @@ extension WorkspaceWindowModel {
 
     /// What the open note's gate asks with.
     package func notesUnlock() -> NotesUnlockModel {
-        NotesUnlockModel(notes: services.notes) { [weak self] in
+        if let unlocking = document?.unlocking {
+            return unlocking
+        }
+        let unlocking = NotesUnlockModel(notes: services.notes) { [weak self] in
             self.flatMap { model in model.openFile.map(model.isReceived) } ?? false
         }
+        document?.unlocking = unlocking
+        return unlocking
     }
 
     func notesUnlock(for request: NotesUnlockRequest) -> NotesUnlockModel {

@@ -23,6 +23,25 @@ package final class NotesLockService {
 
     /// Whether Touch ID, Face ID or the device's passcode can open the notes in place of the password.
     package private(set) var opensWithDevice = false
+    /// Whether it could from the next password typed on, as far as this device has shown.
+    package private(set) var couldOpenWithDevice = false
+    /// Whether the app is the one in front, as the Mac's `NotesRelocking` tells it.
+    @ObservationIgnored package var isActive = true
+    /// Whether the person has left the device, as told by its sleep or screen lock (the Mac's `NotesRelocking`): a check
+    /// brought up then would be cancelled unseen.
+    package var isLeft = false {
+        didSet {
+            if isLeft, !oldValue {
+                departures += 1
+            }
+        }
+    }
+    /// How often the person has left: SwiftUI may draw nothing between leaving and coming back.
+    package private(set) var departures = 0
+    /// Whether the device's check is up: another would take it down.
+    @ObservationIgnored package private(set) var isAskingDevice = false
+    /// Whether the Keychain last refused the keys, as with no passcode set.
+    @ObservationIgnored private var keychainRefused = false
     /// Counts unlocks and relocks: what's drawn from a sealed file is stale after each.
     package private(set) var keyChanges = 0
     /// Told of each, for what only the apps with an editor keep (`ImageStore`).
@@ -117,7 +136,7 @@ package final class NotesLockService {
     /// or leave the app, and `NoteLockError` for a note no key opens.
     package func unlockWithDevice(for note: URL? = nil, reason: String) async throws -> Unlocking {
         // Outside the order: the check waits on the person, and a relock mustn't.
-        let kept = try await keychain.load(reason: reason)
+        let kept = try await loadKept(reason: reason)
         guard await isInFront() else {
             // Left meanwhile: opened now, the notes would stay open unseen. Not `wrong`, which a reset leaves notes over.
             throw LAError(.appCancel)
@@ -135,6 +154,59 @@ package final class NotesLockService {
                 return keys.key(for: own) != nil ? .opened : isUnlocked ? .otherPassword : .wrong
             }
             return isUnlocked ? .opened : .wrong
+        }
+    }
+
+    private func loadKept(reason: String) async throws -> [NoteKey] {
+        isAskingDevice = true
+        defer { deviceAnswered() }
+        return try await keychain.load(reason: reason)
+    }
+
+    /// Whether the keys this device kept open `note`, told without asking the person: they don't open one another person
+    /// shares until its password is typed here, nor one whose password another device changed.
+    func deviceOpens(_ note: URL) async -> Bool {
+        guard let own = try? await parameters(of: note) else {
+            return false
+        }
+        if await keychain.holdsKey(for: own) {
+            return true
+        }
+        // The present password's key opens those of the ones before it.
+        guard let lock = services.notesLock.lock, lock.passwords.contains(own) else {
+            return false
+        }
+        return await keychain.holdsKey(for: lock.parameters)
+    }
+
+    /// The device's check alone (`NoteKeychain.confirm(reason:)`).
+    func confirmDevice(reason: String) async throws -> Bool {
+        isAskingDevice = true
+        defer { deviceAnswered() }
+        return try await keychain.confirm(reason: reason)
+    }
+
+    /// The person may have gone on to another app from the check, which `appResigned()` passed over.
+    private func deviceAnswered() {
+        isAskingDevice = false
+        guard timeout == .immediately, !isActive else {
+            return
+        }
+        let clock = services.clock
+        Task { [weak self] in
+            // The app takes a moment to come back in front.
+            try? await clock.sleep(for: Self.returnLimit)
+            if let self, !isActive {
+                await appResigned()
+            }
+        }
+    }
+
+    /// Another app came in front on the Mac, which locks the notes for `NotesTimeout.immediately`. The device's check is
+    /// one too: locking then would undo what it opens.
+    package func appResigned() async {
+        if timeout == .immediately, !isAskingDevice {
+            await relock()
         }
     }
 
@@ -260,8 +332,8 @@ package final class NotesLockService {
     }
 
     func keep(_ opened: [NoteKey]) async {
-        if services.settings.settings.opensNotesWithDevice {
-            _ = await keychain.save(opened)
+        if services.settings.settings.opensNotesWithDevice, !opened.isEmpty {
+            keychainRefused = await !keychain.save(opened)
         }
         await refreshDevice()
     }
@@ -270,6 +342,10 @@ package final class NotesLockService {
         let holds = await keychain.holdsKeys()
         if opensWithDevice != holds {
             opensWithDevice = holds
+        }
+        let could = !holds && !keychainRefused
+        if couldOpenWithDevice != could {
+            couldOpenWithDevice = could
         }
     }
 

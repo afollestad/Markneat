@@ -51,6 +51,21 @@ extension SnapshotTests {
 
     @Test
     @MainActor
+    func unlockSheetOffersTouchID() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = WorkspaceWindowModel(workspace: .internal(.notes), services: app.services, editor: app.editor)
+        try await app.services.notes.setPassword("one", hint: nil)
+        await app.services.notes.keychain.removeAll()
+        await app.services.notes.relock()
+        await app.services.notes.keep([])
+        let request = NotesUnlockRequest(note: URL(fileURLWithPath: "/Notes/Secret.md"), reason: "Unlock this note to remove its lock.")
+
+        assertBothAppearances(NotesUnlockSheet(request: request, model: window), size: CGSize(width: 400, height: 210))
+    }
+
+    @Test
+    @MainActor
     func notesPasswordSheets() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

@@ -100,6 +100,16 @@ public final class EditorController {
     /// Shows the file in `engine`'s list. A host calls it again once the whole file replaces a preview, and calls
     /// `applyPendingFocus()` and `applyPendingCaret()` as the list enters a window: until both, neither can apply.
     package func attach(_ engine: BlockListEngine) {
+        // SwiftUI can make a view before it dismantles the one it replaces.
+        if let old = self.engine, old !== engine {
+            let generation = documentGeneration
+            detach(old)
+            // What just landed, as a new tag, came after SwiftUI handed over the document: typed into without it, the text
+            // would go into other blocks.
+            if documentGeneration != generation {
+                engine.setDocument(old.document)
+            }
+        }
         self.engine = engine
         engine.controller = self
         applyPendingFocus()
@@ -401,10 +411,18 @@ public final class EditorController {
         engine.finishFrontMatterEditing(discarding: false)
         // A Writing Tools session under way becomes its undo step while the history is still this controller's.
         engine.writingTools.personWillEdit()
-        place = engine.topPlace()
-        restTop = engine.isInRest ? engine.host.viewport.minY : nil
+        keepPlace(in: engine)
         placeShown = nil
         self.engine = nil
+    }
+
+    /// Keeps where `engine` shows the file, unless its document went first, as a note's does when it locks.
+    package func keepPlace(in engine: BlockListEngine) {
+        guard engine.document != nil else {
+            return
+        }
+        place = engine.topPlace()
+        restTop = engine.isInRest ? engine.host.viewport.minY : nil
     }
 
     /// Scrolls to where this controller's file was last shown (as far down, when that was past a preview's blocks), or to

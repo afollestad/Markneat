@@ -118,6 +118,7 @@ extension DocumentSessionTests {
         try await lock(url)
         await session.checkDisk()
         #expect(session.phase == .locked)
+        #expect(session.lockedInSight)
         #expect(session.document == nil)
         // Its text is what the session last read, and shows again all the same.
         keys.add(Self.key)

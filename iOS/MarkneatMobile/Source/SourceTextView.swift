@@ -23,6 +23,8 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     }
     private var keyboardInset: KeyboardInset?
     private var shownHeight: CGFloat = 0
+    /// Where `scrollBack(to:)` goes once the view has a size, which SwiftUI gives it after it joins the window.
+    private var startWaitingForSize: Int?
 
     /// `isEditable` as SwiftUI's update sets it. With the keyboard here that changes it, which waits until after the update
     /// for `BlockListUIView.editabilityDidChange()`'s reason.
@@ -96,6 +98,10 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
         highlighter?.highlightIfNeeded()
         super.layoutSubviews()
         keyboardInset?.update()
+        if let start = startWaitingForSize, window != nil, !bounds.isEmpty {
+            startWaitingForSize = nil
+            showAtTop(start)
+        }
         let height = bounds.inset(by: adjustedContentInset).height
         // UIKit scrolls the caret into view as the keyboard comes, before `keyboardInset` grows. Animated: a plain offset
         // loses to the scroll UIKit has under way. The rest as the rendered view's (`BlockListUIView.layoutSubviews`).
@@ -208,6 +214,7 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     }
 
     func selectSource(_ range: NSRange) {
+        startWaitingForSize = nil
         selectedRange = range
     }
 
@@ -218,6 +225,7 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
             unmarkText()
             isChangingMarkedText = false
         }
+        startWaitingForSize = nil
         self.text = text
         highlighter?.seed(text)
         selectedRange = NSRange(location: 0, length: 0)
@@ -298,6 +306,30 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
 
     /// UIKit's spelling takes no list of words to ignore.
     func takeIgnoredWords() {}
+
+    /// Not `scrollRangeToVisible`, which leaves a text just loaded at its top.
+    func scrollBack(to range: NSRange) {
+        startWaitingForSize = range.location
+        setNeedsLayout()
+        if window != nil, !bounds.isEmpty {
+            layoutIfNeeded()
+        }
+    }
+
+    private func showAtTop(_ location: Int) {
+        // Laid out from the start, or the lines above, only estimated, move it as they are.
+        layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: min(location + 1, textStorage.length)))
+        guard location < textStorage.length else {
+            return
+        }
+        let line = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: location), effectiveRange: nil)
+        // Rounded up: UIKit rounds to pixels, and just short of the line it would show the one above.
+        let offset = (line.minY + textContainerInset.top).rounded(.up)
+        // A scroll lays out the text there, and UIKit puts the old offset back when that changes the content's size.
+        for _ in 0..<4 where abs(contentOffset.y - offset) > 1 {
+            contentOffset.y = offset
+        }
+    }
 
     func shownCharacters() -> NSRange? {
         guard !bounds.isEmpty else {

@@ -93,7 +93,8 @@ public struct SourceEditorView: NSViewRepresentable {
             return
         }
         textView.controller = controller
-        if controller.host !== textView {
+        // Never from another view: SwiftUI also updates one that's leaving, after its replacement took over.
+        if context.coordinator.controller !== controller || controller.host == nil {
             controller.host = textView
         }
         apply(to: textView, coordinator: context.coordinator)

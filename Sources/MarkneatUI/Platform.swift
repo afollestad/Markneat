@@ -1,6 +1,7 @@
 // The target's one platform switch: the window, keyboard, colors, styles, and words the shared code reaches, under one set of names.
 import MarkneatAppCore
 import MarkneatEditorCore
+import MarkneatKit
 import PencilKit
 import SwiftUI
 
@@ -17,7 +18,9 @@ package enum PlatformWords {
     /// After “Markneat is trying to”.
     static let unlockReason = "open your locked notes"
     static let replacePasswordReason = "replace your notes password"
-    static let locksNotes = "Counted from when you last used Markneat. They also lock when your Mac sleeps or its screen locks, and when you quit."
+    static let locksNotes = "Counted from when you last used Markneat. “Immediately” locks them when you switch to another app, or after 5 "
+        + "minutes unused. They also lock when your Mac sleeps or its screen locks, and when you quit."
+    static let notesTimeouts = NotesTimeout.allCases
     static let zoomHint: String? = "⌘+ and ⌘− change it too, and ⌘0 puts it back."
     static let showsAppFolders = true
     static let opensICloudSettings = true
@@ -37,6 +40,7 @@ package enum PlatformWords {
     static let unlockReason = "Open your locked notes."
     static let replacePasswordReason = "Replace your notes password."
     static let locksNotes = "Counted from when you last used Markneat. They also lock as soon as you leave it."
+    static let notesTimeouts = NotesTimeout.whereLeavingLocks
     static let putBackHint = "where you can restore it"
     /// No keyboard is sure to be there to change it.
     static let zoomHint: String? = nil
@@ -143,6 +147,15 @@ extension PlatformWindow {
         isMainWindow
     }
 
+    var showsSheet: Bool {
+        attachedSheet != nil
+    }
+
+    /// Whether the person is in this window, a sheet over it included.
+    var isInSight: Bool {
+        isMainWindow
+    }
+
     package func dropKeyboard() {
         makeFirstResponder(nil)
     }
@@ -177,6 +190,12 @@ extension View {
         toggleStyle(.checkbox)
     }
 
+    /// Tells `changed` where the view is, in front while its window has the keyboard: at first, its second value then
+    /// `true`, and at each change or departure.
+    func onPlaceChange(isHidden: Bool, departures: Int, _ changed: @escaping (NotesUnlockModel.Place, Bool) -> Void) -> some View {
+        modifier(PlaceChange(isHidden: isHidden, departures: departures, changed: changed))
+    }
+
     /// The pointer's hover shows `.help` already.
     func helpOnTap(_ text: String) -> some View {
         self
@@ -197,6 +216,17 @@ extension View {
 
     func runsUnderKeyboard() -> some View {
         self
+    }
+}
+
+private struct PlaceChange: ViewModifier {
+    let isHidden: Bool
+    let departures: Int
+    let changed: (NotesUnlockModel.Place, Bool) -> Void
+    @Environment(\.controlActiveState) private var activeState
+
+    func body(content: Content) -> some View {
+        content.onFirstAndEachChange(of: isHidden ? .away : activeState == .key ? .inFront : .behind, departures: departures, changed)
     }
 }
 #else
@@ -228,6 +258,14 @@ extension PlatformWindow {
 
     var isFront: Bool {
         isKeyWindow
+    }
+
+    var showsSheet: Bool {
+        rootViewController?.presentedViewController != nil
+    }
+
+    var isInSight: Bool {
+        windowScene?.activationState == .foregroundActive
     }
 
     package func dropKeyboard() {
@@ -274,7 +312,16 @@ extension PlatformWindow {
     }
 
     private static func firstResponder(in view: UIView) -> UIResponder? {
-        view.isFirstResponder ? view : view.subviews.lazy.compactMap(firstResponder(in:)).first
+        if view.isFirstResponder {
+            return view
+        }
+        // Not a lazy `compactMap`'s `first`, which searches each view that has it twice, at every level.
+        for subview in view.subviews {
+            if let responder = firstResponder(in: subview) {
+                return responder
+            }
+        }
+        return nil
     }
 }
 
@@ -317,6 +364,12 @@ extension View {
         self
     }
 
+    /// Tells `changed` where the view is, in front while its scene is active: at first, its second value then `true`, and
+    /// at each change or departure.
+    func onPlaceChange(isHidden: Bool, departures: Int, _ changed: @escaping (NotesUnlockModel.Place, Bool) -> Void) -> some View {
+        modifier(PlaceChange(isHidden: isHidden, departures: departures, changed: changed))
+    }
+
     /// `text` in a popover on tap, since a touch screen has no hover to show `.help`.
     func helpOnTap(_ text: String) -> some View {
         modifier(HelpOnTap(text: text))
@@ -339,6 +392,29 @@ extension View {
     /// back most of a second after the keyboard bar leaves, then jumps.
     func runsUnderKeyboard() -> some View {
         ignoresSafeArea(.keyboard, edges: .bottom)
+    }
+}
+
+private struct PlaceChange: ViewModifier {
+    let isHidden: Bool
+    let departures: Int
+    let changed: (NotesUnlockModel.Place, Bool) -> Void
+    @Environment(\.scenePhase) private var scenePhase
+
+    func body(content: Content) -> some View {
+        content.onFirstAndEachChange(of: place, departures: departures, changed)
+    }
+
+    private var place: NotesUnlockModel.Place {
+        guard !isHidden else {
+            return .away
+        }
+        // Face ID itself makes the scene inactive.
+        return switch scenePhase {
+        case .active: .inFront
+        case .background: .away
+        default: .behind
+        }
     }
 }
 
@@ -381,6 +457,20 @@ private struct HelpOnTap: ViewModifier {
     }
 }
 #endif
+
+private extension View {
+    func onFirstAndEachChange(
+        of place: NotesUnlockModel.Place, departures: Int, _ changed: @escaping (NotesUnlockModel.Place, Bool) -> Void
+    ) -> some View {
+        onAppear { changed(place, true) }
+            .onChange(of: PlaceAndDepartures(place: place, departures: departures)) { _, now in changed(now.place, false) }
+    }
+}
+
+private struct PlaceAndDepartures: Equatable {
+    let place: NotesUnlockModel.Place
+    let departures: Int
+}
 
 extension PlatformWindow: AppWindow {}
 

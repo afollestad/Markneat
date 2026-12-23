@@ -40,7 +40,7 @@ public final class SourceEditorController {
         }
     }
 
-    /// The view on screen. A new one takes over the old one's text: SwiftUI can make a replacement before it dismantles
+    /// The view on screen. A new one takes over the old one's text and place: SwiftUI can make a replacement before it dismantles
     /// the view it replaces (`detach(_:)` covers the other order). A view that goes while composing (its window closing)
     /// lands its composition first, as the keyboard leaving does: AppKit leaves it marked there, where nothing would
     /// commit it, and the app commits the text only after the view has gone.
@@ -48,14 +48,21 @@ public final class SourceEditorController {
         didSet {
             if let oldValue, oldValue !== host {
                 oldValue.commitComposition()
-                if pendingText == nil {
-                    pendingText = oldValue.string
+                handOver(from: oldValue)
+                if host != nil {
+                    replaced.append(Replaced(view: oldValue))
                 }
             }
             host?.controller = self
             applyPendingLoad()
         }
     }
+    private struct Replaced {
+        weak var view: (any SourceTextHosting)?
+    }
+    /// The views `host` was before, oldest first, until they're dismantled: SwiftUI, making two as it animates a change of
+    /// size class, can keep either.
+    private var replaced: [Replaced] = []
     private var pendingText: String?
     private var pendingFocus = false
     /// Focus asked for only if nothing else has the keyboard once the view is on screen.
@@ -63,6 +70,14 @@ public final class SourceEditorController {
     private var pendingSelection: NSRange?
     /// A selection made before the view was in its window, whose scroll into view did nothing there.
     private var scrollsToSelectionOnScreen = false
+    /// Where the person is in the text: the selection, and the characters on screen, which may be far from it.
+    private typealias Place = (selection: NSRange, shown: NSRange?)
+    /// Where the last view was as it went.
+    private var lastPlace: Place?
+    /// Where the next text loaded shows, once `letGo()` dropped the one there.
+    private var keptPlace: Place?
+    /// The characters to scroll to with `pendingSelection`, in place of it, then once the view is in its window.
+    private var pendingShown: NSRange?
 
     public init() {}
 
@@ -100,7 +115,26 @@ public final class SourceEditorController {
     /// everything before.
     public func load(_ text: String) {
         pendingText = text
+        if let keptPlace {
+            (pendingSelection, pendingShown) = keptPlace
+            self.keptPlace = nil
+        }
         applyPendingLoad()
+    }
+
+    /// Drops the text, as when a note locks; the next loaded shows where this one did.
+    public func letGo() {
+        if let host, !host.string.isEmpty {
+            lastPlace = Self.place(in: host)
+        }
+        // Not yet for the empty text.
+        keptPlace = nil
+        load("")
+        keptPlace = lastPlace
+    }
+
+    private static func place(in host: any SourceTextHosting) -> Place {
+        (host.sourceSelection, host.shownCharacters())
     }
 
     /// The caret's location, in UTF-16 units: where it is, or where it will go once the view is on screen.
@@ -112,6 +146,7 @@ public final class SourceEditorController {
     /// or once the view is on screen and its text loaded.
     public func select(_ location: Int, length: Int = 0) {
         pendingSelection = NSRange(location: location, length: length)
+        pendingShown = nil
         applyPendingLoad()
     }
 
@@ -148,12 +183,13 @@ public final class SourceEditorController {
         }
         if let selection = pendingSelection {
             pendingSelection = nil
-            let length = (host.string as NSString).length
-            let location = min(max(selection.location, 0), length)
-            let range = NSRange(location: location, length: min(max(selection.length, 0), length - location))
+            let range = Self.clamp(selection, to: host)
             host.selectSource(range)
-            host.scrollRangeToVisible(range)
+            scroll(host, to: range)
             scrollsToSelectionOnScreen = !host.isInWindow
+            if host.isInWindow {
+                pendingShown = nil
+            }
         }
         if pendingFocus, host.isInWindow {
             pendingFocus = false
@@ -185,18 +221,56 @@ public final class SourceEditorController {
         // Sized as it joins the window: a selection deep in the file (⌘/ from the rendered view's caret) would otherwise
         // show the file's top.
         if let host {
-            host.scrollRangeToVisible(host.sourceSelection)
+            scroll(host, to: host.sourceSelection)
+        }
+        pendingShown = nil
+    }
+
+    /// To `pendingShown` when there is one, else to `selection`.
+    private func scroll(_ host: any SourceTextHosting, to selection: NSRange) {
+        guard let pendingShown else {
+            host.scrollRangeToVisible(selection)
+            return
+        }
+        // At the top already: the last line of a range from there, shown only in part, would scroll the first away.
+        if pendingShown.location > 0 {
+            host.scrollBack(to: Self.clamp(pendingShown, to: host))
         }
     }
 
-    /// Keeps a departing view's text for the next one, as when SwiftUI rebuilds the editor; its undo history goes.
+    private static func clamp(_ range: NSRange, to host: any SourceTextHosting) -> NSRange {
+        let length = (host.string as NSString).length
+        let location = min(max(range.location, 0), length)
+        return NSRange(location: location, length: min(max(range.length, 0), length - location))
+    }
+
+    /// Keeps a departing view's text and place for the next one, as when SwiftUI rebuilds the editor; its undo history goes.
     package func detach(_ view: any SourceTextHosting) {
+        replaced.removeAll { $0.view == nil || $0.view === view }
         guard host === view else {
             return
         }
+        handOver(from: view)
+        // One reused for another file has its controller.
+        let next = replaced.last { $0.view?.controller === self }?.view
+        replaced.removeAll { $0.view === next }
+        host = next
+        // Taken over from, not left on screen.
+        replaced.removeAll { $0.view === view }
+    }
+
+    /// Leaves `view`'s text and place for the next view, but for any already waiting for it.
+    private func handOver(from view: any SourceTextHosting) {
         if pendingText == nil {
             pendingText = view.string
         }
-        host = nil
+        guard !view.string.isEmpty else {
+            return
+        }
+        let place = Self.place(in: view)
+        lastPlace = place
+        if pendingSelection == nil {
+            (pendingSelection, pendingShown) = place
+        }
     }
 }

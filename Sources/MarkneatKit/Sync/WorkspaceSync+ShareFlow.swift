@@ -91,6 +91,8 @@ extension WorkspaceSync {
         if let shared = try await knownShare(at: path, in: workspace, through: share) {
             return shared
         }
+        // Its own: the notes can lock while it syncs, as when the person goes to another app to send the link.
+        let keys = rewrites?.keys.map { NoteKeyring($0.all) }
         // Compared and fetched first, a note just made or renamed is found, and another Mac's change to a link, sent
         // already, arrives before the rewrite rather than meeting it as a conflict.
         await reconcile(workspace)
@@ -106,8 +108,11 @@ extension WorkspaceSync {
         let earlier = sharingCopies[url] ?? []
         let copies = try await Self.offMain {
             try AssetAwareMover.copyForSharing(
-                url, in: root, otherShares: others, unsavedNotes: unsavedNotes, madeEarlier: earlier, rewrites: rewrites
+                url, in: root, otherShares: others, unsavedNotes: unsavedNotes, madeEarlier: earlier, rewrites: rewrites, keys: keys
             )
+        }
+        if rewrites?.keys?.isEmpty == true {
+            rewrites?.forgetLocked()
         }
         sharingCopies[url, default: []].formUnion(copies.files)
         var refused = false

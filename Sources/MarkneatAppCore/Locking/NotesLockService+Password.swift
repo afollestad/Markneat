@@ -36,7 +36,7 @@ extension NotesLockService {
             }
         } else if holdsKeys {
             let held = keys.all
-            if try await keychain.confirm(reason: reason) {
+            if try await confirmDevice(reason: reason) {
                 guard await isInFront() else {
                     throw LAError(.appCancel)
                 }

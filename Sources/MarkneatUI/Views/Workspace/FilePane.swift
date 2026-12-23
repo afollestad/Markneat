@@ -73,7 +73,7 @@ private struct SessionPane<Source: View, Rendered: View>: View {
             }
         } else if session.isShut {
             PlaceholderPane {
-                LockedNoteGate(note: session.url, model: model)
+                LockedNoteGate(session: session, model: model)
                     // Another note's keeps nothing typed for this one.
                     .id(ObjectIdentifier(session))
             }

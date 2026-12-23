@@ -47,6 +47,8 @@ public final class DocumentSession {
     /// The note was locked again over edits that aren't saved yet: nothing shows it until its key is unlocked, and it
     /// lets go of its document as soon as they save (`relock()`).
     public internal(set) var isGated = false
+    /// Whether the note was on screen when it last locked here, or was locked elsewhere while open.
+    @ObservationIgnored public var lockedInSight = false
     /// Whether the note's text may not show, its key not being unlocked.
     public var isShut: Bool {
         phase == .locked || isGated

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import LocalAuthentication
 @testable import MarkneatAppCore
@@ -254,6 +255,49 @@ extension NotesLockServiceTests {
         #expect(app.services.notesLock.lock == old)
     }
 
+    /// What keeps a gate from asking to open a note again right as it locks.
+    @Test
+    func aNoteLockedOnScreenIsToldFromOneBehindAnIPhonesFileList() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (window, _) = try await openLocked("Text\n", in: app)
+        let session = try #require(window.document?.session)
+        await app.services.notes.relock()
+        #expect(session.lockedInSight)
+        let gate = window.notesUnlock()
+        #expect(window.notesUnlock() === gate, "As the gate a turned iPhone rebuilds")
+        #expect(try await app.services.notes.unlock("one") == .opened)
+        try await waitUntil { session.phase == .ready }
+        window.hidesEditor = true
+        await app.services.notes.relock()
+        #expect(session.isShut)
+        #expect(!session.lockedInSight)
+        #expect(window.notesUnlock() !== gate)
+        window.hidesEditor = false
+        #expect(try await app.services.notes.unlock("one") == .opened)
+        try await waitUntil { session.phase == .ready }
+        app.services.notes.isLeft = true
+        await app.services.notes.relock()
+        #expect(!session.lockedInSight, "As when the Mac sleeps")
+        await window.deactivate()
+    }
+
+    /// As when its timer locks it while the person is in another app: coming back to it asks for Touch ID.
+    @Test(arguments: [true, false])
+    func aNoteCountsAsLockedInSightOnlyInTheMainWindow(isMain: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (window, _) = try await openLocked("Text\n", in: app)
+        let host = StandInMainWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+        host.isReleasedWhenClosed = false
+        host.isMain = isMain
+        window.attach(host)
+        await app.services.notes.relock()
+        #expect(window.document?.session?.lockedInSight == isMain)
+        await window.deactivate()
+        host.close()
+    }
+
     @Test
     func theDevicesCheckOpensTheNotesOnceItsScreenGivesTheAppBack() async throws {
         let app = TestApp()
@@ -267,4 +311,10 @@ extension NotesLockServiceTests {
         #expect(try await unlocking.value == .opened)
         #expect(notes.isUnlocked)
     }
+}
+
+private final class StandInMainWindow: NSWindow {
+    var isMain = false
+
+    override var isMainWindow: Bool { isMain }
 }

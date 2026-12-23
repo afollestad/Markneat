@@ -4,13 +4,15 @@ import SwiftUI
 
 /// What stands over a locked note until its password, or the device's check, opens it.
 struct LockedNoteGate: View {
-    let note: URL
+    let session: DocumentSession
+    let model: WorkspaceWindowModel
     @State private var unlocking: NotesUnlockModel
     @State private var height: CGFloat = 0
     @FocusState private var isTyping: Bool
 
-    init(note: URL, model: WorkspaceWindowModel) {
-        self.note = note
+    init(session: DocumentSession, model: WorkspaceWindowModel) {
+        self.session = session
+        self.model = model
         _unlocking = State(initialValue: model.notesUnlock())
     }
 
@@ -34,6 +36,16 @@ struct LockedNoteGate: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
+        .onPlaceChange(isHidden: model.hidesEditor || model.services.notes.isLeft, departures: model.services.notes.departures) { place, isFirst in
+            let place = place == .inFront && model.hostWindow?.showsSheet == true ? .behind : place
+            // Locked while it was read, as by Lock Notes Now, it mustn't ask to open again at once.
+            let quietly = isFirst && session.lockedInSight
+            Task { await unlocking.gate(over: note, at: place, quietly: quietly, reason: PlatformWords.unlockReason) }
+        }
+    }
+
+    private var note: URL {
+        session.url
     }
 
     @ViewBuilder private var buttons: some View {
@@ -148,6 +160,10 @@ private struct NotesUnlockField: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+            }
+            if unlocking.couldOpenWithDevice {
+                Toggle("Use \(unlocking.deviceCheck.actionTitle) next time", isOn: $unlocking.keepsForDevice)
+                    .checkboxToggleStyle()
             }
         }
     }

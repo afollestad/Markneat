@@ -34,7 +34,7 @@ struct NotesPasswordScreen: View {
             }
             Section {
                 Picker("Lock Notes After", selection: Binding(get: { notes.timeout }, set: { notes.setTimeout($0) })) {
-                    ForEach(NotesTimeout.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(NotesTimeout.whereLeavingLocks, id: \.self) { Text($0.title).tag($0) }
                 }
             } footer: {
                 Text("Counted from when you last used them. They also lock as soon as you lower your wrist or leave Markneat.")

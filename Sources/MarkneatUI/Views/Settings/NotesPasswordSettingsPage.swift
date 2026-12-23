@@ -39,7 +39,7 @@ package struct NotesPasswordSettingsPage: View {
                         SettingsMenuPicker(
                             "Lock notes after",
                             selection: Binding(get: { notes.timeout }, set: { notes.setTimeout($0) }),
-                            options: NotesTimeout.allCases,
+                            options: PlatformWords.notesTimeouts,
                             label: \.title
                         )
                     }

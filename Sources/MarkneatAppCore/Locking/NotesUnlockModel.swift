@@ -7,6 +7,15 @@ import Observation
 @MainActor
 @Observable
 package final class NotesUnlockModel {
+    /// Where a locked note's gate is to the person.
+    package enum Place: Sendable {
+        case inFront
+        /// In sight at most, as behind another window or the device's own check.
+        case behind
+        /// Left, along with the app or for a list of files.
+        case away
+    }
+
     package var password = ""
     /// Why the last try opened nothing.
     package private(set) var failure: String?
@@ -14,6 +23,10 @@ package final class NotesUnlockModel {
     /// Whether another person shares the note, whose password it's under. Asked each time: sync may tell only later.
     @ObservationIgnored private let receives: () -> Bool
     @ObservationIgnored private let notes: NotesLockService
+    @ObservationIgnored private var place = Place.away
+    /// Whether the device's check has come up since the gate was last away: cancelled, it leaves the password.
+    @ObservationIgnored private var hasAskedDevice = false
+    @ObservationIgnored private var departures = 0
 
     package init(notes: NotesLockService, isReceived: @escaping () -> Bool = { false }) {
         self.notes = notes
@@ -43,6 +56,16 @@ package final class NotesUnlockModel {
         notes.opensWithDevice
     }
 
+    package var couldOpenWithDevice: Bool {
+        notes.couldOpenWithDevice
+    }
+
+    /// Whether the password, once typed, lets the device's check stand in for it from then on.
+    package var keepsForDevice: Bool {
+        get { notes.keepsForDevice }
+        set { Task { await notes.setOpensWithDevice(newValue) } }
+    }
+
     package var deviceCheck: DeviceCheck {
         notes.deviceCheck
     }
@@ -65,9 +88,29 @@ package final class NotesUnlockModel {
         guard !isUnlocking else {
             return false
         }
+        // Its button's too: closing, the check brings the gate back in front.
+        hasAskedDevice = true
         return await attempt(on: note, wrong: isReceived ? prompt : "Enter the password: it was set or changed on another device.") {
             try await self.notes.unlockWithDevice(for: note, reason: reason)
         }
+    }
+
+    /// `note`'s gate is at `place` now. In front, Touch ID or Face ID comes up by itself if it opens the
+    /// note, unless `quietly`; a passcode or login password, being typed as well, waits for its button.
+    package func gate(over note: URL, at place: Place, quietly: Bool = false, reason: String) async {
+        self.place = place
+        if place == .away || departures != notes.departures {
+            hasAskedDevice = false
+        }
+        departures = notes.departures
+        guard canAskDevice, !quietly, await notes.deviceOpens(note), canAskDevice else {
+            return
+        }
+        _ = await unlockWithDevice(note, reason: reason)
+    }
+
+    private var canAskDevice: Bool {
+        place == .inFront && !hasAskedDevice && !isUnlocking && password.isEmpty && !notes.isAskingDevice && notes.deviceCheck != .passcode
     }
 
     private func attempt(on note: URL?, wrong: String, _ unlock: () async throws -> NotesLockService.Unlocking) async -> Bool {

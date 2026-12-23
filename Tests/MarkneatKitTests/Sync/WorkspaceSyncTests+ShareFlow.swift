@@ -37,6 +37,22 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aNoteIsSharedThoughTheNotesLockMeanwhile() async throws {
+        let key = NoteKey.unstretched(salt: 1)
+        let url = macA.folder().appendingPathComponent("Plan.md")
+        try LockedNoteEnvelope.seal(Data("# Plan\n".utf8), with: key).write(to: url)
+        let keys = NoteKeyring([key])
+        let sharing = Task { @MainActor in
+            try await macA.sync.shareNote(at: "Plan.md", in: .notes, unsavedNotes: [], rewrites: RewriteExpectations(keys: keys)) { note in
+                try shareLikeTheService(note)
+            }
+        }
+        await Task.yield()
+        keys.removeAll()
+        _ = try await sharing.value
+    }
+
+    @Test
     func anotherMacsChangeArrivesBeforeTheNoteIsShared() async throws {
         try macA.write("# Plan\n", "Plan.md")
         await syncBoth()

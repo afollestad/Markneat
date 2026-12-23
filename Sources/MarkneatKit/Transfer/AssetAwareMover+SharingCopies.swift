@@ -20,16 +20,17 @@ extension AssetAwareMover {
     /// note in `unsavedNotes` is there), then points the note's links at the copies. `madeEarlier`, the copies an attempt
     /// to share it that failed later made, are its own unless a saved note shows them: the unsaved notes' caution would
     /// copy them again at each attempt. Throws, with the copies taken back, when the note can't be read or rewritten, as
-    /// when it changed meanwhile. Blocks: call it off the main actor.
+    /// when it changed meanwhile. `keys` open it in place of `rewrites`'s, which a relock takes. Blocks: call it off the main actor.
     static func copyForSharing(
         _ note: URL,
         in root: URL,
         otherShares: Set<URL>,
         unsavedNotes: [URL] = [],
         madeEarlier: Set<URL> = [],
-        rewrites: RewriteExpectations? = nil
+        rewrites: RewriteExpectations? = nil,
+        keys: NoteKeyring? = nil
     ) throws -> SharingCopies {
-        let keys = rewrites?.keys
+        let keys = keys ?? rewrites?.keys
         guard let (document, contents) = TravellingDocument.read(note, landing: note, keys: keys) else {
             guard !MarkdownFileStore.isLocked(note, to: keys) else {
                 throw MarkdownFileError.locked
@@ -60,7 +61,7 @@ extension AssetAwareMover {
             for (node, file) in needed.sorted(by: { $0.value.path < $1.value.path }) {
                 copies[node] = try AssetImporter.copyFile(file, into: folder, key: contents.key)
             }
-            return try pointAtCopies(document, contents, copies, rewrites: rewrites)
+            return try pointAtCopies(document, contents, copies, rewrites: rewrites, keys: keys)
         } catch {
             AssetImporter.discard(Array(copies.values))
             throw error
@@ -73,7 +74,8 @@ extension AssetAwareMover {
         _ document: TravellingDocument,
         _ contents: TravellingDocument.Contents,
         _ copies: [FileNode: AssetImporter.Imported],
-        rewrites: RewriteExpectations?
+        rewrites: RewriteExpectations?,
+        keys: NoteKeyring?
     ) throws -> SharingCopies {
         let folder = document.originDirectory
         var copyOf: [String: FileNode] = [:]
@@ -90,7 +92,7 @@ extension AssetAwareMover {
             AssetImporter.discard(Array(copies.values))
             return SharingCopies(count: 0, isComplete: false)
         }
-        let current = try MarkdownFileStore.read(document.origin, keys: rewrites?.keys)
+        let current = try MarkdownFileStore.read(document.origin, keys: keys)
         guard SHA256.hash(data: current.source.bytes) == document.digest else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: document.origin])
         }

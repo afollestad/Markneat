@@ -17,6 +17,10 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
     }
 
     package func finishForRelock() async {
+        if let session = document?.session, !session.isShut {
+            session.lockedInSight = !hidesEditor && !services.notes.isLeft && hostWindow?.isInSight != false
+            document?.unlocking = nil
+        }
         if let document, document.session?.isProtected == true {
             // First: a sketch waits its turn behind them, and one still downloading would keep the notes open.
             await stopImageImports()

@@ -1,6 +1,9 @@
+import MarkneatAppCore
 import MarkneatEditorCore
+import MarkneatKit
 import MarkneatTestSupport
 import MarkneatUI
+import SwiftUI
 import Testing
 import UIKit
 
@@ -32,6 +35,188 @@ extension SnapshotTests {
         #expect(window.keyboardTakesTyping)
     }
 
+    @Test(arguments: [0, 0.2, 0.5, 0.9], [false, true])
+    func aNoteLockedAndUnlockedComesBackWhereItWas(at place: Double, inANewView: Bool) async throws {
+        let window = try shownWindow()
+        defer { window.isHidden = true }
+        let controller = SourceEditorController()
+        let frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        func newView() -> SourceTextView {
+            let view = SourceTextView(theme: SourceTheme(accent: .systemPink))
+            // As SwiftUI does: the text, the window, then the size.
+            controller.host = view
+            window.rootViewController?.view.addSubview(view)
+            view.frame = frame
+            view.layoutIfNeeded()
+            return view
+        }
+        let long = String(repeating: "words that wrap ", count: 20)
+        let text = (0..<800).map { "Line \($0) \($0.isMultiple(of: 3) ? long : "")\n" }.joined()
+        controller.load(text)
+        var view = newView()
+        controller.load(text)
+        let top = view.contentOffset.y
+        view.layoutManager.ensureLayout(for: view.textContainer)
+        view.layoutIfNeeded()
+        if place > 0 {
+            view.contentOffset.y = view.contentSize.height * place
+            view.layoutIfNeeded()
+        }
+        let shown = try #require(view.shownCharacters())
+        #expect(place == 0 || shown.location > 1000)
+
+        for _ in 0..<3 {
+            controller.letGo()
+            #expect(view.string.isEmpty)
+            if inANewView {
+                view.removeFromSuperview()
+                controller.detach(view)
+            }
+            controller.load(text)
+            if inANewView {
+                view = newView()
+            }
+            view.layoutIfNeeded()
+        }
+        let back = try #require(view.shownCharacters())
+        #expect(abs(back.location - shown.location) < 60, "Within a line")
+        #expect(place > 0 || view.contentOffset.y <= 0)
+
+        controller.load(text)
+        #expect(view.contentOffset.y == top, "A later load starts at the top")
+    }
+
+    @Test func anotherSizeClassKeepsTheSourcesPlaceAndWhatIsTyped() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLockedNote(in: profile)
+        model.showsSource = true
+        let screen = try ResizedScreen(model, in: shownWindow())
+        defer { screen.window.isHidden = true }
+        let editor = try #require(model.document?.editor)
+        try await poll { editor.host?.isInWindow == true && !editor.currentText().isEmpty }
+        editor.load((0..<800).map { "Line \($0)\n" }.joined())
+        var view = try #require(editor.host as? SourceTextView)
+        view.layoutManager.ensureLayout(for: view.textContainer)
+        view.layoutIfNeeded()
+        view.contentOffset.y = 6000
+        view.layoutIfNeeded()
+        let shown = try #require(view.shownCharacters()).location
+        #expect(shown > 1000)
+
+        for step in 0..<4 {
+            view = try await screen.resize(compact: step.isMultiple(of: 2), replacing: view)
+            #expect(editor.host === view)
+            #expect(abs(try #require(view.shownCharacters()).location - shown) < 40, "Within a few lines")
+            view.selectSource(NSRange(location: 0, length: 0))
+            view.insertText("Typed \(step). ")
+            let isHeard = editor.currentText().hasPrefix("Typed \(step). ")
+            #expect(isHeard)
+        }
+        await model.deactivate()
+    }
+
+    @Test func anotherSizeClassKeepsTheRenderedNotesPlaceAndWhatIsTyped() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLockedNote(in: profile, text: (0..<300).map { "Paragraph \($0)\n\n" }.joined())
+        let screen = try ResizedScreen(model, in: shownWindow())
+        defer { screen.window.isHidden = true }
+        let editor = try #require(model.document?.renderedEditor)
+        try await poll { editor.engine?.host.isInWindow == true && editor.engine?.isEditable == true }
+        var view = try #require(screen.views(BlockListUIView.self).first)
+        view.engine.scroll(toLeaf: 100)
+        view.layoutIfNeeded()
+        let shown = try #require(view.engine.topPlace()?.leaf)
+        #expect(shown > 50)
+
+        for step in 0..<4 {
+            view = try await screen.resize(compact: step.isMultiple(of: 2), replacing: view)
+            #expect(editor.engine === view.engine)
+            #expect(view.engine.topPlace()?.leaf == shown)
+            view.engine.placeCaret(at: DocumentPosition(index: shown + 2, offset: 0))
+            view.canvas.insertText("Typed \(step). ")
+            editor.finishComposition()
+            let text = MarkdownSerializer.serialize(try #require(model.document?.session?.document)).bytes
+            let isHeard = String(utf8: text).contains("Typed \(step). ")
+            #expect(isHeard)
+        }
+        await model.deactivate()
+    }
+
+    /// SwiftUI makes a source view for the size class it's leaving too, after the one it keeps.
+    @Test(arguments: [0, 100, 200])
+    func aNoteUnlockedOrSwitchedToSourceAsItsWindowNarrowsTakesTyping(after delay: Int) async throws {
+        // Animating a size class crashes an iPhone's split view.
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            return
+        }
+        for isUnlocked in [false, true] {
+            let profile = AppStorageProfile.test()
+            defer { profile.cleanUp() }
+            let model = try await openLockedNote(in: profile, text: "One\n\nTwo\n")
+            model.showsSource = isUnlocked
+            let screen = try ResizedScreen(model, in: shownWindow())
+            defer { screen.window.isHidden = true }
+            let document = try #require(model.document)
+            if isUnlocked {
+                try await poll { !document.editor.currentText().isEmpty }
+                await model.services.notes.relock()
+                try await poll { screen.views(SourceTextView.self).isEmpty }
+            } else {
+                try await poll { document.renderedEditor.engine?.host.isInWindow == true }
+            }
+            UIView.animate(withDuration: 0.3) {
+                screen.size(compact: true)
+            }
+            try await Task.sleep(for: .milliseconds(delay))
+            if isUnlocked {
+                #expect(try await model.services.notes.unlock("one") == .opened)
+            } else {
+                await model.toggleSource()
+            }
+            // Past the animation, as SwiftUI drops the view it isn't keeping.
+            try await Task.sleep(for: .milliseconds(600))
+            try await poll { screen.views(SourceTextView.self).map(\.string.isEmpty) == [false] }
+
+            let view = try #require(screen.views(SourceTextView.self).first)
+            #expect(document.editor.host === view)
+            #expect(view.string == "One\n\nTwo\n")
+            view.insertText("Typed. ")
+            #expect(document.editor.currentText() == view.string)
+            await model.deactivate()
+        }
+    }
+
+    /// The new view was made with the note as it was before the tag, whose front matter moves every block along.
+    @Test func aTagLandingAtAnotherSizeClassLeavesTheTextTypedNextInItsBlock() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLockedNote(in: profile, text: "One\n\nTwo\n\nThree\n")
+        let screen = try ResizedScreen(model, in: shownWindow())
+        defer { screen.window.isHidden = true }
+        let editor = try #require(model.document?.renderedEditor)
+        try await poll { editor.engine?.host.isInWindow == true && editor.engine?.isEditable == true }
+        let old = try #require(screen.views(BlockListUIView.self).first)
+        // The tag's field takes the keyboard only in a key window.
+        screen.window.makeKey()
+        #expect(editor.insert(.tags))
+        try await poll { old.engine.frontMatterHeaderHasKeyboard }
+        let header = try #require(old.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        try #require(header.editingField as? FrontMatterLineField).insertText("beach")
+
+        let view = try await screen.resize(compact: true, replacing: old)
+        #expect(editor.engine === view.engine)
+        #expect(view.engine.document?.leaves.count == 4)
+        view.engine.placeCaret(at: DocumentPosition(index: 2, offset: 0))
+        view.canvas.insertText("X")
+        editor.finishComposition()
+        let text = String(utf8: MarkdownSerializer.serialize(try #require(model.document?.session?.document)).bytes)
+        #expect(text.contains("beach"))
+        #expect(text.hasSuffix("One\n\nXTwo\n\nThree\n"))
+        await model.deactivate()
+    }
+
     /// A window shown, never made key (`iOS/AGENTS.md`).
     private func shownWindow() throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
@@ -39,5 +224,46 @@ extension SnapshotTests {
         window.rootViewController = UIViewController()
         window.isHidden = false
         return window
+    }
+}
+
+/// A workspace in an iPad window whose size class changes, at which SwiftUI makes its editors again.
+@MainActor
+private struct ResizedScreen {
+    let window: UIWindow
+    private let hosting: UIHostingController<WorkspaceScreen>
+
+    init(_ model: WorkspaceWindowModel, in window: UIWindow) {
+        self.window = window
+        hosting = UIHostingController(rootView: WorkspaceScreen(model: model))
+        window.rootViewController?.addChild(hosting)
+        window.rootViewController?.view.addSubview(hosting.view)
+        size(compact: false)
+    }
+
+    /// The view that took over from `old`.
+    func resize<V: UIView>(compact: Bool, replacing old: V) async throws -> V {
+        size(compact: compact)
+        let deadline = ContinuousClock.now + .seconds(30)
+        while old.window != nil || views(V.self).count != 1 {
+            try #require(ContinuousClock.now < deadline)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let view = try #require(views(V.self).first)
+        view.layoutIfNeeded()
+        return view
+    }
+
+    func views<V: UIView>(_ type: V.Type) -> [V] {
+        func found(in view: UIView) -> [V] {
+            [view as? V].compactMap(\.self) + view.subviews.flatMap(found)
+        }
+        return found(in: window)
+    }
+
+    func size(compact: Bool) {
+        hosting.traitOverrides.horizontalSizeClass = compact ? .compact : .regular
+        hosting.view.frame = CGRect(x: 0, y: 0, width: compact ? 380 : 820, height: 800)
+        hosting.view.layoutIfNeeded()
     }
 }

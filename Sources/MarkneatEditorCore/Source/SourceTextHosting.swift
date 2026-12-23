@@ -17,6 +17,8 @@ package protocol SourceTextHosting: AnyObject {
     var sourceTextWidth: CGFloat { get }
     func selectSource(_ range: NSRange)
     func scrollRangeToVisible(_ range: NSRange)
+    /// Scrolls to `range`, a view's worth of text, just loaded perhaps.
+    func scrollBack(to range: NSRange)
     func replaceAll(with text: String)
     /// Makes `changes` one undo step called `name`, kept apart from the typing around it; false when the view refuses.
     func replace(_ changes: [SourceEdit.Change], named name: String) -> Bool

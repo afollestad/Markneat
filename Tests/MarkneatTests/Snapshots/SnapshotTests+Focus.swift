@@ -29,6 +29,80 @@ extension SnapshotTests {
         await window.deactivate()
     }
 
+    @Test(arguments: [true, false], [true, false])
+    @MainActor
+    func aNoteComesBackWhereItWasOnceUnlockedAgain(inSource: Bool, fileIsGone: Bool) async throws {
+        let text = (0..<300).map { "Paragraph \($0)." }.joined(separator: "\n\n") + "\n"
+        let pane = try await Self.hostDocumentPane(markdown: text)
+        let (window, host, notes) = (pane.window, pane.host, pane.app.services.notes)
+        defer { pane.close() }
+        let session = try #require(window.document?.session)
+        try await notes.setPassword("one", hint: nil)
+        try await notes.lock(session.url, in: session.url.deletingLastPathComponent())
+        if inSource {
+            await window.toggleSource()
+        }
+        func place() async throws -> NSScrollView {
+            try #require(await Self.settled(host) { content in
+                inSource ? window.document?.editor.textView?.enclosingScrollView : Self.find(BlockListView.self, in: content)
+            })
+        }
+        let before = try await place()
+        if inSource {
+            let source = try await Self.sourceView(of: window, in: host)
+            source.setSelectedRange(NSRange(location: 30, length: 4))
+            source.layoutManager?.ensureLayout(forCharacterRange: NSRange(location: 0, length: source.string.utf16.count))
+            source.sizeToFit()
+        }
+        before.contentView.scroll(to: NSPoint(x: 0, y: 2000))
+        before.reflectScrolledClipView(before.contentView)
+        host.displayIfNeeded()
+        if fileIsGone {
+            // Its text stays behind the gate, saved nowhere else.
+            try FileManager.default.removeItem(at: session.url)
+            await session.checkDisk()
+        }
+        await notes.relock()
+        #expect(session.isGated == fileIsGone)
+        _ = await Self.settled(host) { Self.find(NSSecureTextField.self, in: $0) }
+        try await waitUntil { fileIsGone || window.document?.editor.currentText().isEmpty == true }
+
+        #expect(try await notes.unlock("one", for: fileIsGone ? session.url : nil) == .opened)
+        try await waitUntil { session.phase == .ready && !session.isShut }
+        let after = try await place()
+        try await waitUntil { after.contentView.bounds.minY > 0 }
+        #expect(abs(after.contentView.bounds.minY - 2000) < 30)
+        if inSource {
+            #expect(window.document?.editor.textView?.selectedRange() == NSRange(location: 30, length: 4))
+        }
+        await window.deactivate()
+    }
+
+    @Test(arguments: [true, false])
+    @MainActor
+    func aLockedNoteAsksForTouchIDOnceThePersonIsBack(leavesBeforeLocking: Bool) async throws {
+        let pane = try await Self.hostDocumentPane(markdown: "Text\n")
+        let (window, host, notes) = (pane.window, pane.host, pane.app.services.notes)
+        defer { pane.close() }
+        let session = try #require(window.document?.session)
+        try await notes.setPassword("one", hint: nil)
+        try await notes.lock(session.url, in: session.url.deletingLastPathComponent())
+        notes.isLeft = leavesBeforeLocking
+        await notes.relock()
+        host.contentView = NSHostingView(rootView: DocumentPane(model: window).environment(\.controlActiveState, .key))
+        _ = try #require(await Self.settled(host) { Self.find(NSSecureTextField.self, in: $0) })
+        for _ in 0..<20 {
+            host.layoutIfNeeded()
+            await Task.yield()
+        }
+        #expect(!notes.isUnlocked)
+        // In one turn, nothing is drawn in between.
+        notes.isLeft = true
+        notes.isLeft = false
+        try await waitUntil { notes.isUnlocked }
+        await window.deactivate()
+    }
+
     /// The sidebar, or anything else that has the keyboard, keeps it when the rendered view appears.
     @Test
     @MainActor

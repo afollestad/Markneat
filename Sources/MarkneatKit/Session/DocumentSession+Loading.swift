@@ -115,6 +115,7 @@ extension DocumentSession {
             saveFailure = DocumentFileAgent.lockedMessage
             return
         }
+        lockedInSight = true
         letGo()
     }
 

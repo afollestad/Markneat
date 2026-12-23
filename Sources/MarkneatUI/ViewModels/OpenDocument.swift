@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatAppCore
 import MarkneatEditorCore
 import MarkneatKit
 import Observation
@@ -50,6 +51,8 @@ package final class OpenDocument {
     /// Told the note is locked, as it opens, or while it's open. Neither its tags nor its tasks are told from then on:
     /// its row shows nothing of its text, though it's unlocked.
     @ObservationIgnored var onLock: (@MainActor () -> Void)?
+    /// What its gate asks with, kept from one lock to the next: a turned iPhone rebuilds the gate, which mustn't ask anew.
+    @ObservationIgnored var unlocking: NotesUnlockModel?
     /// The words in the rendered view's selection, while it has one, for the status bar.
     package private(set) var selectedWords: Int?
     /// Whether the table commands would act on a table in the rendered view.
@@ -228,7 +231,7 @@ package final class OpenDocument {
         cancelPendingCommit()
         revision += 1
         hasPendingText = false
-        editor.load("")
+        editor.letGo()
         (sourceBaseline, baselineIsWrittenOut, preparedSource) = (nil, false, nil)
         (loadedReloadCount, loadedGeneration) = (nil, nil)
         (headings, hasReadHeadings, headingsGeneration) = ([], false, nil)
