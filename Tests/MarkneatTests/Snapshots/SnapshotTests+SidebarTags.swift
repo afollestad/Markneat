@@ -112,7 +112,8 @@ extension SnapshotTests {
         let notes = try await FieldNotes(tagged: true)
         defer { notes.cleanUp() }
 
-        assertBothAppearances(SidebarNoteTags(path: "Reading List.md", model: notes.window, isCompact: true), size: CGSize(width: 264, height: 170))
+        let tags = SidebarNoteTags(path: "Reading List.md", model: notes.window, isCompact: true)
+        assertBothAppearances(tags, size: CGSize(width: 264, height: 170), fieldFont: .callout)
         await notes.window.deactivate()
     }
 

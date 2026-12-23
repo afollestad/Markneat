@@ -3,41 +3,38 @@ import SwiftUI
 import Testing
 
 extension SnapshotTests {
-    @Test(arguments: [-4.0, 4.0])
-    func captureRemeasuresAFieldWhoseIntrinsicHeightChanged(_ difference: CGFloat) throws {
-        let field = ResizingField()
-        field.offset = difference
-        let content = FieldHost(field: field).frame(width: 300, height: 100, alignment: .top)
-        let controller = NSHostingController(rootView: AnyView(content))
-        let window = NSWindow(
-            contentRect: NSRect(x: -3000, y: -3000, width: 300, height: 100), styleMask: .borderless, backing: .buffered, defer: false
-        )
-        window.isReleasedWhenClosed = false
-        window.contentViewController = controller
-        defer { closeSnapshotWindow(window, controller: controller) }
-        window.layoutIfNeeded()
-        window.displayIfNeeded()
-        try #require(field.frame.height == field.intrinsicContentSize.height)
-
-        field.offset = 0
-        settleSnapshotWindow(window, controller: controller)
-        #expect(field.frame.height == field.intrinsicContentSize.height)
+    /// Without `primeFieldHeights(for:)`, a wrong height is still chance: this many rounds, texts, and fields make one
+    /// likely. The fonts alternate, or a stale height would be the right one.
+    @Test
+    func fieldsTakeTheirOwnFontsHeight() async {
+        let fonts = [Font.title3, .callout]
+        let size = CGSize(width: 300, height: 600)
+        var heights = [Set<CGFloat>](repeating: [], count: fonts.count)
+        for round in 0..<300 {
+            autoreleasepool {
+                let index = round % fonts.count
+                // No size comes twice, so each text has a font of its own.
+                let sizes = (0..<12).map { 10 + CGFloat($0) + CGFloat(round) * 0.001 }
+                let content = VStack(spacing: 0) {
+                    ForEach(sizes, id: \.self) { Text("a").font(.system(size: $0)) }
+                    FieldsInEveryWeight(font: fonts[index]).textFieldStyle(.plain)
+                }
+                let root = AnyView(content.frame(width: size.width, height: size.height, alignment: .top))
+                let (window, controller) = openSnapshotWindow(root, size: size, fieldFont: fonts[index])
+                defer { closeSnapshotWindow(window, controller: controller) }
+                heights[index].formUnion(Self.editableFields(in: controller.view).map(\.frame.height))
+            }
+            // The other suites' tests share the main actor.
+            await Task.yield()
+        }
+        #expect(heights.map(\.count) == [1, 1], "\(heights)")
+        #expect(heights[0] != heights[1])
     }
-}
 
-private struct FieldHost: NSViewRepresentable {
-    let field: ResizingField
-
-    func makeNSView(context: Context) -> ResizingField { field }
-    func updateNSView(_ field: ResizingField, context: Context) {}
-}
-
-private final class ResizingField: NSTextField {
-    var offset: CGFloat = 0
-
-    override var intrinsicContentSize: NSSize {
-        var size = super.intrinsicContentSize
-        size.height += offset
-        return size
+    private static func editableFields(in view: NSView) -> [NSTextField] {
+        if let field = view as? NSTextField, field.isEditable {
+            return [field]
+        }
+        return view.subviews.flatMap(editableFields)
     }
 }

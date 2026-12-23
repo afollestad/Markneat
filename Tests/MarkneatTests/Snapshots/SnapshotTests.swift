@@ -18,6 +18,7 @@ struct SnapshotTests {
     func assertBothAppearances<V: View>(
         _ view: @autoclosure () -> V,
         size: CGSize,
+        fieldFont: Font = .body,
         fileID: StaticString = #fileID,
         filePath: StaticString = #filePath,
         testName: String = #function,
@@ -30,6 +31,7 @@ struct SnapshotTests {
                 size: size,
                 named: colorScheme == .dark ? "dark" : "light",
                 colorScheme: colorScheme,
+                fieldFont: fieldFont,
                 fileID: fileID,
                 filePath: filePath,
                 testName: testName,

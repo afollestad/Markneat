@@ -12,6 +12,7 @@
 - **Fill fixture bitmaps with fixed, appearance-independent colors.** System colors are dynamic, so a dark-mode host bakes the dark variant into the bytes.
 - **A passing `verify` is not proof the baseline is current** (`precision: 0.99` budgets 1% of pixels): for an intentional visible change, `record` the affected baselines and eyeball the new images.
 - **Never define the accent in a test;** take `SnapshotAccent`, which `assertMacSnapshot` applies.
+- **Pass `fieldFont` for a view whose `TextField` isn't body-sized,** or the field can take another font's height, in some full runs only.
 - **Set `scrollerStyle = .overlay` on any scroll view a snapshot hosts whose content overflows.** CI has no trackpad, so legacy scroll bars narrow the content and move its wraps.
 
 ### Organizing Baselines

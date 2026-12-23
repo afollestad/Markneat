@@ -231,6 +231,60 @@ private func snapshotImage(from bitmap: NSBitmapImageRep, size: CGSize) -> NSIma
     return image
 }
 
+/// Hosts `rootView` in an off-screen window, laid out and drawn; `closeSnapshotWindow(_:controller:)` ends it.
+@MainActor
+func openSnapshotWindow(
+    _ rootView: AnyView,
+    size: CGSize,
+    appearanceName: NSAppearance.Name = .aqua,
+    fieldFont: Font
+) -> (window: NSWindow, controller: NSHostingController<AnyView>) {
+    primeFieldHeights(for: fieldFont)
+    let controller = NSHostingController(rootView: rootView)
+    controller.view.frame = CGRect(origin: .zero, size: size)
+    controller.view.appearance = NSAppearance(named: appearanceName)
+    // Position the snapshot window far off-screen so the real cursor position cannot
+    // land inside its bounds and trigger hover effects on controls (e.g. a Picker
+    // rendering a hovered background behind its selected label). Without this the
+    // off-screen window still sits in the primary-display coordinate space and picks
+    // up the global mouse position mid-render, producing flaky snapshots.
+    let offscreenOrigin = CGPoint(x: -size.width - 1000, y: -size.height - 1000)
+    let window = NSWindow(
+        contentRect: CGRect(origin: offscreenOrigin, size: size),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: false
+    )
+    configureSnapshotWindow(window, controller: controller, appearanceName: appearanceName)
+    settleSnapshotWindow(window, controller: controller)
+    return (window, controller)
+}
+
+/// SwiftUI sizes a `TextField` by a line height it caches for the last three fonts, by each font's address without
+/// keeping the font, so a font made where a freed one was takes that one's height. Filling the cache with fonts of the
+/// snapshot's own height leaves no wrong one to take.
+@MainActor
+private func primeFieldHeights(for font: Font) {
+    let host = NSHostingView(rootView: FieldsInEveryWeight(font: font))
+    host.frame = CGRect(x: 0, y: 0, width: 300, height: 400)
+    host.layoutSubtreeIfNeeded()
+}
+
+/// Fields of one height, each in a font of its own: more than the cache holds, as one that finds a stale height there
+/// pushes nothing out.
+struct FieldsInEveryWeight: View {
+    private static let weights: [Font.Weight] = [.ultraLight, .thin, .light, .regular, .medium, .semibold, .bold, .heavy, .black]
+    let font: Font
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Self.weights, id: \.self) { weight in
+                TextField("", text: .constant("")).font(font.weight(weight))
+            }
+        }
+    }
+}
+
 @MainActor
 private func configureSnapshotWindow(
     _ window: NSWindow,
@@ -244,7 +298,7 @@ private func configureSnapshotWindow(
 }
 
 @MainActor
-func settleSnapshotWindow(_ window: NSWindow, controller: NSHostingController<AnyView>) {
+private func settleSnapshotWindow(_ window: NSWindow, controller: NSHostingController<AnyView>) {
     window.makeFirstResponder(nil)
     window.layoutIfNeeded()
     window.displayIfNeeded()
@@ -255,10 +309,6 @@ func settleSnapshotWindow(_ window: NSWindow, controller: NSHostingController<An
 
 @MainActor
 private func prepareSnapshotSubviews(in view: NSView) {
-    // SwiftUI can keep the first height even after the field's intrinsic size changes.
-    if let field = view as? NSTextField, field.isEditable {
-        field.invalidateIntrinsicContentSize()
-    }
     // Empty behind-window materials sample the host desktop; one hosting content stays, so its snapshot fails rather than
     // recording without that content. SwiftUI resets blendingMode on layout but leaves isHidden.
     if let effectView = view as? NSVisualEffectView, effectView.blendingMode == .behindWindow, effectView.subviews.isEmpty {
@@ -325,12 +375,15 @@ private func renderSnapshotRepresentation(
 /// `colorScheme` sets the SwiftUI environment *and* the hosting `NSAppearance` together; a
 /// dark-mode snapshot that moves only one of them renders AppKit-backed colors such as
 /// `separatorColor` for the wrong appearance.
+///
+/// `fieldFont` is the font of the view's `TextField`s (`primeFieldHeights(for:)`).
 @MainActor
 func assertMacSnapshot<V: View>(
     _ makeView: @autoclosure () -> V,
     size: CGSize,
     named: String? = nil,
     colorScheme: ColorScheme = .light,
+    fieldFont: Font = .body,
     precision: Float = defaultPixelPrecision,
     perceptualPrecision: Float = defaultPerceptualPrecision,
     forceFixedScale: Bool = false,
@@ -350,24 +403,8 @@ func assertMacSnapshot<V: View>(
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(Color(nsColor: .windowBackgroundColor))
 
-        let controller = NSHostingController(rootView: AnyView(rootView))
-        controller.view.frame = CGRect(origin: .zero, size: size)
-        controller.view.appearance = NSAppearance(named: appearanceName)
-        // Position the snapshot window far off-screen so the real cursor position cannot
-        // land inside its bounds and trigger hover effects on controls (e.g. a Picker
-        // rendering a hovered background behind its selected label). Without this the
-        // off-screen window still sits in the primary-display coordinate space and picks
-        // up the global mouse position mid-render, producing flaky snapshots.
-        let offscreenOrigin = CGPoint(x: -size.width - 1000, y: -size.height - 1000)
-        let window = NSWindow(
-            contentRect: CGRect(origin: offscreenOrigin, size: size),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        configureSnapshotWindow(window, controller: controller, appearanceName: appearanceName)
+        let (window, controller) = openSnapshotWindow(AnyView(rootView), size: size, appearanceName: appearanceName, fieldFont: fieldFont)
         defer { closeSnapshotWindow(window, controller: controller) }
-        settleSnapshotWindow(window, controller: controller)
 
         #expect(
             controller.view.bounds.size == size,
