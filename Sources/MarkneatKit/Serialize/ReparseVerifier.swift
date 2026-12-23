@@ -8,7 +8,8 @@ enum ReparseVerifier {
     static func readsBack(_ lines: [String], as kind: LeafKind, content: LeafContent, references: ReferenceTable) -> Bool {
         switch (kind, content) {
         case (.paragraph, .inline(let inline)), (.heading, .inline(let inline)):
-            guard !InlineSignature(inline).isEmpty else {
+            let model = InlineSignature(inline)
+            guard !model.isEmpty else {
                 return true
             }
             // Read past a line before, as the file holds it after what comes before: alone, a byte order mark the text
@@ -19,7 +20,7 @@ enum ReparseVerifier {
                   let text = LeafContentReader.extractedText(of: leaf, in: document) else {
                 return false
             }
-            return InlineSignature(InlineParser.parse(Array(text.utf8), references: references)).readsBack(as: InlineSignature(inline))
+            return InlineSignature(InlineParser.parse(Array(text.utf8), references: references)).readsBack(as: model)
         case (.tableRow, .cells(let cells)):
             let parsed = InlineParser.parseCells(Array(lines.joined().utf8), columns: cells.count, references: references)
             return ContentSignature.cells(parsed.map(InlineSignature.init)).readsBack(as: .cells(cells.map(InlineSignature.init)))
@@ -252,6 +253,7 @@ enum ContentSignature: Equatable, CustomStringConvertible {
 struct InlineSignature: Equatable, CustomStringConvertible {
     /// Stands for a hard break in `text`.
     private static let hardBreak: Character = "\u{E000}"
+    private static let breakUnit: UInt16 = 0xE000
 
     let text: String
     let styles: [String]
@@ -288,32 +290,27 @@ struct InlineSignature: Equatable, CustomStringConvertible {
 
     init(_ content: InlineContent) {
         let units = Array(content.text.utf16)
-        let breakUnit = Self.hardBreak.utf16.first ?? 0
         var marked = units
         for span in content.spans where span.range.upperBound <= units.count {
             if case .hardBreak = span.style {
-                span.range.forEach { marked[$0] = breakUnit }
+                span.range.forEach { marked[$0] = Self.breakUnit }
             }
         }
-        var words = Self.words(String(decoding: marked, as: UTF16.self))
-        if words.allSatisfy({ $0 == String(Self.hardBreak) }) {
-            words.removeAll()
-        }
-        text = words.joined(separator: " ")
+        text = Self.collapsed(marked[...], partingBreaks: true)
         var ranges: [String: [Range<Int>]] = [:]
         var selfLinks: [String] = []
         // How many characters, whitespace and breaks aside, come before each offset: built once, as a paragraph can hold
         // thousands of links.
         lazy var counted: [Int] = marked.reduce(into: [0]) { counts, unit in
-            counts.append(counts[counts.count - 1] + (Self.isSpace(unit) || unit == breakUnit ? 0 : 1))
+            counts.append(counts[counts.count - 1] + (Self.isSpace(unit) || unit == Self.breakUnit ? 0 : 1))
         }
         for span in content.spans where span.range.upperBound <= units.count {
             guard let key = Self.key(span.style) else {
                 continue
             }
-            let shown = String(decoding: units[span.range], as: UTF16.self)
-            if case .link(let link) = span.style, link.ownAddressScheme(showing: shown) != nil {
-                selfLinks.append("\(counted[span.range.lowerBound])|" + Self.normalize(shown))
+            if case .link(let link) = span.style,
+               link.ownAddressScheme(showing: String(decoding: units[span.range], as: UTF16.self)) != nil {
+                selfLinks.append("\(counted[span.range.lowerBound])|" + Self.collapsed(units[span.range]))
                 continue
             }
             ranges[key, default: []].append(span.range)
@@ -321,7 +318,7 @@ struct InlineSignature: Equatable, CustomStringConvertible {
         self.selfLinks = selfLinks.sorted()
         styles = ranges.flatMap { key, ranges in
             Self.merged(ranges).compactMap { range -> String? in
-                let covered = Self.normalize(String(decoding: units[range], as: UTF16.self))
+                let covered = Self.collapsed(units[range])
                 return covered.isEmpty ? nil : key + "|" + covered
             }
         }.sorted()
@@ -355,19 +352,57 @@ struct InlineSignature: Equatable, CustomStringConvertible {
 
     var isEmpty: Bool { text.isEmpty && styles.isEmpty }
 
-    /// Whether a UTF-16 unit is whitespace as `normalize(_:)` and `words(_:)` split on it (a line separator included).
+    /// Whether a UTF-16 unit is whitespace (a line separator included).
     private static func isSpace(_ unit: UInt16) -> Bool {
-        Unicode.Scalar(unit)?.properties.isWhitespace ?? false
+        // Most text is below U+1680, the first space past Latin-1: the property's lookup is slow for every unit of a block.
+        unit < 0x1680 ? unit == 0x20 || (0x09...0x0D).contains(unit) || unit == 0x85 || unit == 0xA0
+            : Unicode.Scalar(unit)?.properties.isWhitespace ?? false
     }
 
-    private static func normalize(_ text: String) -> String {
-        text.split(whereSeparator: { $0.isWhitespace || $0 == "\u{2028}" }).joined(separator: " ")
+    /// The text of `units` with each run of whitespace as one space, and none at its ends. With `partingBreaks`, each
+    /// hard break (`hardBreak`) is a word of its own whatever the spaces around it, and breaks alone are nothing.
+    static func collapsed(_ units: ArraySlice<UInt16>, partingBreaks: Bool = false) -> String {
+        var collapsed: [UInt16] = []
+        collapsed.reserveCapacity(units.count)
+        var startsWord = false
+        var hasText = false
+        for index in units.indices {
+            let unit = units[index]
+            let isBreak = partingBreaks && unit == breakUnit
+            let isSpace = isSpace(unit)
+            if isSpace || isBreak, !standsAlone(index, in: units) {
+                return collapsedByCharacter(units, partingBreaks: partingBreaks)
+            }
+            if isSpace {
+                startsWord = true
+                continue
+            }
+            if startsWord || isBreak, !collapsed.isEmpty {
+                collapsed.append(0x20)
+            }
+            collapsed.append(unit)
+            startsWord = isBreak
+            hasText = hasText || !isBreak
+        }
+        return hasText ? String(decoding: collapsed, as: UTF16.self) : ""
     }
 
-    /// The text's words, with each hard break a word of its own whatever the spaces around it.
-    private static func words(_ text: String) -> [String] {
-        text.replacingOccurrences(of: String(hardBreak), with: " \(hardBreak) ")
-            .split(whereSeparator: { $0.isWhitespace || $0 == "\u{2028}" }).map(String.init)
+    /// Whether the unit at `index`, a space or hard break, is surely a character by itself: a combining mark after it, or
+    /// a prefix before it, would make it part of one, which `collapsedByCharacter(_:partingBreaks:)` reads.
+    private static func standsAlone(_ index: Int, in units: ArraySlice<UInt16>) -> Bool {
+        // Nothing below U+0300 joins its neighbors, nor do dashes, quotes, breaks and an image's stand-in.
+        let joinsNothing = { (unit: UInt16) in unit < 0x300 || (0x2010...0x2029).contains(unit) || unit == breakUnit || unit == 0xFFFC }
+        return (index == units.startIndex || joinsNothing(units[index - 1])) && (index + 1 == units.endIndex || joinsNothing(units[index + 1]))
+    }
+
+    /// `collapsed(_:partingBreaks:)` for any text: whole characters at a time, which is slow.
+    static func collapsedByCharacter(_ units: ArraySlice<UInt16>, partingBreaks: Bool) -> String {
+        var text = String(decoding: units, as: UTF16.self)
+        if partingBreaks {
+            text = text.replacingOccurrences(of: String(hardBreak), with: " \(hardBreak) ")
+        }
+        let words = text.split(whereSeparator: \.isWhitespace)
+        return partingBreaks && words.allSatisfy { $0 == String(hardBreak) } ? "" : words.joined(separator: " ")
     }
 
     private static func key(_ style: InlineStyle) -> String? {

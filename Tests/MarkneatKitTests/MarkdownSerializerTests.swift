@@ -1,4 +1,5 @@
 import Foundation
+import MarkneatTestSupport
 import Testing
 
 @testable import MarkneatKit
@@ -248,6 +249,25 @@ struct MarkdownSerializerTests {
         #expect(InlineSignature(hard) == InlineSignature(spaced))
         #expect(InlineSignature(trailing) != InlineSignature(InlineContent(text: "ab")))
         #expect(InlineSignature(alone).isEmpty)
+    }
+
+    @Test
+    func wordsReadAUnitAtATimeMatchThoseReadByCharacter() {
+        let pieces = [
+            " ", "  ", "\t", "\n", "\r\n", "\u{A0}", "\u{2003}", "\u{2028}", "\u{3000}", "\u{E000}", "\u{FFFC}", "a", "word", "é", "e\u{301}",
+            " \u{301}", "\u{E000}\u{301}", "\u{200D}", "\u{FE0F}", "👍", "👩‍👩‍👧", "🇫🇷", "—", "“", "中文", "か\u{3099}", "\u{600}"
+        ]
+        var generator = SeededGenerator(seed: 58)
+        for _ in 0..<4_000 {
+            let text = (0..<Int.random(in: 0...8, using: &generator)).map { _ in pieces.randomElement(using: &generator) ?? "" }.joined()
+            let units = Array(text.utf16)
+            for partingBreaks in [false, true] {
+                let collapsed = InlineSignature.collapsed(units[...], partingBreaks: partingBreaks)
+                let byCharacter = InlineSignature.collapsedByCharacter(units[...], partingBreaks: partingBreaks)
+                #expect(Array(collapsed.utf16) == Array(byCharacter.utf16), "\(text.debugDescription)")
+            }
+        }
+        #expect(InlineSignature.collapsed(Array(" a \u{E000}b\t\tc ".utf16)[...], partingBreaks: true) == "a \u{E000} b c")
     }
 
     @Test
