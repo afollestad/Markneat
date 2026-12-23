@@ -159,7 +159,7 @@ struct ICloudSyncModelActivityTests {
         app.clock.advance(by: delay)
         await app.clock.waitForSleep(until: start.advanced(by: delay + hold))
         app.clock.advance(by: hold)
-        try await waitUntil { model.activityTask == nil }
+        await model.activityTask?.value
         #expect(model.showsActivity)
 
         transport.delegate?.transport(isActive: false)
@@ -181,7 +181,7 @@ struct ICloudSyncModelActivityTests {
         app.clock.advance(by: delay)
         await app.clock.waitForSleep(until: start.advanced(by: delay + hold))
         app.clock.advance(by: hold)
-        try await waitUntil { model.activityTask == nil }
+        await model.activityTask?.value
         #expect(model.showsActivity, "The shared transport is still at work")
         // Both transports at work as sync stops.
         transport.delegate?.transport(isActive: true)

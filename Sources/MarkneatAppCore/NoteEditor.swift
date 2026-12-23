@@ -35,7 +35,7 @@ package final class NoteEditor {
     @ObservationIgnored private var locking: Task<Void, Never>?
     @ObservationIgnored private var forgetting: Task<Void, Never>?
     /// The `contentGeneration` `reading` shows, whose blocks an edit names; `nil` for a large file's preview.
-    @ObservationIgnored private(set) var readGeneration: Int?
+    private(set) var readGeneration: Int?
 
     /// What opens the locked images it shows.
     @ObservationIgnored let keys: NoteKeyring?

@@ -73,14 +73,14 @@ extension SnapshotTests {
         let screen = SketchScreen(editing: nil, width: 300, ink: .black)
         screen.finish = { _ in }
         root.present(UINavigationController(rootViewController: screen), animated: false)
-        try await waitUntil { screen.viewIfLoaded?.window != nil }
+        try await poll { screen.viewIfLoaded?.window != nil }
         let over = UIViewController()
         screen.present(over, animated: false)
-        try await waitUntil { over.viewIfLoaded?.window != nil }
+        try await poll { over.viewIfLoaded?.window != nil }
 
         screen.end(done: true, animated: false)
 
-        try await waitUntil { root.presentedViewController == nil }
+        try await poll { root.presentedViewController == nil }
     }
 
     /// A sketch named `name`, its stroke reaching `reaching` across, beside the document in `folder`, loaded as the list

@@ -34,7 +34,8 @@ public struct WaitTimedOut: Error {}
 
 /// Waits for an observable `condition` to hold, failing after `timeout`. For changes that arrive asynchronously, such
 /// as a file presenter's notifications; the timeout only bounds a broken test. A full parallel run can keep the main
-/// actor and file coordination's relay busy for tens of seconds.
+/// actor and file coordination's relay busy for tens of seconds. A condition whose change isn't observed passes only at
+/// the timeout, slowly and with no failure.
 @MainActor
 public func waitUntil(timeout: Duration = .seconds(30), _ condition: @escaping @MainActor @Sendable () -> Bool) async throws {
     if condition() {
