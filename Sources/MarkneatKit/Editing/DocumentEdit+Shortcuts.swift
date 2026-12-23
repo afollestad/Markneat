@@ -11,6 +11,10 @@ public enum BlockShortcut: Equatable, Sendable {
     /// item, when it opens none).
     case task(bullet: UInt8?, checked: Bool)
 
+    /// The length of the longest shortcut, its space included: a list number of the nine digits Markdown allows. Text
+    /// longer than this needn't be read for one.
+    public static let longestLength = 11
+
     /// The shortcut `text` spells, whole: what precedes the caret, ending in the space just typed.
     public static func matching(_ text: String) -> BlockShortcut? {
         let units = Array(text.utf8)
@@ -35,7 +39,7 @@ public enum BlockShortcut: Equatable, Sendable {
                 return .task(bullet: body[0], checked: box)
             }
         }
-        if let delimiter = body.last, delimiter == UInt8(ascii: ".") || delimiter == UInt8(ascii: ")"), (2...10).contains(body.count),
+        if let delimiter = body.last, delimiter == UInt8(ascii: ".") || delimiter == UInt8(ascii: ")"), (2..<longestLength).contains(body.count),
            body.dropLast().allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }),
            let number = String(bytes: body.dropLast(), encoding: .utf8).flatMap({ Int($0) }) {
             return .ordered(number: number, delimiter: delimiter)

@@ -282,6 +282,9 @@ extension BlockListEngine {
             return
         }
         let caret = modelOffset(range.location, in: view)
+        guard caret <= BlockShortcut.longestLength else {
+            return
+        }
         let typed = String(decoding: Array(content.text.utf16.prefix(caret)), as: UTF16.self)
         guard let shortcut = BlockShortcut.matching(typed), document.canApply(shortcut, length: caret, at: leafIndex) else {
             return

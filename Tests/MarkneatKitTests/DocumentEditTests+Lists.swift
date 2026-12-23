@@ -327,11 +327,13 @@ extension DocumentEditTests {
         ("+ ", .bullet(UInt8(ascii: "+"))),
         ("12. ", .ordered(number: 12, delimiter: UInt8(ascii: "."))),
         ("1) ", .ordered(number: 1, delimiter: UInt8(ascii: ")"))),
+        ("123456789. ", .ordered(number: 123_456_789, delimiter: UInt8(ascii: "."))),
         ("[ ] ", .task(bullet: nil, checked: false)),
         ("- [x] ", .task(bullet: UInt8(ascii: "-"), checked: true))
     ])
     func shortcutsMatchWhatTheyReadAs(text: String, shortcut: BlockShortcut) {
         #expect(BlockShortcut.matching(text) == shortcut)
+        #expect(text.utf16.count <= BlockShortcut.longestLength)
     }
 
     @Test(arguments: ["####### ", "#", "-", "x ", "1.", "1234567890. ", "[y] ", "-- "])

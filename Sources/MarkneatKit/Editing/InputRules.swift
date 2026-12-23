@@ -52,6 +52,24 @@ public enum InputRules {
         }
     }
 
+    /// Whether `match` could find a rule at `caret`, by the characters just before it alone: a space, or punctuation
+    /// but `)`, closes only `_x_`, so most keys that `mayClose` needn't have a long block read for `match`.
+    public static func mayMatch(_ content: InlineContent, caret: Int) -> Bool {
+        guard caret > 0, caret <= content.length else {
+            return false
+        }
+        // A pair of units, and the `_` before it.
+        let units = content.text.utf16Units(in: max(caret - 3, 0)..<caret)
+        switch units[units.count - 1] {
+        case Unit.asterisk, Unit.tilde, Unit.backtick, Unit.closeBracket, Unit.closeParen:
+            return true
+        case Unit.underscore:
+            return false
+        default:
+            return widthClosingUnderscore(units, caret: units.count) != nil
+        }
+    }
+
     /// Whether `text`, typed, can close a rule: a delimiter, or punctuation or a space, which closes `_x_` before it.
     public static func mayClose(_ text: String) -> Bool {
         let units = Array(text.utf16)
@@ -64,14 +82,22 @@ public enum InputRules {
 
     /// `_x_` or `__x__` closed by the space or punctuation just typed after it, which stays after the styled text.
     private static func closedUnderscore(_ content: InlineContent, units: [UInt16], caret: Int, untouched: [Range<Int>]) -> Match? {
-        // The character typed, a pair of units past the Basic Multilingual Plane.
+        guard let width = widthClosingUnderscore(units, caret: caret) else {
+            return nil
+        }
+        let scanner = RuleScanner(content: content, units: units, caret: caret - width, untouched: untouched)
+        return scanner.delimited(Unit.underscore).map { Match(content: $0.content, caret: $0.caret + width, style: $0.style) }
+    }
+
+    /// How many units the character before `caret` takes, a pair past the Basic Multilingual Plane, where it's a space or
+    /// punctuation right after a `_`.
+    private static func widthClosingUnderscore(_ units: [UInt16], caret: Int) -> Int? {
         let typed = Unit.scalar(endingAt: caret, in: units)
         let width = typed.utf16.count
         guard caret > width, units[caret - width - 1] == Unit.underscore, Unit.endsUnderscore(typed) else {
             return nil
         }
-        let scanner = RuleScanner(content: content, units: units, caret: caret - width, untouched: untouched)
-        return scanner.delimited(Unit.underscore).map { Match(content: $0.content, caret: $0.caret + width, style: $0.style) }
+        return width
     }
 }
 

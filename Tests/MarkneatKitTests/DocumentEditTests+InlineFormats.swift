@@ -103,6 +103,7 @@ extension DocumentEditTests {
         // words, `*` and `~` open between letters.
         ("\u{AB}_q_\u{BB}", "\u{AB}q\u{BB}", .emphasis(.underscore)),
         ("_q_\u{3002}", "q\u{3002}", .emphasis(.underscore)),
+        ("_q_\u{10100}", "q\u{10100}", .emphasis(.underscore)),
         ("\u{300C}**\u{5F37}\u{8ABF}**", "\u{300C}\u{5F37}\u{8ABF}", .strong(.asterisk)),
         ("\u{4E2D}*\u{6587}*", "\u{4E2D}\u{6587}", .emphasis(.asterisk)),
         ("\u{20000}~~\u{5B57}~~", "\u{20000}\u{5B57}", .strikethrough(.tilde(count: 2))),
@@ -113,6 +114,7 @@ extension DocumentEditTests {
         let match = try #require(InputRules.match(InlineContent(text: typed), caret: typed.utf16.count))
         #expect(match.content.text == text)
         #expect(match.content.spans.map(\.style) == [style])
+        #expect(InputRules.mayMatch(InlineContent(text: typed), caret: typed.utf16.count))
         // After the styled text, and the character that closed `_` when there was one.
         #expect(match.caret == text.utf16.count)
     }
@@ -127,6 +129,26 @@ extension DocumentEditTests {
     ])
     func inputRulesLeaveOtherTextAlone(typed: String) {
         #expect(InputRules.match(InlineContent(text: typed), caret: typed.utf16.count) == nil)
+    }
+
+    @Test
+    func inputRulesFindNothingWhereNoneMayMatch() {
+        let pieces = [
+            "_", "__", "*", "**", "`", "~~", "[", "](", ")", "]", "[^a]", " ", ".", ",", "\u{3002}", "\u{1F600}", "\u{10100}", "a", "word", "\u{6587}"
+        ]
+        let references = MarkdownParser.parse(SourceBuffer("[^a]: Note.\n")).references
+        var generator = SeededGenerator(seed: 58)
+        var found = 0
+        for _ in 0..<20_000 {
+            let text = (0..<Int.random(in: 1...8, using: &generator)).map { _ in pieces.randomElement(using: &generator) ?? "" }.joined()
+            let content = InlineContent(text: text)
+            for caret in 0...text.utf16.count where InputRules.match(content, caret: caret, references: references) != nil {
+                found += 1
+                #expect(InputRules.mayMatch(content, caret: caret), "\(text) at \(caret)")
+            }
+        }
+        #expect(found > 1_000)
+        #expect(!InputRules.mayMatch(InlineContent(text: "some words "), caret: 11))
     }
 
     @Test

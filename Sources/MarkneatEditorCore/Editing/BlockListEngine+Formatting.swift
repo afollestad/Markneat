@@ -137,7 +137,8 @@ extension BlockListEngine {
         let after = modelOffset(view.textSelection.location, in: view) - caret
         // A paragraph's or heading's text, or the table cell's the caret is in.
         guard BlockListEngine.isInline(kind) || BlockListEngine.holdsCells(kind), segmented[document.leaves[leafIndex].id] == nil,
-              let text = document.inlineText(at: leafIndex, covering: caret..<caret), let storage = view.blockStorage else {
+              let text = document.inlineText(at: leafIndex, covering: caret..<caret),
+              InputRules.mayMatch(text.content, caret: caret - text.start), let storage = view.blockStorage else {
             return
         }
         // Text as the file had it, whose delimiters are the author's, though an edit in a styled run took its origin.

@@ -285,7 +285,7 @@ extension EditorWindowTests {
         #expect(editing.caret == DocumentPosition(index: 0, offset: 0))
     }
 
-    @Test(arguments: [("- ", "- item\n"), ("1. ", "1. item\n"), ("> ", "> item\n"), ("[ ] ", "- [ ] item\n")])
+    @Test(arguments: [("- ", "- item\n"), ("1. ", "1. item\n"), ("123456789. ", "123456789. item\n"), ("> ", "> item\n"), ("[ ] ", "- [ ] item\n")])
     func listAndQuoteMarkdownMakesTheirBlocks(typed: String, expected: String) {
         let editing = Editing("x\n")
         defer { editing.close() }
