@@ -30,8 +30,9 @@ extension MarkdownDocument {
         }
         let shifted = window.lowerBound..<(window.upperBound + delta)
         func touchesRaw(_ inline: InlineContent, _ window: Range<Int>) -> Bool {
-            inline.spans.contains { span in
-                guard span.range.lowerBound <= window.upperBound, span.range.upperBound >= window.lowerBound, case .raw = span.style else {
+            inline.spans.indices.contains { number in
+                let range = inline.spans[number].range
+                guard range.lowerBound <= window.upperBound, range.upperBound >= window.lowerBound, case .raw = inline.spans[number].style else {
                     return false
                 }
                 return true

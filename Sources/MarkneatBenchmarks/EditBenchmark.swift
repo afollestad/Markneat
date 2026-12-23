@@ -188,13 +188,14 @@ enum EditBenchmark {
     }
 
     /// Keys in the middle of a block shown in segments: two letters then Return in code, as each line is typed, which
-    /// stays in the segment typed in; letters, a space after each five, in a paragraph.
+    /// stays in the segment typed in; letters, a space after each five, in a paragraph. Enough of them that the p99
+    /// leaves out the first, which reads the block whole, and one or two the system holds up.
     private static func typeInSegments(_ scenario: String, into report: inout Report) {
         let code = scenario == "segmentedCode"
         let markdown = code ? Fixtures.codeFence(megabytes: segmentedMegabytes) : Fixtures.longParagraph(megabytes: segmentedMegabytes)
         let keys = code
-            ? (0..<60).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
-            : (0..<60).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
+            ? (0..<300).map { $0 % 3 == 2 ? "\n" : $0 % 3 == 0 ? "x" : "y" }
+            : (0..<300).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
         _ = keystrokes(scenario, in: markdown, at: (0, markdown.utf16.count / 2), keys: keys, returnsMakeBlocks: !code, into: &report)
     }
 

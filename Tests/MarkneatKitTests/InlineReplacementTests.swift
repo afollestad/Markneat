@@ -46,6 +46,43 @@ struct InlineReplacementTests {
         }
     }
 
+    /// Spans in any order and nested any way, an early one around the edit included, each move as they would alone.
+    @Test
+    func replacingMovesEachSpanAsItWouldAlone() {
+        let styles: [InlineStyle] = [
+            .strong(.asterisk), .emphasis(.underscore), .code(backticks: 1), .underline(tag: "u"), .softBreak, .hardBreak(.backslash),
+            .link(LinkSpec(destination: "https://a.com"))
+        ]
+        let text = (0..<30).map { "w\($0)" }.joined(separator: " ")
+        let length = text.utf16.count
+        var generator = SeededGenerator(seed: 58)
+        func randomRange() -> Range<Int> {
+            let lower = Int.random(in: 0..<length, using: &generator)
+            return lower..<Int.random(in: lower...min(length, lower + 30), using: &generator)
+        }
+        for _ in 0..<2_000 {
+            let content = InlineContent(
+                text: text,
+                spans: (0..<12).map { _ in InlineSpan(randomRange(), styles.randomElement(using: &generator) ?? .softBreak) },
+                origins: (0..<6).map { InlineOrigin(displayRange: randomRange(), source: "\($0)") }
+            )
+            let range = randomRange()
+            let string = Self.replacements.randomElement(using: &generator) ?? ""
+            let count = string.utf16.count
+            let delta = count - range.count
+            let replaced = content.replacing(range, with: string)
+            #expect(replaced.spans == content.spans.compactMap { InlineContent.span($0, after: range, becomes: count, delta: delta) })
+            #expect(replaced.origins == content.origins.compactMap { origin in
+                let shown = origin.displayRange
+                if shown.upperBound <= range.lowerBound {
+                    return origin
+                }
+                return shown.lowerBound < range.upperBound ? nil
+                    : InlineOrigin(displayRange: (shown.lowerBound + delta)..<(shown.upperBound + delta), source: origin.source)
+            })
+        }
+    }
+
     @Test
     func replacingEveryMatchInPlainTextTogetherShiftsWhatFollows() {
         let document = MarkdownParser.parse(SourceBuffer(Self.paragraphs[0] + "\nmore https://z.com\n"))

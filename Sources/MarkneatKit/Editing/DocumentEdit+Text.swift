@@ -114,27 +114,33 @@ extension InlineContent {
         let moved = max(range.upperBound, changed.upperBound)
         var spans = spans
         var gone: [Int] = []
-        for number in spans.indices where spans[number].range.upperBound > untouched {
-            let span = spans[number]
-            if span.range.lowerBound >= moved {
-                spans[number].range = shifted(span.range)
-                continue
-            }
-            let isAutolink = if case .link(let link) = span.style { link.form == .autolink } else { false }
-            if let kept = Self.span(span, after: isAutolink ? changed : range, becomes: isAutolink ? typed.count : replacement.count, delta: delta) {
-                spans[number].range = kept.range
-            } else {
-                gone.append(number)
+        spans.withUnsafeMutableBufferPointer { spans in
+            for number in spans.indices where spans[number].range.upperBound > untouched {
+                // By its range alone: taking each span out whole would retain and release its style.
+                if spans[number].range.lowerBound >= moved {
+                    spans[number].range = shifted(spans[number].range)
+                    continue
+                }
+                let span = spans[number]
+                let isAutolink = if case .link(let link) = span.style { link.form == .autolink } else { false }
+                let (edited, count) = isAutolink ? (changed, typed.count) : (range, replacement.count)
+                if let kept = Self.span(span, after: edited, becomes: count, delta: delta) {
+                    spans[number].range = kept.range
+                } else {
+                    gone.append(number)
+                }
             }
         }
         spans.removeAll(atSortedOffsets: gone)
         var origins = origins
         gone = []
-        for number in origins.indices where origins[number].displayRange.upperBound > range.lowerBound {
-            if origins[number].displayRange.lowerBound >= range.upperBound {
-                origins[number].displayRange = shifted(origins[number].displayRange)
-            } else {
-                gone.append(number)
+        origins.withUnsafeMutableBufferPointer { origins in
+            for number in origins.indices where origins[number].displayRange.upperBound > range.lowerBound {
+                if origins[number].displayRange.lowerBound >= range.upperBound {
+                    origins[number].displayRange = shifted(origins[number].displayRange)
+                } else {
+                    gone.append(number)
+                }
             }
         }
         origins.removeAll(atSortedOffsets: gone)
@@ -160,13 +166,15 @@ extension InlineContent {
         }
         let changed = (range.lowerBound + kept)..<(range.upperBound - keptAfter)
         let count = replacement.count - kept - keptAfter
-        guard changed.isEmpty, let link = spans.first(where: { span in
-            guard case .link(let link) = span.style, link.form == .autolink else {
+        guard changed.isEmpty, let link = spans.indices.first(where: { number in
+            let around = spans[number].range
+            guard around.contains(changed.lowerBound), changed.lowerBound > around.lowerBound,
+                  range.lowerBound < around.lowerBound || range.upperBound > around.upperBound,
+                  case .link(let link) = spans[number].style else {
                 return false
             }
-            return span.range.contains(changed.lowerBound) && changed.lowerBound > span.range.lowerBound
-                && (range.lowerBound < span.range.lowerBound || range.upperBound > span.range.upperBound)
-        })?.range else {
+            return link.form == .autolink
+        }).map({ spans[$0].range }) else {
             return (changed, changed.lowerBound..<(changed.lowerBound + count))
         }
         let inserted = replacement[kept..<(kept + count)]

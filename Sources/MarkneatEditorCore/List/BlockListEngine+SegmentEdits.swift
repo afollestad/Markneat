@@ -190,7 +190,7 @@ extension BlockListEngine {
             let segment = item - index.firstItem(ofLeaf: leafIndex)
             return segmented[leaf.id].map { $0.segment(segment) } ?? BlockRenderer.segmentSource(of: committed.leaves[leafIndex], in: committed)
         }
-        guard shown != view.string else {
+        if let shown, (shown as NSString).isEqual(to: view.string) {
             return
         }
         if let item {

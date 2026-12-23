@@ -119,6 +119,24 @@ extension EditorWindowTests {
         #expect(editing.text(0).contains("XY"))
     }
 
+    /// An accent written as its own character is other text than the letter with it, though Swift calls them equal.
+    @Test(arguments: [false, true])
+    func anAccentTypedOverItsOtherFormInASegmentIsAnEdit(paragraph: Bool) throws {
+        let editing = Editing(Self.segmented(paragraph: paragraph))
+        defer { editing.close() }
+        let engine = editing.list.engine
+        let segments = try #require(engine.segmented[editing.document.leaves[0].id])
+        let offset = segments.utf16Offset(ofSegment: 2) + 3
+        Self.replace(offset..<offset, with: "\u{E9}", editing)
+        editing.place(0, offset + 1)
+        let view = try #require(editing.focused)
+        view.insertText("e\u{301}", replacementRange: NSRange(location: view.selectedRange().location - 1, length: 1))
+        #expect((editing.text(0) as NSString).substring(with: NSRange(location: offset, length: 2)).utf16.elementsEqual("e\u{301}".utf16))
+        let shown = try #require(engine.segmented[editing.document.leaves[0].id]).segment(2)
+        #expect(view.string.utf16.elementsEqual(shown.utf16))
+        #expect(editing.caret == DocumentPosition(index: 0, offset: offset + 2))
+    }
+
     /// Backspace at a segment's start deletes what's before it, in the segment before: a code block's hidden line break,
     /// a paragraph's character; Delete at a segment's end, what's after it.
     @Test(arguments: [(false, false), (false, true), (true, false), (true, true)])
