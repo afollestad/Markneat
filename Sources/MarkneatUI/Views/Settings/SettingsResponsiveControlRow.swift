@@ -137,6 +137,10 @@ private struct SettingsResponsiveControlRowLayout: Layout {
             return labelWidth > 0 ? .horizontal(width: width, controlWidth: controlWidth) : .stacked(width: width)
         }
 
+        if case .hugging = horizontalControlSizing {
+            return labelWidth >= labelIdealWidth ? .horizontal(width: width, controlWidth: controlWidth) : .stacked(width: width)
+        }
+
         guard responsiveControlWidth >= minimumControlWidth,
               labelWidth >= labelIdealWidth else {
             return .stacked(width: width)
@@ -157,7 +161,7 @@ private struct SettingsResponsiveControlRowLayout: Layout {
             return availableWidth * controlWidthFraction
         case .intrinsic:
             return max(minimumControlWidth, subviews[1].sizeThatFits(.unspecified).width)
-        case .intrinsicInline:
+        case .intrinsicInline, .hugging:
             return subviews[1].sizeThatFits(.unspecified).width
         }
     }
@@ -174,11 +178,13 @@ private enum SettingsResponsiveControlRowPlacement {
 /// controls such as pickers and steppers hug `settingsMinimumHorizontalControlWidth` instead and
 /// only fill once the row stacks. `intrinsicInline` is for a control small enough to stay beside
 /// its label at any width — a switch — so it skips both stacking guards and gives way only when
-/// the label has no room left at all.
+/// the label has no room left at all. `hugging` is for a button: as wide as its title, and stacked once
+/// the label doesn't fit beside it on one line.
 package enum SettingsControlHorizontalSizing {
     case fillsAvailableWidth
     case intrinsic
     case intrinsicInline
+    case hugging
 }
 
 /// A row's explanation, behind an info glyph: shown on hover or tap, and read by VoiceOver.

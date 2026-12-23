@@ -14,12 +14,18 @@ package struct NotesPasswordSettingsPage: View {
     package var body: some View {
         VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
             SettingsFormSection("Password") {
-                SettingsFormRow(showsDivider: false) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { passwordButtons }
-                        VStack(alignment: .leading, spacing: 16) { passwordButtons }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if notes.hasPassword {
+                    passwordRow("Current password", button: "Change…", spoken: "Change Password", opens: .change)
+                    passwordRow(
+                        "Forgot password",
+                        helpText: "Sets a new one. Notes locked with the old one stay locked, unless this \(PlatformWords.device) can open them.",
+                        button: "Reset…",
+                        spoken: "Reset Forgotten Password",
+                        opens: .reset,
+                        showsDivider: false
+                    )
+                } else {
+                    passwordRow("No password yet", button: "Set…", spoken: "Set Password", opens: .set, showsDivider: false)
                 }
             }
             SettingsFormSection("On This \(PlatformWords.device)") {
@@ -51,12 +57,21 @@ package struct NotesPasswordSettingsPage: View {
         }
     }
 
-    @ViewBuilder private var passwordButtons: some View {
-        if notes.hasPassword {
-            Button("Change Password…") { form = NotesPasswordModel(.change, notes: notes) }
-            Button("Forgot Password…") { form = NotesPasswordModel(.reset, notes: notes) }
-        } else {
-            Button("Set Password…") { form = NotesPasswordModel(.set, notes: notes) }
+    private func passwordRow(
+        _ title: String,
+        helpText: String? = nil,
+        button: String,
+        spoken: String,
+        opens purpose: NotesPasswordModel.Purpose,
+        showsDivider: Bool = true
+    ) -> some View {
+        SettingsFormRow(showsDivider: showsDivider) {
+            SettingsResponsiveControlRow(title, helpText: helpText, horizontalControlSizing: .hugging) {
+                Button(button) { form = NotesPasswordModel(purpose, notes: notes) }
+                    // Plain text by default on iPhone and iPad.
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel(spoken)
+            }
         }
     }
 }
