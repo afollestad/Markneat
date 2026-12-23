@@ -68,7 +68,7 @@ package final class NotesPasswordModel: Identifiable {
             carriesNotesOver
                 ? "You'll confirm with \(check), so the new password also opens the notes you've already locked."
                 : "The new password is for notes you lock from now on. Notes already locked still need the old one, "
-                + "unless they're unlocked now."
+                + "unless they're unlocked now and you confirm with \(check)."
         }
     }
 

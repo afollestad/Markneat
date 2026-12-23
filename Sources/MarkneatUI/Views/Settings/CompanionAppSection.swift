@@ -22,7 +22,7 @@ package struct CompanionAppSection: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         Button { model.hideCompanionApp() } label: {
                             Image(systemName: "xmark")
-                                // A finger-sized target around a small glyph, without growing the row.
+                                // A larger target around a small glyph, without growing the row.
                                 .padding(15)
                                 .contentShape(Rectangle())
                         }

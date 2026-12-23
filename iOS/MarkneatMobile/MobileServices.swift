@@ -59,16 +59,7 @@ final class MobileServices {
             // iOS installs its profiles itself, and renews them before they lapse.
             profileExpiry: { nil },
             installedFonts: InstalledFonts(),
-            // `#mac` shows the site's Mac page on an iPhone or iPad, which would otherwise get the iOS one.
-            companionApp: URL(string: "https://markneat.af.codes/#mac").map { url in
-                CompanionApp(
-                    name: "Markneat for Mac",
-                    pitch: "Your iCloud workspaces on the Mac, with a full keyboard and every window you need.",
-                    actionTitle: "Learn More",
-                    url: url,
-                    pageDescription: "Markneat on the Mac."
-                )
-            },
+            companionApp: nil,
             checksGrammar: PlatformWords.checksGrammar,
             summarizer: summarizer
         )

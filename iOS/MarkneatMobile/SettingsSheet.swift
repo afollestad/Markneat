@@ -4,10 +4,8 @@ import SwiftUI
 
 /// Settings, over the window: its pages listed, each opened in turn.
 struct SettingsSheet: View {
-    /// The Mac's default app and Updates have nothing to offer on iOS, so General shows only for the companion app.
-    static func pages(showingGeneral: Bool) -> [SettingsPage] {
-        showingGeneral ? [.appearance, .editing, .general, .iCloud, .notesPassword] : [.appearance, .editing, .iCloud, .notesPassword]
-    }
+    /// General and Updates have nothing to offer on iOS.
+    private static let pages: [SettingsPage] = [.appearance, .editing, .iCloud, .notesPassword]
 
     let model: SettingsModel
     @State private var path: [SettingsPage]
@@ -21,7 +19,7 @@ struct SettingsSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List(Self.pages(showingGeneral: model.companionApp != nil)) { page in
+            List(Self.pages) { page in
                 NavigationLink(value: page) {
                     Label(page.title, systemImage: page.systemImage)
                 }
@@ -35,11 +33,6 @@ struct SettingsSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
-            }
-        }
-        .onChange(of: model.companionApp == nil) { _, isHidden in
-            if isHidden {
-                path.removeAll { $0 == .general }
             }
         }
     }
@@ -65,20 +58,11 @@ final class SettingsPresenter {
 struct SettingsPageScreen: View {
     let page: SettingsPage
     let model: SettingsModel
-    /// Kept from when the page opened: hiding General's companion app pops the page, which would otherwise describe the
-    /// Mac's General on its way out.
-    @State private var description: String
-
-    init(page: SettingsPage, model: SettingsModel) {
-        self.page = page
-        self.model = model
-        _description = State(initialValue: model.description(of: page))
-    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: SettingsScreenLayout.settingsSectionSpacing) {
-                Text(description)
+                Text(model.description(of: page))
                     .foregroundStyle(.secondary)
                 switch page {
                 case .appearance:
@@ -89,9 +73,7 @@ struct SettingsPageScreen: View {
                     ICloudSettingsPage(model: model.iCloud)
                 case .notesPassword:
                     NotesPasswordSettingsPage(notes: model.notes)
-                case .general:
-                    CompanionAppSection(model: model)
-                case .updates:
+                case .general, .updates:
                     EmptyView()
                 }
             }

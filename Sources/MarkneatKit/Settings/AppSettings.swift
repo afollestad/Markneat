@@ -21,8 +21,8 @@ public enum SettingsField: String, CaseIterable, Sendable {
 
     /// Fields that describe this Mac rather than the person, which settings sync never sends or applies. Text size and
     /// column width suit a screen: a laptop and a large display rarely want the same ones. Whether to check for updates
-    /// is each Mac's own call, as a managed Mac may update another way, and so is what this Mac syncs. The companion app
-    /// each device offers is the other platform's. How locked notes open and lock again is up to who can reach each device.
+    /// is each Mac's own call, as a managed Mac may update another way, and so is what this Mac syncs. Only a Mac offers
+    /// a companion app to hide. How locked notes open and lock again is up to who can reach each device.
     public var isPerMac: Bool {
         switch self {
         case .textSize, .columnWidth, .checksForUpdatesAutomatically, .syncsWorkspaces, .syncsSettings, .hidesCompanionApp, .notesTimeout,

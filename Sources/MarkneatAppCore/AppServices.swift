@@ -29,7 +29,7 @@ package final class AppServices {
     package let summaries: DocumentSummaries
     package let windows = WindowDirectory()
     package let installedFonts: InstalledFonts
-    /// The other platform's app, which Settings ▸ General offers; `nil` while it has nowhere to send people.
+    /// The other platform's app, which Settings ▸ General offers; `nil` where Settings doesn't offer one.
     package let companionApp: CompanionApp?
     /// Whether this platform's editors check grammar as well as spelling, as Settings ▸ Editing says.
     let checksGrammar: Bool
@@ -161,7 +161,7 @@ package final class AppServices {
 
 /// The other platform's Markneat, as Settings ▸ General offers it.
 package struct CompanionApp {
-    /// The row's heading, as in “Markneat for Mac”.
+    /// The row's heading, as in “Markneat for iPhone and iPad”.
     package let name: String
     package let pitch: String
     package let actionTitle: String

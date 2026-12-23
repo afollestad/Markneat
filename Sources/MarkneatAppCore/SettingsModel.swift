@@ -131,7 +131,7 @@ package enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .appearance: "How documents look: the theme, fonts, text size, spacing, and column width."
         case .editing: "Spelling checks as you type."
-        // Without a companion app to offer, only the Mac has this page.
+        // Only the Mac has this page.
         case .general: "Which app opens Markdown files."
         case .iCloud: "Your iCloud workspaces and settings on every device you sign in to."
         case .notesPassword: "The password that opens your locked notes."

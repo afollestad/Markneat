@@ -59,16 +59,16 @@ struct SettingsModelTests {
     @Test
     func hidingTheCompanionAppLastsAndRestoresGeneralsDescription() {
         let companion = CompanionApp(
-            name: "Markneat for Mac",
+            name: "Markneat for iPhone and iPad",
             pitch: "Pitch",
-            actionTitle: "Learn More",
+            actionTitle: "View in the App Store",
             url: URL(filePath: "/"),
-            pageDescription: "Markneat on the Mac."
+            pageDescription: "Which app opens Markdown files, and Markneat for iPhone and iPad."
         )
         let app = TestApp(companionApp: companion)
         defer { app.cleanUp() }
         let model = SettingsModel(services: app.services)
-        #expect(model.description(of: .general) == "Markneat on the Mac.")
+        #expect(model.description(of: .general) == "Which app opens Markdown files, and Markneat for iPhone and iPad.")
 
         model.hideCompanionApp()
         #expect(model.companionApp == nil)
