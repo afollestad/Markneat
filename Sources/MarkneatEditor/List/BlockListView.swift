@@ -38,6 +38,8 @@ public final class BlockListView: NSScrollView {
     /// Where a Shift-click that moved the keyboard extends from: AppKit gives the clicked view the keyboard before its
     /// `mouseDown`, which by then would find the anchor gone (`keyboardWillMove(to:)`).
     var shiftClickAnchor: DocumentPosition?
+    /// Tests stand in for `NSApp.currentEvent`, which only an event the app received sets.
+    var currentEvent: () -> NSEvent? = { NSApp.currentEvent }
     /// Where Copy and Paste go: the general pasteboard, or a test's own.
     var pasteboard = NSPasteboard.general
     /// Where a drag's events come from, in place of the window's queue: a test's own, as a test mustn't post events

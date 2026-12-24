@@ -43,7 +43,6 @@ extension BlockListEngine {
             }
         }
         if committed {
-            collapseBlockSelections()
             select(from: start, to: end, backward: false)
         }
         return committed
@@ -79,7 +78,6 @@ extension BlockListEngine {
         guard let document, !document.leaves.isIdentical(to: before.leaves) else {
             return false
         }
-        collapseBlockSelections()
         if let end = caretPosition(), place < end {
             select(from: place, to: end, backward: false)
         }

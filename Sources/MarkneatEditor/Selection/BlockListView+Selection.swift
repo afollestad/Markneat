@@ -37,7 +37,7 @@ extension BlockListView {
         engine.closeOverlays()
         keyboardWillMove(to: view)
         // A Shift-click extends from the HTML source being edited, which stays showing for it.
-        if !Self.isShiftClick(NSApp.currentEvent) {
+        if !Self.isShiftClick(currentEvent()) {
             engine.concealSource(keepingStill: view)
         }
         engine.selection = nil
@@ -47,7 +47,7 @@ extension BlockListView {
     /// Notes, as a Shift-click moves the keyboard to `responder`, the anchor it extends from: the list's selection's, or
     /// that of the block that had the keyboard.
     func keyboardWillMove(to responder: NSResponder) {
-        if Self.isShiftClick(NSApp.currentEvent) {
+        if Self.isShiftClick(currentEvent()) {
             shiftClickAnchor = engine.selection?.anchor ?? engine.keyboardBlock.flatMap { block in
                 engine.item(of: block).map { DocumentPosition(
                     index: engine.index.leaf(ofItem: $0),
@@ -56,6 +56,7 @@ extension BlockListView {
             }
         }
         if let block = responder as? TextBlockView {
+            // After the anchor is noted: it collapses the last block's selection.
             engine.keyboardBlock = block
         }
         // The document has it again: the header's next input opens from here, or from its own button.

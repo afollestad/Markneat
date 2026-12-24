@@ -91,12 +91,19 @@ extension BlockListEngine {
     /// selection a drag or Shift-move started with before it left the block. So too one kept for a block whose view was
     /// pooled (`keptPlace`), which it would show again as it scrolls back.
     package func collapseBlockSelections() {
-        for block in mounted.values where block.view.textSelection.length > 0 {
-            block.view.selectText(NSRange(location: block.view.textSelection.location, length: 0))
+        for block in mounted.values {
+            collapseSelection(in: block.view)
         }
         if let kept = keptPlace {
             let start = min(kept.anchor, kept.focus)
             keptPlace = KeptPlace(block: kept.block, leaf: kept.leaf, anchor: start, focus: start)
+        }
+    }
+
+    /// Leaves a caret where `view`'s own selection starts.
+    func collapseSelection(in view: any BlockTextHosting) {
+        if view.textSelection.length > 0 {
+            view.selectText(NSRange(location: view.textSelection.location, length: 0))
         }
     }
 }

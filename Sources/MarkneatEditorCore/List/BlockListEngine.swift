@@ -118,6 +118,11 @@ package final class BlockListEngine {
                 keptPlace = nil
             }
             if keyboardBlock !== oldValue {
+                // One selection shows at a time (`collapseBlockSelections()`). Not as the block is pooled (`nil`): its view
+                // may still have the keyboard, and would tell the list its selection moved mid-commit.
+                if keyboardBlock != nil, let oldValue {
+                    collapseSelection(in: oldValue)
+                }
                 host.shownSelectionDidChange()
                 readAheadOfTyping()
             }
