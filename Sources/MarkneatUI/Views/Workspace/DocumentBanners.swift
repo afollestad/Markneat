@@ -101,6 +101,8 @@ struct DocumentBanner<Actions: View>: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             Divider()
+                // As `BottomBar`'s does.
+                .ignoresSafeArea(edges: .horizontal)
         }
         .background(.bar)
         .accessibilityElement(children: .contain)

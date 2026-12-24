@@ -59,14 +59,23 @@ extension SnapshotTests {
         await model.deactivate()
     }
 
-    /// A snapshot's pixel allowance is more than the line's ends.
     @Test func theBottomBarsDividerReachesTheScreensSides() throws {
+        try expectDividerToReachTheSides(of: BottomBar {})
+    }
+
+    @Test func aBannersDividerReachesTheScreensSides() throws {
+        // No message: its text would be darker than the line.
+        try expectDividerToReachTheSides(of: DocumentBanner(systemImage: "lock", tint: .secondary, message: "") { EmptyView() })
+    }
+
+    /// Reads pixels because a snapshot's allowance is more than the line's ends.
+    private func expectDividerToReachTheSides(of bar: some View, sourceLocation: SourceLocation = #_sourceLocation) throws {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
         window.overrideUserInterfaceStyle = .light
         // Inset as a landscape iPhone insets its sides.
-        window.rootViewController = UIHostingController(rootView: BottomBar {}.safeAreaPadding(.horizontal, 60))
+        window.rootViewController = UIHostingController(rootView: bar.safeAreaPadding(.horizontal, 60))
         window.isHidden = false
         defer { window.isHidden = true }
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
@@ -75,9 +84,9 @@ extension SnapshotTests {
 
         let middle = try darkestGray(in: image, column: 150)
         // A blank render is 0.
-        #expect((100..<230).contains(middle))
+        #expect((100..<230).contains(middle), sourceLocation: sourceLocation)
         for side in [5, 295] {
-            #expect(try abs(darkestGray(in: image, column: side) - middle) < 10)
+            #expect(try abs(darkestGray(in: image, column: side) - middle) < 10, sourceLocation: sourceLocation)
         }
     }
 
