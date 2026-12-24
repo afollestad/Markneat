@@ -16,6 +16,8 @@ package struct BottomBar<Content: View>: View {
         // The divider sits in a stack of its own, which keeps it horizontal whatever stack holds the bar.
         VStack(spacing: 0) {
             Divider()
+                // As the fill does, or it stops short of a landscape iPhone's sides.
+                .ignoresSafeArea(edges: .horizontal)
             HStack(spacing: 8) {
                 content
             }

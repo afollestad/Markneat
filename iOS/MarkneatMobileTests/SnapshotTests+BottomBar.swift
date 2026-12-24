@@ -59,6 +59,40 @@ extension SnapshotTests {
         await model.deactivate()
     }
 
+    /// A snapshot's pixel allowance is more than the line's ends.
+    @Test func theBottomBarsDividerReachesTheScreensSides() throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 300, height: 100)
+        window.overrideUserInterfaceStyle = .light
+        // Inset as a landscape iPhone insets its sides.
+        window.rootViewController = UIHostingController(rootView: BottomBar {}.safeAreaPadding(.horizontal, 60))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+
+        let middle = try darkestGray(in: image, column: 150)
+        // A blank render is 0.
+        #expect((100..<230).contains(middle))
+        for side in [5, 295] {
+            #expect(try abs(darkestGray(in: image, column: side) - middle) < 10)
+        }
+    }
+
+    /// The darkest gray, 0 to 255, down `image` at `column` points across.
+    private func darkestGray(in image: UIImage, column: Int) throws -> Int {
+        let source = try #require(image.cgImage)
+        let context = try #require(CGContext(
+            data: nil, width: 1, height: source.height, bitsPerComponent: 8, bytesPerRow: 1,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ))
+        context.draw(source, in: CGRect(x: -column * Int(image.scale), y: 0, width: source.width, height: source.height))
+        let grays = UnsafeRawBufferPointer(start: context.data, count: source.height)
+        return Int(try #require(grays.min()))
+    }
+
     private func openLongNote(in profile: AppStorageProfile) async throws -> WorkspaceWindowModel {
         let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
         let workspace = mobile.services.workspaces.lastUsedID
