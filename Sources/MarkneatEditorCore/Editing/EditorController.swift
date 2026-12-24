@@ -46,6 +46,8 @@ public final class EditorController {
     /// Told as images pasted, dropped, or inserted start coming in (`BlockListEngine.insert(_:held:named:orAt:)`), which the app shows
     /// once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?
+    /// Told how many images, or a sketch, didn't go in, unless the person cancelled them: iOS has no beep to say so.
+    public var onImagesRefused: ((Int) -> Void)?
     /// What takes images brought into the file into its share, when another person shares it with this account
     /// (`AssetClaim`), asked as a drop lands and as each batch's turn comes.
     public var assetClaim: (() -> (any AssetClaim)?)?

@@ -197,12 +197,15 @@ extension EditorWindowTests {
         let hold = HeldReads(of: slow)
         defer { hold.stop() }
 
+        var refused: [Int] = []
+        editing.controller.onImagesRefused = { refused.append($0) }
         editing.place(0, 7)
         let intoCode = try #require(editing.list.engine.insert([.file(slow)]))
         try await waitUntil { hold.state.holding == 1 }
         editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 2), focus: DocumentPosition(index: 1, offset: 2))
         hold.letGo()
         #expect(await intoCode.value == false)
+        #expect(refused == [1])
         #expect(editing.markdown == source)
         #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("assets").path))
 
@@ -287,6 +290,9 @@ extension EditorWindowTests {
         let window = Self.host(controller, imageDirectory: folder.url)
         defer { window.close() }
         let view = try #require(controller.textView)
+        var refused: [Int] = []
+        editing.controller.onImagesRefused = { refused.append($0) }
+        controller.onImagesRefused = { refused.append($0) }
         let hold = HeldReads(of: slow)
         defer { hold.stop() }
 
@@ -302,6 +308,7 @@ extension EditorWindowTests {
         }
         hold.letGo()
         #expect(await task.value == false)
+        #expect(refused == [1])
         #expect(view.string == "Before after.\n")
         #expect(editing.markdown == "Before after.\n")
         #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("assets").path))

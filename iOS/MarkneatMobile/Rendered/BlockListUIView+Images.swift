@@ -153,12 +153,12 @@ extension BlockListUIView: UIDropInteractionDelegate {
         placeDropCaret(at: place)
         engine.keepImagePlace()
         Task { [weak controller = engine.controller] in
-            let files = await images.files()
-            guard let files, let controller else {
-                try? FileManager.default.removeItem(at: images.folder)
+            let chosen = await images.chosen()
+            guard let controller else {
+                ImageIntake.letGo(chosen.copies)
                 return
             }
-            controller.insertAtImagePlace(files.map(ImageImport.file), held: images.folder)
+            controller.insertAtImagePlace(chosen)
         }
     }
 

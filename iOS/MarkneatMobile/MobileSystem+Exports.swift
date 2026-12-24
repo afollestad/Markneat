@@ -27,7 +27,7 @@ extension MobileSystem {
         }
         // SwiftUI closes the progress sheet the export ended in its next update, taking down a picker presented over it.
         if let window = live(window) {
-            await nextCommit()
+            await nextCommit(in: window)
             await transitionsEnd(in: window)
         }
         _ = await pick(UIDocumentPickerViewController(forExporting: written, asCopy: true), in: window)
@@ -50,7 +50,7 @@ extension MobileSystem {
         defer {
             printPanel = nil
         }
-        await nextCommit()
+        await nextCommit(in: window)
         await transitionsEnd(in: window)
         guard !panel.isEnded else {
             return false
@@ -87,7 +87,7 @@ extension MobileSystem {
         ending.map(NotificationCenter.default.removeObserver)
         if panel.isEnded {
             // UIKit ignores a dismissal while the panel is still coming up.
-            await nextCommit()
+            await nextCommit(in: window)
             await transitionsEnd(in: window)
             controller.dismiss(animated: false)
         }
@@ -98,11 +98,19 @@ extension MobileSystem {
         return completed
     }
 
-    /// Once the views' changes so far are on screen, presentations SwiftUI starts or ends there among them.
-    private func nextCommit() async {
-        await withCheckedContinuation { continuation in
-            CATransaction.setCompletionBlock { continuation.resume() }
+    /// Once the views' changes so far are on screen in `window`, presentations SwiftUI starts or ends there among them.
+    func nextCommit(in window: UIWindow) async {
+        let link = UIUpdateLink(view: window)
+        _ = await withCheckedContinuation { continuation in
+            let resume = OnceResume(continuation)
+            link.addAction(to: .afterCATransactionCommit) { _, _ in resume(true) }
+            link.requiresContinuousUpdates = true
+            link.isEnabled = true
+            // For the background, where no frame comes. Alone it would wait for the transaction's animations too, and a
+            // caret's blink never ends.
+            CATransaction.setCompletionBlock { resume(true) }
         }
+        link.isEnabled = false
     }
 }
 

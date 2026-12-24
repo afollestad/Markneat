@@ -13,6 +13,10 @@ final class MobileSystem: WindowSystem {
     /// Waits that ended under something else shown over them, which close once it goes: dismissing one dismisses all
     /// that's over it.
     private var endedWaits: [UIViewController] = []
+    /// Grows whenever UIKit may take a question it refused: a scene came to the front, or what it was still loading, as a
+    /// picker, came up.
+    private var chances = 0
+    private var awaitingChance: [CheckedContinuation<Void, Never>] = []
     /// Where exports are written before the picker takes them.
     static let exports = FileManager.default.temporaryDirectory.appending(path: "Exports", directoryHint: .isDirectory)
 
@@ -23,6 +27,11 @@ final class MobileSystem: WindowSystem {
     init() {
         try? FileManager.default.removeItem(at: ProvidedImages.copies)
         try? FileManager.default.removeItem(at: Self.exports)
+        NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.chanceCame()
+            }
+        }
     }
 
     /// Files shows the folder the first item is in; it has no way to select an item.
@@ -45,6 +54,8 @@ final class MobileSystem: WindowSystem {
     func openICloudSettings() {}
 
     var deviceCheck: DeviceCheck { .current }
+
+    var editorsBeep: Bool { false }
 
     /// Folders only: a file picked alone opens in its folder, which Files gives no access to. One at a time on iPhone,
     /// whose one scene shows one workspace.
@@ -117,11 +128,11 @@ final class MobileSystem: WindowSystem {
             configuration.selectionLimit = 0
             // JPEG for HEIC, which few Markdown renderers show.
             configuration.preferredAssetRepresentationMode = .compatible
-            return ProvidedImages.gathered(await pick(PHPickerViewController(configuration: configuration)))
+            return await pick(PHPickerViewController(configuration: configuration))
         case .files:
             let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.image], asCopy: true)
             picker.allowsMultipleSelection = true
-            return ProvidedImages.gathered(await pick(picker))
+            return ProvidedImages.gathered(await pick(picker).files)
         case nil:
             return ChosenImages(files: [])
         }
@@ -188,6 +199,19 @@ final class MobileSystem: WindowSystem {
         }
     }
 
+    /// Shown again when it goes with what it showed over, as a sheet that was still coming up when it was to close, but not
+    /// once `window` closed.
+    func showNotice(_ message: String, detail: String, in window: PlatformWindow?) async {
+        // As an export waits for its progress sheet to close.
+        if let window = live(window) {
+            await nextCommit(in: window)
+        }
+        await ask(
+            message, detail: detail, [AlertChoice(title: "OK", style: .default, answer: ())],
+            unanswered: window == nil || live(window) === window ? nil : (), in: window
+        )
+    }
+
     func showWait(_ message: String, in window: PlatformWindow?, cancel: @escaping () -> Void) -> () -> Void {
         let sheet = UIHostingController(rootView: WaitSheet(message: message, cancel: cancel))
         sheet.isModalInPresentation = true
@@ -241,14 +265,14 @@ final class MobileSystem: WindowSystem {
     private func pick(_ types: [UTType], allowsMultiple: Bool, in window: PlatformWindow? = nil) async -> [URL] {
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: types)
         picker.allowsMultipleSelection = allowsMultiple
-        return await pick(picker, in: window)
+        return await pick(picker, in: window).files
     }
 
     /// What `picker`, a document or photo picker, picks.
-    func pick(_ picker: UIViewController, in window: PlatformWindow? = nil) async -> [URL] {
+    func pick(_ picker: UIViewController, in window: PlatformWindow? = nil) async -> ChosenImages {
         // The picker holds its delegate weakly.
         let delegate = PickerDelegate()
-        let urls = await withCheckedContinuation { continuation in
+        let picked = await withCheckedContinuation { continuation in
             delegate.finish = { continuation.resume(returning: $0) }
             (picker as? UIDocumentPickerViewController)?.delegate = delegate
             (picker as? PHPickerViewController)?.delegate = delegate
@@ -266,15 +290,16 @@ final class MobileSystem: WindowSystem {
             await transitionsEnd(in: window)
         }
         closeEndedWaits()
-        return urls
+        return picked
     }
 
     /// An alert of `choices`.
     @discardableResult
     private func ask<Answer: Sendable>(
-        _ message: String, detail: String?, _ choices: [AlertChoice<Answer>], sheet: Bool = false, unanswered: Answer?
+        _ message: String, detail: String?, _ choices: [AlertChoice<Answer>], sheet: Bool = false,
+        unanswered: @autoclosure () -> Answer?, in window: UIWindow? = nil
     ) async -> Answer {
-        await ask(unanswered: unanswered) { window, answer in
+        await ask(unanswered: unanswered(), in: window) { window, answer in
             // An iPad's action sheet points at a control, which no caller has.
             let style: UIAlertController.Style = sheet && window.traitCollection.userInterfaceIdiom == .phone ? .actionSheet : .alert
             let alert = UIAlertController(title: message, message: detail, preferredStyle: style)
@@ -286,27 +311,37 @@ final class MobileSystem: WindowSystem {
     }
 
     /// What `question` makes, as `show` shows it; one that goes unanswered answers `unanswered`, or when that's `nil` asks
-    /// again: in the next window in front if UIKit refused it.
+    /// again, once UIKit may take it if it was refused (`chances`).
     private func ask<Answer: Sendable>(
-        unanswered: Answer?, _ question: (UIWindow, OnceAnswer<Answer>) -> UIViewController
+        unanswered: @autoclosure () -> Answer?, in window: UIWindow? = nil,
+        _ question: (UIWindow, OnceAnswer<Answer>) -> UIViewController
     ) async -> Answer {
         while true {
-            let (shown, answer) = await show(question)
-            if let answer = answer ?? unanswered {
+            let before = chances
+            let (shown, answer) = await show(question, in: window)
+            if let answer = answer ?? unanswered() {
                 return answer
             }
-            if !shown {
-                await nextActivation()
+            if !shown, chances == before {
+                await withCheckedContinuation { awaitingChance.append($0) }
             }
         }
     }
 
-    /// Shows what `question` makes over the window in front once one is, as none is while the app is in the background,
-    /// and waits for the answer it gives: `nil` once it goes unanswered, as with its scene, or when UIKit refuses it.
+    private func chanceCame() {
+        chances += 1
+        let waiting = awaitingChance
+        awaitingChance = []
+        waiting.forEach { $0.resume() }
+    }
+
+    /// Shows what `question` makes over `window`, or over the window in front once one is, as none is while the app is in
+    /// the background, and waits for the answer it gives: `nil` once it goes unanswered, as with its scene, or when UIKit
+    /// refuses it.
     private func show<Answer: Sendable>(
-        _ question: (UIWindow, OnceAnswer<Answer>) -> UIViewController
+        _ question: (UIWindow, OnceAnswer<Answer>) -> UIViewController, in window: UIWindow?
     ) async -> (shown: Bool, answer: Answer?) {
-        let window = await windowInFront()
+        let window = if let live = live(window) { live } else { await windowInFront() }
         // A question goes unanswered with the sheet it showed over, and UIKit refuses one while that sheet goes.
         await transitionsEnd(in: window)
         var shown = true
@@ -362,7 +397,7 @@ final class MobileSystem: WindowSystem {
         guard let top = live(window).flatMap(Self.topController(in:)) else {
             return false
         }
-        top.present(controller, animated: true)
+        top.present(controller, animated: true) { [weak self] in self?.chanceCame() }
         return controller.presentingViewController != nil
     }
 
@@ -387,57 +422,6 @@ final class MobileSystem: WindowSystem {
             top = presented
         }
         return top
-    }
-}
-
-private final class PickerDelegate: NSObject, UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
-    var finish: (([URL]) -> Void)?
-    private var ending: (any NSObjectProtocol)?
-
-    /// Picks nothing once `scene` goes: its picker goes with it without a word.
-    func endWith(_ scene: UIScene) {
-        ending = NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: scene, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.cancel()
-            }
-        }
-    }
-
-    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        give(urls)
-    }
-
-    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-        cancel()
-    }
-
-    /// The photo picker stays until it's dismissed, as a document picker doesn't.
-    func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        picker.dismiss(animated: true)
-        guard !results.isEmpty else {
-            cancel()
-            return
-        }
-        let images = ProvidedImages(results.map(\.itemProvider))
-        Task {
-            let files = await images.files() ?? []
-            // Its scene went while they loaded, and no one waits for them.
-            if finish == nil {
-                try? FileManager.default.removeItem(at: images.folder)
-            }
-            give(files)
-        }
-    }
-
-    func cancel() {
-        give([])
-    }
-
-    private func give(_ urls: [URL]) {
-        ending.map(NotificationCenter.default.removeObserver)
-        ending = nil
-        finish?(urls)
-        finish = nil
     }
 }
 

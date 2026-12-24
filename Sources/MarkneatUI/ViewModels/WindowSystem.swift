@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 /// What a window asks of the system beyond `AppSystem`: pickers, exports, sharing, and sheets shown over it.
 @MainActor
 package protocol WindowSystem: AppSystem {
+    /// Whether the editors' beep sounds, which tells the person images didn't go in.
+    var editorsBeep: Bool { get }
+    /// As `showNotice(_:detail:)`, over whatever `window` shows, returning once it's read.
+    func showNotice(_ message: String, detail: String, in window: PlatformWindow?) async
     /// The image files the person picks to insert, or none when they cancel.
     func chooseImages() async -> ChosenImages
     /// The canvas, over `window`, `width` points wide, on `editing` or a new sketch: what the person drew, or

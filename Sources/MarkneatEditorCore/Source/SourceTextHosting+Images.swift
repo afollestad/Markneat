@@ -20,6 +20,9 @@ extension SourceTextHosting {
             let chosen = await choose()
             guard !chosen.files.isEmpty, let host = controller?.shownHost else {
                 ImageIntake.letGo(chosen.copies)
+                if chosen.count > 0 {
+                    controller?.onImagesRefused?(chosen.count)
+                }
                 return
             }
             host.insertImages(chosen.files.map(ImageImport.file), held: chosen.copies)
@@ -44,7 +47,11 @@ extension SourceTextHosting {
         let width = sourceTextWidth > 0 ? min(sourceTextWidth, readable) : readable
         let selection = sourceSelection
         controller.sketching = Task { [weak self, weak controller] in
-            guard let sketch = await draw(nil, width), let host = controller?.shownHost else {
+            guard let sketch = await draw(nil, width) else {
+                return
+            }
+            guard let host = controller?.shownHost else {
+                controller?.onImagesRefused?(1)
                 return
             }
             // A view built afresh while the canvas was out has a selection of its own.
@@ -66,6 +73,7 @@ extension SourceTextHosting {
         guard isEditable, let directory = imageDirectory, !images.isEmpty, let controller, let highlighter else {
             ImageIntake.letGo(held)
             beep()
+            controller?.onImagesRefused?(images.count)
             return nil
         }
         let progress = ImageImportProgress(count: images.count)
@@ -73,9 +81,13 @@ extension SourceTextHosting {
         let asked = (selection: sourceSelection, edits: highlighter.edits)
         let previous = controller.imageImport
         let task = Task { [weak self] in
+            var wentIn = false
             defer {
                 ImageIntake.letGo(held)
                 progress.finish()
+                if !wentIn, !progress.copy.isCancelled {
+                    controller.onImagesRefused?(images.count)
+                }
             }
             // In the order they were chosen, and never two copies racing for one name in the folder.
             _ = await previous?.value
@@ -100,7 +112,8 @@ extension SourceTextHosting {
                 return false
             }
             // Another view counts edits of its own.
-            return shown.place(brought, over: shown === self ? asked : nil, named: name)
+            wentIn = shown.place(brought, over: shown === self ? asked : nil, named: name)
+            return wentIn
         }
         controller.imageImport = task
         return task

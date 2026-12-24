@@ -50,6 +50,17 @@ final class FakeSystem: MacSystem {
         itemsToOpen
     }
 
+    var editorsBeep = true
+    private let shownNotices = ShownNotices()
+    /// The titles of the notices shown over a window, and what holds each open.
+    var windowNotices: [String] { shownNotices.titles }
+    var whileShowingWindowNotice: (@MainActor () async -> Void)?
+
+    func showNotice(_ message: String, detail: String, in window: NSWindow?) async {
+        shownNotices.titles.append(message)
+        await whileShowingWindowNotice?()
+    }
+
     func chooseImages() async -> ChosenImages {
         ChosenImages(files: [])
     }
@@ -367,4 +378,11 @@ final class StopSharingAsked {
     var answer = false
     /// What happens while an alert is up, as a modal run loop goes on.
     @ObservationIgnored var whileAsking: (() -> Void)?
+}
+
+/// Observed, as `waitUntil` waits on.
+@MainActor
+@Observable
+private final class ShownNotices {
+    var titles: [String] = []
 }

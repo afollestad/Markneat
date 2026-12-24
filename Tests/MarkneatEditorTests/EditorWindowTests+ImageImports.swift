@@ -337,9 +337,9 @@ final class ImagePanel {
         }
     }
 
-    func answer(_ files: [URL], copies: URL? = nil) {
+    func answer(_ files: [URL], copies: URL? = nil, failed: Int = 0) {
         isOpen = false
-        answering?.resume(returning: ChosenImages(files: files, copies: copies))
+        answering?.resume(returning: ChosenImages(files: files, copies: copies, failed: failed))
         answering = nil
     }
 }

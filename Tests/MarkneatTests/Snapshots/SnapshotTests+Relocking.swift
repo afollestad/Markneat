@@ -68,6 +68,8 @@ extension SnapshotTests {
             for await _ in panel {}
             return ChosenImages(files: [copies.url.appendingPathComponent("shot.png")], copies: copies.url)
         }
+        var refused: [Int] = []
+        document.renderedEditor.onImagesRefused = { refused.append($0) }
         list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
         list.engine.insertBlock(.image)
         #expect(document.renderedEditor.imagePlace != nil)
@@ -77,7 +79,8 @@ extension SnapshotTests {
         #expect(document.session?.phase == .locked)
         #expect(await hosted.settle { document.renderedEditor.imagePlace == nil })
         answered.finish()
-        try await waitUntil { !FileManager.default.fileExists(atPath: copies.url.path) }
+        #expect(await hosted.settle { refused == [1] })
+        #expect(!FileManager.default.fileExists(atPath: copies.url.path))
         #expect(try sealedText(of: url, with: key) == "One.\n")
         await hosted.window.deactivate()
     }

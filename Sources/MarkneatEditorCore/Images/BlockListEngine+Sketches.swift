@@ -22,7 +22,11 @@ extension BlockListEngine {
         }
         let width = min(textWidth(ofLeafAt: place.range.start), SketchChunk.maxCanvasSide)
         controller.sketching = Task { [weak controller] in
-            guard let sketch = await draw(nil, width), let engine = controller?.shownEngine else {
+            guard let sketch = await draw(nil, width) else {
+                return
+            }
+            guard let engine = controller?.shownEngine else {
+                controller?.onImagesRefused?(1)
                 return
             }
             engine.restoreCaret(to: place)
@@ -66,7 +70,11 @@ extension BlockListEngine {
             guard let edited = await draw(SketchFile(png: png, size: payload.canvasSize), payload.canvasSize.width) else {
                 return
             }
-            await controller.shownEngine?.place(.sketch(edited.png, size: edited.size, key: key), size: edited.size, over: target, in: directory)
+            guard let shown = controller.shownEngine else {
+                controller.onImagesRefused?(1)
+                return
+            }
+            await shown.place(.sketch(edited.png, size: edited.size, key: key), size: edited.size, over: target, in: directory)
         }
     }
 
@@ -76,6 +84,7 @@ extension BlockListEngine {
     private func place(_ sketch: ImageImport, size: CGSize, over target: ImageResizeTarget, in directory: URL) async {
         // Both hosts held, as `insert(_:held:named:orAt:)` holds them.
         guard let controller, let host, imageDirectory == directory else {
+            controller?.onImagesRefused?(1)
             return
         }
         let brought = await ImageIntake.bringIn(
@@ -83,10 +92,12 @@ extension BlockListEngine {
         )
         guard let image = brought?.first else {
             host.beep()
+            controller.onImagesRefused?(1)
             return
         }
         guard let shown = controller.shownEngine, let shownHost = shown.host, shown.imageDirectory == directory else {
             AssetImporter.discard([image.imported])
+            controller.onImagesRefused?(1)
             return
         }
         // As `place(_:from:at:named:)` does.

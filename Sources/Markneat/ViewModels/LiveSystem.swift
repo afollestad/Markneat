@@ -28,6 +28,11 @@ final class LiveSystem: MacSystem {
 
     var deviceCheck: DeviceCheck { .current }
 
+    var editorsBeep: Bool { true }
+
+    /// Never asked: the editors beep.
+    func showNotice(_ message: String, detail: String, in window: NSWindow?) async {}
+
     func chooseImages() async -> ChosenImages {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true

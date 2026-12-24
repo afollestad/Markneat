@@ -23,10 +23,18 @@ public struct ChosenImages: Sendable {
     public let files: [URL]
     /// The folder that holds `files`, when they're copies made for this: it goes once they're brought in, or not.
     public let copies: URL?
+    /// How many were chosen when they couldn't all be loaded, which leaves `files` empty as cancelling does.
+    public let failed: Int
 
-    public init(files: [URL], copies: URL? = nil) {
+    public init(files: [URL], copies: URL? = nil, failed: Int = 0) {
         self.files = files
         self.copies = copies
+        self.failed = failed
+    }
+
+    /// How many were chosen, loaded or not.
+    var count: Int {
+        files.count + failed
     }
 }
 

@@ -101,6 +101,81 @@ extension WorkspaceWindowModelTests {
         await closing.value
         #expect(!window.isActive)
     }
+
+    @Test(arguments: [false, true])
+    func imagesThatDoNotGoInAreSaidWhereEditorsDoNotBeep(inSource: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        app.system.editorsBeep = false
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("A.\n".utf8).write(to: notes.appendingPathComponent("A.md"))
+        try Data("B.\n".utf8).write(to: notes.appendingPathComponent("B.md"))
+        let window = await app.window(.internal(.notes), sourceMode: inSource)
+        await window.open("A.md")
+        let document = try #require(window.document)
+        let refused = try #require(inSource ? document.editor.onImagesRefused : document.renderedEditor.onImagesRefused)
+
+        refused(1)
+        try await waitUntil { window.refusedImages == 0 }
+        refused(2)
+        try await waitUntil { window.refusedImages == 0 }
+        let said = ["Couldn't Insert the Image", "Couldn't Insert the Images"]
+        #expect(app.system.windowNotices == said)
+
+        await window.open("B.md")
+        refused(1)
+        #expect(window.refusedImages == 0)
+        #expect(app.system.windowNotices == said)
+    }
+
+    @Test
+    func imagesStillComingInAreShownOnceTheNoticeOfOthersIsRead() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        app.system.editorsBeep = false
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("A.\n".utf8).write(to: notes.appendingPathComponent("A.md"))
+        let window = await app.window(.internal(.notes), sourceMode: false)
+        await window.open("A.md")
+        let editor = try #require(window.document?.renderedEditor)
+        let importing = try #require(editor.onImportingImages)
+        let refused = try #require(editor.onImagesRefused)
+        let (first, second, next) = (ImageImportProgress(count: 1), ImageImportProgress(count: 2), ImageImportProgress(count: 1))
+        for progress in [first, second, next] {
+            try await Self.sleeping(on: app.clock) { importing(progress) }
+        }
+        app.clock.advance(by: WorkspaceWindowModel.printProgressDelay)
+        try await waitUntil { window.imageImport === first }
+        let (notice, read) = AsyncStream.makeStream(of: Void.self)
+        app.system.whileShowingWindowNotice = { for await _ in notice {} }
+
+        first.finish()
+        try await waitUntil { window.imageImport === second }
+        refused(1)
+        #expect(window.imageImport == nil)
+        try await waitUntil { app.system.windowNotices.count == 1 }
+        second.finish()
+        refused(2)
+        #expect(window.imageImport == nil)
+        read.finish()
+        try await waitUntil { window.imageImport === next }
+        #expect(app.system.windowNotices == ["Couldn't Insert the Image", "Couldn't Insert the Images"])
+        #expect(!next.copy.isCancelled)
+        next.finish()
+    }
+
+    @Test
+    func imagesThatDoNotGoInOnlyBeepOnTheMac() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("A.\n".utf8).write(to: notes.appendingPathComponent("A.md"))
+        let window = await app.window(.internal(.notes), sourceMode: false)
+        await window.open("A.md")
+        let document = try #require(window.document)
+        #expect(LiveSystem().editorsBeep)
+        #expect(document.renderedEditor.onImagesRefused == nil && document.editor.onImagesRefused == nil)
+    }
 }
 
 extension WorkspaceWindowModelTests {

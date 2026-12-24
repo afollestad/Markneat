@@ -63,5 +63,16 @@ extension WorkspaceWindowModel {
         document.editor.drawSketch = drawSketch
         document.editor.onImportingImages = onImportingImages
         document.editor.contextMenuItems = contextMenuItems
+        guard !system.editorsBeep else {
+            return
+        }
+        let onImagesRefused: (Int) -> Void = { [weak self, weak document] count in
+            guard let self, let document, self.document === document else {
+                return
+            }
+            imagesRefused(count)
+        }
+        document.renderedEditor.onImagesRefused = onImagesRefused
+        document.editor.onImagesRefused = onImagesRefused
     }
 }

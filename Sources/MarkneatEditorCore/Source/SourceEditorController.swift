@@ -28,6 +28,8 @@ public final class SourceEditorController {
     package var imageImport: Task<Bool, Never>?
     /// Told as images inserted start coming in, which the app shows once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?
+    /// As `EditorController.onImagesRefused`.
+    public var onImagesRefused: ((Int) -> Void)?
     /// What takes images brought into the file into its share, when another person shares it with this account
     /// (`AssetClaim`), asked as each batch's turn comes.
     public var assetClaim: (() -> (any AssetClaim)?)?

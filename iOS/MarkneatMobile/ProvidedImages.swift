@@ -12,11 +12,14 @@ struct ProvidedImages {
     /// Holds one numbered folder per image, each with its copy.
     let folder: URL
     private let count: Int
+    /// One per copy being made; the panel the system shows over a slow drop cancels a drop's.
+    let progress: [Progress]
     private let loads = DispatchGroup()
 
     init(_ providers: [NSItemProvider]) {
         folder = Self.copies.appendingPathComponent(UUID().uuidString, isDirectory: true)
         count = providers.count
+        var progress: [Progress] = []
         for (index, provider) in providers.enumerated() {
             let types = provider.registeredContentTypes.filter { $0.conforms(to: .image) }
             // A type other apps show, where it has one: few Markdown renderers show HEIC.
@@ -24,14 +27,17 @@ struct ProvidedImages {
                 continue
             }
             loads.enter()
-            Self.copy(type, of: provider, into: folder.appendingPathComponent("\(index)", isDirectory: true), then: loads)
+            progress.append(Self.copy(type, of: provider, into: folder.appendingPathComponent("\(index)", isDirectory: true), then: loads))
         }
+        self.progress = progress
     }
 
     /// Off the main actor: the provider hands its file over on a queue of its own.
-    private nonisolated static func copy(_ type: UTType, of provider: NSItemProvider, into slot: URL, then loads: DispatchGroup) {
+    private nonisolated static func copy(
+        _ type: UTType, of provider: NSItemProvider, into slot: URL, then loads: DispatchGroup
+    ) -> Progress {
         let named = provider.suggestedName?.replacingOccurrences(of: "/", with: "-")
-        _ = provider.loadFileRepresentation(for: type) { url, _, _ in
+        return provider.loadFileRepresentation(for: type) { url, _, _ in
             defer { loads.leave() }
             guard let url else {
                 return
@@ -50,9 +56,8 @@ struct ProvidedImages {
         }
     }
 
-    /// The copies, in the order they were given, once they're all made; `nil`, with the folder gone, when one couldn't
-    /// be.
-    func files() async -> [URL]? {
+    /// The copies, in the order they were given, once they're all made; none, with the folder gone, when one couldn't be.
+    func chosen() async -> ChosenImages {
         await withCheckedContinuation { continuation in
             loads.notify(queue: .main) {
                 continuation.resume()
@@ -64,9 +69,9 @@ struct ProvidedImages {
         }
         guard files.count == count, count > 0 else {
             try? FileManager.default.removeItem(at: folder)
-            return nil
+            return ChosenImages(files: [], failed: progress.contains(where: \.isCancelled) ? 0 : count)
         }
-        return files
+        return ChosenImages(files: files, copies: folder)
     }
 
     /// `files`, a picker's own copies, moved into one folder, for them to go together. One that won't move stays.

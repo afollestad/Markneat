@@ -90,7 +90,7 @@ extension BlockListEngine {
         }
     }
 
-    /// Keeps the caret's place for images on their way (`EditorController.insertAtImagePlace(_:held:)`).
+    /// Keeps the caret's place for images on their way (`EditorController.insertAtImagePlace(_:)`).
     package func keepImagePlace() {
         controller?.imagePlace = insertPlace()
     }
@@ -102,18 +102,21 @@ extension EditorController {
         engine.flatMap { $0.controller === self ? $0 : nil }
     }
 
-    /// Inserts `images` in the list showing the file now, at its caret, or, where it has none, where `imagePlace` was
-    /// kept.
-    package func insertAtImagePlace(_ images: [ImageImport], held: URL?) {
+    /// Inserts the images `chosen` in the list showing the file now, at its caret, or, where it has none, where
+    /// `imagePlace` was kept.
+    package func insertAtImagePlace(_ chosen: ChosenImages) {
         let place = imagePlace
         imagePlace = nil
-        guard !images.isEmpty, let engine = shownEngine else {
-            ImageIntake.letGo(held)
+        guard !chosen.files.isEmpty, let engine = shownEngine else {
+            ImageIntake.letGo(chosen.copies)
+            if chosen.count > 0 {
+                onImagesRefused?(chosen.count)
+            }
             return
         }
         if let place {
             engine.restoreCaret(to: place)
         }
-        engine.insert(images, held: held, orAt: place)
+        engine.insert(chosen.files.map(ImageImport.file), held: chosen.copies, orAt: place)
     }
 }

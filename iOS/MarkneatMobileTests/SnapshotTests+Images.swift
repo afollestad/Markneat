@@ -1,5 +1,8 @@
 import MarkneatEditorCore
 import MarkneatKit
+import MarkneatUI
+import PencilKit
+import SwiftUI
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -210,8 +213,11 @@ extension SnapshotTests {
         provider.suggestedName = "Red square.heic"
 
         let images = ProvidedImages([provider])
-        let files = try #require(await images.files())
         defer { try? FileManager.default.removeItem(at: images.folder) }
+        let provided = await images.chosen()
+        let files = provided.files
+        try #require(files.count == 1)
+        #expect(provided.copies == images.folder)
         #expect(files.map(\.lastPathComponent) == ["Red square.png"])
         #expect(try Data(contentsOf: files[0]) == Data(contentsOf: file))
 
@@ -222,6 +228,168 @@ extension SnapshotTests {
         #expect(chosen.files.first == copies.appendingPathComponent("0/Red square.png"))
         // Gone already, so left for the import to refuse.
         #expect(chosen.files.last == files[0])
+    }
+
+    @Test func imagesThatCannotAllBeLoadedLeaveNoCopies() async throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("a.png")
+        try Self.png().write(to: file)
+        let images = ProvidedImages([try #require(NSItemProvider(contentsOf: file)), Self.failingProvider()])
+
+        let chosen = await images.chosen()
+        #expect(chosen.files.isEmpty && chosen.copies == nil && chosen.failed == 2)
+        #expect(!FileManager.default.fileExists(atPath: images.folder.path))
+    }
+
+    @Test func aDropThatCannotBeLoadedIsSaid() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let (model, window) = try await shownNote(in: profile)
+        let view = try #require(model.document?.renderedEditor.engine?.host as? BlockListUIView)
+        defer { window.isHidden = true }
+
+        view.drop(ProvidedImages([Self.failingProvider()]), at: Place(DocumentPosition(index: 1, offset: 0)))
+        try await readNotice("Couldn't Insert the Image", in: window)
+        #expect(model.document?.renderedEditor.imagePlace == nil)
+        await model.deactivate()
+    }
+
+    @Test func aDropCancelledAsItLoadsIsNoFailure() async throws {
+        let (held, fail) = AsyncStream.makeStream(of: Void.self)
+        let images = ProvidedImages([Self.failingProvider(after: held)])
+
+        for load in images.progress {
+            load.cancel()
+        }
+        fail.finish()
+        let chosen = await images.chosen()
+        #expect(chosen.files.isEmpty && chosen.failed == 0)
+        #expect(!FileManager.default.fileExists(atPath: images.folder.path))
+    }
+
+    /// An alert of SwiftUI's would close the canvas, and the drawing with it.
+    @Test func aDropThatFailsWhileASketchIsDrawnLeavesItsCanvas() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let (model, window) = try await shownNote(in: profile)
+        let view = try #require(model.document?.renderedEditor.engine?.host as? BlockListUIView)
+        defer { window.isHidden = true }
+        let (held, fail) = AsyncStream.makeStream(of: Void.self)
+
+        view.drop(ProvidedImages([Self.failingProvider(after: held)]), at: Place(DocumentPosition(index: 0, offset: 3)))
+        view.engine.drawSketchToInsert()
+        try await poll { Self.canvas(in: window)?.viewIfLoaded?.window != nil }
+        let screen = try #require(Self.canvas(in: window))
+        screen.canvas.drawing = PKDrawing(strokes: [SketchTests.stroke(from: CGPoint(x: 20, y: 20), to: CGPoint(x: 120, y: 60))])
+        fail.finish()
+        try await readNotice("Couldn't Insert the Image", in: window)
+        #expect(screen.viewIfLoaded?.window != nil)
+        screen.end(done: true, animated: false)
+
+        try await poll {
+            model.document?.session?.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes).contains("sketch.png") } == true
+        }
+        await model.deactivate()
+    }
+
+    /// As a caret's blink is, starting as the notice waits for the views to settle.
+    @Test func anEndlessAnimationHoldsNoNoticeBack() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let (model, window) = try await shownNote(in: profile)
+        defer { window.isHidden = true }
+
+        model.document?.renderedEditor.onImagesRefused?(1)
+        // The notice's task runs, and waits.
+        await Task.yield()
+        let blink = CABasicAnimation(keyPath: "opacity")
+        blink.toValue = 0.9
+        blink.repeatCount = .infinity
+        window.layer.add(blink, forKey: "blink")
+        try await readNotice("Couldn't Insert the Image", in: window)
+        await model.deactivate()
+    }
+
+    /// UIKit refuses an alert until a picker it's still loading comes up.
+    @Test func aDropThatFailsAsAPickerOpensIsSaidOverIt() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let (model, window) = try await shownNote(in: profile)
+        defer { window.isHidden = true }
+
+        let picking = Task { await model.editor.system.chooseFolderToImport(in: window) }
+        model.document?.renderedEditor.onImagesRefused?(1)
+        try await readNotice("Couldn't Insert the Image", in: window)
+        try await poll { MobileSystem.topController(in: window) is UIDocumentPickerViewController }
+        let picker = try #require(MobileSystem.topController(in: window) as? UIDocumentPickerViewController)
+        picker.delegate?.documentPickerWasCancelled?(picker)
+        picker.dismiss(animated: false)
+        #expect(await picking.value == nil)
+        await model.deactivate()
+    }
+
+    /// Failing as the sheet of what's still coming in starts to show, which SwiftUI closes only once it's up.
+    @Test func imagesStillComingInOutlastTheNoticeOfOthers() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let (model, window) = try await shownNote(in: profile)
+        defer { window.isHidden = true }
+        let editor = try #require(model.document?.renderedEditor)
+        let (failing, next) = (ImageImportProgress(count: 1), ImageImportProgress(count: 1))
+        editor.onImportingImages?(failing)
+        editor.onImportingImages?(next)
+        try await poll { window.rootViewController?.presentedViewController != nil }
+
+        failing.finish()
+        editor.onImagesRefused?(1)
+        try await readNotice("Couldn't Insert the Image", in: window)
+
+        try await poll { model.imageImport === next && window.rootViewController?.presentedViewController != nil }
+        #expect(!next.copy.isCancelled)
+        next.finish()
+        try await poll { window.rootViewController?.presentedViewController == nil }
+        await model.deactivate()
+    }
+
+    /// A note of two paragraphs open in a window shown.
+    private func shownNote(in profile: AppStorageProfile) async throws -> (WorkspaceWindowModel, UIWindow) {
+        let model = try await openLockedNote(in: profile, text: "One\n\nTwo\n")
+        let window = try shownWindow()
+        window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+        let editor = try #require(model.document?.renderedEditor)
+        try await poll { editor.engine?.host.isInWindow == true && editor.engine?.isEditable == true }
+        return (model, window)
+    }
+
+    /// Waits for the notice titled `title` to settle over everything else in `window`, then taps its OK.
+    private func readNotice(_ title: String, in window: UIWindow, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        var notice: UIAlertController? {
+            MobileSystem.topController(in: window) as? UIAlertController
+        }
+        try await poll(sourceLocation: sourceLocation) { notice?.title == title && notice?.transitionCoordinator == nil }
+        let alert = try #require(notice, sourceLocation: sourceLocation)
+        let action = try #require(alert.actions.first, sourceLocation: sourceLocation)
+        // UIKit has no public way to tap an alert's button.
+        let handler = try #require(action.value(forKey: "handler"), sourceLocation: sourceLocation)
+        alert.presentingViewController?.dismiss(animated: false)
+        unsafeBitCast(handler as AnyObject, to: (@convention(block) (UIAlertAction) -> Void).self)(action)
+    }
+
+    private static func canvas(in window: UIWindow) -> SketchScreen? {
+        (MobileSystem.topController(in: window) as? UINavigationController)?.viewControllers.first as? SketchScreen
+    }
+
+    private static func failingProvider(after held: AsyncStream<Void>? = nil) -> NSItemProvider {
+        let provider = NSItemProvider()
+        provider.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            Task {
+                if let held { for await _ in held {} }
+                completion(nil, false, CocoaError(.fileReadNoSuchFile))
+            }
+            return nil
+        }
+        return provider
     }
 
     private static func imageFolder() throws -> URL {

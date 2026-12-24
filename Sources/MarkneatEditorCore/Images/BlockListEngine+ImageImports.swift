@@ -56,7 +56,7 @@ extension BlockListEngine {
                 ImageIntake.letGo(chosen.copies)
                 return
             }
-            controller.insertAtImagePlace(chosen.files.map(ImageImport.file), held: chosen.copies)
+            controller.insertAtImagePlace(chosen)
         }
     }
 
@@ -78,15 +78,20 @@ extension BlockListEngine {
         guard let directory = imageDirectory, !images.isEmpty, let controller, let place = openPlace(or: kept) else {
             ImageIntake.letGo(held)
             host.beep()
+            controller?.onImagesRefused?(images.count)
             return nil
         }
         let progress = ImageImportProgress(count: images.count)
         controller.onImportingImages?(progress)
         let previous = controller.imageImport
         let task = Task {
+            var wentIn = false
             defer {
                 ImageIntake.letGo(held)
                 progress.finish()
+                if !wentIn, !progress.copy.isCancelled {
+                    controller.onImagesRefused?(images.count)
+                }
             }
             _ = await previous?.value
             // Stopped while it waited its turn, or another file shown by then, or none, or the file moved to another
@@ -115,9 +120,10 @@ extension BlockListEngine {
                 host.beep()
                 return false
             }
-            return withExtendedLifetime(shownHost) {
+            wentIn = withExtendedLifetime(shownHost) {
                 shown.place(brought, from: directory, at: place, named: name)
             }
+            return wentIn
         }
         controller.imageImport = task
         return task

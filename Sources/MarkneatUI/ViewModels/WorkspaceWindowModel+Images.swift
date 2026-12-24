@@ -44,7 +44,29 @@ extension WorkspaceWindowModel {
     /// Shows the oldest import that has taken long enough, if any, in place of one that has ended.
     private func showDueImageImport() {
         dueImageImports.formIntersection(imageImports.map(ObjectIdentifier.init))
-        imageImport = imageImports.first { dueImageImports.contains(ObjectIdentifier($0)) }
+        imageImport = refusedImages > 0 ? nil : imageImports.first { dueImageImports.contains(ObjectIdentifier($0)) }
+    }
+
+    /// Says that `count` images, or a sketch, didn't go in the open file. Not as `error`, whose alert closes what's over
+    /// the window, losing a sketch being drawn there. The sheet of images still coming in would take the notice with it, so
+    /// that waits for it to be read.
+    func imagesRefused(_ count: Int) {
+        refusedImages += count
+        guard refusedImages == count else {
+            return
+        }
+        showDueImageImport()
+        Task { [weak self, system = editor.system] in
+            while let count = self?.refusedImages, count > 0 {
+                await system.showNotice(
+                    count == 1 ? "Couldn't Insert the Image" : "Couldn't Insert the Images",
+                    detail: "Nothing was added to the note. Make sure the originals are still available, then try again.",
+                    in: self?.hostWindow
+                )
+                self?.refusedImages -= count
+            }
+            self?.showDueImageImport()
+        }
     }
 
     /// Stops every image coming into the open file, the one shown and those waiting their turn: one Cancel stops them
