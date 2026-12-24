@@ -98,7 +98,7 @@ enum LineMerge {
     }
 
     /// Each line as the number `table` gives every equal line, so comparing is cheap.
-    private static func numbered(_ lines: [Substring], in table: inout [Substring: Int]) -> [Int] {
+    private static func numbered<Line: Hashable>(_ lines: [Line], in table: inout [Line: Int]) -> [Int] {
         lines.map { line in
             if let number = table[line] {
                 return number
@@ -125,6 +125,26 @@ enum LineMerge {
             lines.append(text[start...])
         }
         return lines
+    }
+
+    /// `matches(_:_:)` for lines not numbered yet, the ones both start with, then end with, paired first: the search could
+    /// pair a blank line with any other.
+    static func matches<Line: Hashable>(ofLines old: [Line], _ new: [Line]) -> [Int: Int]? {
+        var table: [Line: Int] = [:]
+        let (old, new) = (numbered(old, in: &table), numbered(new, in: &table))
+        let before = zip(old, new).prefix { $0 == $1 }.count
+        let after = zip(old[before...].reversed(), new[before...].reversed()).prefix { $0 == $1 }.count
+        guard let between = matches(Array(old[before..<(old.count - after)]), Array(new[before..<(new.count - after)])) else {
+            return nil
+        }
+        var pairs = Dictionary(uniqueKeysWithValues: between.map { ($0 + before, $1 + before) })
+        for index in 0..<before {
+            pairs[index] = index
+        }
+        for index in 1..<(after + 1) {
+            pairs[old.count - index] = new.count - index
+        }
+        return pairs
     }
 
     /// For each line of `old`, the line of `new` it matches in a longest common subsequence (Myers' diff), or `nil` when

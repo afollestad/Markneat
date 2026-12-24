@@ -168,6 +168,24 @@ extension SourceCommandsTests {
         }
     }
 
+    /// An image asked for on a line that a reload took out, or wrote a block over.
+    @Test(arguments: [
+        ("Intro\n\n‸\n\n---\n", "Intro\n\n---\n", "Intro\n\n![a](a.png)‸\n\n---\n"),
+        ("Intro\n\n‸\n\n# Next\n", "Intro\n\n# Next\n", "Intro\n\n![a](a.png)‸\n\n# Next\n"),
+        ("Intro\n\ngone‸\n\n```\ncode\n```\n", "Intro\n\n```\ncode\n```\n", "Intro\n\n![a](a.png)‸\n\n```\ncode\n```\n"),
+        ("Intro\r\n\r\n‸\r\n\r\n---\r\n", "Intro\r\n\r\n---\r\n", "Intro\r\n\r\n![a](a.png)‸\r\n\r\n---\r\n"),
+        ("Intro\n\n‸\n\nAfter\n", "Intro\n\n```\ncode\n```\n\nAfter\n", "Intro\n\n```\ncode\n```\n\n![a](a.png)‸\n\nAfter\n"),
+        ("Intro\n\n‸\n\nAfter\n", "Intro\n\n| x |\n| - |\n\nAfter\n", "Intro\n\n| x |\n| - |\n\n![a](a.png)‸\n\nAfter\n")
+    ])
+    func anImageGoesInWhereALineGoneWas(marked: String, reloaded: String, inserted: String) {
+        let (text, selection) = Self.unmarked(marked)
+        let carried = CarriedRange.carry(selection, fromFile: text, to: reloaded)
+        let result = Self.run(Self.withMarks(reloaded, selection: carried.location..<NSMaxRange(carried))) {
+            SourceCommands.images(["![a](a.png)"], in: $0, selection: $1, states: $2)
+        }
+        #expect(result == inserted)
+    }
+
     @Test
     func aSketchGoesInNoTableCell() {
         let can = { (marked: String) in Self.can(marked) { SourceCommands.canInsert(.sketch, in: $0, selection: $1, states: $2) } }

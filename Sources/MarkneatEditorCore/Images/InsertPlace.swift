@@ -14,7 +14,7 @@ package struct InsertPlace {
     }
 
     /// The place in `shown`, past what an edit put in at it; `nil` once its block is gone. A selection goes on only in one
-    /// block, with its text untouched: otherwise a caret, so nothing else is replaced.
+    /// block, as `CarriedRange` takes it.
     func range(in shown: MarkdownDocument) -> (start: DocumentPosition, end: DocumentPosition)? {
         let start = shown.position(of: range.start, in: document)
         guard start.index < shown.leaves.count, shown.leaves[start.index].id == document.leaves[range.start.index].id else {
@@ -31,18 +31,9 @@ package struct InsertPlace {
             let end = selects ? max(start, shown.position(of: range.end, in: document, endingRange: true)) : start
             return (at(start.offset), at(end.offset))
         }
-        let (first, last) = (range.start.offset, selects ? range.end.offset : range.start.offset)
-        let alikeBefore = zip(old, new).prefix { $0 == $1 }.count
-        let alikeAfter = zip(old.reversed(), new.reversed()).prefix { $0 == $1 }.count
-        let longer = new.count - old.count
-        if old.count - first <= alikeAfter {
-            return (at(first + longer), at(last + longer))
-        }
-        if last < alikeBefore || (selects && last == alikeBefore) {
-            return (at(first), at(last))
-        }
-        let end = old.count - last <= alikeAfter ? last + longer : max(alikeBefore, new.count - alikeAfter)
-        return (at(end), at(end))
+        let asked = range.start.offset..<(selects ? range.end.offset : range.start.offset)
+        let carried = CarriedRange.carry(asked, from: old[...], to: new[...])
+        return (at(carried.lowerBound), at(carried.upperBound))
     }
 
     private static let blanks = Set(" \t\n".utf16)

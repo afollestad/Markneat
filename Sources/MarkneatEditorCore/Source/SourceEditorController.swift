@@ -26,6 +26,8 @@ public final class SourceEditorController {
     package var sketching: Task<Void, Never>?
     /// As `EditorController.imageImport`.
     package var imageImport: Task<Bool, Never>?
+    /// How many inserts of images or a sketch were asked for and aren't in yet, each to go in at the caret.
+    package var insertsUnderWay = 0
     /// Told as images inserted start coming in, which the app shows once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?
     /// As `EditorController.onImagesRefused`.
@@ -121,14 +123,16 @@ public final class SourceEditorController {
         host.resignKeyboard()
     }
 
-    /// Replaces the text wholesale, as when a file opens or reloads: the caret goes to the start and undo forgets
-    /// everything before.
+    /// Replaces the text wholesale, as when a file opens or reloads: undo forgets everything before, and the caret goes to
+    /// the start; after `letGo()`, back where it was; or, for an insert under way, on with the text around it.
     public func load(_ text: String) {
-        pendingText = text
         if let keptPlace {
             (pendingSelection, pendingShown) = keptPlace
             self.keptPlace = nil
+        } else if insertsUnderWay > 0, let selection = pendingSelection ?? host?.sourceSelection {
+            (pendingSelection, pendingShown) = (CarriedRange.carry(selection, fromFile: currentText(), to: text), nil)
         }
+        pendingText = text
         applyPendingLoad()
     }
 

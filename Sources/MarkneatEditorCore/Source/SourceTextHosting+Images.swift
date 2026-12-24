@@ -16,7 +16,9 @@ extension SourceTextHosting {
             beep()
             return
         }
+        controller.insertsUnderWay += 1
         Task { [weak controller] in
+            defer { controller?.insertsUnderWay -= 1 }
             let chosen = await choose()
             guard !chosen.files.isEmpty, let host = controller?.shownHost else {
                 ImageIntake.letGo(chosen.copies)
@@ -45,18 +47,15 @@ extension SourceTextHosting {
         }
         let readable = EditorMetrics.readableColumnWidth
         let width = sourceTextWidth > 0 ? min(sourceTextWidth, readable) : readable
-        let selection = sourceSelection
-        controller.sketching = Task { [weak self, weak controller] in
+        controller.insertsUnderWay += 1
+        controller.sketching = Task { [weak controller] in
+            defer { controller?.insertsUnderWay -= 1 }
             guard let sketch = await draw(nil, width) else {
                 return
             }
             guard let host = controller?.shownHost else {
                 controller?.onImagesRefused?(1)
                 return
-            }
-            // A view built afresh while the canvas was out has a selection of its own.
-            if host !== self, NSMaxRange(selection) <= (host.string as NSString).length {
-                host.selectSource(selection)
             }
             _ = await host.insertImages([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")?.value
         }
@@ -80,9 +79,11 @@ extension SourceTextHosting {
         controller.onImportingImages?(progress)
         let asked = (selection: sourceSelection, edits: highlighter.edits)
         let previous = controller.imageImport
+        controller.insertsUnderWay += 1
         let task = Task { [weak self] in
             var wentIn = false
             defer {
+                controller.insertsUnderWay -= 1
                 ImageIntake.letGo(held)
                 progress.finish()
                 if !wentIn, !progress.copy.isCancelled {
