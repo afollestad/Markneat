@@ -1,3 +1,4 @@
+import Foundation
 @_spi(Benchmarks) import MarkneatEditor
 import MarkneatKit
 
@@ -19,6 +20,29 @@ extension EditBenchmark {
             pressed += Array(repeating: "\u{8}", count: growth) + keys
         }
         return pressed
+    }
+
+    /// Types `key`, the first in the block the caret is in, once that's been parsed ahead of it: the scenario
+    /// `<name>FirstKey`.
+    static func typeFirstKey(_ key: String, in benchmark: ScrollBenchmark, for name: String, into report: inout Report) {
+        waitForReadAhead(in: benchmark, for: name)
+        let first = benchmark.scenario(name + "FirstKey") {
+            benchmark.frame(.jumped) {}
+            benchmark.startTiming()
+            press([key], in: benchmark, for: name)
+        }
+        report.scenarios.append(first)
+        report.artifacts += first.artifacts
+    }
+
+    private static func waitForReadAhead(in benchmark: ScrollBenchmark, for name: String) {
+        let deadline = DispatchTime.now().uptimeNanoseconds + 10_000_000_000
+        while benchmark.list.isReadingAhead {
+            guard DispatchTime.now().uptimeNanoseconds < deadline else {
+                fatalError("\(name): the block wasn't parsed ahead of its first key")
+            }
+            ScrollBenchmark.pump(until: DispatchTime.now().uptimeNanoseconds + 1_000_000)
+        }
     }
 
     /// Presses each of `keys` in a frame of its own, checking after it, untimed, that the text changed: a key the view

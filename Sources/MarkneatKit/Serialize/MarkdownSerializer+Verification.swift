@@ -11,13 +11,16 @@ extension Writer {
     /// leaves (or further, where one holds the other), and one over `narrowedWindowSize` is narrowed to the blocks
     /// around its edits inside their list items (`narrowed(_:groups:)`). Structure is compared for every leaf in a
     /// window; content only where it could have changed (`Body.lines`), since copied text can only change in structure.
-    mutating func verifyRewrittenLeaves(references: ReferenceTable) -> Bool {
+    ///
+    /// A very long paragraph's content, parsed for this, is kept for the next key typed in it, in `rebased`, the document
+    /// this save gives.
+    mutating func verifyRewrittenLeaves(in rebased: MarkdownDocument) -> Bool {
         let windows = windows()
         // Each window read on its own thread: renumbering a long list rewrites thousands of items.
         let results = WindowResults(count: windows.count)
         let writer = self
         DispatchQueue.concurrentPerform(iterations: windows.count) { index in
-            results.store(writer.readsBack(windows[index], references: references), at: index)
+            results.store(writer.readsBack(windows[index], in: rebased), at: index)
         }
         var allReadBack = true
         for (window, readsBack) in zip(windows, results.all) where !readsBack {
@@ -27,14 +30,18 @@ extension Writer {
         return allReadBack
     }
 
-    /// Whether `checked`'s text, parsed, reads back as its leaves.
-    private func readsBack(_ checked: VerificationWindow, references: ReferenceTable) -> Bool {
+    /// Whether `checked`'s text, parsed, reads back as its leaves, which `rebased` holds as written.
+    private func readsBack(_ checked: VerificationWindow, in rebased: MarkdownDocument) -> Bool {
         let window = checked.leaves
+        let references = rebased.references
+        // Where `text` starts in the file; text read without the containers it's inside is nowhere in it.
+        var fileStart: Int?
         let text: [UInt8]
         if let inside = checked.inside {
             text = inside.text
         } else {
             let start = windowStart(at: leaves[window.lowerBound])
+            fileStart = start
             // The last window takes in what follows the last leaf, which could read as a block of its own.
             let end = window.upperBound == leaves.count - 1 ? output.count : leaves[window.upperBound].bodyRange.upperBound
             text = Array(output[start..<end])
@@ -67,8 +74,25 @@ extension Writer {
             guard BlockSignature.describe(content, kind: parsedLeaves[offset].kind).readsBack(as: model) else {
                 return false
             }
+            if let fileStart {
+                keep(content, of: parsedLeaves[offset], movedBy: fileStart - prefix.count, among: window, in: rebased)
+            }
         }
         return true
+    }
+
+    /// Keeps `content`, `parsed`'s, for the leaf of `window` written where it was read, where that's long enough. (Blocks
+    /// and leaves don't pair up by count: an empty paragraph is no block.)
+    private func keep(_ content: LeafContent, of parsed: Leaf, movedBy delta: Int, among window: ClosedRange<Int>, in rebased: MarkdownDocument) {
+        guard parsed.bodyRange.count >= rebased.parsedContent.minimumBytes else {
+            return
+        }
+        let range = parsed.bodyRange.lowerBound + delta..<parsed.bodyRange.upperBound + delta
+        guard let written = leaves[window].first(where: { $0.bodyRange == range && $0.kind == parsed.kind }),
+              let read = rebased.keepableSource(of: written), read.range == range else {
+            return
+        }
+        rebased.keep(content, summary: MarkdownDocument.summary(of: content), readFrom: read, kind: written.kind)
     }
 
     /// The blocks the model says window `window`'s leaves are, as `verifyRewrittenLeaves` compares them with the file,

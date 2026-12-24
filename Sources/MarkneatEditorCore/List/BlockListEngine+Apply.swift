@@ -36,7 +36,7 @@ extension BlockListEngine {
             new = copy
         }
         apply(new, from: old, start: start, keeping: view, typed: typed())
-        host.didEdit()
+        editDidLand(from: old)
         return new
     }
 

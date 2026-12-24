@@ -304,7 +304,7 @@ struct Writer: Sendable {
         // definitions in step, `MarkdownDocument.definitionsChanged`.)
         // The definitions' sources, which links resolve from, not their parsed titles: cmark keeps a title it scanned past
         // a definition's line and then rejected, which reading the definition alone doesn't, and every save would reparse.
-        if verifiesContext, reopensContainer() || !verifyRewrittenLeaves(references: rebased.references)
+        if verifiesContext, reopensContainer() || !verifyRewrittenLeaves(in: rebased)
             || rebased.references.sources != document.references.sources || rebased.references.footnotes != document.references.footnotes {
             rebased = rebased.reparsedKeepingIdentities(writtenLeaves: leaves)
             // The file's blocks, then the unwritten ones that open no container, which the file's may now name otherwise.

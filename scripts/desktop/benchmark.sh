@@ -36,10 +36,10 @@ Return in a 40,000-item numbered list and in an outline under one bullet, cuttin
 two and joining them, typing in a 250 KB paragraph, ⌘A then Paragraph, Bold, or Copy over the rich fixture
 (--size), Replace All over 100,000 matches and over 2,000 link definitions, typing in a link definition above
 100,000 paragraphs, typing in a footnote's label, in a footnote's body, and references to footnotes, saving each list
-and a paragraph of 2,000 styled spans, a key typed after the numbered list's save, saving the rich fixture opened on a
-divider, Code Block on a paragraph of 6,000 lines and Paragraph on a code block of 3,000, a block dragged by its
-handle down the whole document, typing in a table column's widest cell, and pasting 4,000 paragraphs into a cell;
---scenario runs one.
+and a paragraph of 2,000 styled spans, a key typed after the numbered list's save, the first key in a 10 MB paragraph,
+the keys after it and the one after its save, saving the rich fixture opened on a divider, Code Block on a paragraph of
+6,000 lines and Paragraph on a code block of 3,000, a block dragged by its handle down the whole document, typing in a
+table column's widest cell, and pasting 4,000 paragraphs into a cell; --scenario runs one.
 
 Scenario names: `scenarioNames` in Sources/MarkneatBenchmarks/ScrollBenchmark+Scenarios.swift and EditBenchmark.swift.
 

@@ -6,6 +6,9 @@ public enum LeafContentReader {
         if case .edited(let edited) = leaf.body {
             return edited.content
         }
+        if let kept = document.keptContent(of: leaf) {
+            return kept.content
+        }
         let extracted = extracted(leaf, in: document)?.text ?? []
         return content(of: leaf.kind, extracted: extracted, references: document.references)
     }

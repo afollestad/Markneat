@@ -85,6 +85,7 @@ package final class BlockListEngine {
                 generation += 1
                 tileBlocks()
                 writingTools.editabilityDidChange()
+                readAheadOfTyping()
             }
         }
     }
@@ -118,6 +119,7 @@ package final class BlockListEngine {
             }
             if keyboardBlock !== oldValue {
                 host.shownSelectionDidChange()
+                readAheadOfTyping()
             }
         }
     }
@@ -143,6 +145,8 @@ package final class BlockListEngine {
     /// Counts document and theme changes; a mounted view or a measurement from an earlier one is stale.
     package var generation = 0
     package var prefetch: Task<Void, Never>?
+    /// The parse of the block the caret is in (`BlockListEngine+ReadAhead.swift`).
+    package var readAhead: (block: BlockID, task: Task<Void, Never>)?
     /// Whether `prefetch` is an idle batch (`BlockListEngine+Prefetch.swift`), which gives way to blocks near the view and
     /// waits until nothing has tiled for a while (`lastTiled`).
     package var isIdlePrefetch = false
@@ -245,6 +249,7 @@ package final class BlockListEngine {
         }
         prefetch?.cancel()
         prefetch = nil
+        stopReadingAhead()
         pendingPlace = nil
         generation += 1
         self.document = document

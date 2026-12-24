@@ -218,6 +218,17 @@ struct GatesTests {
         #expect(drags["dragTableKeystrokeP99"] == nil)
     }
 
+    @Test(arguments: [
+        ("segmentedParagraphFirstKey", 16.6, true), ("segmentedParagraphFirstKey", 16.8, false),
+        ("segmentedParagraphAfterSave", 16.6, true), ("segmentedParagraphAfterSave", 16.8, false),
+        ("segmentedParagraph", 8.1, false), ("numberedListAfterSave", 8.1, false)
+    ])
+    func aKeyThatStartsFromAParseHasAFrame(_ name: String, slowest: Double, passes: Bool) {
+        var report = EditBenchmark.Report(megabytes: 10, fileMegabytes: 10, conditions: RunConditions())
+        report.scenarios = [Self.scenario(name, slowest: slowest)]
+        #expect(Gates.edit(report).first?.passed == passes)
+    }
+
     /// A scenario of 60 keystrokes, two of them (the p99 and the max) taking `slowest` milliseconds, or of none.
     private static func scenario(_ name: String, slowest: Double?) -> ScenarioReport {
         let samples: [Double] = slowest.map { Array(repeating: 2, count: 58) + [$0, $0] } ?? []

@@ -39,13 +39,15 @@ struct DocumentEditFuzzTests {
 
     static func fuzz(_ fixture: Fixtures.Document, seed: UInt64) {
         var random = SeededGenerator(seed: seed &* 0x9E37_79B9 &+ UInt64(fixture.name.utf8.reduce(0) { $0 &* 31 &+ Int($1) }.magnitude))
-        // Every paragraph keeps the text its parse read, which edits and saves must never leave stale.
-        let opened = MarkdownParser.parse(
+        // Every paragraph keeps the text its parse read, and the last a save checked its content, which edits and saves must
+        // never leave stale.
+        var opened = MarkdownParser.parse(
             fixture.source,
             minimumChunkBytes: SafeSplitScanner.defaultMinimumChunkBytes,
             parallelThreshold: SafeSplitScanner.parallelThresholdBytes,
             minimumTextBytes: 0
         )
+        opened.parsedContent = ParsedContentCache(minimumBytes: 0)
         var document = opened
         for step in 0..<editsPerSeed {
             let before = String(utf8: MarkdownSerializer.serialize(document).bytes)
@@ -67,8 +69,10 @@ struct DocumentEditFuzzTests {
             } else {
                 #expect(letters(of: reread) == shown, context)
             }
+            #expect(MarkdownParserTests.staleKeptContent(in: saved.document).isEmpty, "kept: \(context)")
             // A session goes on from what was written.
             document = saved.document
+            document.parsedContent = document.parsedContent.minimumBytes == 0 ? document.parsedContent : ParsedContentCache(minimumBytes: 0)
             #expect(MarkdownSerializer.serialize(document).bytes == saved.bytes, context)
         }
         #expect(MarkdownSerializer.serialize(opened).bytes == fixture.source.bytes)

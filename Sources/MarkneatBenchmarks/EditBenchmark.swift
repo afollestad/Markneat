@@ -195,7 +195,16 @@ enum EditBenchmark {
         let keys = code
             ? listKeys
             : (0..<keyCount).map { $0 % 6 == 5 ? " " : String(Fixtures.words[$0 % Fixtures.words.count].prefix(1)) }
-        _ = keystrokes(scenario, in: markdown, at: (0, markdown.utf16.count / 2), keys: keys, returnsMakeBlocks: !code, into: &report)
+        _ = keystrokes(
+            scenario,
+            in: markdown,
+            at: (0, markdown.utf16.count / 2),
+            keys: keys,
+            timingFirstKey: !code,
+            typingAfterSave: !code,
+            returnsMakeBlocks: !code,
+            into: &report
+        )
     }
 
     /// `document` with its leaves at `indices` edited, their content whole, as typing in them leaves it.
@@ -209,7 +218,9 @@ enum EditBenchmark {
     }
 
     /// Shows `markdown`, puts the caret `place.offset` into its leaf (at most its end), and presses `keys` there, a frame
-    /// each ("\n" is Return, "\u{8}" Backspace), returning the document they made. With `typingAfterSave`, then saves it as
+    /// each ("\n" is Return, "\u{8}" Backspace), returning the document they made. With `timingFirstKey`, the first is a
+    /// scenario of its own (`<name>FirstKey`), typed once the block has been parsed ahead of it, as in the pause between a
+    /// click and a key; its cost would otherwise show only in the keys' slowest. With `typingAfterSave`, then saves it as
     /// autosave does and types a key, a scenario of its own (`<name>AfterSave`, which `--scenario <name>` runs too): the
     /// view goes on from the document the save wrote, as a session's does. `growth` is how many units the keys add to the
     /// text, where not one each (Backspace, or an input rule turning some into a marker). `edited` leaves are edited
@@ -219,6 +230,7 @@ enum EditBenchmark {
         in markdown: String,
         at place: (leaf: Int, offset: Int),
         keys: [String],
+        timingFirstKey: Bool = false,
         typingAfterSave: Bool = false,
         growth: Int? = nil,
         edited: [Int] = [],
@@ -233,12 +245,15 @@ enum EditBenchmark {
         guard benchmark.list.placeCaret(inLeaf: place.leaf, offset: place.offset) else {
             fatalError("\(name): no block took the caret")
         }
+        if timingFirstKey {
+            typeFirstKey(keys[0], in: benchmark, for: name, into: &report)
+        }
         let scenario = benchmark.scenario(name) {
             // The caret's screen drawn before the first key, which would otherwise draw it: its layout checked like any
             // frame's, its time not counted.
             benchmark.frame(.jumped) {}
             benchmark.startTiming()
-            press(keys, in: benchmark, for: name)
+            press(timingFirstKey ? Array(keys.dropFirst()) : keys, in: benchmark, for: name)
         }
         report.scenarios.append(scenario)
         report.artifacts += scenario.artifacts

@@ -95,15 +95,20 @@ enum Gates {
     /// that), and a save under 30 ms (the rich fixture's, opened on a divider, as `serializeAfterEdit`'s: 3 ms a megabyte
     /// past 10). A keystroke in the 250 KB paragraph is held under `longParagraphKeystroke`:
     /// TextKit lays the whole paragraph out again on each, taking ~38 ms by itself there. A key that cuts a list in two or
-    /// joins it again is held under `listCutKeystroke`. Code Block and Paragraph on
-    /// their long blocks, each a small document of its own, are held to 1 s, and writing out the paragraph Paragraph
-    /// made, all of it afresh, to 500 ms.
+    /// joins it again is held under `listCutKeystroke`, and the first key in a paragraph shown in segments, and
+    /// the first after a save, under `reparsedKeystroke`. Code Block and Paragraph on their long blocks, each a small
+    /// document of its own, are held to 1 s, and writing out the paragraph Paragraph made, all of it afresh, to 500 ms.
     static func edit(_ report: EditBenchmark.Report) -> [GateResult] {
         var gates = report.scenarios.filter { $0.frames > 0 }.map { scenario in
             if scenario.name.hasPrefix("drag") {
                 return GateResult("\(scenario.name)StepP99", scenario.frameMilliseconds.p99, below: 8)
             }
-            let limit = scenario.name == "longParagraph" ? longParagraphKeystroke : scenario.name.hasSuffix("ListCut") ? listCutKeystroke : 8
+            let limit = switch scenario.name {
+            case "longParagraph": longParagraphKeystroke
+            case "numberedListCut", "bulletListCut": listCutKeystroke
+            case "segmentedParagraphFirstKey", "segmentedParagraphAfterSave": reparsedKeystroke
+            default: 8.0
+            }
             return GateResult("\(scenario.name)KeystrokeP99", scenario.frameMilliseconds.p99, below: limit)
         }
         let commandLimit = 1_000 * max(1, (report.fileMegabytes ?? 0) / 10)
@@ -148,6 +153,10 @@ enum Gates {
     /// the cut join another list, each rewritten in the model (`MarkdownDocument.relabelList`), some 0.4 µs an item,
     /// 20,000 here. It comes once as a paragraph between two items is begun or emptied, not with each key typed in it.
     static let listCutKeystroke = 16.7
+
+    /// A frame, for a key in a very long paragraph that starts from content parsed off the main actor before it, which
+    /// comes once a save: ~6 ms, and AppKit's drawing, which takes ~4 ms longer right after a save.
+    static let reparsedKeystroke = 16.7
 
     /// A file size in decimal megabytes in the binary ones memory is reported in (`ScrollBenchmark.liveHeap()`).
     static func mebibytes(megabytes: Double) -> Double {

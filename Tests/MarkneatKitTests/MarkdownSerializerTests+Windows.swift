@@ -23,7 +23,7 @@ extension MarkdownSerializerTests {
         #expect(windows.first?.inside?.depth == 1)
         let text = String(utf8: windows.first?.inside?.text ?? [])
         #expect(text == "- Point 99 under it\n- xPoint 100 under it\n- Point 101 under it\n")
-        let readBack = writer.verifyRewrittenLeaves(references: ReferenceTable())
+        let readBack = writer.verifyRewrittenLeaves(in: document)
         #expect(readBack)
         let saved = String(utf8: MarkdownSerializer.serialize(document).bytes)
         #expect(saved == markdown.replacingOccurrences(of: "- Point 100", with: "- xPoint 100"))
@@ -37,7 +37,7 @@ extension MarkdownSerializerTests {
                 return
             }
             corrupted.output.replaceSubrange(start, with: Array(misread.utf8))
-            let corruptedReadsBack = corrupted.verifyRewrittenLeaves(references: ReferenceTable())
+            let corruptedReadsBack = corrupted.verifyRewrittenLeaves(in: document)
             #expect(!corruptedReadsBack, "\(misread)")
         }
     }

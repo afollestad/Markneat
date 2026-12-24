@@ -31,6 +31,9 @@ public struct BlockListLayout {
 
 @_spi(Benchmarks)
 extension BlockListView {
+    /// Whether the block the caret is in is being parsed ahead of its first key.
+    public var isReadingAhead: Bool { engine.readAhead != nil }
+
     /// Makes the view editable over `controller`, as `MarkdownEditorView` does, for typing and commands, checking spelling
     /// as the app does by default.
     public func beginEditing(with controller: EditorController) {

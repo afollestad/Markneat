@@ -113,7 +113,7 @@ extension BlockListEngine {
         } else {
             setDocument(new)
         }
-        host.didEdit()
+        editDidLand(from: old)
         return new
     }
 
@@ -205,7 +205,7 @@ extension BlockListEngine {
         let found = known ?? Self.changedSpan(from: base, to: new) ?? (0..<min(1, old.leaves.count))
         let span = found.clamped(to: 0..<old.leaves.count)
         apply(new, from: old, start: span.lowerBound, through: span.upperBound)
-        host.didEdit()
+        editDidLand(from: old)
         return (new, span)
     }
 
@@ -230,7 +230,7 @@ extension BlockListEngine {
             new = copy
         }
         setDocument(new)
-        host.didEdit()
+        editDidLand(from: old)
         return new
     }
 

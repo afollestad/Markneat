@@ -15,7 +15,9 @@ extension MarkdownDocument {
     /// copied once. Returns how many it replaced.
     @discardableResult
     public mutating func replaceText(_ edits: [(range: Range<Int>, string: String)], ofLeaf index: Int) -> Int {
-        let original = content(at: index)
+        let leaf = leaves[index]
+        let kept = keptContent(of: leaf)
+        let original = kept?.content ?? content(at: index)
         // The last first, so each range still counts in the text before it.
         let edits = edits.filter { Self.canReplace($0.range, in: original) }.sorted { $0.range.lowerBound > $1.range.lowerBound }
         let content: LeafContent
@@ -38,10 +40,10 @@ extension MarkdownDocument {
         guard !edits.isEmpty else {
             return 0
         }
-        let leaf = leaves[index]
-        // Counted from what it was only where it's been edited: a parse's count of the source is the one to go on from.
-        let summary = if case .edited = leaf.body, let edit = edits.first, edits.count == 1 {
-            Self.summary(leaf.summary, of: original, replacing: edit.range, with: edit.string, giving: content)
+        // Counted from what it was only where that counts `original`: a parse's count is of the source, which can be short.
+        let counted = if case .edited = leaf.body { leaf.summary } else { kept?.summary }
+        let summary = if let counted, let edit = edits.first, edits.count == 1 {
+            Self.summary(counted, of: original, replacing: edit.range, with: edit.string, giving: content)
         } else {
             LeafSummary?.none
         }

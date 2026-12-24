@@ -29,6 +29,8 @@ public struct MarkdownDocument: Sendable {
     var footnotesStale = false
     /// Large paragraphs' and headings' display texts, as the parse read them (`parsedText(of:)`).
     var parsedTexts: [BlockID: ParsedText] = [:]
+    /// A very long paragraph's content, parsed before the edit that needs it (`keptContent(of:)`).
+    var parsedContent = ParsedContentCache()
     private var nextIdentifier: UInt64
 
     public init(
@@ -47,7 +49,15 @@ public struct MarkdownDocument: Sendable {
 
     /// This document re-based on `source`, keeping its identifier counter so identifiers stay unique across saves.
     func rebased(source: SourceBuffer, leaves: PersistentBTree<Leaf>, references: ReferenceTable, epilogue: LeafText) -> MarkdownDocument {
-        MarkdownDocument(source: source, leaves: leaves, references: references, epilogue: epilogue, nextIdentifier: nextIdentifier)
+        var document = MarkdownDocument(
+            source: source,
+            leaves: leaves,
+            references: references,
+            epilogue: epilogue,
+            nextIdentifier: nextIdentifier
+        )
+        document.parsedContent = parsedContent
+        return document
     }
 
     /// Every identifier this document has handed out is below this one.
