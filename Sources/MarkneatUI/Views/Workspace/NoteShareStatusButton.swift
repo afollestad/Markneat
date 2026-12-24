@@ -16,6 +16,25 @@ struct NoteShareStatusButton: View {
     }
 }
 
+struct NoteShareStatusLabel: View {
+    let status: NoteShareStatus
+    @ScaledMetric(relativeTo: .caption) private var iconSize: CGFloat = 9
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: status.isDetached ? "person.2.slash.fill" : "person.2.fill")
+                .font(.system(size: iconSize))
+                .accessibilityHidden(true)
+            Text(status.line)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .contentShape(Rectangle())
+    }
+}
+
 struct NoteShareDetails: View {
     let status: NoteShareStatus
 
@@ -75,24 +94,6 @@ private struct NoteShareStatusBody: View {
             // Or the popover would open by itself once another shared note opens.
             .onDisappear { showsDetails = false }
         }
-    }
-}
-
-private struct NoteShareStatusLabel: View {
-    let status: NoteShareStatus
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: status.isDetached ? "person.2.slash.fill" : "person.2.fill")
-                .font(.system(size: 9))
-                .accessibilityHidden(true)
-            Text(status.line)
-                .lineLimit(1)
-                .truncationMode(.tail)
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .contentShape(Rectangle())
     }
 }
 

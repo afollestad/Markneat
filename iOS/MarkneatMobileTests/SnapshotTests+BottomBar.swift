@@ -1,12 +1,12 @@
-import MarkneatAppCore
 import MarkneatKit
 import MarkneatTestSupport
-import MarkneatUI
 import SwiftUI
 import Testing
 import UIKit
 
+@testable import MarkneatAppCore
 @testable import MarkneatMobile
+@testable import MarkneatUI
 
 extension SnapshotTests {
     @Test func wordCountAtTheLargestTextSize() async throws {
@@ -24,6 +24,18 @@ extension SnapshotTests {
             contentSize: .accessibilityExtraExtraExtraLarge
         )
         await model.deactivate()
+    }
+
+    @Test func shareStatusAtTheLargestTextSize() throws {
+        let status = NoteShareStatus(side: .sharing(count: 2), people: [], byLink: false, linkCanEdit: false, edits: [], now: .distantPast)
+
+        try assertMobileSnapshot(
+            BottomBar {
+                NoteShareStatusLabel(status: status)
+                Spacer(minLength: 0)
+            },
+            contentSize: .accessibilityExtraExtraExtraLarge
+        )
     }
 
     @Test(arguments: DynamicTypeSize.allCases)
