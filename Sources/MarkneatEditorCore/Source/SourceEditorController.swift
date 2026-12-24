@@ -24,6 +24,8 @@ public final class SourceEditorController {
     public var drawSketch: ((_ editing: SketchFile?, _ width: CGFloat) async -> SketchFile?)?
     /// Runs from the canvas opening until its sketch is in, or isn't.
     package var sketching: Task<Void, Never>?
+    /// As `EditorController.imageImport`.
+    package var imageImport: Task<Bool, Never>?
     /// Told as images inserted start coming in, which the app shows once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?
     /// What takes images brought into the file into its share, when another person shares it with this account
@@ -58,6 +60,10 @@ public final class SourceEditorController {
             host?.controller = self
             applyPendingLoad()
         }
+    }
+    /// `host` while it shows the file: one reused for another file stays `host`, with that file's controller.
+    package var shownHost: (any SourceTextHosting)? {
+        host.flatMap { $0.controller === self ? $0 : nil }
     }
     private struct Replaced {
         weak var view: (any SourceTextHosting)?

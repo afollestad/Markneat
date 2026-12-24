@@ -42,21 +42,21 @@ extension BlockListEngine {
         return isInline(kind) || (holdsCells(kind) && target.start.index == target.end.index)
     }
 
-    /// Asks for image files and puts them in at the caret, if the view still shows the file asked about: shown afresh
-    /// meanwhile (a save reading it back, a reload) it still is, and the caret is back where it was.
+    /// Asks for image files and puts them in at the caret, in the list showing the file by then.
     func chooseImagesToInsert() {
+        host.commitMarkedText()
         guard canInsertImages, let controller, let choose = controller.chooseImages else {
             host.beep()
             return
         }
-        Task { [weak self, weak controller] in
+        keepImagePlace()
+        Task { [weak controller] in
             let chosen = await choose()
-            // Another file has another controller; a view put away keeps its last.
-            guard let self, !chosen.files.isEmpty, let controller, shows(controller) else {
+            guard let controller else {
                 ImageIntake.letGo(chosen.copies)
                 return
             }
-            insert(chosen.files.map(ImageImport.file), held: chosen.copies)
+            controller.insertAtImagePlace(chosen.files.map(ImageImport.file), held: chosen.copies)
         }
     }
 
@@ -66,33 +66,33 @@ extension BlockListEngine {
     /// They're copied off the main actor, which a large file, or one a cloud provider has to download first, would
     /// hold, after any brought in before: the app is given their `ImageImportProgress` at once
     /// (`EditorController.onImportingImages`), to show once they take a while and to stop. They go in at the caret
-    /// once they're copied, over the selection only if it's still the one they were brought in over, unless the view
-    /// shows another file by then. `nil` when they can't go in from the start; the task tells whether they did.
+    /// once they're copied, over the selection only if it's still the one they were brought in over, in the list showing
+    /// the file by then, if one does. `nil` when they can't go in from the start; the task tells whether they did.
     ///
     /// `held`, a folder of copies made for them, goes once they've gone in, or not.
-    /// `name` is the undo step's.
+    /// `name` is the undo step's. `kept` is where they were asked for, for a list built afresh since, with no caret.
     @discardableResult
-    package func insert(_ images: [ImageImport], held: URL? = nil, named name: String = "Insert Image") -> Task<Bool, Never>? {
-        guard takesImages, let directory = imageDirectory, !images.isEmpty, let controller, let document,
-              let asked = pasteTarget(in: document) else {
+    package func insert(
+        _ images: [ImageImport], held: URL? = nil, named name: String = "Insert Image", orAt kept: InsertPlace? = nil
+    ) -> Task<Bool, Never>? {
+        guard let directory = imageDirectory, !images.isEmpty, let controller, let place = openPlace(or: kept) else {
             ImageIntake.letGo(held)
             host.beep()
             return nil
         }
         let progress = ImageImportProgress(count: images.count)
         controller.onImportingImages?(progress)
-        let previous = imageImport
-        // The host too, which the engine holds unowned: a view put away while the copy runs (source mode shown) would
-        // otherwise be freed under it.
-        let task = Task { [weak self, weak host] in
+        let previous = controller.imageImport
+        let task = Task {
             defer {
                 ImageIntake.letGo(held)
                 progress.finish()
             }
             _ = await previous?.value
             // Stopped while it waited its turn, or another file shown by then, or none, or the file moved to another
-            // folder: nothing to bring them in for.
-            guard !progress.copy.isCancelled, let self, let host, shows(controller), imageDirectory == directory else {
+            // folder: nothing to bring them in for. The host is held to beep, though it's put away meanwhile.
+            guard !progress.copy.isCancelled, let engine = controller.shownEngine, let host = engine.host,
+                  engine.imageDirectory == directory else {
                 return false
             }
             let brought = await ImageIntake.bringIn(
@@ -108,50 +108,52 @@ extension BlockListEngine {
                 AssetImporter.discard(brought.map(\.imported))
                 return false
             }
-            return place(brought, from: directory, for: controller, over: asked, named: name)
+            // Source mode shown meanwhile, or the file moved to another folder, where their sources would point elsewhere.
+            // The host held, which the engine holds unowned: a view put away as they go in would be freed under it.
+            guard let shown = controller.shownEngine, let shownHost = shown.host, shown.imageDirectory == directory else {
+                AssetImporter.discard(brought.map(\.imported))
+                host.beep()
+                return false
+            }
+            return withExtendedLifetime(shownHost) {
+                shown.place(brought, from: directory, at: place, named: name)
+            }
         }
-        imageImport = task
+        controller.imageImport = task
         return task
     }
 
-    /// Pastes the images `brought` beside the document at the caret, as `insert(_:held:)` does once they're copied, if the
-    /// view still shows the file of `controller` in `directory` and the caret is where images go; otherwise takes their
-    /// copies back. They replace the selection only if it's still `asked`, the one they were brought in over: one
-    /// made while they copied is the person's, and they go after it.
-    private func place(
-        _ brought: [BroughtImage], from directory: URL, for controller: EditorController,
-        over asked: (start: DocumentPosition, end: DocumentPosition), named name: String
-    ) -> Bool {
+    /// Where images asked for now go in (`insertPlace(or:)`); `nil` where they can't.
+    private func openPlace(or kept: InsertPlace?) -> InsertPlace? {
+        guard isEditable, let document, let place = insertPlace(or: kept), Self.takesImages(over: place.range, in: document) else {
+            return nil
+        }
+        return place
+    }
+
+    /// Pastes the images `brought` beside the document into `directory`, at the caret, as `insert(_:held:named:orAt:)` does once
+    /// they're copied, if it's where images go; otherwise takes their copies back. They replace the selection only if it's
+    /// still the one at `place`, which they were brought in over: one made while they copied is the person's, and they go
+    /// after it.
+    private func place(_ brought: [BroughtImage], from directory: URL, at place: InsertPlace, named name: String) -> Bool {
         let imported = brought.map(\.imported)
         // Taken back only when nothing points at them: an edit the app took that a reload then replaced may be in the file.
         let discard = { AssetImporter.discard(imported) }
-        // Source mode shown meanwhile, or the file moved to another folder, where their sources would point elsewhere.
-        guard shows(controller), imageDirectory == directory else {
-            discard()
-            host.beep()
-            return false
-        }
         host.commitMarkedText()
-        // The selection or caret while the document's text has the keyboard; with it moved on meanwhile (the find bar,
-        // the sidebar, Esc selecting blocks whole), the caret the block that last had it keeps, not a find's match or the
-        // blocks Esc selected, and the keyboard stays where it went.
+        // Where the keyboard went, it stays.
         let hasKeyboard = documentHasKeyboard
-        let shown = hasKeyboard && blockSelection == nil ? document.flatMap(pasteTarget(in:)) : nil
-        guard isEditable, let document, var target = shown ?? keyboardBlock.flatMap(selectedRange(in:)) else {
+        guard isEditable, let document, let target = target(for: place, in: document) else {
             discard()
             host.beep()
             return false
-        }
-        if target.start != target.end, target != asked {
-            target = (target.end, target.end)
         }
         guard Self.takesImages(over: target, in: document) else {
             discard()
             host.beep()
             return false
         }
-        // Nor is a find match, shown while the keyboard was elsewhere, left selected at offsets the images shift.
-        if target != asked || shown == nil {
+        // Undo selects again what's selected now, which is for what they replace, not for a selection made since.
+        if let shown = pasteTarget(in: document), shown != target {
             selection = nil
         }
         for image in brought {
@@ -165,20 +167,20 @@ extension BlockListEngine {
         if Self.holdsCells(document.leaves[target.start.index].kind) {
             return pasteIntoCell(target, fragment: fragment, named: name, takingKeyboard: hasKeyboard, refused: discard)
         }
-        guard let last = brought.last, let size = last.size else {
+        guard let final = brought.last, let size = final.size else {
             return pasteFragment(fragment, named: name, over: target, takingKeyboard: hasKeyboard, refused: discard)
         }
         // Sized once it's in, in the form its block needs (`MarkdownDocument.resizeImage`); unsized where none can go.
         return pasteFragment(fragment, named: name, over: target, takingKeyboard: hasKeyboard, refused: discard) { document, end in
             let image = DocumentPosition(index: end.index, offset: end.offset - 1)
-            guard case .inline(let content) = document.content(at: image.index), content.image(at: image.offset)?.source == last.spec.source else {
+            guard case .inline(let content) = document.content(at: image.index), content.image(at: image.offset)?.source == final.spec.source else {
                 return
             }
             document.resizeImage(at: image.offset, inLeaf: image.index, width: Int(size.width.rounded()), height: Int(size.height.rounded()))
         }
     }
 
-    /// Images dropped, put in at the caret the drop placed (`insert(_:held:)`). A file a drag hands over can be gone as the
+    /// Images dropped, put in at the caret the drop placed (`insert(_:held:named:orAt:)`). A file a drag hands over can be gone as the
     /// drag ends, before its copy gets to it (the screenshot thumbnail's is), so local ones are cloned first.
     @discardableResult
     package func insertDropped(_ images: [ImageImport]) -> Task<Bool, Never>? {
@@ -188,10 +190,5 @@ extension BlockListEngine {
         }
         let (held, folder) = ImageIntake.held(images, outside: directory, claim: controller?.assetClaim?())
         return insert(held, held: folder)
-    }
-
-    /// Whether the list shows the file of `controller`.
-    func shows(_ controller: EditorController) -> Bool {
-        self.controller === controller && controller.engine === self
     }
 }

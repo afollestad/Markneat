@@ -8,8 +8,8 @@ import Testing
 
 /// A canvas's sketch going to the view showing its file once the canvas closes, which may not be the one that opened it.
 extension EditorWindowTests {
-    @Test
-    func anEditedSketchGoesToTheListShowingItsFileOnceTheCanvasCloses() async throws {
+    @Test(arguments: [false, true])
+    func anEditedSketchGoesToTheListShowingItsFile(builtWhileItCopies: Bool) async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let assets = folder.url.appendingPathComponent("assets", isDirectory: true)
@@ -35,8 +35,19 @@ extension EditorWindowTests {
         canvas.holds = true
         editing.list.engine.editSketch(target)
         try await waitUntil { canvas.opened.count == 1 }
-        editing.controller.detach(editing.list.engine)
-        editing.controller.attach(rebuilt.list.engine)
+        let rebuild = {
+            editing.controller.detach(editing.list.engine)
+            editing.controller.attach(rebuilt.list.engine)
+        }
+        if builtWhileItCopies {
+            // Asked as the copy starts.
+            editing.controller.assetClaim = {
+                rebuild()
+                return nil
+            }
+        } else {
+            rebuild()
+        }
         canvas.release()
         try await waitUntil { edits.count == 1 }
         #expect(rebuilt.markdown == "<img src=\"assets/sketch-2.png\" alt=\"Sketch\" width=\"300\" height=\"200\">\n")
@@ -69,6 +80,7 @@ extension EditorWindowTests {
         canvas.release()
         try await waitUntil { edits.count == 1 }
         #expect(rebuilt.markdown == "Intro.\n\n<img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"40\" height=\"20\">After.\n")
+        #expect(rebuilt.list.engine.documentHasKeyboard)
     }
 
     /// As on iOS, where the note's text has the keyboard back from the canvas only after the sketch goes in.

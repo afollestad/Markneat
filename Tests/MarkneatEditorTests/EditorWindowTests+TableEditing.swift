@@ -153,11 +153,11 @@ extension EditorWindowTests {
         editing.place(2, 7)
         #expect(editing.list.engine.takesImages)
         editing.list.engine.paste(asPlainText: false)
-        let wentIn = await editing.list.engine.imageImport?.value
+        let wentIn = await editing.controller.imageImport?.value
         #expect(wentIn == true)
         #expect(editing.markdown == "| Name | Photo |\n| - | - |\n| apples | ![](assets/image.png) |\n")
         editing.list.engine.insert([shot, shot].map(ImageImport.file))
-        let bothWentIn = await editing.list.engine.imageImport?.value
+        let bothWentIn = await editing.controller.imageImport?.value
         #expect(bothWentIn == true)
         #expect(editing.markdown == "| Name | Photo |\n| - | - |\n| apples | ![](assets/image.png)![shot](shot.png)<br>![shot](shot.png) |\n")
         #expect(editing.document.leaves.count == 3)

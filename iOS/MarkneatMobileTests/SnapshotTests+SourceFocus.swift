@@ -6,6 +6,7 @@ import MarkneatUI
 import SwiftUI
 import Testing
 import UIKit
+import UniformTypeIdentifiers
 
 @testable import MarkneatMobile
 
@@ -217,8 +218,112 @@ extension SnapshotTests {
         await model.deactivate()
     }
 
-    /// A window shown, never made key (`iOS/AGENTS.md`).
-    private func shownWindow() throws -> UIWindow {
+    @Test(arguments: [false, true])
+    func imagesChosenAtAnotherSizeClassGoWhereTheyWereAskedFor(showsSource: Bool) async throws {
+        let chosen = try ChosenShot()
+        defer { chosen.cleanUp() }
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLockedNote(in: profile, text: "One\n\nTwo\n")
+        model.showsSource = showsSource
+        let screen = try ResizedScreen(model, in: shownWindow())
+        defer { screen.window.isHidden = true }
+        let document = try #require(model.document)
+        if showsSource {
+            try await poll { document.editor.host?.isInWindow == true && !document.editor.currentText().isEmpty }
+            document.editor.chooseImages = { await chosen.choose() }
+            document.editor.select(5)
+            let old = try #require(document.editor.host as? SourceTextView)
+            old.chooseImagesToInsert()
+            try await poll { chosen.isAsked }
+            _ = try await screen.resize(compact: true, replacing: old)
+        } else {
+            try await poll { document.renderedEditor.engine?.host.isInWindow == true && document.renderedEditor.engine?.isEditable == true }
+            document.renderedEditor.chooseImages = { await chosen.choose() }
+            let old = try #require(screen.views(BlockListUIView.self).first)
+            old.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+            old.engine.insertBlock(.image)
+            try await poll { chosen.isAsked }
+            _ = try await screen.resize(compact: true, replacing: old)
+        }
+        chosen.answer()
+
+        try await poll {
+            (showsSource ? document.editor.currentText() : renderedText(of: document)) == "One\n\n![shot](assets/shot.png)Two\n"
+        }
+        await model.deactivate()
+    }
+
+    @Test func imagesDroppedAsTheSizeClassChangesGoWhereTheyWereDropped() async throws {
+        let chosen = try ChosenShot()
+        defer { chosen.cleanUp() }
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLockedNote(in: profile, text: "One\n\nTwo\n")
+        let screen = try ResizedScreen(model, in: shownWindow())
+        defer { screen.window.isHidden = true }
+        let document = try #require(model.document)
+        try await poll { document.renderedEditor.engine?.host.isInWindow == true && document.renderedEditor.engine?.isEditable == true }
+        let old = try #require(screen.views(BlockListUIView.self).first)
+        let (load, loaded) = AsyncStream.makeStream(of: Void.self)
+        let provider = NSItemProvider()
+        provider.suggestedName = "shot.png"
+        let shot = chosen.shot
+        provider.registerFileRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            Task {
+                for await _ in load {}
+                completion(shot, false, nil)
+            }
+            return nil
+        }
+        old.drop(ProvidedImages([provider]), at: Place(DocumentPosition(index: 1, offset: 0)))
+        _ = try await screen.resize(compact: true, replacing: old)
+        loaded.finish()
+
+        try await poll { renderedText(of: document) == "One\n\n![shot](assets/shot.png)Two\n" }
+        await model.deactivate()
+    }
+
+    /// SwiftUI can make a view for the size class it's leaving too, after the one it keeps.
+    @Test func imagesChosenAfterAnAnimatedSizeClassGoInTheNote() async throws {
+        // Animating a size class crashes an iPhone's split view.
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            return
+        }
+        let chosen = try ChosenShot()
+        defer { chosen.cleanUp() }
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLockedNote(in: profile, text: "One\n\nTwo\n")
+        let screen = try ResizedScreen(model, in: shownWindow())
+        defer { screen.window.isHidden = true }
+        let document = try #require(model.document)
+        let editor = document.renderedEditor
+        try await poll { editor.engine?.host.isInWindow == true && editor.engine?.isEditable == true }
+        editor.chooseImages = { await chosen.choose() }
+        let old = try #require(screen.views(BlockListUIView.self).first)
+        old.engine.placeCaret(at: DocumentPosition(index: 1, offset: 0))
+        old.engine.insertBlock(.image)
+        try await poll { chosen.isAsked }
+        UIView.animate(withDuration: 0.3) {
+            screen.size(compact: true)
+        }
+        // Past the animation, as SwiftUI drops the view it isn't keeping.
+        try await Task.sleep(for: .milliseconds(600))
+        try await poll { old.window == nil && screen.views(BlockListUIView.self).count == 1 }
+        #expect(editor.engine === screen.views(BlockListUIView.self).first?.engine)
+        chosen.answer()
+
+        try await poll { renderedText(of: document) == "One\n\n![shot](assets/shot.png)Two\n" }
+        await model.deactivate()
+    }
+
+    private func renderedText(of document: OpenDocument) -> String? {
+        document.session?.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) }
+    }
+
+    /// A window shown, not key (`iOS/AGENTS.md`).
+    func shownWindow() throws -> UIWindow {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIViewController()
@@ -265,5 +370,36 @@ private struct ResizedScreen {
         hosting.traitOverrides.horizontalSizeClass = compact ? .compact : .regular
         hosting.view.frame = CGRect(x: 0, y: 0, width: compact ? 380 : 820, height: 800)
         hosting.view.layoutIfNeeded()
+    }
+}
+
+/// The picker, answered with `shot.png` when the test says.
+@MainActor
+private final class ChosenShot {
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    private var asked: CheckedContinuation<ChosenImages, Never>?
+
+    var isAsked: Bool { asked != nil }
+    var shot: URL { folder.appendingPathComponent("shot.png") }
+
+    init() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }
+        try #require(image.pngData()).write(to: shot)
+    }
+
+    func choose() async -> ChosenImages {
+        await withCheckedContinuation { asked = $0 }
+    }
+
+    func answer() {
+        asked?.resume(returning: ChosenImages(files: [shot]))
+        asked = nil
+    }
+
+    func cleanUp() {
+        // A task still waiting would leak.
+        answer()
+        try? FileManager.default.removeItem(at: folder)
     }
 }

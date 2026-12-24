@@ -12,7 +12,6 @@ final class SourceTextView: NSTextView, SourceTextHosting {
     }
     var highlighter: SourceHighlighter?
     var imageDirectory: URL?
-    var imageImport: Task<Bool, Never>?
     private let history = UndoManager()
     /// Whether an input method's composition was open as last told (`SourceEditorController.onComposingChange`).
     private var reportedComposing = false

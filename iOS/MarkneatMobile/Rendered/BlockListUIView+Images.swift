@@ -145,21 +145,25 @@ extension BlockListUIView: UIDropInteractionDelegate {
         guard let place = dropPlace(at: session.location(in: canvas)) else {
             return
         }
-        let images = ProvidedImages(session.items.map(\.itemProvider))
+        drop(ProvidedImages(session.items.map(\.itemProvider)), at: place)
+    }
+
+    /// Inserts `images` at `place` once they've loaded, in the list showing the file by then.
+    func drop(_ images: ProvidedImages, at place: Place) {
         placeDropCaret(at: place)
-        let controller = engine.controller
-        Task { [weak self] in
+        engine.keepImagePlace()
+        Task { [weak controller = engine.controller] in
             let files = await images.files()
-            // Another file shown meanwhile has another controller.
-            guard let files, let self, engine.controller === controller else {
+            guard let files, let controller else {
                 try? FileManager.default.removeItem(at: images.folder)
                 return
             }
-            engine.insert(files.map(ImageImport.file), held: images.folder)
+            controller.insertAtImagePlace(files.map(ImageImport.file), held: images.folder)
         }
     }
 
-    /// The images go in where the caret is once they're copied (`BlockListEngine.insert(_:held:)`): the drop puts it there.
+    /// The images go in where the caret is once they're copied (`BlockListEngine.insert(_:held:named:orAt:)`): the drop puts it
+    /// there.
     func placeDropCaret(at place: Place) {
         engine.caretMovedByHand()
         engine.placeCaretOrTakeKeyboard(at: engine.commitMarkedText(carrying: place.position).position)

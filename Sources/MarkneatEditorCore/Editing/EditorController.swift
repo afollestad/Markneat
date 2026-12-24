@@ -37,7 +37,13 @@ public final class EditorController {
     public var drawSketch: ((_ editing: SketchFile?, _ width: CGFloat) async -> SketchFile?)?
     /// Runs from the canvas opening until its sketch is in, or isn't.
     package var sketching: Task<Void, Never>?
-    /// Told as images pasted, dropped, or inserted start coming in (`BlockListEngine.insert(_:held:)`), which the app shows
+    /// The images last set coming in (`BlockListEngine.insert(_:held:named:orAt:)`), which the next wait for, so images go in in
+    /// the order they came, whichever list they were asked for in.
+    package var imageImport: Task<Bool, Never>?
+    /// Where images still being chosen, or dropped and still loading, were asked for (`BlockListEngine.keepImagePlace()`).
+    /// Here rather than in what waits for them, for a locked note's text to go with the note.
+    package var imagePlace: InsertPlace?
+    /// Told as images pasted, dropped, or inserted start coming in (`BlockListEngine.insert(_:held:named:orAt:)`), which the app shows
     /// once they take a while.
     public var onImportingImages: ((ImageImportProgress) -> Void)?
     /// What takes images brought into the file into its share, when another person shares it with this account

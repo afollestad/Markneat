@@ -129,6 +129,78 @@ extension SnapshotTests {
         #expect(abs(caret.minY - line.top) < 1 && abs(caret.maxY - line.bottom) < 1)
     }
 
+    /// As UIKit refuses it while a drag from another app is over the note.
+    @Test func imagesDroppedWithTheKeyboardRefusedGoWhereTheyWereDropped() async throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let view = editor.view
+        view.engine.setImageSource(directory: folder, allowsRemote: false)
+        let field = KeptField()
+        try #require(view.window).addSubview(field)
+        #expect(field.becomeFirstResponder())
+        defer { field.removeFromSuperview() }
+        let file = folder.appendingPathComponent("a.png")
+        try Self.png().write(to: file)
+        let provider = try #require(NSItemProvider(contentsOf: file))
+        provider.suggestedName = "a.png"
+
+        view.drop(ProvidedImages([provider]), at: Place(DocumentPosition(index: 1, offset: 3)))
+
+        try await poll { editor.markdown == "One\n\nTwo![a](assets/a.png)\n" }
+        #expect(field.isFirstResponder)
+    }
+
+    /// Opened before they loaded.
+    @Test func imagesDroppedLeaveTheFindBarOpen() async throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let view = editor.view
+        view.engine.setImageSource(directory: folder, allowsRemote: false)
+        let file = folder.appendingPathComponent("a.png")
+        try Self.png().write(to: file)
+        let provider = try #require(NSItemProvider(contentsOf: file))
+        provider.suggestedName = "a.png"
+
+        view.drop(ProvidedImages([provider]), at: Place(DocumentPosition(index: 1, offset: 3)))
+        view.canvas.find(nil)
+        #expect(view.keyboard == .findBar)
+
+        try await poll { editor.markdown == "One\n\nTwo![a](assets/a.png)\n" }
+        #expect(view.findInteraction.isFindNavigatorVisible)
+        #expect(!view.canvas.isFirstResponder)
+    }
+
+    /// The second dropped before the first has loaded.
+    @Test func imagesDroppedTogetherWithTheKeyboardRefusedAllGoIn() async throws {
+        let folder = try Self.imageFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let view = editor.view
+        view.engine.setImageSource(directory: folder, allowsRemote: false)
+        let field = KeptField()
+        try #require(view.window).addSubview(field)
+        #expect(field.becomeFirstResponder())
+        defer { field.removeFromSuperview() }
+
+        for (leaf, name) in ["a.png", "b.png"].enumerated() {
+            let file = folder.appendingPathComponent(name)
+            try Self.png().write(to: file)
+            let provider = try #require(NSItemProvider(contentsOf: file))
+            provider.suggestedName = name
+            view.drop(ProvidedImages([provider]), at: Place(DocumentPosition(index: leaf, offset: 3)))
+        }
+
+        try await poll { editor.markdown.contains("![a](assets/a.png)") && editor.markdown.contains("![b](assets/b.png)") }
+    }
+
     @Test func imagesHandedOverAreCopiedUnderTheirNames() async throws {
         let folder = try Self.imageFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -191,5 +263,12 @@ extension SnapshotTests {
         let before = view.engine.caretRect(in: block, at: offset)
         let after = view.engine.caretRect(in: block, at: offset + 1)
         return CGPoint(x: (before.minX + after.minX) / 2, y: after.maxY - 20)
+    }
+}
+
+/// A field that won't give up the keyboard.
+private final class KeptField: UITextField {
+    override var canResignFirstResponder: Bool {
+        window == nil
     }
 }

@@ -51,6 +51,37 @@ extension SnapshotTests {
         await hosted.window.deactivate()
     }
 
+    /// What keeps the images' place holds the note's text.
+    @Test
+    @MainActor
+    func imagesBeingChosenAsTheNoteLocksDoNotGoIn() async throws {
+        let hosted = try await HostedWorkspace(files: ["Note.md": "One.\n"], open: "Note.md")
+        defer { hosted.close() }
+        let copies = try TemporaryFolder()
+        defer { copies.cleanUp() }
+        let notes = hosted.app.services.notes
+        let document = try #require(hosted.window.document)
+        let url = try await lock(document, in: hosted)
+        let list = try await hosted.list()
+        let (panel, answered) = AsyncStream.makeStream(of: Void.self)
+        document.renderedEditor.chooseImages = {
+            for await _ in panel {}
+            return ChosenImages(files: [copies.url.appendingPathComponent("shot.png")], copies: copies.url)
+        }
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        list.engine.insertBlock(.image)
+        #expect(document.renderedEditor.imagePlace != nil)
+
+        let key = notes.key
+        await notes.relock()
+        #expect(document.session?.phase == .locked)
+        #expect(await hosted.settle { document.renderedEditor.imagePlace == nil })
+        answered.finish()
+        try await waitUntil { !FileManager.default.fileExists(atPath: copies.url.path) }
+        #expect(try sealedText(of: url, with: key) == "One.\n")
+        await hosted.window.deactivate()
+    }
+
     @Test
     @MainActor
     func aTagBeingTypedLandsBeforeTheNoteLocks() async throws {

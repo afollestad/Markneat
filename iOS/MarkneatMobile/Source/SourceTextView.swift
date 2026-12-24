@@ -11,7 +11,6 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     weak var controller: SourceEditorController?
     private(set) var highlighter: SourceHighlighter?
     var imageDirectory: URL?
-    var imageImport: Task<Bool, Never>?
     /// Whether an input method's composition was open as last told (`SourceEditorController.onComposingChange`).
     private var reportedComposing = false
     /// Whether the composition began over text, which leaves the view as it begins.

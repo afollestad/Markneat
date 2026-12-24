@@ -138,7 +138,7 @@ extension EditorWindowTests {
         pasteboard.setData(tiff, forType: .tiff)
         editing.place(0, 7)
         editing.list.engine.paste(asPlainText: false)
-        let wentIn = await editing.list.engine.imageImport?.value
+        let wentIn = await editing.controller.imageImport?.value
         #expect(wentIn == true)
         #expect(editing.markdown == "Before ![](assets/image.png)after.\n")
         let saved = try Data(contentsOf: folder.url.appendingPathComponent("assets/image.png"))
@@ -209,7 +209,7 @@ extension EditorWindowTests {
         panel.answer([copied], copies: copies.url)
         try await waitUntil { edits.count == 2 }
         #expect(editing.markdown.contains("![copied](assets/copied.png)"))
-        #expect(await editing.list.engine.imageImport?.value == true)
+        #expect(await editing.controller.imageImport?.value == true)
         #expect(!FileManager.default.fileExists(atPath: copies.url.path))
 
         try copy()
@@ -303,7 +303,7 @@ extension EditorWindowTests {
 /// Insert ▸ Image's open panel, answered when the test says.
 @MainActor
 @Observable
-private final class ImagePanel {
+final class ImagePanel {
     private(set) var isOpen = false
     var answered = 0
     @ObservationIgnored private var answering: CheckedContinuation<ChosenImages, Never>?
@@ -325,12 +325,12 @@ private final class ImagePanel {
 /// Edits the rendered view has committed, observably.
 @MainActor
 @Observable
-private final class EditCount {
+final class EditCount {
     var count = 0
 }
 
 extension EditorWindowTests {
-    /// Whether `images` went in, as `BlockListEngine.insert(_:held:)` tells once they're copied; `nil` when refused at once.
+    /// Whether `images` went in, as `BlockListEngine.insert(_:held:named:orAt:)` tells once they're copied; `nil` when refused at once.
     static func wentIn(_ images: [ImageImport], in editing: Editing) async -> Bool? {
         await editing.list.engine.insert(images)?.value
     }

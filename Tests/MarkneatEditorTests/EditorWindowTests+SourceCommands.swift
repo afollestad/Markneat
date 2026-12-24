@@ -190,7 +190,7 @@ extension EditorWindowTests {
         try await waitUntil { changes.count == 1 }
         #expect(view.string == "Before ![shot](shot.png)after.\n")
         #expect(imports == 1)
-        #expect(await view.imageImport?.value == true)
+        #expect(await controller.imageImport?.value == true)
         #expect(!FileManager.default.fileExists(atPath: copies.url.path))
         #expect(view.undoManager?.undoActionName == "Insert Image")
         controller.chooseImages = nil
@@ -202,7 +202,9 @@ extension EditorWindowTests {
     func sourceImagesGoInInTheOrderTheyCame() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
-        let first = folder.url.appendingPathComponent("first.png")
+        let elsewhere = try TemporaryFolder()
+        defer { elsewhere.cleanUp() }
+        let first = elsewhere.url.appendingPathComponent("first.png")
         let second = folder.url.appendingPathComponent("second.png")
         try Self.png(width: 4, height: 4).write(to: first)
         try Self.png(width: 4, height: 4).write(to: second)
@@ -212,11 +214,16 @@ extension EditorWindowTests {
         defer { host.close() }
         let view = try #require(controller.textView)
         view.setSelectedRange(NSRange(location: 7, length: 0))
+        let hold = HeldReads(of: first)
+        defer { hold.stop() }
         let firstTask = try #require(view.insertImages([.file(first)]))
+        // Beside the file already, it needs no copy: only waiting its turn keeps it after the first.
         let secondTask = try #require(view.insertImages([.file(second)]))
+        try await waitUntil { hold.state.holding == 1 }
+        hold.letGo()
         #expect(await secondTask.value)
         #expect(await firstTask.value)
-        #expect(view.string == "Before ![first](first.png)![second](second.png)after.\n")
+        #expect(view.string == "Before ![first](assets/first.png)![second](second.png)after.\n")
     }
 
     @Test

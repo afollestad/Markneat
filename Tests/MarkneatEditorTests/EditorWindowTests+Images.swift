@@ -264,7 +264,7 @@ extension EditorWindowTests {
         editing.list.pasteboard = pasteboard
         editing.place(0, 7)
         editing.list.engine.paste(asPlainText: false)
-        let wentIn = await editing.list.engine.imageImport?.value
+        let wentIn = await editing.controller.imageImport?.value
         #expect(wentIn == true)
         #expect(FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("assets/image.png").path))
         #expect(editing.markdown == "Before ![](assets/image.png)after.\n")

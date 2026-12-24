@@ -168,8 +168,6 @@ package final class BlockListEngine {
     package var allowsRemoteImages = false
     /// Every cell it renders reads it (`showsGoneImages`).
     let goneImages = GoneImageSwitch()
-    /// The images last set coming in (`insert(_:held:)`), which the next wait for, so images go in in the order they came.
-    var imageImport: Task<Bool, Never>?
     /// The image the pointer is over, whose handle shows.
     package internal(set) var imageTarget: ImageResizeTarget?
     /// The size a drag of its handle would give, while one is under way.

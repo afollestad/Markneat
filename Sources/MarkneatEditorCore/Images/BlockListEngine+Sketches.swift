@@ -1,7 +1,7 @@
 import MarkneatKit
 
 /// Sketches: the app's canvas (`EditorController.drawSketch`) draws one, which goes in as an image sized to its canvas
-/// (`insert(_:held:named:)`), and reopens a sketch's image to edit it.
+/// (`insert(_:held:named:orAt:)`), and reopens a sketch's image to edit it.
 extension BlockListEngine {
     /// Whether Insert ▸ Sketch… can put a sketch where the caret is: where images go, but not in a table cell, which
     /// takes no size.
@@ -16,26 +16,17 @@ extension BlockListEngine {
     /// the file once the canvas closes.
     package func drawSketchToInsert() {
         host.commitMarkedText()
-        guard canDrawSketch, let controller, let draw = controller.drawSketch, let document, let target = pasteTarget(in: document) else {
+        guard canDrawSketch, let controller, let draw = controller.drawSketch, let place = insertPlace() else {
             host.beep()
             return
         }
-        let width = min(textWidth(ofLeafAt: target.start), SketchChunk.maxCanvasSide)
-        let block = document.leaves[target.start.index].id
+        let width = min(textWidth(ofLeafAt: place.range.start), SketchChunk.maxCanvasSide)
         controller.sketching = Task { [weak controller] in
-            guard let sketch = await draw(nil, width), let engine = controller?.engine else {
+            guard let sketch = await draw(nil, width), let engine = controller?.shownEngine else {
                 return
             }
-            // No caret on a list built afresh while the canvas was out, nor on this one until UIKit gives the keyboard back.
-            if let shown = engine.document, engine.pasteTarget(in: shown) == nil, engine.leafIndex(of: block) != nil {
-                let start = shown.position(of: target.start, in: document)
-                if target.start.index == target.end.index, target.start != target.end {
-                    engine.select(from: start, to: max(start, shown.position(of: target.end, in: document, endingRange: true)), backward: false)
-                } else {
-                    engine.placeCaret(at: start)
-                }
-            }
-            _ = await engine.insert([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")?.value
+            engine.restoreCaret(to: place)
+            _ = await engine.insert([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch", orAt: place)?.value
         }
     }
 
@@ -59,14 +50,13 @@ extension BlockListEngine {
         }
         editsSketch = true
         let keys = imageStore.keys
-        // The host too, which the engine holds unowned (`insert(_:held:named:)`).
-        controller.sketching = Task { [weak self, weak controller, weak host] in
+        controller.sketching = Task { [weak self, weak controller] in
             defer {
                 self?.editsSketch = false
             }
             // Off the main actor: a file a cloud provider evicted downloads.
             let original = await ImageReads.onReads { ImageReads.openFile(url, keys: keys) }
-            guard let self, let controller, let host, shows(controller) else {
+            guard let controller, let host = controller.shownEngine?.host else {
                 return
             }
             guard let (png, key) = original, let payload = SketchChunk.payload(in: png) else {
@@ -76,14 +66,15 @@ extension BlockListEngine {
             guard let edited = await draw(SketchFile(png: png, size: payload.canvasSize), payload.canvasSize.width) else {
                 return
             }
-            await controller.engine?.place(.sketch(edited.png, size: edited.size, key: key), size: edited.size, over: target, in: directory)
+            await controller.shownEngine?.place(.sketch(edited.png, size: edited.size, key: key), size: edited.size, over: target, in: directory)
         }
     }
 
     /// The edited `sketch` in a new file, `target` pointed at it. Called on the list showing the file once the canvas
-    /// closes, which may not be the one that opened it: an iPad window crossing size classes builds the note's list afresh.
+    /// closes, which may not be the one that opened it, nor the one showing it once it's copied: an iPad window crossing
+    /// size classes builds the note's list afresh.
     private func place(_ sketch: ImageImport, size: CGSize, over target: ImageResizeTarget, in directory: URL) async {
-        // The host held across the copy, as `insert(_:held:named:)` holds it.
+        // Both hosts held, as `insert(_:held:named:orAt:)` holds them.
         guard let controller, let host, imageDirectory == directory else {
             return
         }
@@ -94,22 +85,24 @@ extension BlockListEngine {
             host.beep()
             return
         }
-        // As `place(_:from:for:over:named:)` does.
-        if let reference = ImageReference(source: image.spec.source, relativeTo: directory) {
-            imageStore.forget(reference.key)
-        }
-        guard shows(controller), imageDirectory == directory else {
+        guard let shown = controller.shownEngine, let shownHost = shown.host, shown.imageDirectory == directory else {
             AssetImporter.discard([image.imported])
             return
         }
+        // As `place(_:from:at:named:)` does.
+        if let reference = ImageReference(source: image.spec.source, relativeTo: directory) {
+            shown.imageStore.forget(reference.key)
+        }
         var refused = false
-        replace(target, with: image.spec.source, size: size) { refused = true }
+        withExtendedLifetime(shownHost) {
+            shown.replace(target, with: image.spec.source, size: size) { refused = true }
+        }
         guard refused else {
             return
         }
-        // Only when refused, as `place(_:from:for:over:named:)` takes its images back.
+        // Only when refused, as `place(_:from:at:named:)` takes its images back.
         AssetImporter.discard([image.imported])
-        _ = await insert([sketch], named: "Insert Sketch")?.value
+        _ = await shown.insert([sketch], named: "Insert Sketch")?.value
     }
 
     /// The sketch under `point` (in the canvas) that Edit Sketch… reopens.

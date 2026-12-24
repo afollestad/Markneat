@@ -237,6 +237,7 @@ package final class OpenDocument {
         (headings, hasReadHeadings, headingsGeneration) = ([], false, nil)
         (frontMatterTitle, selectedWords) = (nil, nil)
         renderedEditor.resetUndo()
+        renderedEditor.imagePlace = nil
     }
 
     func stop() {

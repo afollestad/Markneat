@@ -9,8 +9,6 @@ package protocol SourceTextHosting: AnyObject {
     var isEditable: Bool { get }
     /// The file's folder, which images inserted are brought beside (`SourceTextHosting+Images.swift`).
     var imageDirectory: URL? { get }
-    /// The images last inserted, which the next wait for (`insertImages(_:)`).
-    var imageImport: Task<Bool, Never>? { get set }
     var sourceStorage: NSTextStorage? { get }
     var sourceSelection: NSRange { get }
     /// How wide the text lays out, past its insets and padding; 0 before the view is laid out.

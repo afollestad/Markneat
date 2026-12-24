@@ -6,7 +6,7 @@ import Testing
 @testable import MarkneatEditor
 import MarkneatEditorCore
 
-/// Images brought in while their copies take a while (`BlockListEngine.insert(_:held:)`): the main actor goes on, they're told
+/// Images brought in while their copies take a while (`BlockListEngine.insert(_:held:named:orAt:)`): the main actor goes on, they're told
 /// to the app and can be stopped, and they land where the person is once copied, in the order they came.
 extension EditorWindowTests {
     /// A file that takes a while to copy (one a cloud provider downloads first, a large one on a slow volume) copies
@@ -233,5 +233,77 @@ extension EditorWindowTests {
         hold.letGo()
         #expect(await afterEscape.value)
         #expect(editing.markdown == "Before ![slow](assets/slow-2.png)![slow](assets/slow.png)![near](near.png)after.\n\n```\ncode\n```\n")
+    }
+
+    /// As the rendered view does (`aSelectionMadeWhileImagesCopyIsKept`), or once text typed before it has moved others
+    /// under the selection.
+    @Test(arguments: [false, true])
+    func aSourceSelectionMadeWhileImagesCopyIsKept(typed: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let elsewhere = try TemporaryFolder()
+        defer { elsewhere.cleanUp() }
+        let slow = elsewhere.url.appendingPathComponent("slow.png")
+        try Self.png(width: 4, height: 4).write(to: slow)
+        let controller = SourceEditorController()
+        controller.load("Say foo bar.\n")
+        let window = Self.host(controller, imageDirectory: folder.url)
+        defer { window.close() }
+        let view = try #require(controller.textView)
+        let hold = HeldReads(of: slow)
+        defer { hold.stop() }
+
+        view.setSelectedRange(NSRange(location: 4, length: 3))
+        let task = try #require(view.insertImages([.file(slow)]))
+        try await waitUntil { hold.state.holding == 1 }
+        if typed {
+            view.insertText("abc", replacementRange: NSRange(location: 0, length: 0))
+        }
+        view.setSelectedRange(NSRange(location: typed ? 4 : 8, length: 3))
+        hold.letGo()
+        #expect(await task.value)
+        #expect(view.string == (typed ? "abcSay ![slow](assets/slow.png)foo bar.\n" : "Say foo bar![slow](assets/slow.png).\n"))
+    }
+
+    enum CopyEnd: CaseIterable {
+        case viewGone, fileMoved
+    }
+
+    /// The rendered view shown meanwhile, or the file moved to another folder, where the images' sources would point elsewhere.
+    @Test(arguments: CopyEnd.allCases, [false, true])
+    func imagesCopiedForAFileNoLongerThereAreTakenBack(end: CopyEnd, inSource: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let elsewhere = try TemporaryFolder()
+        defer { elsewhere.cleanUp() }
+        let slow = elsewhere.url.appendingPathComponent("slow.png")
+        try Self.png(width: 4, height: 4).write(to: slow)
+        let editing = Editing("Before after.\n")
+        defer { editing.close() }
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.place(0, 7)
+        let controller = SourceEditorController()
+        controller.load("Before after.\n")
+        let window = Self.host(controller, imageDirectory: folder.url)
+        defer { window.close() }
+        let view = try #require(controller.textView)
+        let hold = HeldReads(of: slow)
+        defer { hold.stop() }
+
+        let task = try #require(inSource ? view.insertImages([.file(slow)]) : editing.list.engine.insert([.file(slow)]))
+        try await waitUntil { hold.state.holding == 1 }
+        switch end {
+        case .viewGone:
+            controller.detach(view)
+            editing.controller.detach(editing.list.engine)
+        case .fileMoved:
+            view.imageDirectory = elsewhere.url
+            editing.list.engine.setImageSource(directory: elsewhere.url, allowsRemote: false)
+        }
+        hold.letGo()
+        #expect(await task.value == false)
+        #expect(view.string == "Before after.\n")
+        #expect(editing.markdown == "Before after.\n")
+        #expect(!FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("assets").path))
     }
 }

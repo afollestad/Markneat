@@ -8,7 +8,7 @@ extension SourceTextHosting {
         isEditable && imageDirectory != nil && controller?.chooseImages != nil
     }
 
-    /// Asks for image files and puts them in, if the view still shows the file asked about.
+    /// Asks for image files and puts them in, in the view showing the file by then.
     package func chooseImagesToInsert() {
         commitComposition()
         guard canChooseImages, let controller, let choose = controller.chooseImages, let (text, states) = lineStates(),
@@ -16,14 +16,13 @@ extension SourceTextHosting {
             beep()
             return
         }
-        Task { [weak self, weak controller] in
+        Task { [weak controller] in
             let chosen = await choose()
-            // Another file has another controller; a view put away keeps its last.
-            guard let self, !chosen.files.isEmpty, let controller, shows(controller) else {
+            guard !chosen.files.isEmpty, let host = controller?.shownHost else {
                 ImageIntake.letGo(chosen.copies)
                 return
             }
-            insertImages(chosen.files.map(ImageImport.file), held: chosen.copies)
+            host.insertImages(chosen.files.map(ImageImport.file), held: chosen.copies)
         }
     }
 
@@ -45,7 +44,7 @@ extension SourceTextHosting {
         let width = sourceTextWidth > 0 ? min(sourceTextWidth, readable) : readable
         let selection = sourceSelection
         controller.sketching = Task { [weak self, weak controller] in
-            guard let sketch = await draw(nil, width), let host = controller?.host else {
+            guard let sketch = await draw(nil, width), let host = controller?.shownHost else {
                 return
             }
             // A view built afresh while the canvas was out has a selection of its own.
@@ -58,9 +57,10 @@ extension SourceTextHosting {
 
     /// Brings `images` in and puts their Markdown over the selection, each its own paragraph: off the main actor, with
     /// the app given their `ImageImportProgress` at once (`SourceEditorController.onImportingImages`). They replace the
-    /// selection only if the text and selection are as they were; otherwise they go in at the caret. Their copies are
-    /// taken back if they can't go in. The task tells whether they did; `nil` when they can't go in from the start.
-    /// `held`, a folder of copies made for them, goes once they've gone in, or not. `name` is the undo step's.
+    /// selection only if the text and selection are as they were; otherwise they go in at the caret, in the view showing
+    /// the file by then. Their copies are taken back if they can't go in. The task tells whether they did; `nil` when they
+    /// can't go in from the start. `held`, a folder of copies made for them, goes once they've gone in, or not. `name` is
+    /// the undo step's.
     @discardableResult
     package func insertImages(_ images: [ImageImport], held: URL? = nil, named name: String = "Insert Image") -> Task<Bool, Never>? {
         guard isEditable, let directory = imageDirectory, !images.isEmpty, let controller, let highlighter else {
@@ -71,7 +71,7 @@ extension SourceTextHosting {
         let progress = ImageImportProgress(count: images.count)
         controller.onImportingImages?(progress)
         let asked = (selection: sourceSelection, edits: highlighter.edits)
-        let previous = imageImport
+        let previous = controller.imageImport
         let task = Task { [weak self] in
             defer {
                 ImageIntake.letGo(held)
@@ -80,41 +80,48 @@ extension SourceTextHosting {
             // In the order they were chosen, and never two copies racing for one name in the folder.
             _ = await previous?.value
             // Stopped while it waited its turn, or another file shown by then, or none: nothing to bring them in for.
-            guard !progress.copy.isCancelled, let self, shows(controller), imageDirectory == directory else {
+            guard !progress.copy.isCancelled, let host = controller.shownHost, host.imageDirectory == directory else {
                 return false
             }
             let (claim, key) = (controller.assetClaim?(), controller.noteKey?())
             guard let brought = await ImageIntake.bringIn(images, into: directory, claim: claim, key: key, progress: progress.copy) else {
                 if !progress.copy.isCancelled {
-                    beep()
+                    host.beep()
                 }
                 return false
             }
-            let discard = { AssetImporter.discard(brought.map(\.imported)) }
             guard !progress.copy.isCancelled else {
-                discard()
+                AssetImporter.discard(brought.map(\.imported))
                 return false
             }
-            guard shows(controller), imageDirectory == directory, isEditable, let highlighter = self.highlighter else {
-                discard()
-                beep()
+            guard let shown = controller.shownHost, shown.imageDirectory == directory else {
+                AssetImporter.discard(brought.map(\.imported))
+                host.beep()
                 return false
             }
-            commitComposition()
-            let isAsAsked = sourceSelection == asked.selection && highlighter.edits == asked.edits
-            let selection = isAsAsked ? sourceSelection : NSRange(location: NSMaxRange(sourceSelection), length: 0)
-            let markdown = brought.map { Self.markdown(of: $0) }
-            guard let (text, states) = lineStates(),
-                  let edit = SourceCommands.images(markdown, in: text, selection: selection, states: states) else {
-                discard()
-                beep()
-                return false
-            }
-            apply(edit, named: name)
-            return true
+            // Another view counts edits of its own.
+            return shown.place(brought, over: shown === self ? asked : nil, named: name)
         }
-        imageImport = task
+        controller.imageImport = task
         return task
+    }
+
+    /// Puts the Markdown of the images `brought` beside the file in at the caret, or over the selection while it and the
+    /// text's `edits` are as `asked`; otherwise takes their copies back.
+    private func place(_ brought: [BroughtImage], over asked: (selection: NSRange, edits: Int)?, named name: String) -> Bool {
+        commitComposition()
+        let selection = sourceSelection
+        let isAsAsked = selection == asked?.selection && highlighter?.edits == asked?.edits
+        let target = isAsAsked ? selection : NSRange(location: NSMaxRange(selection), length: 0)
+        let markdown = brought.map { Self.markdown(of: $0) }
+        guard isEditable, let (text, states) = lineStates(),
+              let edit = SourceCommands.images(markdown, in: text, selection: target, states: states) else {
+            AssetImporter.discard(brought.map(\.imported))
+            beep()
+            return false
+        }
+        apply(edit, named: name)
+        return true
     }
 
     /// `image`'s Markdown, written at its size where it has one.
@@ -123,10 +130,5 @@ extension SourceTextHosting {
         spec.width = image.size.map { Int($0.width.rounded()) }
         spec.height = image.size.map { Int($0.height.rounded()) }
         return MarkdownSerializer.markdown(of: spec)
-    }
-
-    /// Whether the view shows the file of `controller`.
-    private func shows(_ controller: SourceEditorController) -> Bool {
-        self.controller === controller && controller.host === self
     }
 }
