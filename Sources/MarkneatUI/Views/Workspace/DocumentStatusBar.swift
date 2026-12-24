@@ -27,7 +27,10 @@ package struct DocumentStatusBar: View {
                 .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
-                .fixedSize()
+                .lineLimit(1)
+                // At iOS's largest text sizes, a long count is wider than an iPhone.
+                .minimumScaleFactor(0.5)
+                .layoutPriority(1)
         }
     }
 

@@ -5,6 +5,8 @@ import SwiftUI
 /// a height each bar drew from its own padding left a step between them, as their fonts and controls differ.
 package struct BottomBar<Content: View>: View {
     @ViewBuilder let content: Content
+    /// Scaled rather than measured from the content, so a bar with no text grows as much as one with some.
+    @ScaledMetric(relativeTo: .caption) private var textHeight: CGFloat = 16
 
     package init(@ViewBuilder content: () -> Content) {
         self.content = content()
@@ -18,7 +20,8 @@ package struct BottomBar<Content: View>: View {
                 content
             }
             .padding(.horizontal, 12)
-            .frame(height: bottomBarHeight)
+            // At iOS's accessibility text sizes the text is taller than the usual height.
+            .frame(height: max(bottomBarHeight, textHeight + 6))
         }
         // Not on into the safe area below (an iPhone's home indicator), where the content would sit off its fill's middle,
         // and whose height SwiftUI reports the same when a keyboard covers it.

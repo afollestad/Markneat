@@ -1,0 +1,61 @@
+import MarkneatAppCore
+import MarkneatKit
+import MarkneatTestSupport
+import MarkneatUI
+import SwiftUI
+import Testing
+import UIKit
+
+@testable import MarkneatMobile
+
+extension SnapshotTests {
+    @Test func wordCountAtTheLargestTextSize() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLongNote(in: profile)
+        let pane = FilePane(model: model) { _, _ in Color.clear } rendered: { _, _ in Color.clear }
+
+        // The second is too narrow for the count at its full size.
+        try assertMobileSnapshot(
+            VStack(spacing: 40) {
+                pane
+                pane.frame(width: 240)
+            },
+            contentSize: .accessibilityExtraExtraExtraLarge
+        )
+        await model.deactivate()
+    }
+
+    @Test(arguments: DynamicTypeSize.allCases)
+    func bottomBarsHoldTheirTextAtOneHeight(textSize: DynamicTypeSize) async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLongNote(in: profile)
+        let document = try #require(model.document)
+        let session = try #require(document.session)
+        // Too narrow for the count at the largest sizes, as an iPhone is for a selection's ("1,234 of 12,345 words").
+        let width: CGFloat = 240
+        func size(of view: some View) -> CGSize {
+            UIHostingController(rootView: view.dynamicTypeSize(textSize)).sizeThatFits(in: CGSize(width: width, height: 1000))
+        }
+
+        let bar = size(of: DocumentStatusBar(model: model, document: document, session: session, showsSource: false))
+
+        #expect(bar.width <= width)
+        #expect(bar.height == size(of: BottomBar {}).height)
+        #expect(bar.height >= size(of: VStack(spacing: 0) { Divider(); Text("1").font(.caption) }).height)
+        await model.deactivate()
+    }
+
+    private func openLongNote(in profile: AppStorageProfile) async throws -> WorkspaceWindowModel {
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let workspace = mobile.services.workspaces.lastUsedID
+        let root = try #require(mobile.services.workspaces.directory(for: workspace))
+        try Data(String(repeating: "word ", count: 12345).utf8).write(to: root.appendingPathComponent("Note.md"))
+        let model = WorkspaceWindowModel(workspace: .internal(workspace), services: mobile.services, editor: mobile.editor)
+        await model.activate()?.value
+        model.select("Note.md")
+        try await waitUntil { model.document?.session?.phase == .ready }
+        return model
+    }
+}
