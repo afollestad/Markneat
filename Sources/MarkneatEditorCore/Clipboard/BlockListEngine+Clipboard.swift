@@ -231,17 +231,7 @@ extension BlockListEngine {
     /// holds one line of Markdown, so the blocks pasted become lines of it, `DocumentFragment.cellContent`).
     private func pasteIntoCell(_ target: (start: DocumentPosition, end: DocumentPosition), asPlainText: Bool) {
         if asPlainText {
-            // Every kind of line ending a break of the cell's line, as typed ones are, rather than text it shows as one;
-            // but not the ones ending a line of text (a copied line's own), which would save as `<br>`s.
-            let endings = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}\u{85}")
-            let content = PasteboardReader.plainText(from: host.clipboard).map { text in
-                var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: endings)
-                while lines.count > 1, lines.last?.isEmpty == true, lines.contains(where: { !$0.isEmpty }) {
-                    lines.removeLast()
-                }
-                return InlineContent(plain: lines.joined(separator: "\n"))
-            }
-            guard let content else {
+            guard let content = PasteboardReader.plainText(from: host.clipboard).map(Self.cellContent) else {
                 host.beep()
                 return
             }
@@ -253,6 +243,17 @@ extension BlockListEngine {
             }
             pasteIntoCell(target, fragment: fragment, named: "Paste")
         }
+    }
+
+    /// `text` as a cell's: every kind of line ending a break of the cell's line, as typed ones are, rather than text it
+    /// shows as one; but not the ones ending a line of text (a copied line's own), which would save as `<br>`s.
+    static func cellContent(of text: String) -> InlineContent {
+        let endings = CharacterSet(charactersIn: "\n\r\u{2028}\u{2029}\u{85}")
+        var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: endings)
+        while lines.count > 1, lines.last?.isEmpty == true, lines.contains(where: { !$0.isEmpty }) {
+            lines.removeLast()
+        }
+        return InlineContent(plain: lines.joined(separator: "\n"))
     }
 
     /// `fragment` pasted inside one table row, into the cell `target` starts in, as one undo step named `name`: with the
@@ -272,7 +273,7 @@ extension BlockListEngine {
     /// `content(document)`, worked out in the document with the row as it shows, in place of what's selected of the row;
     /// nothing to put there beeps.
     @discardableResult
-    private func pasteIntoCell(
+    func pasteIntoCell(
         _ target: (start: DocumentPosition, end: DocumentPosition), named name: String, takingKeyboard: Bool = true,
         refused: (() -> Void)? = nil, content: (MarkdownDocument) -> InlineContent
     ) -> Bool {
@@ -301,24 +302,32 @@ extension BlockListEngine {
 
     /// The pasteboard's plain text typed in at the caret, or over the selection: line breaks as the block takes them.
     private func pasteText(asPlainText: Bool) {
-        guard var text = PasteboardReader.plainText(from: host.clipboard), !text.isEmpty else {
+        guard let text = PasteboardReader.plainText(from: host.clipboard), !text.isEmpty else {
             host.beep()
             return
         }
         if selection != nil, replaceSelection() == nil {
             return
         }
+        typePasted(text)
+    }
+
+    /// `text` less the line endings after it, unless it's nothing else: a copied line's own isn't a break of the paragraph
+    /// it goes into (which would end it with a `<br>`).
+    static func withoutLineEnding(_ text: String) -> String {
+        guard let last = text.lastIndex(where: { !$0.isNewline }) else {
+            return text
+        }
+        return String(text[...last])
+    }
+
+    /// Types `text` at the caret of the block with the keyboard, or over its selection, as text pasted there.
+    func typePasted(_ text: String) {
         guard let view = host.keyboardView else {
             host.beep()
             return
         }
-        // A copied line's own line ending isn't a break of the paragraph's (which would end it with a `<br>`); code
-        // takes the text as it is, and line endings alone are breaks.
-        if view.isInline, text.contains(where: { !$0.isNewline }) {
-            while text.last?.isNewline == true {
-                text.removeLast()
-            }
-        }
+        let text = view.isInline ? Self.withoutLineEnding(text) : text
         // Pasted, a space isn't typed Markdown's end (`typedSpace`).
         isPastingText = true
         defer { isPastingText = false }

@@ -36,6 +36,8 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
         }
     }
     package private(set) var anchorIsUnknownToView = false
+    /// Set while the text view is asked about a drag of images (`TextBlockView+Drops.swift`).
+    var isAskedAboutImages = false
     /// Set while a move is tried on a caret and taken back (`location(_:movedBy:)`), which nothing else should hear of.
     var isTryingMove = false
     package var typing = TypingState()
@@ -347,9 +349,10 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
     }
 
     /// Plain text only for drags in and out (Copy and Paste go through `BlockListEngine+Clipboard.swift`): rich
-    /// text would bring fonts and links no semantic attribute stands for, which would look styled and save plain.
+    /// text would bring fonts and links no semantic attribute stands for, which would look styled and save plain. By its
+    /// old name, the only one `NSTextView` takes a drag for: with `.string` alone it refuses every drop.
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] {
-        [.string]
+        [NSPasteboard.PasteboardType("NSStringPboardType")]
     }
 
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] {

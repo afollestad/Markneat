@@ -61,7 +61,8 @@ package final class EditHistory {
     /// The steps `edits` records undo and redo as one: a key over a selection deletes it, then acts at the caret
     /// left (Return splits there), each a step of its own, which one undo would only take back half of. The group
     /// opens with the first step, since the manager keeps an empty one as a step that undoes nothing.
-    package func asOneStep(_ edits: () -> Void) {
+    /// `name`, when given, is the step's in place of its edits' own.
+    package func asOneStep(named name: String? = nil, _ edits: () -> Void) {
         guard joinsOneStep == nil, let undoManager, !undoManager.isUndoing, !undoManager.isRedoing else {
             edits()
             return
@@ -70,6 +71,9 @@ package final class EditHistory {
         defer {
             // Unless undo was forgotten meanwhile (`EditorController.resetUndo()`, as the keyboard moved), which closed it.
             if joinsOneStep == true, undoManager.groupingLevel > 0 {
+                if let name {
+                    undoManager.setActionName(name)
+                }
                 undoManager.endUndoGrouping()
                 engine?.controller?.undoMemory.trim(undoManager, current: engine?.document)
             }
