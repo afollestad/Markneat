@@ -10,7 +10,7 @@ package nonisolated enum SettingsScreenLayout {
     static let settingsRowHorizontalPadding: CGFloat = 20
     static let settingsRowVerticalPadding: CGFloat = 12
     static let settingsRowPressedOpacity: CGFloat = 0.03
-    static let settingsControlSurfaceHeight: CGFloat = 36
+    static let settingsControlSurfaceMinimumHeight: CGFloat = 36
     static let settingsPickerWidth: CGFloat = 150
     /// Inset shared by the detail column and the compact navigation strip's leading edge, so
     /// the first chip and the page description below it cannot drift apart.

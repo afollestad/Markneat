@@ -30,6 +30,17 @@ extension SnapshotTests {
         try assertMobileSnapshot(NavigationStack { SettingsPageScreen(page: .notesPassword, model: services.settingsWindow) })
     }
 
+    @Test func notesPasswordSettingsAtTheLargestTextSize() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let services = MobileServices(profile: profile).services
+        try await services.notes.setPassword("one", hint: nil)
+        // The menu is the page's last row, below an iPhone's first screenful.
+        let screen = SettingsPageScreen(page: .notesPassword, model: services.settingsWindow).defaultScrollAnchor(.bottom)
+
+        try assertMobileSnapshot(NavigationStack { screen }, contentSize: .accessibilityExtraExtraExtraLarge)
+    }
+
     @Test func anUnlockedNoteIsCoveredWhileItsSceneIsntActive() async throws {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }

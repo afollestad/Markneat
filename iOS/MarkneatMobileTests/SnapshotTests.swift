@@ -62,6 +62,18 @@ struct SnapshotTests {
         try assertMobileSnapshot(NavigationStack { SettingsPageScreen(page: .appearance, model: services.settingsWindow) })
     }
 
+    @Test func appearanceSettingsAtTheLargestTextSize() throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let services = MobileServices(profile: profile).services
+        // Too long for one line on an iPhone.
+        services.settings.update { $0.bodyFont = .family("American Typewriter") }
+        // The font menus are the middle of the page, below an iPhone's first screenful.
+        let screen = SettingsPageScreen(page: .appearance, model: services.settingsWindow).defaultScrollAnchor(.center)
+
+        try assertMobileSnapshot(NavigationStack { screen }, contentSize: .accessibilityExtraExtraExtraLarge)
+    }
+
     @Test func iCloudSettings() throws {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }

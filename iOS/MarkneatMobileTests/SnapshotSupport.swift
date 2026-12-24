@@ -4,12 +4,13 @@ import SwiftUI
 import Testing
 import UIKit
 
-/// Renders `view` as this simulator's screen shows it, safe area included, at the default text size, and compares it
-/// against the baseline for this kind of device: `scripts/ios/test.sh` runs every test on one iPhone and one iPad.
+/// Renders `view` as this simulator's screen shows it, safe area included, at `contentSize` whatever its own text size, and
+/// compares it against the baseline for this kind of device: `scripts/ios/test.sh` runs every test on one iPhone and one iPad.
 func assertMobileSnapshot<V: View>(
     _ view: @autoclosure () -> V,
     named: String? = nil,
     colorScheme: ColorScheme = .light,
+    contentSize: UIContentSizeCategory = .large,
     fileID: StaticString = #fileID,
     filePath: StaticString = #filePath,
     testName: String = #function,
@@ -33,7 +34,7 @@ func assertMobileSnapshot<V: View>(
         size: window.bounds.size,
         traits: UITraitCollection { traits in
             traits.userInterfaceStyle = colorScheme == .dark ? .dark : .light
-            traits.preferredContentSizeCategory = .large
+            traits.preferredContentSizeCategory = contentSize
             traits.legibilityWeight = .regular
             traits.accessibilityContrast = .normal
         }

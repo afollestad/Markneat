@@ -6,6 +6,7 @@ struct SettingsMenuPicker<Value: Hashable>: View {
     let label: (Value) -> String
 
     @Binding private var selection: Value
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(
         _ title: String,
@@ -35,7 +36,8 @@ struct SettingsMenuPicker<Value: Hashable>: View {
         } label: {
             HStack(spacing: 8) {
                 Text(label(selection))
-                    .lineLimit(1)
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
+                    .multilineTextAlignment(.leading)
 
                 Spacer(minLength: 8)
 
@@ -43,11 +45,12 @@ struct SettingsMenuPicker<Value: Hashable>: View {
                     .font(.system(size: 13, weight: .semibold))
             }
             .padding(.horizontal, 10)
+            // The most that leaves the largest standard text size within the minimum height.
+            .padding(.vertical, 4)
             .frame(
                 minWidth: SettingsScreenLayout.settingsPickerWidth,
                 maxWidth: .infinity,
-                minHeight: SettingsScreenLayout.settingsControlSurfaceHeight,
-                maxHeight: SettingsScreenLayout.settingsControlSurfaceHeight,
+                minHeight: SettingsScreenLayout.settingsControlSurfaceMinimumHeight,
                 alignment: .leading
             )
             .background(
