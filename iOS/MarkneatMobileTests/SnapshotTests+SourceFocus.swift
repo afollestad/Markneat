@@ -189,6 +189,64 @@ extension SnapshotTests {
         }
     }
 
+    enum RenderedOpening: CaseIterable {
+        case unlocking, leavingSource, anotherNote
+    }
+
+    /// As for source views. Checked as soon as one view is left: SwiftUI's next update would hide its missing controller.
+    @Test(arguments: RenderedOpening.allCases, [0, 100, 200])
+    func aNoteShownRenderedAsItsWindowNarrowsTakesCommands(_ opening: RenderedOpening, after delay: Int) async throws {
+        // Animating a size class crashes an iPhone's split view.
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            return
+        }
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let text = "# One\n\n# Two\n"
+        let model = try await openLockedNote(in: profile, text: text)
+        try Data(text.utf8).write(to: try #require(model.root).appendingPathComponent("Other.md"))
+        model.showsSource = opening == .leavingSource
+        let screen = try ResizedScreen(model, in: shownWindow())
+        defer { screen.window.isHidden = true }
+        let secret = try #require(model.document)
+        if opening == .leavingSource {
+            try await poll { !secret.editor.currentText().isEmpty }
+        } else {
+            try await poll { secret.renderedEditor.engine?.host.isInWindow == true }
+        }
+        if opening == .unlocking {
+            await model.services.notes.relock()
+            try await poll { screen.views(BlockListUIView.self).isEmpty }
+        }
+        UIView.animate(withDuration: 0.3) {
+            screen.size(compact: true)
+        }
+        try await Task.sleep(for: .milliseconds(delay))
+        switch opening {
+        case .unlocking:
+            #expect(try await model.services.notes.unlock("one") == .opened)
+        case .leavingSource:
+            await model.toggleSource()
+        case .anotherNote:
+            await model.open("Other.md")
+        }
+        // Past the animation, as SwiftUI drops the view it isn't keeping.
+        try await Task.sleep(for: .milliseconds(600))
+        try await poll { screen.views(BlockListUIView.self).count == 1 }
+
+        let document = try #require(model.document)
+        #expect((document === secret) == (opening != .anotherNote))
+        let view = try #require(screen.views(BlockListUIView.self).first)
+        #expect(document.renderedEditor.engine === view.engine)
+        if opening == .leavingSource {
+            try await poll { model.takesRenderedCommands }
+        }
+        let heading = try #require(document.session?.document?.leaves[1])
+        #expect(document.renderedEditor.jump(toBlock: heading.id, near: 1))
+        #expect(view.engine.caretPosition() == DocumentPosition(index: 1, offset: 0))
+        await model.deactivate()
+    }
+
     /// The new view was made with the note as it was before the tag, whose front matter moves every block along.
     @Test func aTagLandingAtAnotherSizeClassLeavesTheTextTypedNextInItsBlock() async throws {
         let profile = AppStorageProfile.test()

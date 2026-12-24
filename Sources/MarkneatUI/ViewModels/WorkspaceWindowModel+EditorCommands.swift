@@ -59,6 +59,7 @@ extension WorkspaceWindowModel {
         document.renderedEditor.drawSketch = drawSketch
         document.renderedEditor.onImportingImages = onImportingImages
         document.renderedEditor.contextMenuItems = contextMenuItems
+        document.renderedEditor.onViewReturn = { [weak self] in Task { self?.keyboardMoved() } }
         document.editor.chooseImages = chooseImages
         document.editor.drawSketch = drawSketch
         document.editor.onImportingImages = onImportingImages

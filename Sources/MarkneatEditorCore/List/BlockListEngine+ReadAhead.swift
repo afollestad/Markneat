@@ -38,6 +38,7 @@ extension BlockListEngine {
         stopReadingAhead()
         let kept = document?.forgetReadAhead()
         readAheadOfTyping()
+        controller?.editDidLand(in: self)
         host.didEdit()
         guard !segmented.isEmpty else {
             return

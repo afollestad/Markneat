@@ -79,6 +79,21 @@ extension EditorController {
         }
         return true
     }
+
+    /// Puts the caret or selection `old` had in `next`, which took over from it, with the keyboard, unless something else
+    /// has that. On the next turn, as `next` may be going too.
+    func carryCaret(from old: BlockListEngine, to next: BlockListEngine) {
+        // Not `insertPlace()`, which makes a selection the keyboard left a caret.
+        guard let document = old.document, let range = old.pasteTarget(in: document) ?? old.lastSelectedRange() else {
+            return
+        }
+        let place = InsertPlace(range, in: document)
+        Task { @MainActor [weak self, weak next] in
+            if let next, self?.engine === next, next.host.isInWindow {
+                next.restoreCaret(to: place, overItsOwn: true)
+            }
+        }
+    }
 }
 
 /// A range to select once the view shows the document (`EditorController.select(from:to:in:)`), in `document` when that

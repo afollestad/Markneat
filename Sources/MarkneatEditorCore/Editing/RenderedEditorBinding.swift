@@ -1,6 +1,7 @@
 import MarkneatKit
 
 /// What the rendered view shows, as each app's SwiftUI wrapper of it (`MarkdownEditorView`) is given it.
+/// `BlockListEngine.takeOver(from:showingItsDocument:)` has to hand on whatever of it an update sets in the engine.
 package struct RenderedEditorInputs {
     package let document: MarkdownDocument?
     /// Changes whenever `document` does; the document itself isn't compared, which would cost as much as it's large.
@@ -69,13 +70,12 @@ package final class RenderedEditorBinding {
         engine.setImageSource(directory: inputs.imageDirectory, allowsRemote: inputs.allowsRemoteImages)
         engine.setDocument(inputs.document, wholeFileBytes: inputs.wholeFileBytes)
         generation = inputs.generation
-        controller.adopt(generation: inputs.generation)
-        controller.attach(engine)
+        controller.attach(engine, adopting: inputs.generation)
         controller.restorePlace(in: engine)
     }
 
     package func update(_ engine: BlockListEngine, showing inputs: RenderedEditorInputs) {
-        // SwiftUI also updates a view that's leaving, after its replacement took over.
+        // SwiftUI also updates a view another has replaced, which may be going.
         guard inputs.controller.engine == nil || inputs.controller.engine === engine else {
             return
         }
@@ -90,8 +90,7 @@ package final class RenderedEditorBinding {
             // The new file shows with its own folder's images, rendered once.
             engine.setImageSource(directory: inputs.imageDirectory, allowsRemote: inputs.allowsRemoteImages, renderingAgain: false)
             engine.setDocument(inputs.document, keepingPlace: false, wholeFileBytes: inputs.wholeFileBytes)
-            controller.adopt(generation: inputs.generation)
-            controller.attach(engine)
+            controller.attach(engine, adopting: inputs.generation)
             controller.restorePlace(in: engine)
         } else if generation != inputs.generation {
             // What the view shows: this binding's lags behind the view's own commits and undos until this update.
@@ -99,9 +98,11 @@ package final class RenderedEditorBinding {
             generation = inputs.generation
             // The view's own edit, committed through `EditorController.commit`, arrives here as a new generation of
             // the document it already shows, as does a document the app replaced, shown as it was (`showReplacement`).
+            // Other leaves under the generation already shown are what a save read back, no different to look at: shown
+            // afresh, they'd cost undo.
             if let document = inputs.document, let shown = engine.document, document.leaves.isIdentical(to: shown.leaves) {
                 engine.document = document
-            } else {
+            } else if shownGeneration != inputs.generation {
                 // A document the view wasn't shown as the app took it: the whole of a file whose start showed, or a
                 // reload, which the history's steps don't fit; or a save the file read back differently from, which they
                 // still do. Shown first, as `EditorController.show` does.

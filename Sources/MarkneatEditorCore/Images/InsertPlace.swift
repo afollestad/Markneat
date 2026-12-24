@@ -68,10 +68,10 @@ extension BlockListEngine {
 
     /// Puts the caret or selection back for what was asked for at `place`, with the keyboard, on a list that has neither: one
     /// built afresh since, or this one. A field that has the keyboard by then keeps it, the iOS find bar's too, which isn't
-    /// in the note's window.
-    func restoreCaret(to place: InsertPlace) {
-        guard host.keyboardIsFree, host.keyboard == nil, let document, pasteTarget(in: document) == nil,
-              let range = target(for: place, in: document) else {
+    /// in the note's window. `overItsOwn`: at `place` whatever caret or selection the list kept from before.
+    func restoreCaret(to place: InsertPlace, overItsOwn: Bool = false) {
+        guard host.keyboardIsFree, host.keyboard == nil, let document, overItsOwn || pasteTarget(in: document) == nil,
+              let range = overItsOwn ? place.range(in: document) : target(for: place, in: document) else {
             return
         }
         if range.start == range.end {

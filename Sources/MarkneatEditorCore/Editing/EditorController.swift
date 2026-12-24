@@ -22,6 +22,9 @@ public final class EditorController {
     /// Called whenever the caret or selection moves, or what shows selected changes with the keyboard elsewhere, which
     /// the status bar's count follows (`selectedWordCount()`).
     public var onSelectionChange: (() -> Void)?
+    /// Called as the view goes back to one it replaced, inside SwiftUI's update: that one may have the keyboard already,
+    /// so nothing else says `keyboard` changed.
+    public var onViewReturn: (() -> Void)?
     /// Called as VoiceOver reads the text, on the Mac only; iOS counts it in `NotesActivity`.
     public var onVoiceOverRead: (() -> Void)?
     /// Opens a link by its destination as written (`LinkTarget`).
@@ -80,6 +83,13 @@ public final class EditorController {
     /// Counts the saves that read the file back as other blocks while undo kept its steps (`takeUndo(from:to:reread:)`).
     package private(set) var rereads = 0
     package private(set) weak var engine: BlockListEngine?
+    private struct Replaced {
+        weak var engine: BlockListEngine?
+        /// `documentGeneration` as it was for the document it shows.
+        var generation: Int?
+    }
+    /// The views `engine` was before, oldest first, until they're dismantled (`SourceEditorController.replaced`).
+    private var replaced: [Replaced] = []
     /// A caret to place once the view shows its document, or a range to select there, with the document it counts in
     /// when that isn't the view's (`select(from:to:in:)`).
     private var pendingCaret: DocumentPosition?
@@ -109,16 +119,23 @@ public final class EditorController {
 
     /// Shows the file in `engine`'s list. A host calls it again once the whole file replaces a preview, and calls
     /// `applyPendingFocus()` and `applyPendingCaret()` as the list enters a window: until both, neither can apply.
-    package func attach(_ engine: BlockListEngine) {
+    /// `generation`, for a view new to this controller, is that of the document it shows (`adopt(generation:)`).
+    package func attach(_ engine: BlockListEngine, adopting generation: Int? = nil) {
+        var shown = documentGeneration
+        if let generation {
+            adopt(generation: generation)
+        }
         // SwiftUI can make a view before it dismantles the one it replaces.
         if let old = self.engine, old !== engine {
-            let generation = documentGeneration
-            detach(old)
+            let adopted = documentGeneration
+            letGo(of: old)
             // What just landed, as a new tag, came after SwiftUI handed over the document: typed into without it, the text
             // would go into other blocks.
-            if documentGeneration != generation {
+            if documentGeneration != adopted {
                 engine.setDocument(old.document)
+                shown = documentGeneration
             }
+            replaced.append(Replaced(engine: old, generation: shown))
         }
         self.engine = engine
         engine.controller = self
@@ -410,10 +427,40 @@ public final class EditorController {
         focusCaretWaited = false
     }
 
+    /// Lets go of a view being dismantled, going back to the last one it replaced that hasn't been.
     package func detach(_ engine: BlockListEngine) {
+        replaced.removeAll { $0.engine == nil || $0.engine === engine }
         guard self.engine === engine else {
             return
         }
+        letGo(of: engine)
+        guard let last = replaced.popLast(), let next = last.engine else {
+            return
+        }
+        // First: a reload landing as the keyboard moves has to reach it.
+        self.engine = next
+        next.takeOver(from: engine, showingItsDocument: last.generation != documentGeneration)
+        restorePlace(in: next)
+        applyPendingFocus()
+        applyPendingCaret()
+        carryCaret(from: engine, to: next)
+        onSelectionChange?()
+        onViewReturn?()
+    }
+
+    /// Shows an edit committed in `engine` in the view that replaced it, before SwiftUI's next update: typed into without
+    /// it, that one would put its own text back.
+    func editDidLand(in engine: BlockListEngine) {
+        guard let current = self.engine, current !== engine else {
+            return
+        }
+        current.setDocument(engine.document)
+        if let index = replaced.firstIndex(where: { $0.engine === engine }) {
+            replaced[index].generation = documentGeneration
+        }
+    }
+
+    private func letGo(of engine: BlockListEngine) {
         // A composition still open, or a front matter value being typed, lands in this file before the view goes: a
         // closing window takes the view down before the app's own commit (`finishComposition`) can reach it.
         engine.host.commitMarkedText()
@@ -431,7 +478,8 @@ public final class EditorController {
         guard engine.document != nil else {
             return
         }
-        place = engine.topPlace()
+        // One that never had a size stands in the narrowest column, where an image is too short to be as far into.
+        place = engine.pendingPlace?.place ?? engine.topPlace()
         restTop = engine.isInRest ? engine.host.viewport.minY : nil
     }
 

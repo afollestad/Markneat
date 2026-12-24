@@ -276,6 +276,20 @@ package final class BlockListEngine {
         }
     }
 
+    /// Shows what `old` did, as this list takes the file back from it (`EditorController.detach(_:)`): SwiftUI's updates
+    /// went to `old` alone. `showingItsDocument` is false where this one's text is the same already, though a save since
+    /// may have remade its leaves: shown afresh, it would lose a selection or composition.
+    package func takeOver(from old: BlockListEngine, showingItsDocument: Bool) {
+        // First: the settings below land a composition open here, which has to go into the blocks the session has.
+        if showingItsDocument {
+            setDocument(old.document, wholeFileBytes: old.wholeFileBytes)
+        }
+        setImageSource(directory: old.imageDirectory, allowsRemote: old.allowsRemoteImages)
+        setTheme(old.theme)
+        showsGoneImages = old.showsGoneImages
+        isEditable = old.isEditable
+    }
+
     /// Finishes what's open over the blocks of the document being replaced, returning whether the keyboard was in the list.
     private func finishOverBlocks() -> Bool {
         finishFrontMatterEditing(discarding: true)
