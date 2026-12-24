@@ -5,6 +5,13 @@ import MarkneatKit
 /// Locking notes with the account's password and unlocking them (`NotesLockService`), and asking for the password before
 /// what needs it.
 extension WorkspaceWindowModel {
+    /// Counts VoiceOver reading `document` as using the notes, so they don't lock partway.
+    func followVoiceOver(in document: OpenDocument) {
+        let onVoiceOverRead: () -> Void = { [notes = services.notes] in notes.noteActivity() }
+        document.editor.onVoiceOverRead = onVoiceOverRead
+        document.renderedEditor.onVoiceOverRead = onVoiceOverRead
+    }
+
     // MARK: - Commands
 
     package func isLocked(_ path: String) -> Bool {

@@ -22,6 +22,8 @@ public final class EditorController {
     /// Called whenever the caret or selection moves, or what shows selected changes with the keyboard elsewhere, which
     /// the status bar's count follows (`selectedWordCount()`).
     public var onSelectionChange: (() -> Void)?
+    /// Called as VoiceOver reads the text, on the Mac only; iOS counts it in `NotesActivity`.
+    public var onVoiceOverRead: (() -> Void)?
     /// Opens a link by its destination as written (`LinkTarget`).
     public var onOpenLink: ((String) -> Void)?
     /// Told when a block shows an image from the web this document may not load yet (`allowsRemoteImages`).

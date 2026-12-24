@@ -26,6 +26,7 @@ final class SourceTextView: NSTextView, SourceTextHosting {
     var spellingGeneration = 0
     /// Check Document Now's search, and the spelling panel (`SourceTextView+CheckDocument.swift`).
     let documentCheck = DocumentSpellingCheck()
+    var isVoiceOverOn: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
 
     override func viewWillDraw() {
         highlighter?.highlightIfNeeded()

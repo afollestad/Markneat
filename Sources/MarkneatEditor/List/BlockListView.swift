@@ -19,6 +19,7 @@ public final class BlockListView: NSScrollView {
     var lastAnnouncement: String?
     /// What VoiceOver has read of the text, kept until it changes (`BlockListView.AccessibilityReads`).
     var accessibilityReads = AccessibilityReads()
+    var isVoiceOverOn: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
     var writingTools: WritingToolsSession {
         engine.writingTools
     }

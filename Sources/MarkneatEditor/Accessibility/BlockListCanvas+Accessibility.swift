@@ -123,6 +123,7 @@ extension BlockListCanvas {
     }
 
     override func accessibilityString(for range: NSRange) -> String? {
+        reportReading()
         guard let text = list?.accessibleText, let range = Range(range) else {
             return nil
         }
@@ -130,7 +131,16 @@ extension BlockListCanvas {
     }
 
     override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
-        list?.accessibilityAttributedText(in: range)
+        reportReading()
+        return list?.accessibilityAttributedText(in: range)
+    }
+
+    /// Every VoiceOver command that reads or moves asks for text by range, and Read All does for each sentence; left still,
+    /// it asks for nothing. Other apps ask with nobody reading.
+    private func reportReading() {
+        if let list, list.isVoiceOverOn() {
+            list.controller?.onVoiceOverRead?()
+        }
     }
 
     override func accessibilityRange(for index: Int) -> NSRange {

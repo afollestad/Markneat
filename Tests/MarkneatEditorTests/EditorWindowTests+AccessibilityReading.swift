@@ -332,4 +332,35 @@ extension EditorWindowTests {
         }
         #expect(labels == ["Trip", "", "Packing"])
     }
+
+    @Test
+    func readingIsToldOfOnlyWithVoiceOverOn() throws {
+        let editing = Editing(Self.accessibleMarkdown)
+        defer { editing.close() }
+        let source = SourceEditorController()
+        source.load(Self.accessibleMarkdown)
+        let host = Self.host(source)
+        defer { host.close() }
+        let sourceView = try #require(source.textView)
+        var isOn = false
+        var reads = (rendered: 0, source: 0)
+        editing.list.isVoiceOverOn = { isOn }
+        sourceView.isVoiceOverOn = { isOn }
+        try #require(editing.list.controller).onVoiceOverRead = { reads.rendered += 1 }
+        source.onVoiceOverRead = { reads.source += 1 }
+        let range = NSRange(location: 0, length: 4)
+        for view in [editing.list.canvas, sourceView] as [NSView] {
+            _ = view.accessibilityString(for: range)
+        }
+        #expect(reads == (0, 0), "Another app may ask with nobody reading")
+        isOn = true
+        for view in [editing.list.canvas, sourceView] as [NSView] {
+            #expect(view.accessibilityString(for: range)?.isEmpty == false)
+        }
+        #expect(reads == (1, 1))
+        for view in [editing.list.canvas, sourceView] as [NSView] {
+            #expect(view.accessibilityAttributedString(for: range)?.length == 4)
+        }
+        #expect(reads == (2, 2))
+    }
 }

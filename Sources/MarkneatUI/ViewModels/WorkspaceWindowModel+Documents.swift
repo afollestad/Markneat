@@ -218,6 +218,7 @@ extension WorkspaceWindowModel {
         followTasks(of: document)
         followLock(of: document)
         followShareLock(of: document)
+        followVoiceOver(in: document)
         document.needsText = showsSource
         document.start()
         if focusingEditor {

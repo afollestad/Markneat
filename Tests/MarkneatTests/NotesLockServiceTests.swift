@@ -112,6 +112,22 @@ struct NotesLockServiceTests {
     }
 
     @Test
+    func voiceOverReadingAnOpenNotePutsOffTheTimeout() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (window, _) = try await openLocked("# Plans\n", in: app)
+        let opened = app.services.notes.lastActivity
+        let document = try #require(window.document)
+        app.clock.advance(by: .seconds(100))
+        document.renderedEditor.onVoiceOverRead?()
+        #expect(app.services.notes.lastActivity == opened + .seconds(100))
+        app.clock.advance(by: .seconds(100))
+        document.editor.onVoiceOverRead?()
+        #expect(app.services.notes.lastActivity == opened + .seconds(200))
+        await window.deactivate()
+    }
+
+    @Test
     func aShorterTimeoutCountsFromTheLastUse() async throws {
         let app = TestApp()
         defer { app.cleanUp() }
