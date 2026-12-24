@@ -236,11 +236,19 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     }
 
     /// Through `UITextInput`, which records each replacement in the view's undo and reports it to the delegate; grouped,
-    /// the command is one step.
+    /// the command is one step. Not while the keyboard types elsewhere, or is away: UIKit makes quotes and dashes smart
+    /// then, whatever `smartQuotesType` says, which breaks the Markdown an image or a sketch goes in as.
     func replace(_ changes: [SourceEdit.Change], named name: String) -> Bool {
+        // Not `isFirstResponder`, which stays true as another window takes the keyboard.
+        let hasKeyboard = inputDelegate != nil
         undoManager?.beginUndoGrouping()
         // From the end, so each range is still where the text before the edit had it.
         for change in changes.reversed() {
+            guard hasKeyboard else {
+                let end = change.range.lowerBound + change.text.utf16.count
+                write(change.text, over: NSRange(change.range), selecting: NSRange(location: end, length: 0), undoneTo: selectedRange)
+                continue
+            }
             guard let start = position(from: beginningOfDocument, offset: change.range.lowerBound),
                   let end = position(from: start, offset: change.range.count),
                   let range = textRange(from: start, to: end) else {
@@ -251,6 +259,22 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
         undoManager?.endUndoGrouping()
         undoManager?.setActionName(name)
         return true
+    }
+
+    /// Writes `text` over `range` and selects `selection`; undoing it selects `earlier`. Reports it as UIKit does its own
+    /// edits: to the keyboard, which may be back as it's undone, and to an open find bar, which searches again.
+    private func write(_ text: String, over range: NSRange, selecting selection: NSRange, undoneTo earlier: NSRange) {
+        let replaced = textStorage.attributedSubstring(from: range).string
+        undoManager?.registerUndo(withTarget: self) { view in
+            let written = NSRange(location: range.location, length: text.utf16.count)
+            view.write(replaced, over: written, selecting: earlier, undoneTo: selection)
+        }
+        inputDelegate?.textWillChange(self)
+        textStorage.replaceCharacters(in: range, with: NSAttributedString(string: text, attributes: typingAttributes))
+        selectedRange = selection
+        inputDelegate?.textDidChange(self)
+        delegate?.textViewDidChange?(self)
+        NotificationCenter.default.post(name: UITextView.textDidChangeNotification, object: self)
     }
 
     /// iOS has no alert sound for a command that can't act.
