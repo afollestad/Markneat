@@ -43,6 +43,29 @@ extension EditorWindowTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: assets.path) == ["kept.png"])
     }
 
+    /// An image file dragged from Finder, which puts no text beside it, goes in where it's let go.
+    @Test
+    func aDraggedImageFileGoesInWhereItIsLetGo() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let shot = folder.url.appendingPathComponent("shot.png")
+        try Self.png(width: 4, height: 4).write(to: shot)
+        let editing = Editing("One\n\nBefore after.\n")
+        defer { editing.close() }
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
+        editing.place(0, 0)
+        let block = try #require(editing.list.engine.mounted.values.first { $0.leaf == 1 }?.view as? TextBlockView)
+        let place = block.firstRect(forCharacterRange: NSRange(location: 7, length: 0), actualRange: nil)
+        let drag = Drag(of: shot, at: editing.window.convertPoint(fromScreen: CGPoint(x: place.minX, y: place.midY)))
+        defer { drag.draggingPasteboard.releaseGlobally() }
+
+        #expect(block.draggingEntered(drag) == .copy)
+        #expect(block.prepareForDragOperation(drag))
+        #expect(block.performDragOperation(drag))
+        #expect(await editing.controller.imageImport?.value == true)
+        #expect(editing.markdown == "One\n\nBefore ![shot](shot.png)after.\n")
+    }
+
     /// A dropped file that its app deletes as the drag ends (the screenshot thumbnail's), before its copy gets to it,
     /// still goes in: it was cloned as it dropped.
     @Test
@@ -359,4 +382,38 @@ private nonisolated final class SavingEditor: NSObject, NSFilePresenter, @unchec
             completionHandler(error)
         }
     }
+}
+
+/// A file held over the window at `draggingLocation`, as Finder drags it.
+private final class Drag: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    let draggingLocation: NSPoint
+    let draggingSourceOperationMask: NSDragOperation = [.copy, .link, .generic, .move]
+    let draggingSequenceNumber = 1
+    let draggingDestinationWindow: NSWindow? = nil
+    let draggedImageLocation = NSPoint.zero
+    let draggedImage: NSImage? = nil
+    let draggingSource: Any? = nil
+    let springLoadingHighlight = NSSpringLoadingHighlight.none
+    var draggingFormation = NSDraggingFormation.default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+
+    init(of file: URL, at location: NSPoint) {
+        draggingLocation = location
+        draggingPasteboard.writeObjects([file as NSURL])
+        // `NSURL` writes its address as text too, which Finder doesn't.
+        let address = draggingPasteboard.data(forType: .fileURL)
+        draggingPasteboard.declareTypes([.fileURL], owner: nil)
+        draggingPasteboard.setData(address, forType: .fileURL)
+    }
+
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+
+    func enumerateDraggingItems(
+        options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+        searchOptions: [NSPasteboard.ReadingOptionKey: Any], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+    ) {}
+
+    func resetSpringLoading() {}
 }

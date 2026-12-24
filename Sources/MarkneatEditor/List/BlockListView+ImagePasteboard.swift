@@ -100,6 +100,11 @@ extension TextBlockView {
         dropOperation(for: sender) ?? super.draggingUpdated(sender)
     }
 
+    /// The text view refuses images, which it can't read itself (`readablePasteboardTypes`).
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        dropOperation(for: sender) == .copy || super.prepareForDragOperation(sender)
+    }
+
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         let pasteboard = sender.draggingPasteboard
         guard takesImageDrops, let list, let images = BlockListView.images(on: pasteboard) else {
