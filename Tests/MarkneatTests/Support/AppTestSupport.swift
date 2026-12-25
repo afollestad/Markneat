@@ -89,8 +89,6 @@ final class FakeSystem: MacSystem {
         endedPrints += 1
     }
 
-    func sheetsClose(in window: NSWindow) async -> Bool { false }
-
     /// The folder Import Folder… picks, and the one Export Workspace… puts its copy in; `nil` cancels.
     var folderToImport: URL?
     var exportFolder: URL?
@@ -387,4 +385,11 @@ final class StopSharingAsked {
 @Observable
 private final class ShownNotices {
     var titles: [String] = []
+}
+
+/// Main when a test says so: the test process's own windows never are.
+final class StandInMainWindow: NSWindow {
+    var isMain = false
+
+    override var isMainWindow: Bool { isMain }
 }

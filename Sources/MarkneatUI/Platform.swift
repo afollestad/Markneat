@@ -190,10 +190,12 @@ extension View {
         toggleStyle(.checkbox)
     }
 
-    /// Tells `changed` where the view is, in front while its window has the keyboard: at first, its second value then
-    /// `true`, and at each change or departure.
-    func onPlaceChange(isHidden: Bool, departures: Int, _ changed: @escaping (NotesUnlockModel.Place, Bool) -> Void) -> some View {
-        modifier(PlaceChange(isHidden: isHidden, departures: departures, changed: changed))
+    /// Tells `changed` where the view is, in front while its window, or a sheet over it, has the keyboard: at first, its
+    /// second value then `true`, and at each change or departure.
+    func onPlaceChange(
+        in window: PlatformWindow?, isHidden: Bool, departures: Int, _ changed: @escaping (NotesUnlockModel.Place, Bool) -> Void
+    ) -> some View {
+        modifier(PlaceChange(window: window, isHidden: isHidden, departures: departures, changed: changed))
     }
 
     /// The pointer's hover shows `.help` already.
@@ -220,13 +222,35 @@ extension View {
 }
 
 private struct PlaceChange: ViewModifier {
+    /// Weak: the window holds this view.
+    weak var window: NSWindow?
     let isHidden: Bool
     let departures: Int
     let changed: (NotesUnlockModel.Place, Bool) -> Void
     @Environment(\.controlActiveState) private var activeState
+    @State private var isInSight: Bool
+
+    init(window: NSWindow?, isHidden: Bool, departures: Int, changed: @escaping (NotesUnlockModel.Place, Bool) -> Void) {
+        self.window = window
+        self.isHidden = isHidden
+        self.departures = departures
+        self.changed = changed
+        _isInSight = State(initialValue: window?.isInSight == true)
+    }
 
     func body(content: Content) -> some View {
-        content.onFirstAndEachChange(of: isHidden ? .away : activeState == .key ? .inFront : .behind, departures: departures, changed)
+        content.onFirstAndEachChange(of: isHidden ? .away : isInFront ? .inFront : .behind, departures: departures, changed)
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeMainNotification)) { _ in checkSight() }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignMainNotification)) { _ in checkSight() }
+    }
+
+    /// Under a sheet, `activeState` is inactive even while the person is in it.
+    private var isInFront: Bool {
+        activeState == .key || isInSight && window?.showsSheet == true
+    }
+
+    private func checkSight() {
+        isInSight = window?.isInSight == true
     }
 }
 #else
@@ -366,7 +390,9 @@ extension View {
 
     /// Tells `changed` where the view is, in front while its scene is active: at first, its second value then `true`, and
     /// at each change or departure.
-    func onPlaceChange(isHidden: Bool, departures: Int, _ changed: @escaping (NotesUnlockModel.Place, Bool) -> Void) -> some View {
+    func onPlaceChange(
+        in window: PlatformWindow?, isHidden: Bool, departures: Int, _ changed: @escaping (NotesUnlockModel.Place, Bool) -> Void
+    ) -> some View {
         modifier(PlaceChange(isHidden: isHidden, departures: departures, changed: changed))
     }
 
@@ -457,20 +483,6 @@ private struct HelpOnTap: ViewModifier {
     }
 }
 #endif
-
-private extension View {
-    func onFirstAndEachChange(
-        of place: NotesUnlockModel.Place, departures: Int, _ changed: @escaping (NotesUnlockModel.Place, Bool) -> Void
-    ) -> some View {
-        onAppear { changed(place, true) }
-            .onChange(of: PlaceAndDepartures(place: place, departures: departures)) { _, now in changed(now.place, false) }
-    }
-}
-
-private struct PlaceAndDepartures: Equatable {
-    let place: NotesUnlockModel.Place
-    let departures: Int
-}
 
 extension PlatformWindow: AppWindow {}
 

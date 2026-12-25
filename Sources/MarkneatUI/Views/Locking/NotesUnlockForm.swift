@@ -38,7 +38,11 @@ struct LockedNoteGate: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
-        .onPlaceChange(isHidden: model.hidesEditor || model.services.notes.isLeft, departures: model.services.notes.departures) { place, isFirst in
+        .onPlaceChange(
+            in: model.hostWindow,
+            isHidden: model.hidesEditor || model.services.notes.isLeft,
+            departures: model.services.notes.departures
+        ) { place, isFirst in
             // Locked while it was read, as by Lock Notes Now, it mustn't ask to open again at once.
             moved(to: place, quietly: isFirst && session.lockedInSight)
         }

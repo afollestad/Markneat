@@ -22,3 +22,18 @@ protocol MacSystem: WindowSystem {
     /// Asks whether to quit and install the downloaded Markneat `version` now.
     func askToRestartForUpdate(version: String) async -> Bool
 }
+
+/// Here, not in `LiveSystem`: a test's windows and sheets are real, so its `MacSystem` waits for them too.
+extension MacSystem {
+    func sheetsClose(in window: NSWindow) async -> Bool {
+        guard window.attachedSheet != nil else {
+            return !Task.isCancelled
+        }
+        let ends = NotificationCenter.default.notifications(named: NSWindow.didEndSheetNotification, object: window).map { _ in }
+        // A sheet that waited its turn is up already.
+        for await _ in ends where window.attachedSheet == nil {
+            return !Task.isCancelled
+        }
+        return false
+    }
+}

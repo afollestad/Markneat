@@ -261,7 +261,7 @@ extension SnapshotTests {
 
     /// `DocumentPane` in a window, showing Welcome.md in source mode with its text loaded; or, given `markdown`, a note
     /// holding it in the rendered view.
-    private static func hostDocumentPane(markdown: String? = nil) async throws -> HostedPane {
+    static func hostDocumentPane(markdown: String? = nil) async throws -> HostedPane {
         let app = TestApp()
         if let markdown {
             let notes = try #require(app.services.workspaces.directory(for: .notes))
@@ -295,7 +295,7 @@ extension SnapshotTests {
     }
 
     /// Lays the window out until `find` turns something up in it, or gives up after a few tries.
-    private static func settled<Found>(_ host: NSWindow, _ find: (NSView) -> Found?) async -> Found? {
+    static func settled<Found>(_ host: NSWindow, _ find: (NSView) -> Found?) async -> Found? {
         for _ in 0..<20 {
             host.layoutIfNeeded()
             host.contentView?.layoutSubtreeIfNeeded()
@@ -315,7 +315,7 @@ extension SnapshotTests {
 
 /// A workspace window's document pane, hosted in a window of its own.
 @MainActor
-private struct HostedPane {
+struct HostedPane {
     let app: TestApp
     let window: WorkspaceWindowModel
     let host: NSWindow

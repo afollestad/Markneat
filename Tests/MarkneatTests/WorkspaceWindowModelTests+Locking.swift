@@ -426,7 +426,11 @@ extension WorkspaceWindowModelTests {
         #expect(FileManager.default.fileExists(atPath: url.path))
 
         let trashing = Task { await window.moveToTrash("Secret.md") }
-        _ = try await answerSheet(window) { _ = try await app.services.notes.unlock("one") }
+        _ = try await answerSheet(window) {
+            _ = try await app.services.notes.unlock("one")
+            // The sheet closes by itself.
+            try await waitUntil { window.sheet == nil }
+        }
         await trashing.value
         #expect(!FileManager.default.fileExists(atPath: url.path) && !FileManager.default.fileExists(atPath: image.path))
 

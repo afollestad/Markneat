@@ -312,9 +312,3 @@ extension NotesLockServiceTests {
         #expect(notes.isUnlocked)
     }
 }
-
-private final class StandInMainWindow: NSWindow {
-    var isMain = false
-
-    override var isMainWindow: Bool { isMain }
-}

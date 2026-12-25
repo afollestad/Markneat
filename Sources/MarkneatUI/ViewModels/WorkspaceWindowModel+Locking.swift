@@ -1,6 +1,7 @@
 import Foundation
 import MarkneatAppCore
 import MarkneatKit
+import Observation
 
 /// Locking notes with the account's password and unlocking them (`NotesLockService`), and asking for the password before
 /// what needs it.
@@ -172,7 +173,17 @@ extension WorkspaceWindowModel {
         guard await services.isShut(note) else {
             return true
         }
+        // Its gate's own check, or another window, may open it meanwhile: the sheet's Cancel would then go on too.
+        let opening = Task { [services, weak self] in
+            for await holdsKeys in Observations({ services.notes.holdsKeys }) where holdsKeys {
+                if await !services.isShut(note), !Task.isCancelled {
+                    self?.sheet = nil
+                    return
+                }
+            }
+        }
         await show(.unlockNotes(NotesUnlockRequest(note: note, reason: reason, skip: skip)))
+        opening.cancel()
         if notesPrompt.isSkipped {
             return true
         }
