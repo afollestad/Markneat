@@ -5,6 +5,7 @@ import SwiftUI
 struct NotesPasswordSheet: View {
     @State private var form: NotesPasswordModel
     @FocusState private var typing: NotesPasswordModel.Field?
+    @State private var hasTypedPassword = false
     @Environment(\.dismiss) private var dismiss
 
     init(form: NotesPasswordModel) {
@@ -32,6 +33,11 @@ struct NotesPasswordSheet: View {
         .fittedSheet(width: 400)
         .interactiveDismissDisabled(form.isSaving)
         .onAppear { typing = firstField }
+        .onChange(of: typing) { left, _ in
+            if left == .password, !form.password.isEmpty {
+                hasTypedPassword = true
+            }
+        }
     }
 
     @ViewBuilder private var fields: some View {
@@ -49,6 +55,7 @@ struct NotesPasswordSheet: View {
                 SecureField("Password", text: $form.password)
                     .focused($typing, equals: .password)
             }
+            warning
             SecureField("Repeat password", text: $form.confirmation)
                 .focused($typing, equals: .confirmation)
             TextField("Hint (optional)", text: $form.hint)
@@ -77,6 +84,23 @@ struct NotesPasswordSheet: View {
                 answers
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    /// Above the field typed in next: any lower, and at a large text size an iPhone's keyboard hides it.
+    @ViewBuilder private var warning: some View {
+        // Every password starts out easy to guess, so not while it's first typed.
+        if let warning = form.warning, hasTypedPassword || !form.confirmation.isEmpty {
+            Label {
+                Text(warning)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+            .font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
         }
     }
 

@@ -75,12 +75,54 @@ extension SnapshotTests {
         form.confirmation = "two"
         #expect(await !form.save(reason: ""))
 
-        assertBothAppearances(NotesPasswordSheet(form: form), size: CGSize(width: 400, height: 350), testName: "setNotesPasswordSheet")
+        assertBothAppearances(NotesPasswordSheet(form: form), size: CGSize(width: 400, height: 410), testName: "setNotesPasswordSheet")
         try await notes.setPassword("one", hint: "a number")
         let change = NotesPasswordSheet(form: NotesPasswordModel(.change, notes: notes))
         assertBothAppearances(change, size: CGSize(width: 400, height: 310), testName: "changeNotesPasswordSheet")
         let reset = NotesPasswordSheet(form: NotesPasswordModel(.reset, notes: notes))
         assertBothAppearances(reset, size: CGSize(width: 400, height: 330), testName: "resetNotesPasswordSheet")
+    }
+
+    @Test
+    @MainActor
+    func aWeakPasswordIsWarnedOfOnlyOnceTyped() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let form = NotesPasswordModel(.set, notes: app.services.notes)
+        let sheet = NSHostingView(rootView: NotesPasswordSheet(form: form))
+        let host = NSWindow(contentRect: CGRect(x: -3000, y: -3000, width: 400, height: 500), styleMask: .titled, backing: .buffered, defer: false)
+        host.isReleasedWhenClosed = false
+        host.contentView = sheet
+        defer { host.close() }
+        let password = try #require(await Self.settled(host) { _ in Self.typing(in: host) })
+        let repeated = try #require(Self.secureFields(in: sheet).first { $0 != password })
+        let height = sheet.fittingSize.height
+        host.makeFirstResponder(repeated)
+        #expect(await Self.settled(host) { _ in Self.typing(in: host) == repeated ? true : nil } == true)
+        host.makeFirstResponder(password)
+        form.password = "sunshine"
+        #expect(await Self.settled(host) { _ in password.stringValue == "sunshine" ? true : nil } == true)
+        #expect(sheet.fittingSize.height == height)
+
+        form.confirmation = "sun"
+        #expect(await Self.settled(host) { _ in sheet.fittingSize.height > height ? true : nil } == true)
+        form.confirmation = ""
+        #expect(await Self.settled(host) { _ in sheet.fittingSize.height == height ? true : nil } == true)
+
+        host.makeFirstResponder(repeated)
+        #expect(await Self.settled(host) { _ in sheet.fittingSize.height > height ? true : nil } == true)
+        host.makeFirstResponder(password)
+        form.password = "sunshin"
+        #expect(await Self.settled(host) { _ in password.stringValue == "sunshin" ? true : nil } == true)
+        #expect(sheet.fittingSize.height > height)
+    }
+
+    private static func typing(in host: NSWindow) -> NSSecureTextField? {
+        (host.firstResponder as? NSTextView)?.delegate as? NSSecureTextField
+    }
+
+    private static func secureFields(in view: NSView) -> [NSSecureTextField] {
+        (view as? NSSecureTextField).map { [$0] } ?? view.subviews.flatMap(secureFields(in:))
     }
 
     @Test

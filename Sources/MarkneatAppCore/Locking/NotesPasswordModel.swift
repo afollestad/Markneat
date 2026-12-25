@@ -56,6 +56,15 @@ package final class NotesPasswordModel: Identifiable {
         !isSaving && !password.isEmpty && !confirmation.isEmpty && (purpose != .change || !current.isEmpty)
     }
 
+    /// Said of the new password, which can be saved all the same.
+    package var warning: String? {
+        guard !password.isEmpty, PasswordStrength.isEasyToGuess(password) else {
+            return nil
+        }
+        return "\(purpose == .set ? "This" : "The new") password is easy to guess, and anyone who gets a locked file can keep trying. "
+            + "A few unrelated words make a stronger one."
+    }
+
     /// What saving does, `check` naming the device's, as it reads after "with".
     package func explanation(confirmingWith check: String) -> String {
         switch purpose {

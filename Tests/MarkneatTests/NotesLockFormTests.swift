@@ -40,6 +40,22 @@ struct NotesLockFormTests {
     }
 
     @Test
+    func aPasswordEasyToGuessIsWarnedOfButSaved() async {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let form = form(.set, "blue lamp river dog", in: app)
+        #expect(form.warning == nil)
+        form.password = ""
+        #expect(form.warning == nil)
+        form.password = "sunshine"
+        form.confirmation = "sunshine"
+        #expect(form.warning?.hasPrefix("This password") == true)
+        #expect(self.form(.change, "sunshine", in: app).warning?.hasPrefix("The new password") == true)
+        #expect(await form.save(reason: ""))
+        #expect(app.services.notes.hasPassword)
+    }
+
+    @Test
     func aFirstPasswordNeverReplacesOneThatArrivedMeanwhile() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

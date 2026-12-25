@@ -92,6 +92,10 @@ struct NotesPasswordForm: View {
             }
         }
         .disabled(form.isSaving)
+        if let warning = form.warning {
+            Text(warning)
+                .font(.footnote)
+        }
         if let failure = form.failure {
             Text(failure)
                 .font(.footnote)
