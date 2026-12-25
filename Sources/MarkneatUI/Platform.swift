@@ -26,6 +26,7 @@ package enum PlatformWords {
     static let opensICloudSettings = true
     package static let checksGrammar = true
     static let sharesPrint = false
+    static let pointsQuestions = false
     static let unreadableFolder = "Markneat may need permission to open it. Check Privacy & Security in System Settings."
     static let workspaceWindows: String? = "Each opens in a window of its own."
     static let syncedSettings = "Appearance, spelling, and Show All Files. Text size, column width, and update checks stay "
@@ -53,6 +54,8 @@ package enum PlatformWords {
     /// Print… among the share sheet's actions, in place of the system's, which prints the Markdown: an iPhone has no
     /// menu bar.
     static let sharesPrint = true
+    /// A dialog is a popover pointing at the view it's on; the Mac's belongs to its window.
+    static let pointsQuestions = true
     static let unreadableFolder = "Markneat may no longer have permission to open it, or Files can't reach where it's stored."
     /// An iOS workspace can open in place of the one shown.
     static let workspaceWindows: String? = nil

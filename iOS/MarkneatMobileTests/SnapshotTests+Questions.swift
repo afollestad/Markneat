@@ -1,0 +1,95 @@
+import MarkneatAppCore
+import MarkneatKit
+import MarkneatTestSupport
+import MarkneatUI
+import SwiftUI
+import Testing
+import UIKit
+
+@testable import MarkneatMobile
+
+/// Where the window's questions show (`WorkspaceConfirmation.anchor`).
+extension SnapshotTests {
+    @Test func aRowsQuestionPointsAtTheRow() async throws {
+        let plain = try await pointedAtInSidebar(by: .moveToTrash("Plain.md"))
+        #expect(!plain.isEmpty && plain.height < 100, "Points at \(plain)")
+        #expect(try await pointedAtInSidebar(by: .lockNote("Plain.md", readableImages: 0, fromRow: true)) == plain)
+        let welcome = try await pointedAtInSidebar(by: .lockNote("Welcome.md", readableImages: 0, fromRow: true))
+        #expect(!welcome.isEmpty && !welcome.intersects(plain), "Points at \(welcome), with the other row at \(plain)")
+    }
+
+    @Test func deletingAWorkspacePointsAtItsMenu() async throws {
+        let source = try await pointedAtInSidebar(by: .deleteICloudWorkspace(.notes))
+        #expect(!source.isEmpty && source.height < 100, "Points at \(source)")
+    }
+
+    @Test func sharingALockedNotePointsAtTheShareButton() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLockedNote(in: profile)
+
+        let source = try await pointedAt(by: .shareLockedNote("Secret.md"), in: model)
+        #expect(!source.isEmpty && source.height < 100, "Points at \(source)")
+        await model.deactivate()
+    }
+
+    @Test(arguments: [
+        WorkspaceConfirmation.openLink(URL(filePath: "/link")),
+        .discardUnsavedEdits(file: "Secret.md", then: nil, trashing: nil),
+        .lockNote("Secret.md", readableImages: 0)
+    ])
+    func aQuestionWithNothingToPointAtIsAnAlert(_ question: WorkspaceConfirmation) async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let model = try await openLockedNote(in: profile)
+
+        try await ask(question, in: model) { asked, _ in
+            #expect(asked.preferredStyle == .alert)
+        }
+        await model.deactivate()
+    }
+
+    /// What `question`'s popover points at beside `Plain.md` and `Welcome.md`, neither open. Each question gets its own
+    /// model: a hidden window's screen deactivates its model late, which would list the files again under the next one.
+    private func pointedAtInSidebar(by question: WorkspaceConfirmation) async throws -> CGRect {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let root = try #require(mobile.services.workspaces.directory(for: .notes))
+        for name in ["Plain.md", "Welcome.md"] {
+            try Data("Text\n".utf8).write(to: root.appendingPathComponent(name))
+        }
+        let model = WorkspaceWindowModel(workspace: .internal(.notes), services: mobile.services, editor: mobile.editor)
+        await model.activate()?.value
+        let source = try await pointedAt(by: question, in: model)
+        await model.deactivate()
+        return source
+    }
+
+    /// What `question`'s popover points at, in its window.
+    private func pointedAt(by question: WorkspaceConfirmation, in model: WorkspaceWindowModel) async throws -> CGRect {
+        try await ask(question, in: model) { asked, window in
+            let popover = try #require(asked.popoverPresentationController)
+            // SwiftUI gives it a bar's button as an item, and any other view with a rect.
+            if let view = popover.sourceView {
+                return view.convert(popover.sourceRect.isNull ? view.bounds : popover.sourceRect, to: window)
+            }
+            return try #require(popover.sourceItem).frame(in: window) ?? .null
+        }
+    }
+
+    /// Reads `question` as asked in a window of its own.
+    private func ask<Answer>(
+        _ question: WorkspaceConfirmation, in model: WorkspaceWindowModel, _ read: (UIAlertController, UIWindow) throws -> Answer
+    ) async throws -> Answer {
+        let window = try shownWindow()
+        defer {
+            model.confirmation = nil
+            window.isHidden = true
+        }
+        window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+        model.confirmation = question
+        try await poll { MobileSystem.topController(in: window) is UIAlertController }
+        return try read(try #require(MobileSystem.topController(in: window) as? UIAlertController), window)
+    }
+}

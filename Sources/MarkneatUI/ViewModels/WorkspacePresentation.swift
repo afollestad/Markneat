@@ -34,8 +34,8 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
     case moveToTrash(String)
     /// A link whose scheme could open any app, ⌘-clicked.
     case openLink(URL)
-    /// Locking a note, and how many of its images stay readable.
-    case lockNote(String, readableImages: Int)
+    /// Locking a note, and how many of its images stay readable; `fromRow` when its sidebar row's menu asked.
+    case lockNote(String, readableImages: Int, fromRow: Bool = false)
     /// Sharing a locked note, which asks people for the account's password.
     case shareLockedNote(String)
 
@@ -45,7 +45,7 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
             "trash-\(path)"
         case .openLink(let url):
             "link-\(url.absoluteString)"
-        case .lockNote(let path, _):
+        case .lockNote(let path, _, _):
             "lock-\(path)"
         case .shareLockedNote(let path):
             "share-\(path)"
@@ -53,6 +53,25 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
             "delete-\(id.rawValue)"
         case .discardUnsavedEdits(let file, let then, let trashing):
             "discard-\(file)-\(then ?? "")-\(trashing ?? "")"
+        }
+    }
+
+    /// What asked, which the question points at on iOS: unless a view there asks it (`AnchoredQuestion`), it never shows.
+    package enum Anchor: Equatable {
+        /// The sidebar row of the item at a path.
+        case row(String)
+        case shareButton
+        case workspacesMenu
+        /// Nothing sure to be on screen.
+        case window
+    }
+
+    package var anchor: Anchor {
+        switch self {
+        case .moveToTrash(let path), .lockNote(let path, _, fromRow: true): .row(path)
+        case .shareLockedNote: .shareButton
+        case .deleteICloudWorkspace: .workspacesMenu
+        case .lockNote, .openLink, .discardUnsavedEdits: .window
         }
     }
 }

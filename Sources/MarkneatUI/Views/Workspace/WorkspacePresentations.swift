@@ -4,12 +4,9 @@ import SwiftUI
 /// A workspace window's sheets, confirmations, and alerts.
 package struct WorkspacePresentations: ViewModifier {
     @Bindable var model: WorkspaceWindowModel
-    /// False where the sidebar's rows ask it themselves: from here, an iPhone's popover points at the whole screen.
-    let asksAboutTrash: Bool
 
-    package init(model: WorkspaceWindowModel, asksAboutTrash: Bool = true) {
+    package init(model: WorkspaceWindowModel) {
         self.model = model
-        self.asksAboutTrash = asksAboutTrash
     }
 
     package func body(content: Content) -> some View {
@@ -17,17 +14,7 @@ package struct WorkspacePresentations: ViewModifier {
             .sheet(item: $model.sheet, onDismiss: model.sheetClosed) { sheet in
                 WorkspaceSheetContent(sheet: sheet, model: model)
             }
-            .confirmationDialog(
-                confirmationTitle,
-                isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { model.confirmation = nil } }),
-                // iPhone hides the title otherwise, and with it the name of what's asked about.
-                titleVisibility: .visible,
-                presenting: confirmation
-            ) { confirmation in
-                WorkspaceConfirmationActions(confirmation: confirmation, model: model)
-            } message: { confirmation in
-                Text(confirmationMessage(confirmation))
-            }
+            .windowQuestions(of: model)
             .sheet(isPresented: Binding(get: { model.showsExportProgress }, set: { if !$0 { model.cancelExport() } })) {
                 PrintProgressSheet(model: model)
             }
@@ -52,15 +39,39 @@ package struct WorkspacePresentations: ViewModifier {
                 Text(error.message)
             }
     }
+}
 
-    private var confirmation: WorkspaceConfirmation? {
-        if case .moveToTrash = model.confirmation, !asksAboutTrash {
-            return nil
-        }
-        return model.confirmation
+/// Asks the window's question (`WorkspaceWindowModel.confirmation`) from the view it's on, while `anchor` is what asked it.
+package struct AnchoredQuestion: ViewModifier {
+    let anchor: WorkspaceConfirmation.Anchor
+    let model: WorkspaceWindowModel
+
+    package init(_ anchor: WorkspaceConfirmation.Anchor, model: WorkspaceWindowModel) {
+        self.anchor = anchor
+        self.model = model
     }
 
-    private var confirmationTitle: String {
+    package func body(content: Content) -> some View {
+        content.questionDialog(WorkspaceQuestion(model: model, anchor: anchor))
+    }
+}
+
+/// The window's question as one view asks it.
+private struct WorkspaceQuestion {
+    let model: WorkspaceWindowModel
+    /// The only questions it asks; `nil` asks them all.
+    let anchor: WorkspaceConfirmation.Anchor?
+
+    var confirmation: WorkspaceConfirmation? {
+        model.confirmation.flatMap { anchor == nil || $0.anchor == anchor ? $0 : nil }
+    }
+
+    /// Clears only its own question: one closing as its answer asks another mustn't take that one with it.
+    var isAsked: Binding<Bool> {
+        Binding { confirmation != nil } set: { if !$0, confirmation != nil { model.confirmation = nil } }
+    }
+
+    var title: String {
         switch confirmation {
         case .deleteICloudWorkspace(let id):
             "Delete “\(model.iCloudWorkspaces.first { $0.id == id }?.name ?? "")”?"
@@ -70,7 +81,7 @@ package struct WorkspacePresentations: ViewModifier {
             model.trashQuestion(path).title
         case .openLink(let url):
             "Open “\(url.absoluteString)”?"
-        case .lockNote(let path, _):
+        case .lockNote(let path, _, _):
             "Lock “\((path as NSString).lastPathComponent)”?"
         case .shareLockedNote:
             "Share a Locked Note?"
@@ -79,21 +90,54 @@ package struct WorkspacePresentations: ViewModifier {
         }
     }
 
-    private func confirmationMessage(_ confirmation: WorkspaceConfirmation) -> String {
+    func message(_ confirmation: WorkspaceConfirmation) -> Text {
         switch confirmation {
         case .deleteICloudWorkspace(let id):
-            model.deleteWorkspaceMessage(id)
+            Text(model.deleteWorkspaceMessage(id))
         case .discardUnsavedEdits:
-            model.unsavedReason
+            Text(model.unsavedReason)
         case .moveToTrash(let path):
-            model.trashQuestion(path).message
+            Text(model.trashQuestion(path).message)
         case .openLink:
-            "This link opens another app."
-        case .lockNote(let path, let readableImages):
-            model.lockQuestion(path, readableImages: readableImages)
+            Text("This link opens another app.")
+        case .lockNote(let path, let readableImages, _):
+            Text(model.lockQuestion(path, readableImages: readableImages))
         case .shareLockedNote:
-            "People need your notes password to open it, and that password opens all your locked notes."
+            Text("People need your notes password to open it, and that password opens all your locked notes.")
         }
+    }
+
+    func actions(_ confirmation: WorkspaceConfirmation) -> some View {
+        WorkspaceConfirmationActions(confirmation: confirmation, model: model)
+    }
+}
+
+extension View {
+    /// The questions no `AnchoredQuestion` asks.
+    @ViewBuilder
+    fileprivate func windowQuestions(of model: WorkspaceWindowModel) -> some View {
+        if PlatformWords.pointsQuestions {
+            // Not a dialog, which would point at the middle of the screen.
+            let question = WorkspaceQuestion(model: model, anchor: .window)
+            alert(
+                question.title, isPresented: question.isAsked, presenting: question.confirmation,
+                actions: question.actions, message: question.message
+            )
+        } else {
+            questionDialog(WorkspaceQuestion(model: model, anchor: nil))
+        }
+    }
+
+    fileprivate func questionDialog(_ question: WorkspaceQuestion) -> some View {
+        confirmationDialog(
+            question.title,
+            isPresented: question.isAsked,
+            // iPhone hides the title otherwise, and with it the name of what's asked about.
+            titleVisibility: .visible,
+            presenting: question.confirmation,
+            actions: question.actions,
+            message: question.message
+        )
     }
 }
 
@@ -133,7 +177,7 @@ private struct WorkspaceConfirmationActions: View {
             }
         case .openLink(let url):
             Button("Open") { model.confirmOpenLink(url) }
-        case .lockNote(let path, _):
+        case .lockNote(let path, _, _):
             Button("Lock") { Task { await model.lockNote(path) } }
         case .shareLockedNote:
             Button("Share…") { Task { await model.confirmShareLockedNote() } }

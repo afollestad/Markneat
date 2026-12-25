@@ -279,7 +279,7 @@ extension WorkspaceWindowModel {
 
     private var asksAboutOpenFile: Bool {
         switch confirmation {
-        case .moveToTrash(let path), .lockNote(let path, _): holdsOpenFile(path)
+        case .moveToTrash(let path), .lockNote(let path, _, _): holdsOpenFile(path)
         default: false
         }
     }

@@ -37,7 +37,7 @@ struct WorkspaceScreen: View {
         } detail: {
             DocumentDetail(model: model)
         }
-        .modifier(WorkspacePresentations(model: model, asksAboutTrash: false))
+        .modifier(WorkspacePresentations(model: model))
         .sheet(isPresented: $settings.isShown) {
             SettingsSheet(model: model.services.settingsWindow, opening: settings.page)
         }
@@ -179,6 +179,7 @@ private struct DocumentDetail: View {
                         Task { await model.shareOpenFile() }
                     }
                     .disabled(model.isPreparingShare)
+                    .modifier(AnchoredQuestion(.shareButton, model: model))
                 }
             }
         }

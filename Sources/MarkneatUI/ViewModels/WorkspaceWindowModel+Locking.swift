@@ -48,18 +48,18 @@ extension WorkspaceWindowModel {
         (path.map(isLocked) == true ? MenuCommand.lockNote.alternateTitle : nil) ?? MenuCommand.lockNote.title
     }
 
-    /// Removes the lock of the note at `path`, or asks about locking it.
-    package func changeLock(of path: String) async {
+    /// Removes the lock of the note at `path`, or asks about locking it: from its sidebar row, for `fromRow`.
+    package func changeLock(of path: String, fromRow: Bool = false) async {
         if isLocked(path) {
             await removeLock(of: path)
         } else {
-            await askToLock(path)
+            await askToLock(path, fromRow: fromRow)
         }
     }
 
     /// Asks whether to lock the note at `path`, saying how many of its images stay readable, once the notes password is
     /// set and unlocked. Naming the open note waits meanwhile, as it would rename the note from under the question.
-    func askToLock(_ path: String) async {
+    func askToLock(_ path: String, fromRow: Bool = false) async {
         guard canChangeLock(of: path) else {
             return
         }
@@ -81,7 +81,8 @@ extension WorkspaceWindowModel {
                 return
             }
             let note = try place(of: path)
-            confirmation = .lockNote(path, readableImages: try await services.readableImages(lockingNote: note, in: root))
+            let readableImages = try await services.readableImages(lockingNote: note, in: root)
+            confirmation = .lockNote(path, readableImages: readableImages, fromRow: fromRow)
         } catch {
             self.error = WorkspaceError("Couldn't Lock “\((path as NSString).lastPathComponent)”", error)
         }

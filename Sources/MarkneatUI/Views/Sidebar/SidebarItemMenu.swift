@@ -29,7 +29,9 @@ package struct SidebarItemMenu: View {
             Button("Tags…") { model.editTags(of: node.relativePath) }
                 .disabled(!model.canEditTags(of: node))
             if model.canChangeLock(of: node.relativePath) {
-                Button(model.lockTitle(for: node.relativePath)) { Task { await model.changeLock(of: node.relativePath) } }
+                Button(model.lockTitle(for: node.relativePath)) {
+                    Task { await model.changeLock(of: node.relativePath, fromRow: true) }
+                }
             }
             // An iPhone has no menu bar for it.
             if model.isLocked(node.relativePath), model.services.notes.holdsKeys {
