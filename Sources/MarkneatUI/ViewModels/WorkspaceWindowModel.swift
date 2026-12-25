@@ -167,6 +167,8 @@ package final class WorkspaceWindowModel {
     @ObservationIgnored var itemTransfer: ItemTransfer?
     /// The file operation or undo under way, which the next one waits for (`serially`).
     @ObservationIgnored var transferring: Task<Void, Never>?
+    /// The latest lock, observed as tests wait for it. Never in `transferring`, which a lock waits for: it would wait for itself.
+    var locking: Task<Void, Never>?
     /// Auto-naming's link follows waiting their turn (`autoName`), which a later name of the same file joins.
     var waitingNameFollows: [NameFollow] = []
     /// The one under way, whose file isn't named again until it's done: its listing would miss both names.

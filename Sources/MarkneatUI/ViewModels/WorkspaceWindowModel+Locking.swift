@@ -90,6 +90,12 @@ extension WorkspaceWindowModel {
 
     /// Locks the note at `path`, which keeps the name it has from now on.
     package func lockNote(_ path: String) async {
+        let task = Task { await lock(path) }
+        locking = task
+        await task.value
+    }
+
+    private func lock(_ path: String) async {
         autoNameTimer?.cancel()
         // An auto-name under way moves it.
         await transferring?.value

@@ -17,7 +17,12 @@ extension WorkspaceWindowModel {
     /// Shows the share sheet over the open note, saved first, at `anchor`.
     /// A locked note nobody has yet takes unlocking first, and a warning (`warns`) that it asks people for the account's password.
     package func shareOpenFile(anchor: SharingAnchor? = nil, warns: Bool = true) async {
-        guard !isPreparingShare, let path = openFile, let session = document?.session else {
+        guard let path = openFile else {
+            return
+        }
+        // The note doesn't read as locked until it's done, and would go without the warning.
+        await locking?.value
+        guard !isPreparingShare, openFile == path, let session = document?.session else {
             return
         }
         let url = session.url
@@ -39,11 +44,7 @@ extension WorkspaceWindowModel {
         guard openFile == path, let provider = NSItemProvider(contentsOf: url) else {
             return
         }
-        // As File's Export items: until a large note has parsed, there's nothing to export.
-        var extras: [SharingExtra] = document?.session?.phase == .ready && document?.session?.isShut == false ? [.exportPDF, .exportHTML] : []
-        if PlatformWords.sharesPrint, !extras.isEmpty {
-            extras.append(.print)
-        }
+        var extras = exportExtras
         switch services.iCloud.sharingAvailability(ofNoteAt: path, in: workspace) {
         case .available:
             guard case .internal(let id) = workspace else {
@@ -67,6 +68,14 @@ extension WorkspaceWindowModel {
         editor.system.showSharingPicker(provider, extras: extras, in: hostWindow, anchor: anchor) { [weak self] extra in
             self?.chose(extra)
         }
+    }
+
+    /// As File's Export items: until a large note has parsed, there's nothing to export.
+    private var exportExtras: [SharingExtra] {
+        guard let session = document?.session, session.phase == .ready, !session.isShut else {
+            return []
+        }
+        return PlatformWords.sharesPrint ? [.exportPDF, .exportHTML, .print] : [.exportPDF, .exportHTML]
     }
 
     /// Whether `path` is a locked note of this account's that nobody has yet.

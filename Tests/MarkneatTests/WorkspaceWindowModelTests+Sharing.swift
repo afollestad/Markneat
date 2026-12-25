@@ -112,6 +112,35 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
+    func sharingANoteStillBeingLockedWarnsFirst() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("Text\n".utf8).write(to: notes.appendingPathComponent("Secret.md"))
+        try await app.services.notes.setPassword("one", hint: nil)
+        let window = await app.window(.internal(.notes))
+        await window.open("Secret.md")
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready }
+        let (began, begin) = AsyncStream.makeStream(of: Void.self)
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let busy = Task { await app.services.notes.serially { begin.yield(); for await _ in gate {} } }
+        for await _ in began { break }
+
+        let locking = Task { await window.lockNote("Secret.md") }
+        try await waitUntil { window.locking != nil }
+        let sharing = Task { await window.shareOpenFile() }
+        open.finish()
+        await busy.value
+        await locking.value
+        await sharing.value
+
+        #expect(window.confirmation == .shareLockedNote("Secret.md"))
+        #expect(app.system.sharingPickers.isEmpty)
+        await window.deactivate()
+    }
+
+    @Test
     func nothingOpenSharesNothing() async {
         let app = TestApp()
         defer { app.cleanUp() }
