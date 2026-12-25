@@ -199,5 +199,7 @@ private struct SettingsHelpIcon: View {
             .accessibilityLabel("More information")
             .accessibilityValue(text)
             .helpOnTap(text)
+            // A disabled setting still needs explaining, which on a touch screen takes a tap. `.disabled(false)` can't undo the row's.
+            .environment(\.isEnabled, true)
     }
 }
