@@ -10,10 +10,25 @@ extension BlockListEngine {
     /// changes under an unmoved scroll: what showed at the top before is what stays at the top of what shows now. UIKit
     /// moves the scroll with a bar's inset itself at the top (rotating an iPhone), leaving what shows at the top in place.
     private var shownTop: CGFloat {
+        if let lastInsetTop, let topBeforeNudge {
+            return topBeforeNudge + lastInsetTop
+        }
         if let lastInsetTop, let lastTiledTop, abs(lastTiledTop + lastInsetTop - visibleTop) > 0.01 {
             return host.viewport.minY + lastInsetTop
         }
         return visibleTop
+    }
+
+    /// Where the last tile left the scroll, when only a resize has moved it since: AppKit takes it to the pixel grid as a
+    /// view that has been shown resizes. Kept, those nudges add up until a block gone from view counts as the one at the
+    /// top, and rewrapping it moves the text; and one takes the view off the document's end.
+    private var topBeforeNudge: CGFloat? {
+        guard let lastTiledTop, let lastTiledSize, lastTiledSize != host.viewport.size else {
+            return nil
+        }
+        // A view growing at the end goes back to its new end first, however far that is.
+        let top = min(lastTiledTop, scrollLimits.upper)
+        return abs(top - host.viewport.minY) < 1 ? top : nil
     }
 
     package func tileBlocks(keeping explicitAnchor: Anchor? = nil) {
@@ -37,7 +52,7 @@ extension BlockListEngine {
         // small is the person moving, which mustn't be undone.
         let limits = scrollLimits
         let limit = limits.upper
-        let top = host.viewport.minY
+        let top = topBeforeNudge ?? host.viewport.minY
         let unmoved = lastTiledTop.map { abs($0 - top) <= 0.01 } ?? false
         // Only a document longer than the view has an end apart from its top.
         let pinnedToEnd = explicitAnchor == nil && limit > max(limits.lower, 0)
@@ -68,6 +83,7 @@ extension BlockListEngine {
         sizeCanvas(geometry)
         holdPlace()
         lastTiledTop = host.viewport.minY
+        lastTiledSize = host.viewport.size
         lastInsetTop = inset
         placeMounted(geometry)
         refreshImageTarget()
@@ -87,9 +103,9 @@ extension BlockListEngine {
         }
         let item = index.item(at: top)
         let offset = top - index.y(ofItem: item)
-        // Under half a point of a block left at the top (where anchor correction's rounding can leave the view) is a
-        // block gone from view: the one below holds still, or a resize rewrapping the sliver's block taller would show
-        // more of it.
+        // Under half a point of a block left at the top (where a scroll, or UIKit's rounding of one, can leave the view)
+        // is a block gone from view: the one below holds still, or a resize rewrapping the sliver's block taller would
+        // show more of it.
         if item + 1 < index.count, index.height(ofItem: item) - offset < 0.5 {
             return Anchor(item: item + 1, offset: offset - index.height(ofItem: item))
         }

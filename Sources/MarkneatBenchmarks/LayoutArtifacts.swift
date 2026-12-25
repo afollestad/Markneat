@@ -154,9 +154,7 @@ enum LayoutArtifacts {
     /// when the block got shorter than that, except where the view sits at either end and can't move to keep it.
     private static func compareAnchor(_ layout: BlockListLayout, with previous: BlockListLayout, into check: inout FrameCheck) -> Bool {
         // The block the editor holds still (`captureAnchor`): the first with half a point or more of its slot below the
-        // view's top, by the index's exact heights, where frames snapped to the pixel grid would disagree near that
-        // edge. A resize can still move the top a fraction of a point (to the backing's grid) before the editor takes
-        // its anchor, so a sliver within that of half a point can pick the other block.
+        // view's top, by the index's exact heights, where frames snapped to the pixel grid would disagree near that edge.
         guard let top = previous.items.first(where: { $0.slotBottom - previous.visible.minY >= tolerance }),
               layout.visible.minY > tolerance, layout.visible.maxY < layout.documentHeight - tolerance else {
             return false

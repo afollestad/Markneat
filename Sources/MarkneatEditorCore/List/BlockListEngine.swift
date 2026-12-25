@@ -159,6 +159,8 @@ package final class BlockListEngine {
     package var idleMeasured: IdleMeasured?
     /// Where the view was scrolled when the last tile finished, to tell growth below the view from a scroll.
     package var lastTiledTop: CGFloat?
+    /// The viewport's size when the last tile finished, to tell the nudge a resize gives the scroll from a scroll.
+    package var lastTiledSize: CGSize?
     /// The viewport's top inset when the last tile finished, to tell the find bar opening from a scroll.
     package var lastInsetTop: CGFloat?
     /// Mounts and layouts so far, for the scroll benchmark.
