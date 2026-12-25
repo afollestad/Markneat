@@ -77,7 +77,10 @@ package struct SidebarTagPicker: View {
                                 SidebarTagPickerRow(tag: tag, model: model)
                             }
                         }
+                        // Inside what the list clips: iOS draws a switch wider than the room it takes.
+                        .padding(.horizontal, PlatformMetrics.popoverInset)
                     }
+                    .padding(.horizontal, -PlatformMetrics.popoverInset)
                     .frame(maxHeight: 320)
                     .fixedSize(horizontal: false, vertical: true)
                 }

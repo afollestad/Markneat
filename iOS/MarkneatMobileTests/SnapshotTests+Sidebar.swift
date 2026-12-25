@@ -78,6 +78,29 @@ extension SnapshotTests {
         await model.deactivate()
     }
 
+    @Test func theTagPickersListShowsItsSwitchesWhole() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let root = try #require(mobile.services.workspaces.directory(for: .notes))
+        try Data("---\ntags: [garden]\n---\n\n# Note\n".utf8).write(to: root.appendingPathComponent("Note.md"))
+        let model = WorkspaceWindowModel(workspace: .internal(.notes), services: mobile.services, editor: mobile.editor)
+        await model.activate()?.value
+        let index = try #require(model.tagIndex)
+        try await waitUntil { index.isComplete && !index.catalog.isEmpty }
+
+        let window = try shownWindow()
+        defer { window.isHidden = true }
+        window.rootViewController = UIHostingController(rootView: SidebarTagPicker(model: model))
+        try await poll { window.first(UISwitch.self) != nil }
+        window.layoutIfNeeded()
+        let list = try #require(window.first(UIScrollView.self))
+        let toggle = try #require(list.first(UISwitch.self))
+        let drawn = toggle.convert(toggle.bounds, to: list)
+        #expect(list.bounds.contains(drawn), "\(drawn) in \(list.bounds)")
+        await model.deactivate()
+    }
+
     /// `waitUntil` for UIKit state, which no observation reports.
     func poll(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(30)
