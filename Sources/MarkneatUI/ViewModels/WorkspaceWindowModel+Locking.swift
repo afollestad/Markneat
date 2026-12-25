@@ -160,12 +160,11 @@ extension WorkspaceWindowModel {
 
     /// Whether the account's own key is unlocked, asking for its password first, or for a first one; `reason` says why.
     func unlocksOwnNotes(to reason: String) async -> Bool {
-        if !services.notes.hasPassword {
-            await show(.setNotesPassword)
-        } else if !services.notes.isUnlocked {
-            await show(.unlockNotes(NotesUnlockRequest(note: nil, reason: reason)))
+        let notes = services.notes
+        if !notes.isUnlocked {
+            await show(notes.hasPassword ? .unlockNotes(NotesUnlockRequest(note: nil, reason: reason)) : .setNotesPassword) { notes.isUnlocked }
         }
-        return services.notes.isUnlocked
+        return notes.isUnlocked
     }
 
     /// Whether the note at `note` can be read, asking for its password first; `reason` says why.
@@ -173,17 +172,7 @@ extension WorkspaceWindowModel {
         guard await services.isShut(note) else {
             return true
         }
-        // Its gate's own check, or another window, may open it meanwhile: the sheet's Cancel would then go on too.
-        let opening = Task { [services, weak self] in
-            for await holdsKeys in Observations({ services.notes.holdsKeys }) where holdsKeys {
-                if await !services.isShut(note), !Task.isCancelled {
-                    self?.sheet = nil
-                    return
-                }
-            }
-        }
-        await show(.unlockNotes(NotesUnlockRequest(note: note, reason: reason, skip: skip)))
-        opening.cancel()
+        await show(.unlockNotes(NotesUnlockRequest(note: note, reason: reason, skip: skip))) { [services] in await !services.isShut(note) }
         if notesPrompt.isSkipped {
             return true
         }
@@ -242,13 +231,23 @@ extension WorkspaceWindowModel {
         return true
     }
 
-    /// Shows `sheet` until it closes; not over another the window shows, whose answer is still to come.
-    private func show(_ sheet: WorkspaceSheet) async {
+    /// Shows `sheet` until it closes; not over another the window shows, whose answer is still to come. A gate's own check
+    /// or another window may unlock what it asks for: it closes once `isOpen`, or its Cancel would go on too.
+    private func show(_ sheet: WorkspaceSheet, until isOpen: @escaping () async -> Bool) async {
         notesPrompt.isSkipped = false
         guard isActive, self.sheet == nil else {
             return
         }
         self.sheet = sheet
+        let opening = Task { [notes = services.notes, weak self] in
+            for await holdsKeys in Observations({ notes.holdsKeys }) where holdsKeys {
+                if await isOpen(), !Task.isCancelled {
+                    self?.sheet = nil
+                    return
+                }
+            }
+        }
         await notesPrompt.closed()
+        opening.cancel()
     }
 }

@@ -15,11 +15,15 @@ extension WorkspaceWindowModelTests {
         return url
     }
 
-    /// Answers the window's next sheet, as the person would before it closes.
-    func answerSheet(_ window: WorkspaceWindowModel, _ act: () async throws -> Void) async throws -> WorkspaceSheet {
+    /// Answers the window's next sheet with `act`, then closes it as the person would or, if `closesItself`, waits for it
+    /// to close.
+    func answerSheet(_ window: WorkspaceWindowModel, closesItself: Bool = false, _ act: () async throws -> Void) async throws -> WorkspaceSheet {
         try await waitUntil { window.sheet != nil }
         let sheet = try #require(window.sheet)
         try await act()
+        if closesItself {
+            try await waitUntil { window.sheet == nil }
+        }
         window.sheet = nil
         window.sheetClosed()
         return sheet
@@ -40,7 +44,7 @@ extension WorkspaceWindowModelTests {
         #expect(window.confirmation == nil)
 
         let locking = Task { await window.changeLock(of: "Secret.md") }
-        _ = try await answerSheet(window) { try await app.services.notes.setPassword("one", hint: nil) }
+        _ = try await answerSheet(window, closesItself: true) { try await app.services.notes.setPassword("one", hint: nil) }
         await locking.value
         #expect(window.confirmation == .lockNote("Secret.md", readableImages: 1))
         #expect(!MarkdownFileStore.isLocked(url))
@@ -68,8 +72,12 @@ extension WorkspaceWindowModelTests {
         let app = TestApp()
         defer { app.cleanUp() }
         try await app.services.notes.setPassword("one", hint: nil)
+        await app.services.notes.relock()
         let window = await app.window(.internal(.notes))
-        await window.newFile(isLocked: true)
+        let making = Task { await window.newFile(isLocked: true) }
+        let sheet = try await answerSheet(window, closesItself: true) { _ = try await app.services.notes.unlock("one") }
+        #expect(sheet == .unlockNotes(NotesUnlockRequest(note: nil, reason: "Unlock your notes to make another.")))
+        await making.value
         let path = try #require(window.openFile)
         let document = try #require(window.document)
         try await waitUntil { document.session?.phase == .ready }
@@ -426,11 +434,7 @@ extension WorkspaceWindowModelTests {
         #expect(FileManager.default.fileExists(atPath: url.path))
 
         let trashing = Task { await window.moveToTrash("Secret.md") }
-        _ = try await answerSheet(window) {
-            _ = try await app.services.notes.unlock("one")
-            // The sheet closes by itself.
-            try await waitUntil { window.sheet == nil }
-        }
+        _ = try await answerSheet(window, closesItself: true) { _ = try await app.services.notes.unlock("one") }
         await trashing.value
         #expect(!FileManager.default.fileExists(atPath: url.path) && !FileManager.default.fileExists(atPath: image.path))
 
