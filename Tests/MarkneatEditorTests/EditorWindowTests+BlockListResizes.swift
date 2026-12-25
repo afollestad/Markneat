@@ -107,4 +107,53 @@ extension EditorWindowTests {
         #expect(list.engine.scrollLimits.upper > limit)
         #expect(abs(list.contentView.bounds.minY - list.engine.scrollLimits.upper) < 0.5)
     }
+
+    /// A window made shorter at the document's end stays there, step by step as it's dragged, whatever its width does.
+    @Test(arguments: [0.0, -4, 4], [false, true])
+    func aShorterViewStaysAtTheEnd(widthStep: CGFloat, shown: Bool) {
+        let (window, list) = Self.hostList(shown: shown)
+        defer { window.close() }
+        Self.scroll(list, to: list.engine.scrollLimits.upper)
+        var worst: CGFloat = 0
+        for step in 1...20 {
+            window.setContentSize(NSSize(width: 520 + widthStep * CGFloat(step), height: 400 - 7 * CGFloat(step)))
+            window.layoutIfNeeded()
+            worst = max(worst, abs(list.contentView.bounds.minY - list.engine.scrollLimits.upper))
+        }
+        #expect(worst < 0.5)
+    }
+
+    /// Away from the end, what's at the top stays there as the window gets shorter.
+    @Test
+    func aShorterViewAboveTheEndKeepsItsTop() {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        Self.scroll(list, to: list.engine.scrollLimits.upper)
+        let top = list.engine.scrollLimits.upper - 2
+        Self.scroll(list, to: top)
+        window.setContentSize(NSSize(width: 520, height: 300))
+        window.layoutIfNeeded()
+        #expect(abs(list.contentView.bounds.minY - top) < 0.01)
+    }
+
+    /// A note that fits stays at its top as the window gets too short for it, though it's at its end too as it stops
+    /// fitting.
+    @Test(arguments: [0.1, 0.3, 0.5])
+    func aViewItsDocumentOutgrowsStaysAtTheTop(over: CGFloat) {
+        let (window, list) = Self.hostList()
+        defer { window.close() }
+        list.setDocument(MarkdownParser.parse(SourceBuffer("# Title\n\nOne\n\nTwo\n\nThree\n\nFour\n")), keepingPlace: false)
+        func resize(to height: CGFloat) {
+            list.setFrameSize(NSSize(width: 520, height: height))
+            list.tile()
+        }
+        // Too short for it, the canvas is as tall as the document.
+        resize(to: 40)
+        let height = list.canvas.frame.height
+        for shorter in [-1, over, 1 + over, 20 + over, 60 + over] {
+            resize(to: height - shorter)
+        }
+        #expect(list.engine.scrollLimits.upper > 50)
+        #expect(list.contentView.bounds.minY <= 0.5)
+    }
 }

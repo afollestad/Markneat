@@ -49,14 +49,15 @@ extension BlockListEngine {
         // At the end, the view stays at the end as the blocks there are measured: holding the block at the top still
         // instead would leave the rest of a tail that measured taller than estimated below the view. Exactly at the
         // limit (where End and jumps land), or within a pixel of it and unmoved since the last tile; a scroll up that
-        // small is the person moving, which mustn't be undone.
+        // small is the person moving, which mustn't be undone. A view there as it got shorter stays there too, however
+        // much further down its end now is.
         let limits = scrollLimits
         let limit = limits.upper
         let top = topBeforeNudge ?? host.viewport.minY
         let unmoved = lastTiledTop.map { abs($0 - top) <= 0.01 } ?? false
         // Only a document longer than the view has an end apart from its top.
         let pinnedToEnd = explicitAnchor == nil && limit > max(limits.lower, 0)
-            && (abs(top - limit) <= 0.01 || (abs(top - limit) <= 0.5 && unmoved))
+            && (abs(top - limit) <= 0.01 || (abs(top - limit) <= 0.5 && unmoved) || (lastTiledAtEnd && topBeforeNudge != nil))
         matchIndexWidth(geometry)
         guard let document, index.count > 0 else {
             unmountAll()
@@ -84,6 +85,8 @@ extension BlockListEngine {
         holdPlace()
         lastTiledTop = host.viewport.minY
         lastTiledSize = host.viewport.size
+        // A document that only just outgrows the view leaves it at both ends, and it has to stay at the top.
+        lastTiledAtEnd = host.viewport.minY > max(scrollLimits.lower, 0) + 0.5 && host.viewport.minY >= scrollLimits.upper - 0.5
         lastInsetTop = inset
         placeMounted(geometry)
         refreshImageTarget()

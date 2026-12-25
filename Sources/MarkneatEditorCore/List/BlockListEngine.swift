@@ -161,6 +161,8 @@ package final class BlockListEngine {
     package var lastTiledTop: CGFloat?
     /// The viewport's size when the last tile finished, to tell the nudge a resize gives the scroll from a scroll.
     package var lastTiledSize: CGSize?
+    /// Whether the last tile left the view at the document's end, and not at its top as well.
+    package var lastTiledAtEnd = false
     /// The viewport's top inset when the last tile finished, to tell the find bar opening from a scroll.
     package var lastInsetTop: CGFloat?
     /// Mounts and layouts so far, for the scroll benchmark.
