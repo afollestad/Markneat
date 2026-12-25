@@ -16,6 +16,25 @@ extension CloudKitRecordsTests {
     }
 
     @Test
+    func anotherPersonsNoteWhoseShareSyncCantNameIsntRead() {
+        let theirs = SyncZone.shared(owner: "_owner", workspace: .notes)
+        let root = CKRecord(recordType: "File", recordID: CloudKitRecords.recordID(SyncRecordID(zone: theirs, name: "file-1")))
+        #expect(CloudKitRecords.syncRecord(root, scope: .shared, staging: nil) != nil)
+        let share = CKShare(rootRecord: root, shareID: CKRecord.ID(recordName: "my share", zoneID: root.recordID.zoneID))
+
+        #expect(root.share?.recordID == share.recordID)
+        #expect(CloudKitRecords.syncRecord(root, scope: .shared, staging: nil) == nil)
+    }
+
+    @Test
+    func thisAccountsOwnNoteIsReadWhateverItsShareIsNamed() {
+        let root = CKRecord(recordType: "File", recordID: CloudKitRecords.recordID(SyncRecordID(zone: zone, name: "file-1")))
+        _ = CKShare(rootRecord: root, shareID: CKRecord.ID(recordName: "my share", zoneID: root.recordID.zoneID))
+
+        #expect(CloudKitRecords.syncRecord(root, scope: .private, staging: nil)?.shareName == "my share")
+    }
+
+    @Test
     func aSharedNoteAndItsMediaReadAndSendTheirShare() throws {
         let root = CKRecord(recordType: "File", recordID: CloudKitRecords.recordID(SyncRecordID(zone: zone, name: "file-note")))
         let share = CKShare(rootRecord: root)

@@ -231,7 +231,7 @@ extension SharedNotesSyncTests {
         // A greater ID than the note's, which two of the owner's Macs moving files onto one path would move aside.
         let ideas = SyncPayloads.File(path: "Trip/Ideas.md", digest: SyncDigest.of(Data("Ideas\n".utf8)), size: 6)
         owner.plant(SyncRecord(
-            id: SyncRecordID(zone: .workspace(.notes), name: "file-~"), type: .file, payload: SyncPayloads.encode(ideas),
+            id: SyncRecordID(zone: .workspace(.notes), name: "file-z"), type: .file, payload: SyncPayloads.encode(ideas),
             content: .inline(Data("Ideas\n".utf8))
         ))
         #expect(await world.settle())

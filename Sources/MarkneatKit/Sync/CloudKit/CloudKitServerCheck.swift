@@ -137,7 +137,7 @@ enum CloudKitServerCheck {
         return fetched
     }
 
-    /// What the shares `ids` name say now, each with its result: `nil` for one gone, or in a zone Markneat never writes.
+    /// What the shares `ids` name say now, each with its result: `nil` for one gone, or one Markneat never writes.
     @concurrent
     static func shares(_ ids: [SyncRecordID], in database: CKDatabase) async throws -> [SyncRecordID: Result<SyncShareInfo?, any Error>] {
         let scope = database.databaseScope

@@ -122,6 +122,27 @@ struct CloudKitRecordsTests {
         #expect(CloudKitRecords.zone(library, scope: .private) == .library, "The private database's zones are all this account's")
     }
 
+    @Test(arguments: ["../../x", "file-/../../x", "..", "file-\u{E9}", "file 1"])
+    func aNameThatIsntPlainIsNoneOfSyncs(_ name: String) {
+        let id = CKRecord.ID(recordName: name, zoneID: CloudKitRecords.zoneID(zone))
+
+        #expect(CloudKitRecords.syncID(id, scope: .private) == nil)
+        #expect(CloudKitRecords.syncRecord(CKRecord(recordType: "File", recordID: id), scope: .private, staging: nil) == nil)
+    }
+
+    @Test
+    func theNamesMarkneatAndCloudKitGiveArePlain() {
+        let note = SyncRecordID.make(.file, in: zone)
+        let made = [
+            note, .make(.folder, in: zone), .pin(of: note), .placement(of: note), .settings, .notesLock, .notesWelcome, .workspace(.notes),
+            .tombstone(.notes)
+        ]
+        let share = CKShare(rootRecord: CKRecord(recordType: "File", recordID: CloudKitRecords.recordID(note)))
+
+        #expect(made.allSatisfy { CloudKitRecords.syncID(CloudKitRecords.recordID($0), scope: .private) == $0 })
+        #expect(CloudKitRecords.syncID(share.recordID, scope: .private)?.name == share.recordID.recordName)
+    }
+
     @Test
     func onlyThisAccountsOwnDataIsPurged() {
         let shared = CKRecordZone.ID(zoneName: "workspace-notes", ownerName: "_aidan")

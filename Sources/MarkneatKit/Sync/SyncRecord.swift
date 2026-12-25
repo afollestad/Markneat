@@ -123,6 +123,14 @@ struct SyncRecordID: Hashable, Sendable, CustomStringConvertible, Comparable {
         lhs.description < rhs.description
     }
 
+    /// Whether `name` is safe as a file's name, as all of Markneat's and CloudKit's share names are: anyone who can edit a
+    /// shared note can save a record there under any name.
+    static func isValidName(_ name: String) -> Bool {
+        !name.isEmpty && !name.hasPrefix(".") && name.utf8.count <= 255 && name.utf8.allSatisfy(nameBytes.contains)
+    }
+
+    private static let nameBytes = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.".utf8)
+
     static let settings = SyncRecordID(zone: .library, name: "settings")
     static let notesLock = SyncRecordID(zone: .library, name: "notes-lock")
     static let workspaceName = "workspace"

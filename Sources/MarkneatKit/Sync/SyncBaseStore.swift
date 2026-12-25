@@ -316,18 +316,24 @@ final class SyncBaseStore {
         directory.appendingPathComponent("Bases", isDirectory: true)
     }
 
-    private func baseContentURL(_ id: SyncRecordID) -> URL {
-        basesDirectory.appendingPathComponent(id.zone.storageKey, isDirectory: true).appendingPathComponent(id.name)
+    /// `nil` for a name that could lead out of the folder (`SyncRecordID.isValidName`).
+    private func baseContentURL(_ id: SyncRecordID) -> URL? {
+        guard SyncRecordID.isValidName(id.name) else {
+            return nil
+        }
+        return basesDirectory.appendingPathComponent(id.zone.storageKey, isDirectory: true).appendingPathComponent(id.name)
     }
 
     /// The agreed content of a text file, for merging; `nil` when none was kept.
     func baseContent(_ id: SyncRecordID) -> Data? {
-        try? Data(contentsOf: baseContentURL(id))
+        baseContentURL(id).flatMap { try? Data(contentsOf: $0) }
     }
 
     /// Keeps `data` as `id`'s agreed content, or drops it. Best effort: a merge without it saves a conflict copy instead.
     func setBaseContent(_ data: Data?, for id: SyncRecordID) {
-        let url = baseContentURL(id)
+        guard let url = baseContentURL(id) else {
+            return
+        }
         guard let data else {
             try? FileManager.default.removeItem(at: url)
             return

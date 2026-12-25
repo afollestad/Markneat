@@ -92,6 +92,22 @@ struct SyncBaseStoreTests {
     }
 
     @Test
+    func agreedContentNeverLeavesItsFolder() throws {
+        defer { folder.cleanUp() }
+        let store = open()
+        let outside = try folder.write("mine", to: "outside.txt")
+        // From `<account>/Bases/<zone>/`.
+        let id = SyncRecordID(zone: notes.zone, name: "../../../outside.txt")
+        store.setBaseContent(Data("kept".utf8), for: notes)
+
+        store.setBaseContent(Data("theirs".utf8), for: id)
+        #expect(try contents(of: outside) == "mine")
+        #expect(store.baseContent(id) == nil)
+        store.setBaseContent(nil, for: id)
+        #expect(try contents(of: outside) == "mine")
+    }
+
+    @Test
     func aBaseKeepsItsShareWithItsServerVersion() {
         defer { folder.cleanUp() }
         let store = open()

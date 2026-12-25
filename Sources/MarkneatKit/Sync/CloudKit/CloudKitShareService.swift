@@ -101,7 +101,10 @@ public final class CloudKitShareService: Sendable {
     /// The note `metadata`'s share holds, read before accepting it; `nil` for any but a note of Markneat's.
     public func note(in metadata: CKShare.Metadata) -> SharedNoteLink? {
         let isOwner = metadata.participantRole == .owner
-        let root = Self.root(of: metadata.hierarchicalRootRecordID, in: metadata.containerIdentifier, of: containerIdentifier, isOwner: isOwner)
+        let root = Self.root(
+            of: metadata.hierarchicalRootRecordID, sharedAs: metadata.share.recordID,
+            in: metadata.containerIdentifier, of: containerIdentifier, isOwner: isOwner
+        )
         return root.map { SharedNoteLink(root: $0, title: metadata.share[CKShare.SystemFieldKey.title] as? String, isOwner: isOwner) }
     }
 
@@ -121,18 +124,17 @@ public final class CloudKitShareService: Sendable {
     }
 
     /// The note a share's metadata names as its root, or `nil` for anything but a note in a workspace's zone of Markneat's
-    /// container: `isOwner` for its owner's own zone.
-    static func root(of recordID: CKRecord.ID?, in container: String, of ours: String, isOwner: Bool) -> SyncRecordID? {
-        guard container == ours, let recordID else {
+    /// container: `isOwner` for its owner's own zone. `nil` too for a `share` sync can't name (`CloudKitRecords.syncID`).
+    static func root(
+        of recordID: CKRecord.ID?, sharedAs share: CKRecord.ID, in container: String, of ours: String, isOwner: Bool
+    ) -> SyncRecordID? {
+        let scope: CKDatabase.Scope = isOwner ? .private : .shared
+        guard container == ours, CloudKitRecords.syncID(share, scope: scope) != nil,
+              let id = recordID.flatMap({ CloudKitRecords.syncID($0, scope: scope) }) else {
             return nil
         }
-        let zoneID = recordID.zoneID
-        let zone = isOwner ? SyncZone(name: zoneID.zoneName) : SyncZone(name: zoneID.zoneName, sharedBy: zoneID.ownerName)
-        let isFile = recordID.recordName.hasPrefix(SyncRecordID.filePrefix) || recordID.recordName == SyncRecordID.welcomeName
-        guard let zone, zone != .library, isFile else {
-            return nil
-        }
-        return SyncRecordID(zone: zone, name: recordID.recordName)
+        let isFile = id.name.hasPrefix(SyncRecordID.filePrefix) || id.name == SyncRecordID.welcomeName
+        return id.zone != .library && isFile ? id : nil
     }
 
     /// `root` as a share saves it: at the shared schema version, naming `editor`, never this Mac. One a newer Markneat

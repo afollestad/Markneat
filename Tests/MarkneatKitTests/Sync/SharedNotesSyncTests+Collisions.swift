@@ -37,7 +37,7 @@ extension SharedNotesSyncTests {
         #expect(await world.settle())
         plantPlanAndIdeas()
         #expect(await world.settle())
-        for name in ["file-0", "file-~"] {
+        for name in ["file-0", "file-z"] {
             _ = try #require(owner.share(SyncRecordID(zone: .workspace(.notes), name: name)))
         }
         #expect(await world.settle())
@@ -72,7 +72,7 @@ extension SharedNotesSyncTests {
         #expect(await world.settle())
         plantPlanAndIdeas()
         #expect(await world.settle())
-        _ = try #require(owner.share(SyncRecordID(zone: .workspace(.notes), name: "file-~")))
+        _ = try #require(owner.share(SyncRecordID(zone: .workspace(.notes), name: "file-z")))
         let share = try #require(owner.share(SyncRecordID(zone: .workspace(.notes), name: "file-0")))
         owner.invite("participant", to: share, permission: .readWrite)
         owner.accept(share, by: "participant")
@@ -105,7 +105,7 @@ extension SharedNotesSyncTests {
         #expect(await world.settle())
         plantPlanAndIdeas()
         #expect(await world.settle())
-        for (name, account) in [("file-0", "participant"), ("file-~", "other")] {
+        for (name, account) in [("file-0", "participant"), ("file-z", "other")] {
             let share = try #require(owner.share(SyncRecordID(zone: .workspace(.notes), name: name)))
             owner.invite(account, to: share, permission: .readWrite)
             owner.accept(share, by: account)
@@ -135,7 +135,7 @@ extension SharedNotesSyncTests {
         plantPlanAndIdeas()
         #expect(await world.settle())
         if ideasShared {
-            _ = try #require(owner.share(SyncRecordID(zone: .workspace(.notes), name: "file-~")))
+            _ = try #require(owner.share(SyncRecordID(zone: .workspace(.notes), name: "file-z")))
         }
         let share = try #require(owner.share(SyncRecordID(zone: .workspace(.notes), name: "file-0")))
         owner.invite("participant", to: share, permission: .readWrite)
@@ -160,7 +160,7 @@ extension SharedNotesSyncTests {
 
     /// `Plan.md` and `Ideas.md` with IDs either side of every made one's, so Plan's is the lesser.
     private func plantPlanAndIdeas() {
-        for (name, path, text) in [("file-0", "Plan.md", "# Plan\n"), ("file-~", "Ideas.md", "Ideas\n")] {
+        for (name, path, text) in [("file-0", "Plan.md", "# Plan\n"), ("file-z", "Ideas.md", "Ideas\n")] {
             let file = SyncPayloads.File(path: path, digest: SyncDigest.of(Data(text.utf8)), size: text.utf8.count)
             owner.plant(SyncRecord(
                 id: SyncRecordID(zone: .workspace(.notes), name: name), type: .file, payload: SyncPayloads.encode(file),

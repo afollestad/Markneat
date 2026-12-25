@@ -56,8 +56,12 @@ enum CloudKitRecords {
         scope == .shared ? SyncZone(name: id.zoneName, sharedBy: id.ownerName) : SyncZone(name: id.zoneName)
     }
 
+    /// The record `id` names, or `nil` for one Markneat never writes, in its zone (`zone(_:scope:)`) or by its name.
     static func syncID(_ id: CKRecord.ID, scope: CKDatabase.Scope) -> SyncRecordID? {
-        zone(id.zoneID, scope: scope).map { SyncRecordID(zone: $0, name: id.recordName) }
+        guard SyncRecordID.isValidName(id.recordName) else {
+            return nil
+        }
+        return zone(id.zoneID, scope: scope).map { SyncRecordID(zone: $0, name: id.recordName) }
     }
 
     /// A zone's deletion as sync reads it. Only this account's own data can be purged or reset: another person doing so
@@ -106,12 +110,17 @@ enum CloudKitRecords {
         recordType == CKRecord.SystemType.share
     }
 
-    /// The record as sync reads it, or `nil` for one in a zone Markneat never writes, or a share (`isShare`). One whose
-    /// type this version doesn't know arrives as from a newer version, so its zone is held back rather than half
-    /// understood. An asset is copied into `staging` (the engine removes its own copy), unless `staging` is `nil`, as for
-    /// a record this Mac just saved, whose asset is its own.
+    /// The record as sync reads it, or `nil` for one Markneat never writes (`syncID`), a share (`isShare`), or another
+    /// person's note whose share has a name sync refuses, which this account couldn't leave. One whose type this version
+    /// doesn't know arrives as from a newer version, so its zone is held back rather than half understood. An asset is
+    /// copied into `staging` (the engine removes its own copy), unless `staging` is `nil`, as for a record this Mac just
+    /// saved, whose asset is its own.
     static func syncRecord(_ ckRecord: CKRecord, scope: CKDatabase.Scope, staging: URL?) -> SyncRecord? {
         guard !isShare(ckRecord.recordType), let id = syncID(ckRecord.recordID, scope: scope) else {
+            return nil
+        }
+        let shareName = ckRecord.share?.recordID.recordName
+        if scope == .shared, let shareName, !SyncRecordID.isValidName(shareName) {
             return nil
         }
         let values = ckRecord.encryptedValues
@@ -135,12 +144,12 @@ enum CloudKitRecords {
             changeTag: ckRecord.recordChangeTag,
             serverCreatedAt: ckRecord.creationDate,
             parent: ckRecord.parent?.recordID.recordName,
-            shareName: ckRecord.share?.recordID.recordName,
+            shareName: shareName,
             modifiedBy: ckRecord.lastModifiedUserRecordID.map { editor($0.recordName) }
         )
     }
 
-    /// `share` as sync reads it, or `nil` for one in a zone Markneat never writes.
+    /// `share` as sync reads it, or `nil` for one Markneat never writes (`syncID`).
     static func shareInfo(_ share: CKShare, scope: CKDatabase.Scope) -> SyncShareInfo? {
         guard let id = syncID(share.recordID, scope: scope) else {
             return nil

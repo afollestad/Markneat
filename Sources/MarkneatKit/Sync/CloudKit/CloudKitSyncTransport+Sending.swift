@@ -26,8 +26,8 @@ extension CloudKitSyncTransport {
     }
 
     /// The engine's next batch: what `shouldSend` allows of what's pending, in the order queued, up to the server's
-    /// per-request limits, which the engine leaves to whoever builds the batch. A change in a zone Markneat never writes is
-    /// dropped.
+    /// per-request limits, which the engine leaves to whoever builds the batch. A change to a record Markneat never writes
+    /// (`CloudKitRecords.syncID`) is dropped.
     func nextBatch(
         _ context: CKSyncEngine.SendChangesContext,
         engine: CKSyncEngine,

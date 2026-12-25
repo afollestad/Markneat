@@ -106,7 +106,7 @@ final class CloudKitRecordCollector: @unchecked Sendable {
         self.scope = scope
     }
 
-    /// `nil` for a record in a zone Markneat never writes, which it never asks for.
+    /// `nil` for a record sync doesn't read (`CloudKitRecords.syncRecord`), taken as gone.
     func fetched(_ id: CKRecord.ID, _ result: Result<SyncRecord?, any Error>) {
         guard let syncID = CloudKitRecords.syncID(id, scope: scope) else {
             return

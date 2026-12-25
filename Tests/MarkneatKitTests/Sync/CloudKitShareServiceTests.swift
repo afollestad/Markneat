@@ -222,7 +222,10 @@ struct CloudKitShareServiceTests {
             CKRecord.ID(recordName: name, zoneID: CKRecordZone.ID(zoneName: zone, ownerName: owner))
         }
         let note = recordID("file-plan", zone: "workspace-notes")
-        let root = CloudKitShareService.root
+        func root(_ note: CKRecord.ID?, _ container: String, _ ours: String, _ isOwner: Bool, as share: String = "Share-1") -> SyncRecordID? {
+            let share = recordID(share, zone: "workspace-notes")
+            return CloudKitShareService.root(of: note, sharedAs: share, in: container, of: ours, isOwner: isOwner)
+        }
 
         #expect(root(note, ours, ours, false) == SyncRecordID(zone: .shared(owner: "_owner", workspace: .notes), name: "file-plan"))
         #expect(root(recordID("welcome", zone: "workspace-notes"), ours, ours, false)?.name == "welcome")
@@ -233,6 +236,8 @@ struct CloudKitShareServiceTests {
         #expect(root(recordID("folder-1", zone: "workspace-notes"), ours, ours, false) == nil)
         #expect(root(recordID("workspace", zone: "workspace-notes"), ours, ours, false) == nil)
         #expect(root(recordID("file-plan", zone: "workspace-notes", owner: "../x"), ours, ours, false) == nil)
+        #expect(root(recordID("file-/../../x", zone: "workspace-notes"), ours, ours, false) == nil)
+        #expect(root(note, ours, ours, false, as: "my share") == nil)
     }
 }
 
