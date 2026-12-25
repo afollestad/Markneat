@@ -40,6 +40,8 @@ extension BlockListView {
             return isEditable && engine.controller?.drawSketch != nil && Self.sketch(of: item) != nil
         case #selector(NSResponder.performTextFinderAction(_:)), #selector(NSTextView.performFindPanelAction(_:)):
             return validateFindAction(item)
+        case #selector(NSResponder.showWritingTools(_:)):
+            return engine.allowsWritingTools && (!inBlock || offersWritingTools)
         default:
             return validateTextChecking(item)
         }

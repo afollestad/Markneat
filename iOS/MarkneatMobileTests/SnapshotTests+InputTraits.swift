@@ -7,6 +7,25 @@ import UIKit
 @testable import MarkneatMobile
 
 extension SnapshotTests {
+    /// UIKit offers Writing Tools by the canvas's own trait too, past its coordinator.
+    @Test func aLockedNotesRenderedViewTurnsWritingToolsOff() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("---\ntitle: Old\n---\n\nBody\n", caretAt: DocumentPosition(index: 1, offset: 4))
+        let canvas = editor.view.canvas
+        let coordinator = try #require(canvas.interactions.compactMap { $0 as? UIWritingToolsCoordinator }.first)
+        let header = try #require(editor.view.engine.frontMatterHeader?.host as? FrontMatterHeaderUIHost)
+        let field = try #require(header.inputs().first.flatMap(header.field(for:)) as? FrontMatterValueView)
+        #expect(canvas.writingToolsBehavior == .default && field.writingToolsBehavior == .default)
+        #expect(coordinator.preferredBehavior == .complete)
+
+        editor.view.engine.allowsWritingTools = false
+        header.layoutIfNeeded()
+
+        #expect(canvas.writingToolsBehavior == .none && field.writingToolsBehavior == .none)
+        #expect(coordinator.preferredBehavior == .none)
+    }
+
     @Test func codeTakesTypingAsTypedWhileProseCapitalizes() throws {
         let editor = try Editor()
         defer { editor.close() }

@@ -11,6 +11,8 @@ package struct RenderedEditorInputs {
     package let wholeFileBytes: Int?
     package let theme: EditorTheme
     package var isEditable: Bool
+    /// `BlockListEngine.allowsWritingTools`.
+    package let allowsWritingTools: Bool
     /// The file's folder, which images' relative sources resolve in.
     package let imageDirectory: URL?
     /// Whether the person let this document load images from the web.
@@ -30,6 +32,7 @@ package struct RenderedEditorInputs {
         wholeFileBytes: Int? = nil,
         theme: EditorTheme,
         isEditable: Bool = false,
+        allowsWritingTools: Bool,
         imageDirectory: URL? = nil,
         allowsRemoteImages: Bool = false,
         showsGoneImages: Bool = false,
@@ -43,6 +46,7 @@ package struct RenderedEditorInputs {
         self.wholeFileBytes = wholeFileBytes
         self.theme = theme
         self.isEditable = isEditable
+        self.allowsWritingTools = allowsWritingTools
         self.imageDirectory = imageDirectory
         self.allowsRemoteImages = allowsRemoteImages
         self.showsGoneImages = showsGoneImages
@@ -65,6 +69,7 @@ package final class RenderedEditorBinding {
     }
 
     package func make(_ engine: BlockListEngine, showing inputs: RenderedEditorInputs) {
+        engine.allowsWritingTools = inputs.allowsWritingTools
         engine.isEditable = inputs.isEditable
         engine.showsGoneImages = inputs.showsGoneImages
         engine.setImageSource(directory: inputs.imageDirectory, allowsRemote: inputs.allowsRemoteImages)
@@ -80,6 +85,8 @@ package final class RenderedEditorBinding {
             return
         }
         engine.setTheme(inputs.theme)
+        // Before a locked file shows, and while a Writing Tools session this ends still has its own file's history.
+        engine.allowsWritingTools = inputs.allowsWritingTools
         engine.showsGoneImages = inputs.showsGoneImages
         let controller = inputs.controller
         // Another controller is another file, whose generations count from the start again: a match means nothing.

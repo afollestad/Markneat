@@ -12,6 +12,8 @@ package struct FrontMatterHeaderContent: Equatable {
     package var tags: [String] = []
     package var rows: [Row] = []
     package var isEditable = false
+    /// `BlockListEngine.allowsWritingTools`.
+    package var allowsWritingTools = true
     package var theme = EditorTheme()
     /// The pill a new tag is typed in shows after the tags, and the row a new field is typed in after the rows.
     package var addsTag = false

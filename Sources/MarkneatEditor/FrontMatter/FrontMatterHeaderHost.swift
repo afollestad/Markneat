@@ -119,6 +119,7 @@ final class FrontMatterHeaderHost: NSView, NSUserInterfaceValidations, FrontMatt
                 label: field.label,
                 font: field.font,
                 width: field.width,
+                allowsWritingTools: field.allowsWritingTools,
                 onKeyboard: actions.inputTookKeyboard,
                 onChange: actions.inputChanged,
                 onSelect: actions.inputSelected,

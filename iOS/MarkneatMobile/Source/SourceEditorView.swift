@@ -6,6 +6,8 @@ import UIKit
 struct SourceEditorView: UIViewRepresentable {
     let controller: SourceEditorController
     let isEditable: Bool
+    /// `BlockListEngine.allowsWritingTools`.
+    let allowsWritingTools: Bool
     /// The file's folder, which images inserted are brought beside.
     let imageDirectory: URL?
     let fontSize: CGFloat
@@ -43,6 +45,11 @@ struct SourceEditorView: UIViewRepresentable {
     private func apply(to textView: SourceTextView, coordinator: Coordinator) {
         coordinator.controller = controller
         textView.takesEdits = isEditable
+        let writingTools: UIWritingToolsBehavior = allowsWritingTools ? .default : .none
+        if textView.writingToolsBehavior != writingTools {
+            textView.writingToolsBehavior = writingTools
+            textView.rereadInputTraits()
+        }
         textView.imageDirectory = imageDirectory
         let font = UIFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         if textView.font != font {

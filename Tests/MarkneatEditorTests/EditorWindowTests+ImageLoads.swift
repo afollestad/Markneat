@@ -415,6 +415,7 @@ private struct DeletedFileView: View {
             document: MarkdownParser.parse(SourceBuffer("![a](a.png)\n")),
             generation: 1,
             theme: EditorTheme(textSize: 14, accent: EditorWindowTests.accent),
+            allowsWritingTools: true,
             imageDirectory: model.folder,
             showsGoneImages: model.isDeleted,
             controller: model.controller

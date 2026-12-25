@@ -445,6 +445,7 @@ final class Editor {
             generation: 1,
             theme: EditorTheme(textSize: 15),
             isEditable: true,
+            allowsWritingTools: true,
             controller: controller
         )
         binding.make(view.engine, showing: inputs)

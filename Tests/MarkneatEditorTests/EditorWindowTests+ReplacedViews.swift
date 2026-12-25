@@ -117,6 +117,7 @@ extension EditorWindowTests {
         let dropped = note.make()
         note.theme = EditorTheme(textSize: 20, accent: Self.accent)
         note.isEditable = false
+        note.allowsWritingTools = false
         note.imageDirectory = URL(filePath: "/moved")
         note.allowsRemoteImages = true
         note.showsGoneImages = true
@@ -128,6 +129,7 @@ extension EditorWindowTests {
         note.drop(dropped)
         #expect(kept.engine.theme == note.theme)
         #expect(!kept.engine.isEditable)
+        #expect(!kept.engine.allowsWritingTools)
         #expect(kept.engine.imageDirectory == note.imageDirectory)
         #expect(kept.engine.allowsRemoteImages)
         #expect(kept.engine.showsGoneImages)

@@ -30,7 +30,7 @@ extension BlockListCanvas {
 }
 
 extension BlockListView {
-    /// Whether the document's Writing Tools run: while it can be edited, on a Mac that has them.
+    /// Whether the document's Writing Tools run: while it can be edited and may be read, on a Mac that has them.
     var offersWritingTools: Bool {
         canvas.writingToolsCoordinator.map { $0.behavior != NSWritingToolsBehavior.none } ?? false
     }

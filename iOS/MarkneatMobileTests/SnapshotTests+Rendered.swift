@@ -46,6 +46,7 @@ extension SnapshotTests {
             document: MarkdownParser.parse(SourceBuffer(source)),
             generation: 1,
             theme: EditorTheme(textSize: 15, accent: .systemPink),
+            allowsWritingTools: true,
             controller: controller
         )
 

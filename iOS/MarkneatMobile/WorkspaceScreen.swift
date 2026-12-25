@@ -255,6 +255,7 @@ private struct SourcePane: View {
         SourceEditorView(
             controller: document.editor,
             isEditable: session.isEditable,
+            allowsWritingTools: !session.isProtected,
             imageDirectory: session.url.deletingLastPathComponent(),
             fontSize: model.editorSettings.textSize,
             checksSpelling: model.editorSettings.checksSpelling,

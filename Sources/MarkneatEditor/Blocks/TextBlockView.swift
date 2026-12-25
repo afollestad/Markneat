@@ -324,10 +324,7 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
     }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
-        if item.action == #selector(showWritingTools(_:)) {
-            return list?.offersWritingTools ?? false
-        }
-        return list?.validateUndo(item) ?? list?.validateEditItem(item, inBlock: true) ?? super.validateUserInterfaceItem(item)
+        list?.validateUndo(item) ?? list?.validateEditItem(item, inBlock: true) ?? super.validateUserInterfaceItem(item)
     }
 
     /// One selection at a time: an edit across several would reach the model as one block's change. A caret is the

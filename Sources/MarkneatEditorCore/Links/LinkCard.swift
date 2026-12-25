@@ -18,6 +18,8 @@ package struct LinkCard: View {
     /// Whether taking it off leaves plain text: Markdown links a bare web or email address by itself
     /// (`InlineContent.canRemoveLink(in:)`).
     package let removable: Bool
+    /// `BlockListEngine.allowsWritingTools`.
+    package let allowsWritingTools: Bool
     package let onApply: (_ text: String, _ destination: String) -> Void
     package let onRemove: () -> Void
     package let onOpen: () -> Void
@@ -33,6 +35,7 @@ package struct LinkCard: View {
         editsText: Bool,
         exists: Bool,
         removable: Bool,
+        allowsWritingTools: Bool,
         onApply: @escaping (_ text: String, _ destination: String) -> Void,
         onRemove: @escaping () -> Void,
         onOpen: @escaping () -> Void,
@@ -44,6 +47,7 @@ package struct LinkCard: View {
         self.editsText = editsText
         self.exists = exists
         self.removable = removable
+        self.allowsWritingTools = allowsWritingTools
         self.onApply = onApply
         self.onRemove = onRemove
         self.onOpen = onOpen
@@ -94,6 +98,7 @@ package struct LinkCard: View {
             }
         }
         .textFieldStyle(.roundedBorder)
+        .writingToolsBehavior(allowsWritingTools ? .automatic : .disabled)
         .padding(12)
         .frame(width: 340)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))

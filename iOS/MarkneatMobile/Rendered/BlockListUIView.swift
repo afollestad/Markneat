@@ -169,6 +169,8 @@ final class BlockListCanvasUIView: UIView {
     var autocorrectionType = UITextAutocorrectionType.default
     /// Predictions show as marked text, which would pass for a composition, as on the Mac (`TextBlockView`).
     var inlinePredictionType = UITextInlinePredictionType.no
+    /// UIKit offers Writing Tools over any `UITextInput`, even one whose coordinator's behavior is none.
+    var writingToolsBehavior = UIWritingToolsBehavior.default
     /// UIKit's undocumented traits for the caret, handles and highlight, which otherwise ignore the tint for the system
     /// blue. Its public way, swapping in our own views, crashes its magnifier, which expects its own handle class.
     @objc var insertionPointColor: UIColor {

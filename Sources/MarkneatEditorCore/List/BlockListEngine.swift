@@ -84,8 +84,26 @@ package final class BlockListEngine {
                 host.editabilityDidChange()
                 generation += 1
                 tileBlocks()
-                writingTools.editabilityDidChange()
+                writingTools.availabilityDidChange()
                 readAheadOfTyping()
+            }
+        }
+    }
+    /// Whether Writing Tools may read the document. Off for a locked note: it can send text to Apple's servers.
+    package var allowsWritingTools = true {
+        willSet {
+            if newValue != allowsWritingTools {
+                host.commitMarkedText()
+            }
+        }
+        didSet {
+            if allowsWritingTools != oldValue {
+                writingTools.availabilityDidChange()
+                host.writingToolsDidChange()
+                closeLinkCardIfWritingToolsAreOff()
+                // The front matter header's fields have Writing Tools of their own.
+                generation += 1
+                tileBlocks()
             }
         }
     }
@@ -296,6 +314,7 @@ package final class BlockListEngine {
         setImageSource(directory: old.imageDirectory, allowsRemote: old.allowsRemoteImages)
         setTheme(old.theme)
         showsGoneImages = old.showsGoneImages
+        allowsWritingTools = old.allowsWritingTools
         isEditable = old.isEditable
     }
 

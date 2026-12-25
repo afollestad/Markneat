@@ -217,6 +217,95 @@ extension EditorWindowTests {
         #expect(editing.markdown.hasPrefix("One para here.\n\nNow Two"))
     }
 
+    /// Locked while a rewrite is under way: what it changed so far is its own undo step, and it reads and changes no more.
+    @Test
+    func aDocumentLockedMidSessionTakesNoMoreWritingTools() throws {
+        let editing = Editing(Self.rewriteMarkdown)
+        defer { editing.close() }
+        let engine = editing.list.engine
+        let rewriter = try Rewriter(editing)
+        #expect(rewriter.replace("One para", with: "First"))
+
+        engine.allowsWritingTools = false
+        #expect(rewriter.coordinator.preferredBehavior == .none)
+        #expect(!rewriter.replace("Two para", with: "Second"))
+        #expect(rewriter.session.makeContexts(for: .fullDocument).isEmpty)
+        #expect(editing.controller.undoManager.undoActionName == "Writing Tools")
+        let item = NSMenuItem(title: "", action: #selector(NSResponder.showWritingTools(_:)), keyEquivalent: "")
+        #expect(!editing.list.canvas.validateUserInterfaceItem(item))
+        let menu = NSMenu()
+        editing.list.addWritingToolsItems(to: menu)
+        #expect(menu.items.isEmpty)
+
+        engine.allowsWritingTools = true
+        #expect(rewriter.coordinator.preferredBehavior == .complete)
+    }
+
+    /// Source mode's view, the front matter header's fields, and the link card's have Writing Tools of their own.
+    @Test(arguments: [true, false])
+    func eachFieldFollowsWhetherWritingToolsMayRead(allowed: Bool) throws {
+        let controller = SourceEditorController()
+        controller.load("Body.\n")
+        let window = Self.host(controller, allowsWritingTools: allowed)
+        defer { window.close() }
+        #expect(controller.textView?.writingToolsBehavior == (allowed ? .default : NSWritingToolsBehavior.none))
+
+        let editing = Editing(Self.fielded)
+        defer { editing.close() }
+        editing.list.engine.allowsWritingTools = allowed
+        let field = try #require(try Self.host(editing).field(for: try Self.valueInput(editing, "title")))
+        #expect(field.allowsWritingTools == allowed)
+
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 1, offset: 4))
+        editing.list.engine.editLink()
+        try editing.focusLinkCard()
+        let card = try #require(editing.list.engine.linkCard?.overlay as? NSView)
+        #expect(Editing.textFields(in: card).allSatisfy { $0.allowsWritingTools == allowed })
+    }
+
+    @Test
+    func aFieldBeingEditedAsTheNoteLocksLosesWritingTools() throws {
+        let editing = Editing(Self.fielded)
+        defer { editing.close() }
+        let engine = editing.list.engine
+        let field = try #require(try Self.host(editing).field(for: try Self.valueInput(editing, "title")))
+        editing.window.makeFirstResponder(field)
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        #expect(editor.writingToolsBehavior != NSWritingToolsBehavior.none)
+
+        engine.allowsWritingTools = false
+        try Self.host(editing).layoutSubtreeIfNeeded()
+        #expect(field.currentEditor() === editor)
+        #expect(editor.writingToolsBehavior == NSWritingToolsBehavior.none)
+    }
+
+    @Test
+    func aLinkCardOpenAsTheNoteLocksGivesTheKeyboardBack() async throws {
+        let editing = Editing("Body text.\n")
+        defer { editing.close() }
+        let engine = editing.list.engine
+        engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 4))
+        engine.editLink()
+        try editing.focusLinkCard()
+        engine.allowsWritingTools = false
+        await Task { @MainActor in }.value
+        #expect(engine.linkCard == nil)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 4))
+    }
+
+    @Test
+    func aCompositionOpenAsTheNoteLocksKeepsItsText() {
+        let editing = Editing("One\n")
+        defer { editing.close() }
+        editing.list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 3))
+        editing.focused?.setMarkedText(
+            "k", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0)
+        )
+
+        editing.list.engine.allowsWritingTools = false
+        #expect(editing.markdown == "Onek\n")
+    }
+
     /// System UI for the selection (Writing Tools' panel) goes beside its lines, not the middle of the canvas.
     @Test
     func systemUIGoesBesideTheSelection() throws {

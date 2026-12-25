@@ -216,6 +216,7 @@ private struct RereadFileView: View {
             generation: file.generation,
             theme: EditorTheme(textSize: 14, accent: EditorWindowTests.accent),
             isEditable: true,
+            allowsWritingTools: true,
             rereadGeneration: file.reread,
             controller: file.controller
         ))

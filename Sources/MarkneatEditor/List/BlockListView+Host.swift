@@ -138,6 +138,8 @@ extension BlockListView: BlockListHost {
         controller?.onBlockSelectionChange?(present)
     }
 
+    package func writingToolsDidChange() {}
+
     package func editabilityDidChange() {
         if !isEditable, listHasKeyboard {
             // The caret's block stops taking it; the keyboard stays in the document, for the scroll keys.

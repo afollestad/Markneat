@@ -46,6 +46,11 @@ private struct Input: UIViewRepresentable {
         }
         view.placeholder = spec.placeholder
         view.accessibilityLabel = spec.label
+        let writingTools: UIWritingToolsBehavior = spec.allowsWritingTools ? .default : .none
+        if view.writingToolsBehavior != writingTools {
+            view.writingToolsBehavior = writingTools
+            view.rereadInputTraits()
+        }
         // What's typed stays until it ends, as on the Mac (`Sources/MarkneatEditor/FrontMatter/FrontMatterTextField.swift`).
         if case .value = spec.input, !view.isFirstResponder, view.typed != spec.text {
             view.typed = spec.text
@@ -69,6 +74,7 @@ protocol FrontMatterInputView: UIView, FrontMatterInputActions {
     var typed: String { get set }
     var font: UIFont? { get set }
     var placeholder: String? { get set }
+    var writingToolsBehavior: UIWritingToolsBehavior { get set }
 }
 
 /// What each input takes: the keys `FrontMatterInputEvents.keyCommands` makes, and Undo and Redo, which the header

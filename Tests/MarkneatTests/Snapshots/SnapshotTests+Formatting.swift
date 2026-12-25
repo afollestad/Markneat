@@ -19,6 +19,7 @@ extension SnapshotTests {
             editsText: true,
             exists: true,
             removable: true,
+            allowsWritingTools: true,
             onApply: { _, _ in },
             onRemove: {},
             onOpen: {},

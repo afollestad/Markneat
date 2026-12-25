@@ -13,6 +13,7 @@ struct FrontMatterTextField: NSViewRepresentable {
     let font: NSFont
     /// A fixed width, else as wide as it's offered.
     var width: CGFloat?
+    let allowsWritingTools: Bool
     let onKeyboard: () -> Void
     let onChange: (FrontMatterInput, String) -> Void
     let onSelect: () -> Void
@@ -56,6 +57,11 @@ struct FrontMatterTextField: NSViewRepresentable {
     private func update(_ field: FrontMatterInputField, coordinator: Coordinator) {
         coordinator.parent = self
         field.input = input
+        field.allowsWritingTools = allowsWritingTools
+        if !allowsWritingTools {
+            // AppKit hands a field's setting to its editor only as editing begins.
+            (field.currentEditor() as? NSTextView)?.writingToolsBehavior = .none
+        }
         field.onKeyboard = onKeyboard
         field.onChange = onChange
         field.onSelect = onSelect

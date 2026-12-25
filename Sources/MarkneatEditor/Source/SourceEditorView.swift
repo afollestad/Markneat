@@ -8,6 +8,8 @@ import SwiftUI
 public struct SourceEditorView: NSViewRepresentable {
     let controller: SourceEditorController
     let isEditable: Bool
+    /// `BlockListEngine.allowsWritingTools`.
+    let allowsWritingTools: Bool
     /// The file's folder, which images inserted are brought beside; none for a file that has none yet.
     let imageDirectory: URL?
     let fontSize: CGFloat
@@ -18,6 +20,7 @@ public struct SourceEditorView: NSViewRepresentable {
     public init(
         controller: SourceEditorController,
         isEditable: Bool,
+        allowsWritingTools: Bool,
         imageDirectory: URL?,
         fontSize: CGFloat,
         checksSpelling: Bool,
@@ -26,6 +29,7 @@ public struct SourceEditorView: NSViewRepresentable {
     ) {
         self.controller = controller
         self.isEditable = isEditable
+        self.allowsWritingTools = allowsWritingTools
         self.imageDirectory = imageDirectory
         self.fontSize = fontSize
         self.checksSpelling = checksSpelling
@@ -113,6 +117,7 @@ public struct SourceEditorView: NSViewRepresentable {
     private func apply(to textView: SourceTextView, coordinator: Coordinator) {
         coordinator.controller = controller
         textView.isEditable = isEditable
+        textView.writingToolsBehavior = allowsWritingTools ? .default : .none
         textView.imageDirectory = imageDirectory
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         if textView.font != font {

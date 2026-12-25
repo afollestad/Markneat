@@ -201,6 +201,11 @@ extension BlockListUIView: BlockListHost {
         controller?.onBlockSelectionChange?(present)
     }
 
+    func writingToolsDidChange() {
+        canvas.writingToolsBehavior = engine.allowsWritingTools ? .default : .none
+        canvas.rereadInputTraits()
+    }
+
     func editabilityDidChange() {
         guard canvas.isFirstResponder else {
             canvas.followEditability()

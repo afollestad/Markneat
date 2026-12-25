@@ -61,6 +61,8 @@ package protocol BlockListHost: AnyObject {
     func shownSelectionDidChange()
     func blockSelectionPresenceDidChange(_ present: Bool)
     func editabilityDidChange()
+    /// `BlockListEngine.allowsWritingTools` changed.
+    func writingToolsDidChange()
     /// The quote bars, list markers, and task boxes to draw beside the mounted blocks.
     func setChrome(_ chrome: [BlockChrome])
     /// The mounted blocks were framed: what's drawn or placed over them follows.

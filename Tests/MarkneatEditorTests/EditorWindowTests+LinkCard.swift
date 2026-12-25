@@ -253,7 +253,7 @@ extension EditorWindowTests.Editing {
         try #require(list.engine.linkCard?.overlay as? NSView).layoutSubtreeIfNeeded()
     }
 
-    private static func textFields(in view: NSView) -> [NSTextField] {
+    static func textFields(in view: NSView) -> [NSTextField] {
         (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(textFields(in:))
     }
 

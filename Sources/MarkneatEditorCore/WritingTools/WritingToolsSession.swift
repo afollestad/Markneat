@@ -30,7 +30,7 @@ package final class WritingToolsSession: NSObject {
     /// The text an animation hid or dimmed, by animation and range, to show again when it finishes.
     var hidden: [HiddenText.Key: [HiddenText]] = [:]
 
-    /// A coordinator for the canvas to hold, off until the document can be edited (`editabilityDidChange()`).
+    /// A coordinator for the canvas to hold, off until the document can be edited (`availabilityDidChange()`).
     package func makeCoordinator() -> WritingToolsCoordinator {
         let coordinator = WritingToolsCoordinator(delegate: self)
         coordinator.preferredBehavior = .none
@@ -40,15 +40,16 @@ package final class WritingToolsSession: NSObject {
         return coordinator
     }
 
-    /// Writing Tools runs while the document can be edited; when it can't, any session ends.
-    func editabilityDidChange() {
+    /// Writing Tools runs while the document can be edited and may be read; when it can't, any session ends.
+    func availabilityDidChange() {
         guard let coordinator, let engine else {
             return
         }
-        if !engine.isEditable {
+        let runs = engine.isEditable && engine.allowsWritingTools
+        if !runs {
             personWillEdit()
         }
-        coordinator.preferredBehavior = engine.isEditable ? .complete : .none
+        coordinator.preferredBehavior = runs ? .complete : .none
     }
 
     // MARK: - Contexts
@@ -56,7 +57,7 @@ package final class WritingToolsSession: NSObject {
     /// The context for a new operation, which replaces the last one's.
     package func makeContexts(for scope: WritingToolsCoordinator.ContextScope) -> [WritingToolsCoordinator.Context] {
         contexts = [:]
-        guard let made = engine?.writingToolsContext(for: scope) else {
+        guard let engine, engine.allowsWritingTools, let made = engine.writingToolsContext(for: scope) else {
             return []
         }
         contexts[made.context.identifier] = (made.first, made.context.attributedString.length)

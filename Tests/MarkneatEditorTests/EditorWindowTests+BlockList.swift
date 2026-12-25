@@ -415,6 +415,7 @@ private struct SwappedFileView: View {
             document: model.showsSecond ? SwappedFile.second : EditorWindowTests.longDocumentForSwap,
             generation: 1,
             theme: EditorTheme(textSize: 14, accent: EditorWindowTests.accent),
+            allowsWritingTools: true,
             controller: model.showsSecond ? model.secondController : model.firstController
         ))
     }

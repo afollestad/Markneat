@@ -87,6 +87,8 @@ extension SnapshotTests {
             (text as? SourceTextView)?.isEditable ?? (text as? BlockListCanvasUIView)?.isEditable
         }
         try await poll { typing() }
+        let writingTools = (text as? SourceTextView)?.writingToolsBehavior ?? (text as? BlockListCanvasUIView)?.writingToolsBehavior
+        #expect(writingTools == UIWritingToolsBehavior.none)
         #expect((window.gestureRecognizers ?? []).count { $0 is NotesActivity } == 1)
         let content = window.subviews.count
         NotificationCenter.default.post(name: UIScene.willDeactivateNotification, object: window.windowScene)

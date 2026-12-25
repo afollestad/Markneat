@@ -118,6 +118,16 @@ extension BlockListEngine {
         }
     }
 
+    /// An open card goes as Writing Tools turn off, which a field being edited wouldn't follow. Later, as it may be
+    /// SwiftUI's update turning them off, in which iOS can't move the keyboard.
+    func closeLinkCardIfWritingToolsAreOff() {
+        Task {
+            if !allowsWritingTools {
+                closeLinkCard(returningCaret: linkCardHasKeyboard)
+            }
+        }
+    }
+
     /// Whether the card shows as a click leaves it, its fields never having had the keyboard: once one has (⌘K, or a
     /// click into one), the card holds what's typed there, wherever the keyboard goes next.
     package var isLinkCardPassive: Bool {
@@ -157,6 +167,7 @@ extension BlockListEngine {
             editsText: existing != nil || range.isEmpty,
             exists: existing != nil,
             removable: content.canRemoveLink(in: local, references: document.references),
+            allowsWritingTools: allowsWritingTools,
             onApply: { [weak self] text, destination in self?.applyLink(text: text, destination: destination) },
             onRemove: { [weak self] in self?.applyLink(text: nil, destination: nil) },
             onOpen: { [weak self] in
@@ -188,16 +199,19 @@ extension BlockListEngine {
             return
         }
         if takingKeyboard {
-            // From here, not the card's own focus as it appears, which SwiftUI was seen not to give (the pointer resting
-            // where a card just showed a tooltip): its field is the first, where it takes a new link's text, or else
-            // the address.
-            overlay.focusField(last: !text.isEmpty)
-            // Read before the assignment, which holds `linkCard` while it runs.
-            let tookKeyboard = linkCardHasKeyboard
-            linkCard?.tookKeyboard = tookKeyboard
+            giveKeyboard(to: overlay, atAddress: !text.isEmpty)
         } else {
             announceCard(overlay, destination: existing?.destination ?? "")
         }
+    }
+
+    /// From here, not the card's own focus as it appears, which SwiftUI was seen not to give (the pointer resting where a
+    /// card just showed a tooltip): its field is the first, where it takes a new link's text, or else the address.
+    private func giveKeyboard(to card: any ListOverlay, atAddress: Bool) {
+        card.focusField(last: atAddress)
+        // Read before the assignment, which holds `linkCard` while it runs.
+        let tookKeyboard = linkCardHasKeyboard
+        linkCard?.tookKeyboard = tookKeyboard
     }
 
     /// Tells VoiceOver of the card a click showed, `overlay`: its fields are VoiceOver's to find, but the keyboard stayed

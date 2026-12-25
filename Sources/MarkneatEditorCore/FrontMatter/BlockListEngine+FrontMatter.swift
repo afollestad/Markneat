@@ -62,6 +62,7 @@ extension BlockListEngine {
             }
             var content = fields.map { FrontMatterHeaderContent(fields: $0, isEditable: isEditable, theme: theme) }
                 ?? FrontMatterHeaderContent(pendingWithTheme: theme)
+            content.allowsWritingTools = allowsWritingTools
             content.addsTag = isEditable && header.addsTag
             if content.addsTag {
                 content.newTagWidth = theme.frontMatterNewTagWidth(for: header.newTag)

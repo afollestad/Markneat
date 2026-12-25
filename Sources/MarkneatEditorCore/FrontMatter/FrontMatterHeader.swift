@@ -262,7 +262,8 @@ package struct FrontMatterHeader<Field: View>: View {
             placeholder: placeholder,
             label: label,
             font: input == .newTag ? tagFont : content.theme.bodyFont,
-            width: width
+            width: width,
+            allowsWritingTools: content.allowsWritingTools
         )
         if input == .newTag {
             // Its pill shows where it is.
@@ -283,6 +284,7 @@ package struct FrontMatterField {
     package let font: PlatformFont
     /// A fixed width, else as wide as it's offered.
     package let width: CGFloat?
+    package let allowsWritingTools: Bool
 }
 
 /// An input in its box while it's empty or edits, so a blank one shows where to type and a filled one reads as the

@@ -58,6 +58,7 @@ private struct SessionRenderedPane<Editor: View>: View {
             wholeFileBytes: isReady ? nil : session.preview?.fileBytes,
             theme: theme,
             isEditable: session.isEditable,
+            allowsWritingTools: !session.isProtected,
             imageDirectory: session.url.deletingLastPathComponent(),
             allowsRemoteImages: allowsRemoteImages,
             showsGoneImages: session.isDeleted,

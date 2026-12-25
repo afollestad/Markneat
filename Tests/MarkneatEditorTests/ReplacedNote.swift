@@ -28,6 +28,7 @@ final class ReplacedNote {
     private var generation = 1
     var theme = EditorTheme(textSize: 14, accent: EditorWindowTests.accent)
     var isEditable = true
+    var allowsWritingTools = true
     var imageDirectory: URL?
     var allowsRemoteImages = false
     var showsGoneImages = false
@@ -44,6 +45,7 @@ final class ReplacedNote {
             wholeFileBytes: wholeFileBytes,
             theme: theme,
             isEditable: isEditable,
+            allowsWritingTools: allowsWritingTools,
             imageDirectory: imageDirectory,
             allowsRemoteImages: allowsRemoteImages,
             showsGoneImages: showsGoneImages,

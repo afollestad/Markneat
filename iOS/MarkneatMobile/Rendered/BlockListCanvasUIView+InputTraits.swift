@@ -43,3 +43,14 @@ extension BlockListCanvasUIView {
         }
     }
 }
+
+extension UIView {
+    /// Has the keyboard read changed traits again. Later, as it may be SwiftUI's update changing them (`iOS/AGENTS.md`).
+    func rereadInputTraits() {
+        Task {
+            if isFirstResponder {
+                reloadInputViews()
+            }
+        }
+    }
+}
