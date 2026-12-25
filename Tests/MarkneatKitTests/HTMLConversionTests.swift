@@ -234,6 +234,7 @@ struct HTMLConversionTests {
     @Test
     func entitiesDecode() {
         #expect(HTMLEntities.decode("a &lt;b&gt; &#233;&#x1F600; &bogus; & &amp;") == "a <b> é😀 &bogus; & &")
+        #expect(HTMLEntities.decode("&hearts;\u{FE0F} &\u{301} &amp;\u{301}") == "♥\u{FE0F} &\u{301} &\u{301}")
     }
 
     /// A language holding a backtick, which a backtick fence's info string can't, is fenced with tildes; classes apart by

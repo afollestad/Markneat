@@ -310,6 +310,40 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: serialized.bytes) == "[home]: https://example.com\n[^1]: First note with details.\n[^2]: Second note.\n")
     }
 
+    @Test(arguments: [
+        LinkSpec(destination: "u", title: "say \"\u{301}hi\" now"), LinkSpec(destination: "a)\u{301}b"), LinkSpec(destination: "a(\u{301}b"),
+        LinkSpec(destination: "<\u{301}a"), LinkSpec(destination: "a \u{301}b"), LinkSpec(destination: "a b>\u{301}c")
+    ])
+    func aLinksPunctuationBeforeACombiningMarkReadsBack(link: LinkSpec) throws {
+        let read = try #require(readingBack("docs", as: .link(link)))
+        #expect(read.text == "docs" && read.spans.map(\.style) == [.link(link)])
+    }
+
+    @Test(arguments: ["a`\u{301}b", "`\u{301}a", " \u{301}a "])
+    func aCodeSpansBacktickOrSpaceBeforeACombiningMarkReadsBack(code: String) throws {
+        let read = try #require(readingBack(code, as: .code(backticks: 1)))
+        #expect(read.text == code && read.spans.map(\.range) == [0..<code.utf16.count])
+    }
+
+    private func readingBack(_ text: String, as style: InlineStyle) -> InlineContent? {
+        let content = InlineContent(text: text, spans: [InlineSpan(0..<text.utf16.count, style)])
+        let markdown = InlineSerializer(content: content, context: .paragraph, safe: false).markdown()
+        guard case .inline(let read) = MarkdownParser.parse(SourceBuffer(markdown + "\n")).content(at: 0) else {
+            return nil
+        }
+        return read
+    }
+
+    @Test
+    func anAttributesPunctuationBeforeACombiningMarkReadsBack() throws {
+        let value = "\"\u{301}<\u{301}&\u{301}\n\u{301}'\u{301}"
+        #expect(InlineSerializer.attribute(value) == "&quot;\u{301}&lt;\u{301}&amp;\u{301}&#10;\u{301}'\u{301}")
+        var tag = try #require(HTMLTag("<img src='a.png'>"))
+        tag.setAttribute("src", to: InlineSerializer.attribute(value))
+        #expect(tag.source.hasSuffix("&#39;\u{301}'>"))
+        #expect(HTMLTag(tag.source)?.value(of: "src") == value)
+    }
+
     /// Safe mode, which escapes every `!` itself, escapes it once.
     @Test
     func aBangJoinedToALinkStaysText() {

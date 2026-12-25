@@ -170,6 +170,14 @@ extension FileTransferTests {
         #expect(decoded == ["x(1).md", "&.md"])
     }
 
+    @Test
+    func writesPunctuationBeforeACombiningMarkEscaped() {
+        #expect(MarkdownReferences.written("a>\u{301}.png", as: .markdown(angled: true)) == "<a\\>\u{301}.png>")
+        #expect(MarkdownReferences.written("a\"\u{301}.png", as: .html(quote: "\"")) == "a&quot;\u{301}.png")
+        #expect(MarkdownReferences.written("a'\u{301}.png", as: .html(quote: "'")) == "a&#39;\u{301}.png")
+        #expect(MarkdownReferences.written("a=\u{301}b.png", as: .html(quote: nil)) == "\"a=\u{301}b.png\"")
+    }
+
     /// A table row is the same kind whatever identifier its table got from the parse chunk it fell in, which a rewrite
     /// that shifts a large document's bytes can change; a change of role or alignment still counts.
     @Test

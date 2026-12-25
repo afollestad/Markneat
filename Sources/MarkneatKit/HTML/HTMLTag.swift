@@ -43,7 +43,7 @@ public struct HTMLTag: Sendable, Hashable {
     public mutating func setAttribute(_ name: String, to value: String) {
         if let index = attributes.firstIndex(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
             let quote = attributes[index].quote ?? "\""
-            attributes[index].value = quote == "'" ? value.replacingOccurrences(of: "'", with: "&#39;") : value
+            attributes[index].value = quote == "'" ? value.replacingOccurrences(of: "'", with: "&#39;", options: .literal) : value
             attributes[index].quote = quote
         } else {
             attributes.append(Attribute(name: name, value: value, quote: "\""))

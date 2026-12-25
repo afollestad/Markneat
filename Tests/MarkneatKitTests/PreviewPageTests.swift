@@ -60,6 +60,22 @@ struct PreviewPageTests {
         #expect(body.contains("<p>Before</p>") && body.contains("<p>After</p>"))
     }
 
+    @Test(arguments: ["\u{301}", "\u{FE0F}"])
+    func previewsEscapeAQuoteBeforeACombiningMark(mark: String) {
+        let page = Self.page(of: """
+        ![a"\(mark) onerror=alert(1)](x.png 'b"\(mark) onload=alert(1)') [c](https://example.com/ 'd"\(mark) onclick=alert(1)')
+
+        <p><img src="x.png" alt='e"\(mark) onerror=alert(1)'></p>
+
+        ```f"\(mark)
+        ```
+
+        """)
+        let html = Array(page.html.utf8)
+        #expect(html.ranges(of: Array(("\"" + mark).utf8)).isEmpty)
+        #expect(html.ranges(of: Array(("&quot;" + mark).utf8)).count == 5)
+    }
+
     /// HTML the editor renders shows rendered, laid out as its tags say; HTML it shows as source shows as source.
     @Test
     func previewsShowHTMLBlocksAsTheEditorDoes() {

@@ -120,10 +120,13 @@ extension InlineSerializer {
     /// A code span: backticks one longer than any run inside, padded when the text starts or ends with a backtick, or
     /// with a space on both ends (which CommonMark would strip). An HTML `<code>` tag's is `htmlCode(_:text:inLinkText:)`.
     static func code(_ text: String, backticks: Int) -> String {
-        let longestRun = text.split(whereSeparator: { $0 != "`" }).map(\.count).max() ?? 0
+        // In bytes, as cmark reads (`destination(_:)`).
+        let bytes = text.utf8
+        let backtick = UInt8(ascii: "`"), space = UInt8(ascii: " ")
+        let longestRun = bytes.split(whereSeparator: { $0 != backtick }).map(\.count).max() ?? 0
         let fence = String(repeating: "`", count: max(backticks, longestRun + 1))
-        let needsPadding = text.hasPrefix("`") || text.hasSuffix("`")
-            || (text.hasPrefix(" ") && text.hasSuffix(" ") && text.contains { $0 != " " })
+        let needsPadding = bytes.first == backtick || bytes.last == backtick
+            || (bytes.first == space && bytes.last == space && bytes.contains { $0 != space })
         let padding = needsPadding ? " " : ""
         return fence + padding + text + padding + fence
     }
@@ -188,28 +191,29 @@ extension InlineSerializer {
         }
     }
 
-    /// A link destination, in angle brackets when it has characters a bare one can't hold.
+    /// A link destination, in angle brackets when it has characters a bare one can't hold. By scalar, as cmark reads: a
+    /// combining mark would hide the punctuation before it in one `Character`.
     static func destination(_ destination: String) -> String {
         var depth = 0
         var isBalanced = true
-        for character in destination {
-            if character == "(" {
+        for scalar in destination.unicodeScalars {
+            if scalar == "(" {
                 depth += 1
-            } else if character == ")" {
+            } else if scalar == ")" {
                 depth -= 1
                 isBalanced = isBalanced && depth >= 0
             }
         }
         let needsBrackets = destination.isEmpty || depth != 0 || !isBalanced
-            || destination.contains { $0 == " " || $0 == "<" || $0 == ">" || $0.isNewline || ($0.asciiValue.map { $0 < 32 } ?? false) }
+            || destination.unicodeScalars.contains { $0.value <= 32 || $0 == "<" || $0 == ">" || CharacterSet.newlines.contains($0) }
         guard needsBrackets else {
-            return destination.replacingOccurrences(of: "\\", with: "\\\\")
+            return destination.replacingOccurrences(of: "\\", with: "\\\\", options: .literal)
         }
-        let escaped = destination.reduce(into: "") { result, character in
-            if character == "<" || character == ">" || character == "\\" {
+        let escaped = destination.unicodeScalars.reduce(into: "") { result, scalar in
+            if scalar == "<" || scalar == ">" || scalar == "\\" {
                 result.append("\\")
             }
-            result.append(character.isNewline ? " " : character)
+            result.unicodeScalars.append(CharacterSet.newlines.contains(scalar) ? " " : scalar)
         }
         return "<" + escaped + ">"
     }
@@ -218,14 +222,14 @@ extension InlineSerializer {
         guard let title else {
             return ""
         }
-        return " \"" + title.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        return " \"" + title.replacingOccurrences(of: "\\", with: "\\\\", options: .literal)
+            .replacingOccurrences(of: "\"", with: "\\\"", options: .literal) + "\""
     }
 
     /// `value` escaped for a double-quoted attribute. Line breaks are escaped too: a tag broken across lines may read
     /// as something else (a resized image's, on its own line, as an HTML block that isn't one).
     static func attribute(_ value: String) -> String {
-        value.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
-            .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\r", with: "&#13;").replacingOccurrences(of: "\n", with: "&#10;")
+        HTMLEntities.escapeAttribute(value)
+            .replacingOccurrences(of: "\r", with: "&#13;", options: .literal).replacingOccurrences(of: "\n", with: "&#10;", options: .literal)
     }
 }

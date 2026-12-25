@@ -29,22 +29,24 @@ public enum HTMLEntities {
         "sigma": "σ", "omega": "ω", "Delta": "Δ", "Sigma": "Σ", "Omega": "Ω"
     ]
 
-    /// `text` with its character references (`&amp;`, `&#233;`, `&#x1F600;`) replaced by what they stand for.
+    /// `text` with its character references (`&amp;`, `&#233;`, `&#x1F600;`) replaced by what they stand for. By scalar, or
+    /// a mark after one (`&hearts;` made an emoji by U+FE0F) hides its `;`.
     public static func decode(_ text: Substring) -> String {
-        guard text.contains("&") else {
+        let scalars = text.unicodeScalars
+        guard scalars.contains("&") else {
             return String(text)
         }
         var result = ""
         result.reserveCapacity(text.utf8.count)
         var index = text.startIndex
-        while let ampersand = text[index...].firstIndex(of: "&") {
+        while let ampersand = scalars[index...].firstIndex(of: "&") {
             result += text[index..<ampersand]
-            let afterAmpersand = text.index(after: ampersand)
+            let afterAmpersand = scalars.index(after: ampersand)
             // A reference is short; one longer than any known name is text.
-            let window = text[afterAmpersand...].prefix(33)
+            let window = scalars[afterAmpersand...].prefix(33)
             if let semicolon = window.firstIndex(of: ";"), let decoded = reference(text[afterAmpersand..<semicolon]) {
                 result += decoded
-                index = text.index(after: semicolon)
+                index = scalars.index(after: semicolon)
             } else {
                 result += "&"
                 index = afterAmpersand
@@ -85,8 +87,8 @@ public enum HTMLEntities {
         return result
     }
 
-    /// `text` safe inside a double-quoted attribute value.
+    /// `text` safe inside a double-quoted attribute value. Literally, or a `"` before a combining mark isn't found.
     public static func escapeAttribute(_ text: String) -> String {
-        escapeText(text).replacingOccurrences(of: "\"", with: "&quot;")
+        escapeText(text).replacingOccurrences(of: "\"", with: "&quot;", options: .literal)
     }
 }

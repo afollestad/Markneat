@@ -320,11 +320,11 @@ public enum MarkdownReferences {
         switch syntax {
         case .markdown(angled: true):
             var escaped = ""
-            for character in destination {
-                if character == "<" || character == ">" || character == "\\" {
+            for scalar in destination.unicodeScalars {
+                if scalar == "<" || scalar == ">" || scalar == "\\" {
                     escaped.append("\\")
                 }
-                escaped.append(character)
+                escaped.unicodeScalars.append(scalar)
             }
             return "<" + escaped + ">"
         case .markdown(angled: false):
@@ -343,9 +343,10 @@ public enum MarkdownReferences {
         case .html(let quote):
             var value = HTMLEntities.escapeAttribute(destination)
             if quote == "'" {
-                value = value.replacingOccurrences(of: "'", with: "&#39;")
+                value = value.replacingOccurrences(of: "'", with: "&#39;", options: .literal)
             }
-            if quote == nil, value.isEmpty || value.contains(where: { $0.isWhitespace || "\"'=<>`".contains($0) }) {
+            let needsQuotes = value.isEmpty || value.unicodeScalars.contains { $0.properties.isWhitespace || "\"'=<>`".unicodeScalars.contains($0) }
+            if quote == nil, needsQuotes {
                 return "\"" + value + "\""
             }
             return value
