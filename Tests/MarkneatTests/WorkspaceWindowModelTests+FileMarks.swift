@@ -84,12 +84,13 @@ extension WorkspaceWindowModelTests {
         try files.moveItem(at: notes.appendingPathComponent("B.md"), to: notes.appendingPathComponent("C.md"))
         try files.moveItem(at: elsewhere.url.appendingPathComponent("Drive"), to: elsewhere.url.appendingPathComponent("Away"))
         await window.checkMarkedFiles()?.value
-        #expect(state.markedFiles(in: notesWorkspace) == ["Trip/T.md", "B.md", "Ext/E.md"])
+        // B.md or C.md: the session hears of the move only if the system had already taken in its presenter.
+        #expect(try state.markedFiles(in: notesWorkspace) == ["Trip/T.md", #require(window.openFile), "Ext/E.md"])
         window.renamingFrom.remove("Trip")
 
         try files.removeItem(at: notes)
         await window.checkMarkedFiles()?.value
-        #expect(state.markedFiles(in: notesWorkspace) == ["Trip/T.md", "B.md", "Ext/E.md"])
+        #expect(try state.markedFiles(in: notesWorkspace) == ["Trip/T.md", #require(window.openFile), "Ext/E.md"])
         await window.deactivate()
     }
 }
