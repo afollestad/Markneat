@@ -34,7 +34,7 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
     case moveToTrash(String)
     /// A link whose scheme could open any app, ⌘-clicked.
     case openLink(URL)
-    /// Locking a note, and how many of its images stay readable; `fromRow` when its sidebar row's menu asked.
+    /// Locking a note, and how many of its images stay readable; `fromRow` to ask from its sidebar row, which must be on screen.
     case lockNote(String, readableImages: Int, fromRow: Bool = false)
     /// Sharing a locked note, which asks people for the account's password.
     case shareLockedNote(String)

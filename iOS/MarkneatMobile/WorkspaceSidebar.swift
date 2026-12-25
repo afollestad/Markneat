@@ -453,6 +453,8 @@ extension View {
             Color.clear
                 .modifier(AnchoredQuestion(.row(path), model: model))
                 .tint(nil)
+                .onAppear { model.rowsOnScreen[path, default: 0] += 1 }
+                .onDisappear { model.rowsOnScreen[path, default: 0] -= 1 }
         }
     }
 

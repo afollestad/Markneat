@@ -18,6 +18,46 @@ extension SnapshotTests {
         #expect(!welcome.isEmpty && !welcome.intersects(plain), "Points at \(welcome), with the other row at \(plain)")
     }
 
+    @Test func aLockQuestionIsAnAlertOnceItsRowHasScrolledAway() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let root = try #require(mobile.services.workspaces.directory(for: .notes))
+        for number in 100..<200 {
+            try Data("Text\n".utf8).write(to: root.appendingPathComponent("\(number).md"))
+        }
+        try await mobile.services.notes.setPassword("one", hint: nil)
+        let model = WorkspaceWindowModel(workspace: .internal(.notes), services: mobile.services, editor: mobile.editor)
+        await model.activate()?.value
+        let window = try shownWindow()
+        defer { window.isHidden = true }
+        window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+        var asked: UIAlertController? {
+            MobileSystem.topController(in: window) as? UIAlertController
+        }
+        try await poll { model.rowsOnScreen["100.md"] == 1 }
+
+        await model.changeLock(of: "100.md", fromRow: true)
+        try await poll { asked != nil }
+        #expect(asked?.preferredStyle == .actionSheet)
+        model.cancelConfirmation()
+        try await poll { asked == nil }
+
+        let list = try #require(window.first(UICollectionView.self) { $0.contentSize.height > $0.bounds.height * 2 })
+        let top = list.contentOffset
+        list.setContentOffset(CGPoint(x: 0, y: list.contentSize.height - list.bounds.height), animated: false)
+        try await poll { model.rowsOnScreen["100.md"] == 0 }
+        await model.changeLock(of: "100.md", fromRow: true)
+        try await poll { asked != nil }
+        #expect(asked?.preferredStyle == .alert)
+        model.cancelConfirmation()
+        try await poll { asked == nil }
+
+        list.setContentOffset(top, animated: false)
+        try await poll { model.rowsOnScreen["100.md"] == 1 }
+        await model.deactivate()
+    }
+
     @Test func deletingAWorkspacePointsAtItsMenu() async throws {
         let source = try await pointedAtInSidebar(by: .deleteICloudWorkspace(.notes))
         #expect(!source.isEmpty && source.height < 100, "Points at \(source)")

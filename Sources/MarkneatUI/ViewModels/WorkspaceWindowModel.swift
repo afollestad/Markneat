@@ -68,6 +68,8 @@ package final class WorkspaceWindowModel {
     package var tagEditorError: String?
     /// Whether the open note's editor is out of sight: at compact width, while the list shows.
     package var hidesEditor = false
+    /// On iOS, how many sidebar rows an item has on screen: two for a moment as pinning moves it.
+    @ObservationIgnored package var rowsOnScreen: [String: Int] = [:]
     package var quickOpenQuery = "" { didSet { if quickOpenQuery != oldValue { quickOpenSubmitted = nil } } }
     /// The files Quick Open lists, ranked off the main actor (`rankQuickOpen()`), and what they were ranked from, which
     /// lags what's typed and the files while a ranking is under way; `nil` before the first since Quick Open showed with

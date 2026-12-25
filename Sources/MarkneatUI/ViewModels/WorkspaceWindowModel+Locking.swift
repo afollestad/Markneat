@@ -48,7 +48,7 @@ extension WorkspaceWindowModel {
         (path.map(isLocked) == true ? MenuCommand.lockNote.alternateTitle : nil) ?? MenuCommand.lockNote.title
     }
 
-    /// Removes the lock of the note at `path`, or asks about locking it: from its sidebar row, for `fromRow`.
+    /// Removes the lock of the note at `path`, or asks about locking it: from its sidebar row, for `fromRow`, if that still shows.
     package func changeLock(of path: String, fromRow: Bool = false) async {
         if isLocked(path) {
             await removeLock(of: path)
@@ -64,6 +64,7 @@ extension WorkspaceWindowModel {
             return
         }
         cancelRename(within: path)
+        let selected = selectedPath
         let wasHeld = holdsNaming
         holdsNaming = true
         defer {
@@ -82,7 +83,9 @@ extension WorkspaceWindowModel {
             }
             let note = try place(of: path)
             let readableImages = try await services.readableImages(lockingNote: note, in: root)
-            confirmation = .lockNote(path, readableImages: readableImages, fromRow: fromRow)
+            // An iPhone's row still counts, but can't ask, while a note slides in over the list.
+            let isRowShown = rowsOnScreen[path, default: 0] > 0 && selectedPath == selected
+            confirmation = .lockNote(path, readableImages: readableImages, fromRow: fromRow && isRowShown)
         } catch {
             self.error = WorkspaceError("Couldn't Lock “\((path as NSString).lastPathComponent)”", error)
         }

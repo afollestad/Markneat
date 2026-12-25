@@ -146,12 +146,30 @@ struct WorkspaceWindowModelTests {
         defer { app.cleanUp() }
         try await app.services.notes.setPassword("one", hint: nil)
         let window = await app.window(.internal(.notes))
+        window.rowsOnScreen["Welcome.md"] = 1
 
         await window.changeLock(of: "Welcome.md", fromRow: true)
         #expect(window.confirmation?.anchor == .row("Welcome.md"))
         window.cancelConfirmation()
         // The menu bar's command, whose note may have no row on screen.
         await window.changeLock(of: "Welcome.md")
+        #expect(window.confirmation?.anchor == .window)
+        await window.deactivate()
+    }
+
+    @Test
+    func aLockQuestionPointsAtNoRowOnceAnotherNoteIsSelected() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        window.rowsOnScreen["Welcome.md"] = 1
+
+        let asking = Task { await window.changeLock(of: "Welcome.md", fromRow: true) }
+        _ = try await answerSheet(window) {
+            try await app.services.notes.setPassword("one", hint: nil)
+            window.selectedPath = "Other.md"
+        }
+        await asking.value
         #expect(window.confirmation?.anchor == .window)
         await window.deactivate()
     }
