@@ -462,29 +462,6 @@ private struct FittedSheet: ViewModifier {
         .presentationDetents([.height(height)])
     }
 }
-
-private struct HelpOnTap: ViewModifier {
-    let text: String
-    @State private var isShowing = false
-
-    func body(content: Content) -> some View {
-        content
-            // A finger-sized target around a small glyph, without growing its layout.
-            .padding(12)
-            .contentShape(Rectangle())
-            .padding(-12)
-            .accessibilityAddTraits(.isButton)
-            .onTapGesture { isShowing = true }
-            .popover(isPresented: $isShowing) {
-                Text(text)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(idealWidth: 260)
-                    .padding()
-                    .presentationCompactAdaptation(.popover)
-            }
-    }
-}
 #endif
 
 extension PlatformWindow: AppWindow {}

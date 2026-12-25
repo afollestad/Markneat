@@ -2,8 +2,8 @@ import CloudKit
 import Foundation
 
 /// How a `SyncRecord` maps onto a `CKRecord`: every field an encrypted value under a fixed name, so CloudKit's plaintext
-/// schema holds only these names, record types, and IDs, and Apple sees no workspace content. A file too large to
-/// travel inside its record goes as an asset, which CloudKit encrypts on its own.
+/// schema holds only these names, record types, and IDs. A file too large to travel inside its record goes as an asset,
+/// which CloudKit encrypts on its own. Without Advanced Data Protection, Apple may hold the keys to both.
 ///
 /// Field names are permanent once deployed to Production, which can never lose one: add new ones rather than renaming
 /// these, and never derive one from a variable or ID.

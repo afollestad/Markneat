@@ -60,7 +60,8 @@ package struct ICloudSettingsPage: View {
         }
     }
 
-    private static let workspacesHelp = "Every iCloud workspace's notes, folders, and images, end-to-end encrypted. "
+    private static let workspacesHelp = "Every iCloud workspace's notes, folders, and images. What's in the notes you lock is end-to-end "
+        + "encrypted, and with Advanced Data Protection on for iCloud, so is everything that isn't shared. "
         + "Folders opened from elsewhere on your \(PlatformWords.device) stay on it."
 
     static func expiryMessage(_ date: Date) -> String {
