@@ -5,7 +5,8 @@ import Testing
 @testable import MarkneatEditor
 @testable import MarkneatEditorCore
 
-/// One selection shows at a time, though each block is a text view that keeps its own.
+/// One selection shows at a time, though each block is a text view that keeps its own, and nothing of it stays drawn once
+/// it's let go.
 extension EditorWindowTests {
     enum NextSelection: CaseIterable {
         case click, drag, appKits, droppedText
@@ -60,5 +61,66 @@ extension EditorWindowTests {
         second.mouseDown(with: press)
         let extended = DocumentSelection(anchor: DocumentPosition(index: 0, offset: 11), focus: DocumentPosition(index: 1, offset: 6))
         #expect(editing.list.engine.selection == extended)
+    }
+
+    @Test
+    func lettingGoOfASelectionRedrawsPastItsBlock() throws {
+        let editing = Editing("Some words \u{FFFC}.\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        let block = try editing.block(0)
+        let area = try Self.areaRedrawn(in: block) { block.setSelectedRange(NSRange(location: 0, length: 0)) }
+        #expect(area.maxY > block.bounds.maxY)
+    }
+
+    @Test
+    func askingForAnEmptyAreaRedrawsNothing() throws {
+        let editing = Editing("Some words \u{FFFC}.\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        let block = try editing.block(0)
+        #expect(try Self.areaRedrawn(in: block) { block.setNeedsDisplay(.zero) } == .zero)
+    }
+
+    @Test
+    func lettingGoOfASelectionInSourceRedrawsPastItsLine() throws {
+        let controller = SourceEditorController()
+        controller.load("Some words \u{FFFC}.\n")
+        let host = Self.host(controller)
+        defer { host.close() }
+        let view = try #require(controller.textView)
+        let area = try Self.areaRedrawn(in: view) { view.setSelectedRange(NSRange(location: 0, length: 0)) }
+        let line = try #require(view.layoutManager).lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+        #expect(area.maxY >= view.textContainerOrigin.y + line.maxY + 1)
+    }
+
+    /// What `view` redraws for `change`, made with a word selected in its first line, which holds a U+FFFC to draw in.
+    private static func areaRedrawn(in view: NSTextView, for change: () -> Void) throws -> CGRect {
+        let text = try #require(view.textStorage), cell = AreaCell()
+        let place = (text.string as NSString).range(of: "\u{FFFC}")
+        try #require(place.length == 1)
+        text.addAttribute(.attachment, value: cell.makeAttachment(), range: place)
+        view.setSelectedRange(NSRange(location: 5, length: 5))
+        CATransaction.flush()
+        try #require(cell.area != .zero)
+
+        cell.area = .zero
+        change()
+        CATransaction.flush()
+        return cell.area
+    }
+}
+
+/// Notes the area being redrawn, which only something drawing can see: reading a view's picture draws it all again.
+private nonisolated final class AreaCell: AttachmentCell, @unchecked Sendable {
+    @MainActor var area = CGRect.zero
+
+    override func cellSize() -> CGSize {
+        CGSize(width: 10, height: 10)
+    }
+
+    @MainActor
+    override func draw(in frame: CGRect, scale: CGFloat) {
+        area = NSGraphicsContext.current?.cgContext.boundingBoxOfClipPath ?? .zero
     }
 }

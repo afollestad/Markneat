@@ -27,6 +27,11 @@ final class SourceTextView: NSTextView, SourceTextHosting {
     let documentCheck = DocumentSpellingCheck()
     var isVoiceOverOn: () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled }
 
+    /// A point more on each side, as a block redraws (`TextBlockView`): scrolling can leave lines between whole points.
+    override func setNeedsDisplay(_ rect: NSRect, avoidAdditionalLayout flag: Bool) {
+        super.setNeedsDisplay(rect.isEmpty ? rect : rect.insetBy(dx: -1, dy: -1), avoidAdditionalLayout: flag)
+    }
+
     override func viewWillDraw() {
         highlighter?.highlightIfNeeded()
         super.viewWillDraw()

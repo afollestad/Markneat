@@ -167,6 +167,13 @@ final class TextBlockView: NSTextView, MarkdownEditorActions, PooledBlockView {
         BlockPainter.drawBackground(of: rendered, table: tableLook, in: bounds)
     }
 
+    /// A point more on each side: AppKit fills a selection out to the window's whole points, so text that sits between
+    /// them would otherwise keep a line of it once it goes. Typing asks for empty areas too, which would grow into a
+    /// redraw from the block's top.
+    override func setNeedsDisplay(_ rect: NSRect, avoidAdditionalLayout flag: Bool) {
+        super.setNeedsDisplay(rect.isEmpty ? rect : rect.insetBy(dx: -1, dy: -1), avoidAdditionalLayout: flag)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         BlockPainter.drawForeground(of: rendered, table: tableLook, isLastTableRow: isLastTableRow, in: bounds)
