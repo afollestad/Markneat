@@ -6,6 +6,7 @@ import SwiftUI
 /// The workspace's folders and files, in the Mac sidebar's rows.
 struct WorkspaceSidebar: View {
     @Bindable var model: WorkspaceWindowModel
+    @Binding var selection: String?
     let settings: SettingsPresenter
     @Binding var isSearchPresented: Bool
     var isSearchFocused: FocusState<Bool>.Binding
@@ -14,7 +15,7 @@ struct WorkspaceSidebar: View {
     var body: some View {
         Group {
             if model.searchQuery.isEmpty {
-                FileList(model: model)
+                FileList(model: model, selection: $selection)
             } else {
                 SidebarSearchResults(model: model)
             }
@@ -124,11 +125,12 @@ private struct TagFilterButton: View {
 /// The files, or with tags filtered by, the notes carrying them all, flat.
 private struct FileList: View {
     let model: WorkspaceWindowModel
+    @Binding var selection: String?
     @Environment(\.appAccent) private var accent
 
     var body: some View {
         // Only notes select: in a compact split, a selection pushes the editor, which a folder or another file has none of.
-        List(selection: Binding(get: { model.selectedNote }, set: { model.select($0) })) {
+        List(selection: $selection) {
             if model.tagFilters.isEmpty {
                 PinnedSections(filtered: false, model: model) {
                     FolderContents(folder: "", depth: 0, model: model)

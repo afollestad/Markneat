@@ -28,7 +28,7 @@ extension MobileSystem {
         // SwiftUI closes the progress sheet the export ended in its next update, taking down a picker presented over it.
         if let window = live(window) {
             await nextCommit(in: window)
-            await transitionsEnd(in: window)
+            await Self.transitionsEnd(in: window)
         }
         _ = await pick(UIDocumentPickerViewController(forExporting: written, asCopy: true), in: window)
     }
@@ -51,7 +51,7 @@ extension MobileSystem {
             printPanel = nil
         }
         await nextCommit(in: window)
-        await transitionsEnd(in: window)
+        await Self.transitionsEnd(in: window)
         guard !panel.isEnded else {
             return false
         }
@@ -88,7 +88,7 @@ extension MobileSystem {
         if panel.isEnded {
             // UIKit ignores a dismissal while the panel is still coming up.
             await nextCommit(in: window)
-            await transitionsEnd(in: window)
+            await Self.transitionsEnd(in: window)
             controller.dismiss(animated: false)
         }
         // The shared controller would hold the pages until the next print.

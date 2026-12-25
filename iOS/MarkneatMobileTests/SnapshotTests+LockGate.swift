@@ -155,7 +155,7 @@ private struct GatedNote {
 
     /// Lets what a change sets off run as far as it goes by itself.
     func settle() async {
-        await system.transitionsEnd(in: window)
+        await MobileSystem.transitionsEnd(in: window)
         for _ in 0..<3 {
             await system.nextCommit(in: window)
         }

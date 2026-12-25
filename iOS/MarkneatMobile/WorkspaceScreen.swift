@@ -12,6 +12,8 @@ struct WorkspaceScreen: View {
     @State private var columns = NavigationSplitViewVisibility.all
     /// The column a collapsed split shows: the editor whenever a note is picked, not only from the files' list.
     @State private var compactColumn = NavigationSplitViewColumn.sidebar
+    /// Whether a picked note's editor waits for a transition over the split to end (`openEditor()`).
+    @State private var isWaitingToOpen = false
     @State private var isSearchPresented = false
     /// Takes the keyboard back for a search already under way, which presenting again wouldn't.
     @FocusState private var isSearchFocused: Bool
@@ -33,7 +35,10 @@ struct WorkspaceScreen: View {
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns, preferredCompactColumn: $compactColumn) {
-            WorkspaceSidebar(model: model, settings: settings, isSearchPresented: $isSearchPresented, isSearchFocused: $isSearchFocused)
+            WorkspaceSidebar(
+                model: model, selection: listSelection, settings: settings, isSearchPresented: $isSearchPresented,
+                isSearchFocused: $isSearchFocused
+            )
         } detail: {
             DocumentDetail(model: model)
         }
@@ -45,7 +50,7 @@ struct WorkspaceScreen: View {
         .onChange(of: model.wantsSearchFocus, initial: true) { showSearch() }
         .onChange(of: model.selectedNote, initial: true) { _, note in
             if note != nil {
-                compactColumn = .detail
+                openEditor()
             }
         }
         .onChange(of: sizeClass) { _, size in
@@ -81,6 +86,40 @@ struct WorkspaceScreen: View {
         .onDisappear {
             cover.stop()
             Task { await model.deactivate() }
+        }
+    }
+
+    /// The files' list's selection, which opens the editor in a collapsed split as `compactColumn` does. Its getter reads
+    /// live state, never a copy handed down: the list can read it before it's given a new one.
+    private var listSelection: Binding<String?> {
+        Binding { isWaitingToOpen || windowInTransition != nil ? nil : model.selectedNote } set: { model.select($0) }
+    }
+
+    /// The window, while a sheet, question, or alert opens or closes over a collapsed split's list. An editor opened then
+    /// loses its title for the rest of the launch, and starts its text as if below a large one.
+    private var windowInTransition: UIWindow? {
+        guard sizeClass == .compact, compactColumn == .sidebar, let window = model.hostWindow,
+              MobileSystem.topController(in: window)?.transitionCoordinator != nil else {
+            return nil
+        }
+        return window
+    }
+
+    private func openEditor() {
+        guard !isWaitingToOpen else {
+            return
+        }
+        guard let window = windowInTransition else {
+            compactColumn = .detail
+            return
+        }
+        isWaitingToOpen = true
+        Task {
+            await MobileSystem.transitionsEnd(in: window)
+            isWaitingToOpen = false
+            if model.selectedNote != nil {
+                compactColumn = .detail
+            }
         }
     }
 

@@ -11,7 +11,7 @@ extension MobileSystem {
                 await nextCommit(in: window)
             }
             // The container goes just before UIKit lets go of the sheet.
-            await transitionsEnd(in: window)
+            await Self.transitionsEnd(in: window)
         }
         return !Task.isCancelled
     }

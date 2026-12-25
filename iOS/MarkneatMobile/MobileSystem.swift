@@ -78,7 +78,7 @@ final class MobileSystem: WindowSystem {
         guard let window = live(window) else {
             return nil
         }
-        await transitionsEnd(in: window)
+        await Self.transitionsEnd(in: window)
         let screen = SketchScreen(editing: original, width: width, ink: UIColor.label.resolvedColor(with: window.traitCollection))
         let finished = await withCheckedContinuation { (continuation: CheckedContinuation<Sketch?, Never>) in
             let answer = OnceAnswer<Sketch>(continuation)
@@ -95,7 +95,7 @@ final class MobileSystem: WindowSystem {
             }
         }
         if let window = live(window) {
-            await transitionsEnd(in: window)
+            await Self.transitionsEnd(in: window)
         }
         closeEndedWaits()
         guard let finished, let png = finished.png() else {
@@ -227,7 +227,7 @@ final class MobileSystem: WindowSystem {
                 return
             }
             // UIKit refuses a presentation while another one comes or goes.
-            await transitionsEnd(in: window)
+            await Self.transitionsEnd(in: window)
             if !Task.isCancelled {
                 present(sheet, in: window)
             }
@@ -254,7 +254,7 @@ final class MobileSystem: WindowSystem {
             }
             if sheet.transitionCoordinator != nil, let window = sheet.viewIfLoaded?.window {
                 Task {
-                    await transitionsEnd(in: window)
+                    await Self.transitionsEnd(in: window)
                     closeEndedWaits()
                 }
                 continue
@@ -290,7 +290,7 @@ final class MobileSystem: WindowSystem {
         }
         withExtendedLifetime(delegate) {}
         if let window = live(window) {
-            await transitionsEnd(in: window)
+            await Self.transitionsEnd(in: window)
         }
         closeEndedWaits()
         return picked
@@ -346,7 +346,7 @@ final class MobileSystem: WindowSystem {
     ) async -> (shown: Bool, answer: Answer?) {
         let window = if let live = live(window) { live } else { await windowInFront() }
         // A question goes unanswered with the sheet it showed over, and UIKit refuses one while that sheet goes.
-        await transitionsEnd(in: window)
+        await Self.transitionsEnd(in: window)
         var shown = true
         let answer = await withCheckedContinuation { (continuation: CheckedContinuation<Answer?, Never>) in
             let answer = OnceAnswer<Answer>(continuation)
@@ -357,7 +357,7 @@ final class MobileSystem: WindowSystem {
                 answer.give(nil)
             }
         }
-        await transitionsEnd(in: window)
+        await Self.transitionsEnd(in: window)
         closeEndedWaits()
         return (shown, answer)
     }
@@ -404,8 +404,8 @@ final class MobileSystem: WindowSystem {
         return controller.presentingViewController != nil
     }
 
-    func transitionsEnd(in window: UIWindow) async {
-        while let coordinator = Self.topController(in: window)?.transitionCoordinator {
+    static func transitionsEnd(in window: UIWindow) async {
+        while let coordinator = topController(in: window)?.transitionCoordinator {
             let queued = await withCheckedContinuation { continuation in
                 let resume = OnceResume(continuation)
                 if !coordinator.animate(alongsideTransition: nil, completion: { _ in resume(true) }) {
