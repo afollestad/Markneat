@@ -89,6 +89,8 @@ final class FakeSystem: MacSystem {
         endedPrints += 1
     }
 
+    func sheetsClose(in window: NSWindow) async -> Bool { false }
+
     /// The folder Import Folder… picks, and the one Export Workspace… puts its copy in; `nil` cancels.
     var folderToImport: URL?
     var exportFolder: URL?

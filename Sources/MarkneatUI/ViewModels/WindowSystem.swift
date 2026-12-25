@@ -19,6 +19,8 @@ package protocol WindowSystem: AppSystem {
     func finishSketch(in window: PlatformWindow?)
     /// Closes the print panel open over `window`, which shows the pages of a note locking now.
     func endPrint(in window: PlatformWindow?)
+    /// Waits for every sheet and alert over `window` to close; `false` when it was cancelled, or doesn't wait.
+    func sheetsClose(in window: PlatformWindow) async -> Bool
     /// The folder the person picks to import into a new iCloud workspace, or `nil` when they cancel; reading it takes
     /// its security-scoped access.
     func chooseFolderToImport(in window: PlatformWindow?) async -> URL?

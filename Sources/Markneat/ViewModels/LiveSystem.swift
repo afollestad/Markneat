@@ -99,6 +99,9 @@ final class LiveSystem: MacSystem {
         }
     }
 
+    /// Never waits, so Touch ID doesn't come up by itself as a sheet over a locked note closes.
+    func sheetsClose(in window: NSWindow) async -> Bool { false }
+
     func runPageSetup(_ info: NSPrintInfo, in window: NSWindow?) async {
         let layout = NSPageLayout()
         guard let window else {

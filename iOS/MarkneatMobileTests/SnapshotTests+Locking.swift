@@ -172,8 +172,10 @@ extension SnapshotTests {
     }
 
     /// The model of a window showing a locked note, unlocked.
-    func openLockedNote(in profile: AppStorageProfile, text: String = "---\ntags: [beach]\n---\n\n# Secret\n") async throws -> WorkspaceWindowModel {
-        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+    func openLockedNote(
+        in profile: AppStorageProfile, text: String = "---\ntags: [beach]\n---\n\n# Secret\n", system: MobileSystem = MobileSystem()
+    ) async throws -> WorkspaceWindowModel {
+        let mobile = MobileServices(profile: profile, system: system, summarizer: UnavailableSummarizer())
         let services = mobile.services
         let root = try #require(services.workspaces.directory(for: services.workspaces.lastUsedID))
         let note = root.appendingPathComponent("Secret.md")
@@ -190,7 +192,15 @@ extension SnapshotTests {
 }
 
 extension UIView {
-    fileprivate func first<V: UIView>(_ type: V.Type) -> V? {
-        self as? V ?? subviews.lazy.compactMap { $0.first(type) }.first
+    func first<V: UIView>(_ type: V.Type, where matches: (V) -> Bool = { _ in true }) -> V? {
+        if let view = self as? V, matches(view) {
+            return view
+        }
+        for view in subviews {
+            if let found = view.first(type, where: matches) {
+                return found
+            }
+        }
+        return nil
     }
 }

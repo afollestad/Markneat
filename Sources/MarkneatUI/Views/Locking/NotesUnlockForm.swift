@@ -8,6 +8,8 @@ struct LockedNoteGate: View {
     let model: WorkspaceWindowModel
     @State private var unlocking: NotesUnlockModel
     @State private var height: CGFloat = 0
+    /// Waits for what's over the gate to close.
+    @State private var uncovering: Task<Void, Never>?
     @FocusState private var isTyping: Bool
 
     init(session: DocumentSession, model: WorkspaceWindowModel) {
@@ -37,11 +39,10 @@ struct LockedNoteGate: View {
         .scrollBounceBehavior(.basedOnSize)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
         .onPlaceChange(isHidden: model.hidesEditor || model.services.notes.isLeft, departures: model.services.notes.departures) { place, isFirst in
-            let place = place == .inFront && model.hostWindow?.showsSheet == true ? .behind : place
             // Locked while it was read, as by Lock Notes Now, it mustn't ask to open again at once.
-            let quietly = isFirst && session.lockedInSight
-            Task { await unlocking.gate(over: note, at: place, quietly: quietly, reason: PlatformWords.unlockReason) }
+            moved(to: place, quietly: isFirst && session.lockedInSight)
         }
+        .onDisappear { uncovering?.cancel() }
     }
 
     private var note: URL {
@@ -54,6 +55,25 @@ struct LockedNoteGate: View {
         }
         Button("Unlock") { unlock() }
             .disabled(!unlocking.canUnlock)
+    }
+
+    private func moved(to place: NotesUnlockModel.Place, quietly: Bool) {
+        uncovering?.cancel()
+        guard place == .inFront, let window = model.hostWindow, window.showsSheet else {
+            tell(place, quietly: quietly)
+            return
+        }
+        tell(.behind, quietly: quietly)
+        uncovering = Task { [system = model.editor.system] in
+            if await system.sheetsClose(in: window) {
+                tell(.inFront, quietly: quietly)
+            }
+        }
+    }
+
+    /// In a task of its own, never `uncovering`: Face ID moves the gate behind, which would cancel it.
+    private func tell(_ place: NotesUnlockModel.Place, quietly: Bool) {
+        Task { await unlocking.gate(over: note, at: place, quietly: quietly, reason: PlatformWords.unlockReason) }
     }
 
     private func unlock() {

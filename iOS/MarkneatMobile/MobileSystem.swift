@@ -23,8 +23,11 @@ final class MobileSystem: WindowSystem {
     /// The print whose panel shows, which the app has one of.
     var printPanel: PrintPanel?
 
+    private let currentDeviceCheck: () -> DeviceCheck
+
     /// Clears what exports and imports left when the app last ended mid-way; none runs yet.
-    init() {
+    init(deviceCheck: @escaping () -> DeviceCheck = { .current }) {
+        currentDeviceCheck = deviceCheck
         try? FileManager.default.removeItem(at: ProvidedImages.copies)
         try? FileManager.default.removeItem(at: Self.exports)
         NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -53,7 +56,7 @@ final class MobileSystem: WindowSystem {
     /// Never asked: Settings ▸ iCloud has no button for it on iOS (`PlatformWords.opensICloudSettings`).
     func openICloudSettings() {}
 
-    var deviceCheck: DeviceCheck { .current }
+    var deviceCheck: DeviceCheck { currentDeviceCheck() }
 
     var editorsBeep: Bool { false }
 
