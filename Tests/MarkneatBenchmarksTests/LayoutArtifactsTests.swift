@@ -22,7 +22,7 @@ struct LayoutArtifactsTests {
     }
 
     /// `blocks` in a 1,000-point view at `visibleTop` of a 100,000-point canvas.
-    static func layout(_ blocks: [Block], visibleTop: CGFloat = 0) -> BlockListLayout {
+    static func layout(_ blocks: [Block], visibleTop: CGFloat = 0, width: CGFloat = 900) -> BlockListLayout {
         let items = blocks.map { block in
             BlockListLayout.Item(
                 item: block.item,
@@ -34,7 +34,7 @@ struct LayoutArtifactsTests {
             )
         }
         return BlockListLayout(
-            visible: CGRect(x: 0, y: visibleTop, width: 900, height: 1_000),
+            visible: CGRect(x: 0, y: visibleTop, width: width, height: 1_000),
             documentHeight: 100_000,
             contentTop: 0,
             contentBottom: 100_000,
@@ -49,35 +49,35 @@ struct LayoutArtifactsTests {
     @Test
     func aRowReachingIntoTheHeaderThroughItsDelimiterOverlaps() {
         let layout = Self.layout([Block(0, 0, 20), Block(1, 19.6, 0), Block(2, 19.2, 20), Block(3, 39.2, 961)])
-        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.overlaps == 1)
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).counts.overlaps == 1)
     }
 
     /// A body row the pixel grid puts a quarter point above its delimiter row is in place.
     @Test
     func aRowSnappedAboveItsDelimiterIsInPlace() {
         let layout = Self.layout([Block(0, 0, 20), Block(1, 20, 0), Block(2, 19.75, 20), Block(3, 39.75, 961)])
-        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.total == 0)
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).counts.total == 0)
     }
 
     /// A block the view keeps mounted far off screen (⌘A's last block, a selection's end) leaves no hole.
     @Test
     func aBlockKeptMountedOffScreenLeavesNoHole() {
         let layout = Self.layout([Block(0, 0, 600), Block(1, 600, 600), Block(900, 90_000, 40)])
-        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.total == 0)
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).counts.total == 0)
     }
 
     /// Nor does one kept mounted far above it (the caret's block, scrolled away from).
     @Test
     func aBlockKeptMountedAboveTheScreenLeavesNoHole() {
         let layout = Self.layout([Block(0, 0, 40), Block(900, 49_700, 600), Block(901, 50_300, 800)], visibleTop: 50_000)
-        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.total == 0)
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).counts.total == 0)
     }
 
     /// A block missing between two on screen is.
     @Test
     func aBlockMissingOnScreenIsAHole() {
         let layout = Self.layout([Block(0, 0, 400), Block(2, 600, 600)])
-        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).0.outOfOrder == 1)
+        #expect(LayoutArtifacts.check(layout, after: nil, motion: .jumped).counts.outOfOrder == 1)
     }
 
     /// Through a resize, the block held still is the one the editor holds (`captureAnchor`): the first with half a point
@@ -92,7 +92,34 @@ struct LayoutArtifactsTests {
         after = Self.snapping(after, item: 0, toMaxY: 201)
         let checked = LayoutArtifacts.check(after, after: before, motion: .relaid)
         #expect(checked.compared)
-        #expect(checked.0.anchorJumps == jumps)
+        #expect(checked.counts.anchorJumps == jumps)
+    }
+
+    /// A block 40 points into view that a panel closing leaves 30 points in moved 10 points down.
+    @Test
+    func aJumpSaysWhatMovedAndHowFar() {
+        let before = Self.layout([Block(7, 60, 200), Block(8, 260, 900)], visibleTop: 100, width: 660)
+        let after = Self.layout([Block(7, 50, 150), Block(8, 200, 900)], visibleTop: 80, width: 900)
+        let checked = LayoutArtifacts.check(after, after: before, motion: .relaid)
+        #expect(checked.jumps == [AnchorJump(motion: .relaid, item: 7, drift: 10, widthBefore: 660, widthAfter: 900)])
+    }
+
+    @Test
+    func aJumpOffTheScreenHasNoDrift() {
+        let before = Self.layout([Block(7, 60, 200), Block(8, 260, 900)], visibleTop: 100)
+        let after = Self.layout([Block(30, 4_000, 1_200)], visibleTop: 4_100)
+        let checked = LayoutArtifacts.check(after, after: before, motion: .relaid)
+        #expect(checked.jumps == [AnchorJump(motion: .relaid, item: 7, drift: nil, widthBefore: 900, widthAfter: 900)])
+    }
+
+    @Test
+    func aScrollsJumpsAreEachBlocksOwn() {
+        let before = Self.layout([Block(0, 0, 400), Block(1, 400, 400), Block(2, 800, 700)], visibleTop: 100)
+        let after = Self.layout([Block(0, 0, 400), Block(1, 402, 400), Block(2, 802, 700)], visibleTop: 120)
+        let checked = LayoutArtifacts.check(after, after: before, motion: .scrolled(20))
+        #expect(checked.counts.anchorJumps == 2)
+        #expect(checked.jumps.map(\.item) == [1, 2])
+        #expect(checked.jumps.allSatisfy { $0.motion == .scrolled && $0.drift == 2 })
     }
 
     /// `layout` with `item`'s frame ending at `maxY`, as the pixel grid can put it, its slot as it was.
@@ -139,6 +166,37 @@ struct GatesTests {
     func theSummaryNamesOnlyMissedGates() {
         let gates = [GateResult("artifacts", 0, below: 0, inclusive: true), GateResult("keystrokeP99", 9, below: 8)]
         #expect(Gates.summary(gates) == ["FAIL  keystrokeP99: 9.0 (limit 8.0)", "1/2 gates passed"])
+    }
+
+    @Test
+    func theSummaryListsJumpsUnderArtifacts() {
+        let jump = AnchorJump(motion: .relaid, item: 7, drift: 0.75, widthBefore: 660, widthAfter: 900)
+        var scenario = Self.scenario("panelToggles", slowest: nil)
+        scenario.jumps = (1...Gates.printedJumpFrames + 2).flatMap { frame in
+            var jump = jump
+            jump.frame = frame
+            return [jump, jump]
+        }
+        let lines = Gates.summary([GateResult("artifacts", 12, below: 0, inclusive: true)], scenarios: [scenario])
+        #expect(lines.count == Gates.printedJumpFrames + 3)
+        #expect(lines[1].hasPrefix("      panelToggles frame 1: block 7 moved down 0.75 pt in a resize or restyle, width 660.0 to 900.0"))
+        #expect(lines[Gates.printedJumpFrames + 1] == "      and 2 more frames in the report")
+        let passed = Gates.summary([GateResult("artifacts", 0, below: 0, inclusive: true)], scenarios: [scenario])
+        #expect(passed == ["1/1 gates passed"])
+    }
+
+    @Test
+    func aFramesJumpsShareALine() {
+        var scenario = Self.scenario("fling", slowest: nil)
+        scenario.jumps = [4, 5, 6].map { item in
+            AnchorJump(motion: .scrolled, frame: 9, item: item, drift: -2, widthBefore: 900, widthAfter: 900)
+        }
+        let lines = Gates.summary([GateResult("artifacts", 3, below: 0, inclusive: true)], scenarios: [scenario])
+        #expect(lines == [
+            "FAIL  artifacts: 3.0 (limit 0.0)",
+            "      fling frame 9: block 4 moved up 2.0 pt while scrolling or settling, width 900.0 to 900.0, with 2 more on screen",
+            "0/1 gates passed"
+        ])
     }
 
     /// A 100 MB run keeps under three times the file's size in memory, unless it saved its frames, whose bitmaps the

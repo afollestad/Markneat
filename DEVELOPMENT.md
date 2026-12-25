@@ -121,7 +121,7 @@ The website, [markneat.af.codes](https://markneat.af.codes), is this repository'
 `./scripts/desktop/benchmark.sh <scroll|source|edit>` builds the benchmarks in release and runs one over a generated document (10 MB, or `--size MB`), shown off screen; `./scripts/desktop/benchmark.sh --help` says what each drives and the options it takes.
 
 - **Report:** a JSON file in `.build/benchmarks/`: the times and memory the run measured (frame times as p50, p95, p99, and max), and its `gates`, the targets below checked against the run. The script prints the gates the run missed and how many passed, and exits 1 when any failed.
-- **Layout checks:** `scroll` and `edit` check every frame's layout, and `scroll` each scrolled or resized frame against the one before, counting the mistakes (`ArtifactCounts`); every count should be zero.
+- **Layout checks:** `scroll` and `edit` check every frame's layout, and `scroll` each scrolled or resized frame against the one before, counting the mistakes (`ArtifactCounts`); every count should be zero. Each block that moved wrongly is in the report (`jumps`); a `scroll` run that misses its `artifacts` target lists the first frames with one.
 - **Not covered:** scrolling is driven by setting the scroll position, so trackpad momentum, rubber-banding, and dragging the scroller aren't.
 - **Conditions:** run with nothing else busy, and compare frame times against a run of `main` on the same Mac, keeping a copy of its report: each run overwrites the last. Battery power, Low Power Mode, and a sleeping display slow frames whatever the code does; the script warns of each, and the report's `conditions` record them.
 

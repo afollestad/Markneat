@@ -35,6 +35,38 @@ struct ArtifactCounts: Codable {
     }
 }
 
+/// A block that moved in the view by other than its frame meant it to: one of `ArtifactCounts.anchorJumps`.
+struct AnchorJump: Codable, Equatable {
+    enum Motion: String, Codable {
+        case scrolled, relaid
+    }
+
+    /// Frames that wait for measuring to settle are scrolls of nothing.
+    var motion: Motion
+    /// The scenario's frame it happened in, counted from 1.
+    var frame = 0
+    var item: Int
+    /// How far down the view the block moved past where it belonged, in points, or `nil` when it left the screen.
+    var drift: Double?
+    var widthBefore: Double
+    var widthAfter: Double
+
+    var summary: String {
+        let move = drift.map { "moved \($0 < 0 ? "up" : "down") \(abs($0)) pt" } ?? "left the screen"
+        let cause = motion == .scrolled ? "while scrolling or settling" : "in a resize or restyle"
+        return "frame \(frame): block \(item) \(move) \(cause), width \(widthBefore) to \(widthAfter)"
+    }
+}
+
+/// What checking one frame found.
+struct FrameCheck {
+    var counts = ArtifactCounts()
+    var jumps: [AnchorJump] = []
+    /// Whether it compared a block's place with the frame before, so a check that never runs can't pass for one that
+    /// found nothing.
+    var compared = false
+}
+
 /// How the frame between two snapshots was meant to move the content.
 enum FrameMotion {
     /// Scrolled by this many points: every block on screen in both frames moves up by exactly that.
@@ -51,10 +83,8 @@ enum FrameMotion {
 enum LayoutArtifacts {
     static let tolerance: CGFloat = 0.5
 
-    /// The frame's artifacts, and whether it compared a block's place with the frame before, so a check that never
-    /// runs can't pass for one that found nothing.
-    static func check(_ layout: BlockListLayout, after previous: BlockListLayout?, motion: FrameMotion) -> (ArtifactCounts, compared: Bool) {
-        var counts = ArtifactCounts()
+    static func check(_ layout: BlockListLayout, after previous: BlockListLayout?, motion: FrameMotion) -> FrameCheck {
+        var check = FrameCheck()
         let visible = layout.items.filter { $0.frame.maxY > layout.visible.minY && $0.slotTop < layout.visible.maxY }
         // Each block's place against the last block above it that has height: AppKit snaps a text view's frame to the
         // pixel grid, which can put a row a fraction of a point above the zero-height delimiter row its slot shares, and
@@ -67,9 +97,9 @@ enum LayoutArtifacts {
                 // some blocks mounted wherever they are (the ends of a selection, ⌘A's among them).
                 let hole = item.item != above.item + 1 && above.frame.maxY < layout.visible.maxY && item.frame.minY > layout.visible.minY
                 if hole || item.frame.minY < sized.frame.minY - tolerance {
-                    counts.outOfOrder += 1
+                    check.counts.outOfOrder += 1
                 } else if item.frame.minY < sized.frame.maxY - tolerance {
-                    counts.overlaps += 1
+                    check.counts.overlaps += 1
                 }
             }
             above = item
@@ -77,13 +107,14 @@ enum LayoutArtifacts {
                 sized = item
             }
         }
-        counts.blankBands = blankBands(in: layout)
-        counts.unmeasuredDrawn = visible.filter { !$0.isMeasured }.count
+        check.counts.blankBands = blankBands(in: layout)
+        check.counts.unmeasuredDrawn = visible.filter { !$0.isMeasured }.count
         guard let previous else {
-            return (counts, false)
+            return check
         }
-        let compared = compare(visible, layout, with: previous, motion: motion, into: &counts)
-        return (counts, compared)
+        check.compared = compare(visible, layout, with: previous, motion: motion, into: &check)
+        check.counts.anchorJumps = check.jumps.count
+        return check
     }
 
     private static func compare(
@@ -91,7 +122,7 @@ enum LayoutArtifacts {
         _ layout: BlockListLayout,
         with previous: BlockListLayout,
         motion: FrameMotion,
-        into counts: inout ArtifactCounts
+        into check: inout FrameCheck
     ) -> Bool {
         let before = Dictionary(uniqueKeysWithValues: previous.items.map { ($0.item, $0) })
         let wasVisible = { (item: BlockListLayout.Item) in item.frame.maxY > previous.visible.minY && item.slotTop < previous.visible.maxY }
@@ -104,16 +135,16 @@ enum LayoutArtifacts {
                 }
                 compared = true
                 if earlier.view != item.view {
-                    counts.flicker += 1
+                    check.counts.flicker += 1
                 }
                 let moved = (item.frame.minY - layout.visible.minY) - (earlier.frame.minY - previous.visible.minY)
                 if abs(moved + delta) > tolerance {
-                    counts.anchorJumps += 1
+                    check.jumps.append(jump(.scrolled, of: item.item, by: moved + delta, layout, after: previous))
                 }
             }
             return compared
         case .relaid:
-            return compareAnchor(layout, with: previous, into: &counts)
+            return compareAnchor(layout, with: previous, into: &check)
         case .jumped, .edited:
             return false
         }
@@ -121,7 +152,7 @@ enum LayoutArtifacts {
 
     /// Through a resize or restyle, the view stays as far into the block at its top as before, or at its bottom edge
     /// when the block got shorter than that, except where the view sits at either end and can't move to keep it.
-    private static func compareAnchor(_ layout: BlockListLayout, with previous: BlockListLayout, into counts: inout ArtifactCounts) -> Bool {
+    private static func compareAnchor(_ layout: BlockListLayout, with previous: BlockListLayout, into check: inout FrameCheck) -> Bool {
         // The block the editor holds still (`captureAnchor`): the first with half a point or more of its slot below the
         // view's top, by the index's exact heights, where frames snapped to the pixel grid would disagree near that
         // edge. A resize can still move the top a fraction of a point (to the backing's grid) before the editor takes
@@ -132,14 +163,31 @@ enum LayoutArtifacts {
         }
         // Not mounted any more means it left the screen: the worst drift there is.
         guard let now = layout.items.first(where: { $0.item == top.item }) else {
-            counts.anchorJumps += 1
+            check.jumps.append(jump(.relaid, of: top.item, by: nil, layout, after: previous))
             return true
         }
         let expected = min(previous.visible.minY - top.slotTop, now.slotBottom - now.slotTop)
-        if abs((layout.visible.minY - now.slotTop) - expected) > tolerance {
-            counts.anchorJumps += 1
+        let drift = expected - (layout.visible.minY - now.slotTop)
+        if abs(drift) > tolerance {
+            check.jumps.append(jump(.relaid, of: top.item, by: drift, layout, after: previous))
         }
         return true
+    }
+
+    private static func jump(
+        _ motion: AnchorJump.Motion,
+        of item: Int,
+        by drift: CGFloat?,
+        _ layout: BlockListLayout,
+        after previous: BlockListLayout
+    ) -> AnchorJump {
+        AnchorJump(
+            motion: motion,
+            item: item,
+            drift: drift.map { Percentiles.round($0) },
+            widthBefore: previous.visible.width,
+            widthAfter: layout.visible.width
+        )
     }
 
     /// Stretches of the visible document no block or gap covers.

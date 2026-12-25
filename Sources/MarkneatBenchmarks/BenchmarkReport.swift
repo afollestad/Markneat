@@ -57,6 +57,8 @@ struct ScenarioReport: Codable {
     /// Frames whose blocks' places were compared with the frame before: zero would mean the movement checks never ran.
     var comparedFrames: Int
     var artifacts: ArtifactCounts
+    /// Each of `artifacts.anchorJumps`, when there are any.
+    var jumps: [AnchorJump]?
 }
 
 struct Percentiles: Codable {

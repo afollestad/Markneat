@@ -163,10 +163,28 @@ enum Gates {
         megabytes * 1_000_000 / 1_048_576
     }
 
-    /// A line per gate missed, then how many passed: a run's verdict without its report.
-    static func summary(_ gates: [GateResult]) -> [String] {
-        let missed = gates.filter { !$0.passed }.map { "FAIL  \($0.name): \($0.actual) (limit \($0.limit))" }
-        return missed + ["\(gates.count - missed.count)/\(gates.count) gates passed"]
+    /// Frames with jumps `summary` prints: a layout that broke outright can jump in every one.
+    static let printedJumpFrames = 10
+
+    /// A line per gate missed, `scenarios`' jumps under `artifacts`, then how many passed: a run's verdict without its
+    /// report.
+    static func summary(_ gates: [GateResult], scenarios: [ScenarioReport] = []) -> [String] {
+        let missed = gates.filter { !$0.passed }
+        let lines = missed.flatMap { gate in
+            ["FAIL  \(gate.name): \(gate.actual) (limit \(gate.limit))"] + (gate.name == "artifacts" ? jumpLines(scenarios) : [])
+        }
+        return lines + ["\(gates.count - missed.count)/\(gates.count) gates passed"]
+    }
+
+    private static func jumpLines(_ scenarios: [ScenarioReport]) -> [String] {
+        let lines = scenarios.flatMap { scenario in
+            // A scrolled frame can have a jump for each block on screen.
+            Dictionary(grouping: scenario.jumps ?? [], by: \.frame).sorted { $0.key < $1.key }.map { _, jumps in
+                "      \(scenario.name) \(jumps[0].summary)" + (jumps.count > 1 ? ", with \(jumps.count - 1) more on screen" : "")
+            }
+        }
+        let rest = lines.count - printedJumpFrames
+        return lines.prefix(printedJumpFrames) + (rest > 0 ? ["      and \(rest) more frames in the report"] : [])
     }
 
     /// The process's exit status for a run held to `gates`: 1 when any failed, so a script or a person running it can

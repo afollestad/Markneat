@@ -22,6 +22,7 @@ final class ScrollBenchmark {
     private var layouts: [Int] = []
     private var settles: [Double] = []
     private var artifacts = ArtifactCounts()
+    private var anchorJumps: [AnchorJump] = []
     private var comparedFrames = 0
 
     init(recorder: FrameRecorder?) {
@@ -110,6 +111,7 @@ final class ScrollBenchmark {
     func startMeasuring() {
         startTiming()
         artifacts = ArtifactCounts()
+        anchorJumps = []
         comparedFrames = 0
     }
 
@@ -137,7 +139,8 @@ final class ScrollBenchmark {
             layoutsPerFrame: Summary(layouts),
             settleMilliseconds: settles.isEmpty ? nil : Percentiles(settles),
             comparedFrames: comparedFrames,
-            artifacts: artifacts
+            artifacts: artifacts,
+            jumps: anchorJumps.isEmpty ? nil : anchorJumps
         )
     }
 
@@ -160,7 +163,12 @@ final class ScrollBenchmark {
         layouts.append(after.layouts - before.layouts)
         let layout = list.layoutSnapshot()
         let checked = LayoutArtifacts.check(layout, after: previousLayout, motion: motion)
-        artifacts += checked.0
+        artifacts += checked.counts
+        anchorJumps += checked.jumps.map { jump in
+            var jump = jump
+            jump.frame = samples.count
+            return jump
+        }
         comparedFrames += checked.compared ? 1 : 0
         previousLayout = layout
         recorder?.capture(list)

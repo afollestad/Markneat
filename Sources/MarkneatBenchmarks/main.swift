@@ -134,9 +134,16 @@ func runScroll(_ options: Options) -> (name: String, report: BenchmarkReport) {
 
 /// Ends a run: its report to `<name>.json` in `directory`, and to standard output the gates it missed, how many passed,
 /// and where the report is. The file is the report's only copy, so a run that can't write it fails.
-func finish<Report: Encodable>(_ report: Report, named name: String, conditions: RunConditions, gates: [GateResult], in directory: URL) -> Never {
+func finish<Report: Encodable>(
+    _ report: Report,
+    named name: String,
+    conditions: RunConditions,
+    gates: [GateResult],
+    scenarios: [ScenarioReport] = [],
+    in directory: URL
+) -> Never {
     conditions.print()
-    print(Gates.summary(gates).joined(separator: "\n"))
+    print(Gates.summary(gates, scenarios: scenarios).joined(separator: "\n"))
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
     let file = directory.appendingPathComponent("\(name).json")
@@ -173,5 +180,8 @@ case "edit":
     finish(report, named: "edit-\(options.megabytes)mb", conditions: report.conditions, gates: report.gates, in: options.output)
 default:
     let scroll = runScroll(options)
-    finish(scroll.report, named: scroll.name, conditions: scroll.report.conditions, gates: scroll.report.gates, in: options.output)
+    let report = scroll.report
+    finish(
+        report, named: scroll.name, conditions: report.conditions, gates: report.gates, scenarios: report.scenarios, in: options.output
+    )
 }
