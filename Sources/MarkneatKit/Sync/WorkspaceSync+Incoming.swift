@@ -25,7 +25,7 @@ extension WorkspaceSync {
         guard let store, takesChanges(in: fetched, for: id) else {
             return
         }
-        let records = fetched.changed.filter { $0.type.belongs(in: fetched.zone) }
+        let records = fetched.changed.filter { $0.belongs(in: fetched.zone) }
         if records.contains(where: { $0.schemaVersion > SyncBaseStore.version }) {
             store.update { state in
                 state.deferred.insert(id)

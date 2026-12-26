@@ -35,6 +35,12 @@ extension CloudKitRecordsTests {
     }
 
     @Test
+    func theAccountItselfIsTheOneCloudKitNamesByDefault() {
+        #expect(CloudKitRecords.editor(CKCurrentUserDefaultName) == .thisAccount)
+        #expect(CloudKitRecords.editor("_someone") == .account("_someone"))
+    }
+
+    @Test
     func aSharedNoteAndItsMediaReadAndSendTheirShare() throws {
         let root = CKRecord(recordType: "File", recordID: CloudKitRecords.recordID(SyncRecordID(zone: zone, name: "file-note")))
         let share = CKShare(rootRecord: root)

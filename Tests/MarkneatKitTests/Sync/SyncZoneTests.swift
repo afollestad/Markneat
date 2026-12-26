@@ -26,6 +26,16 @@ struct SyncZoneTests {
         #expect(shared.name == SyncZone.workspace(.notes).name)
         #expect(shared.storageKey != SyncZone.workspace(.notes).storageKey)
         #expect(shared.workspace == nil)
-        #expect(SyncRecordType.allCases.filter { $0.belongs(in: shared) } == [.file])
+        let id = SyncRecordID(zone: shared, name: "record")
+        #expect(SyncRecordType.allCases.filter { SyncRecord(id: id, type: $0, payload: Data()).belongs(in: shared) } == [.file])
+    }
+
+    @Test(arguments: [(nil, true), (.thisAccount, true), (.account("_someone"), false)] as [(SyncEditor?, Bool)])
+    func aWorkspacesNameAndFoldersCountUnlessAnotherAccountSavedThem(editor: SyncEditor?, counts: Bool) {
+        let zone = SyncZone.workspace(.notes)
+        for type in [SyncRecordType.workspace, .folder] {
+            let record = SyncRecord(id: SyncRecordID(zone: zone, name: "record"), type: type, payload: Data(), modifiedBy: editor)
+            #expect(record.belongs(in: zone) == counts)
+        }
     }
 }

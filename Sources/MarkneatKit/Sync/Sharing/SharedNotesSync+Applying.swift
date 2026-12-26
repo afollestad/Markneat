@@ -22,7 +22,7 @@ extension SharedNotesSync {
         // A version agreed here already, as a whole fetch brings again, would set a change made here aside for nothing.
         let records = fetched.changed.filter { record in
             let agreed = record.changeTag != nil && store.base(record.id)?.changeTag == record.changeTag && store.entry(record.id) != nil
-            return record.type.belongs(in: fetched.zone) && record.schemaVersion <= SyncBaseStore.version && !agreed
+            return record.belongs(in: fetched.zone) && record.schemaVersion <= SyncBaseStore.version && !agreed
                 && !isLeavingShare(of: heldRoot(of: record))
         }
         let explicit = Set(fetched.deleted)

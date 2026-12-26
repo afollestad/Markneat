@@ -99,16 +99,6 @@ enum SyncRecordType: String, Hashable, Sendable, CaseIterable {
     case placement = "Placement"
     case pin = "Pin"
     case notesLock = "NotesLock"
-
-    func belongs(in zone: SyncZone) -> Bool {
-        switch (self, zone) {
-        case (.settings, .library), (.tombstone, .library), (.placement, .library), (.pin, .library), (.notesLock, .library): true
-        case (.workspace, .workspace), (.folder, .workspace), (.file, .workspace): true
-        // A note and the media it embeds are all a share holds.
-        case (.file, .shared): true
-        default: false
-        }
-    }
 }
 
 struct SyncRecordID: Hashable, Sendable, CustomStringConvertible, Comparable {
@@ -272,5 +262,18 @@ struct SyncRecord: Equatable, Sendable {
     /// When the edit happened, as far as a merge may trust it.
     var trustedEditedAt: Date {
         serverModifiedAt.map { min(editedAt, $0) } ?? editedAt
+    }
+
+    /// Whether the record counts in `zone`: anyone who can edit a shared note can save one of any type under it, so a
+    /// workspace's name and folders count only as this account saved them, or the server doesn't say who did.
+    func belongs(in zone: SyncZone) -> Bool {
+        switch (type, zone) {
+        case (.settings, .library), (.tombstone, .library), (.placement, .library), (.pin, .library), (.notesLock, .library): true
+        case (.workspace, .workspace), (.folder, .workspace): (modifiedBy ?? .thisAccount) == .thisAccount
+        case (.file, .workspace): true
+        // A note and the media it embeds are all a share holds.
+        case (.file, .shared): true
+        default: false
+        }
     }
 }

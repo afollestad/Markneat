@@ -11,7 +11,7 @@ extension WorkspaceSync {
         // While workspaces don't sync, pins wait for the whole fetch that turning them on brings (`optionsChanged`), as
         // their notes do: taken now, a remote unpin would read as one made here once they sync.
         let takesPins = syncsWorkspaces
-        for record in fetched.changed where record.type.belongs(in: .library) && (takesPins || !record.id.isPin) {
+        for record in fetched.changed where record.belongs(in: .library) && (takesPins || !record.id.isPin) {
             applyLibraryRecord(record)
         }
         var deleted = fetched.deleted.filter { takesPins || !$0.isPin }

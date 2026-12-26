@@ -339,7 +339,7 @@ extension SharedNotesSyncTests {
             let sorted = (grouped[zone] ?? []).sorted()
             macQ.sync.transport(didFetch: SyncFetchedZone(
                 zone: zone,
-                changed: sorted.compactMap { macQ.cloud.record($0)?.staged(in: macQ.transport.staging) },
+                changed: sorted.compactMap { macQ.cloud.record($0)?.seen(by: macQ.cloud.ownerName).staged(in: macQ.transport.staging) },
                 deleted: sorted.filter { macQ.cloud.record($0) == nil },
                 shares: [:],
                 isWhole: false
