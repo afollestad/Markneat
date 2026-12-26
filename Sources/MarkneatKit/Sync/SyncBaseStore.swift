@@ -111,6 +111,9 @@ final class SyncBaseStore {
     func removeBase(_ id: SyncRecordID) {
         noteAgreedFolder(id, at: nil, from: base(id)?.path)
         changeRecords(in: id.zone) { records in
+            if records.entries[id.name] == nil {
+                records.linksGo(id.name)
+            }
             records.bases[id.name] = nil
             records.edits[id.name] = nil
             if id.name.hasPrefix(SyncRecordID.folderPrefix), let earlier = records.earlierFolders.first(where: { $0.value == id.name })?.key {
@@ -196,31 +199,11 @@ final class SyncBaseStore {
         changeRecords(in: id.zone) { $0.bases[id.name]?.changeTag = nil }
     }
 
-    func setShare(_ id: SyncRecordID, _ share: Share?) {
-        changeRecords(in: id.zone) { $0.shares[id.name] = share }
-    }
-
-    /// Notes `record`, a version of a shared note, among its latest edits (`Edit.latest`) when it holds other content than
-    /// `before`; or, as the first agreed in its share, in place of those of any share it was in before, with the last edit it carries.
-    /// Only the note counts, not what it embeds. Any version of it, a rename too, gives its editor's name (`Records.names`).
-    func noteEdit(_ record: SyncRecord, digest: String?, before: Base?, skew: TimeInterval, editor: SyncEditor? = nil) {
-        let id = record.id
-        let sharedAnew = before?.shareName != record.shareName
-        guard record.shareName != nil else {
-            return
-        }
-        let edit = Edit(record, skew: skew, editor: editor)
-        if case .account(let account) = edit.editor, let name = edit.editedOn, zones[id.zone]?.names[account] != name {
-            changeRecords(in: id.zone) { $0.names[account] = name }
-        }
-        guard digest != before?.digest || sharedAnew else {
-            return
-        }
-        changeRecords(in: id.zone) { $0.edits[id.name] = Edit.latest((sharedAnew ? [] : $0.edits[id.name, default: []]) + [edit]) }
-    }
-
     func setEntry(_ id: SyncRecordID, _ entry: Entry?) {
-        changeRecords(in: id.zone) { $0.entries[id.name] = entry }
+        changeRecords(in: id.zone) { records in
+            records.linksFollow(id.name, to: entry)
+            records.entries[id.name] = entry
+        }
     }
 
     /// Notes an edit to send: a new time only when what it holds changed since it was queued.
@@ -254,11 +237,15 @@ final class SyncBaseStore {
     }
 
     /// Drops everything kept for `zone`'s records. `keepingPriorDigests`, as when its workspace stays here, keeps each
-    /// file's agreed digest (`Records.priorDigests`), beside those kept before for files not agreed since.
+    /// file's agreed digest (`Records.priorDigests`), beside those kept before for files not agreed since, and what
+    /// outlives its notes' links (`Records.linksGo`).
     func forget(_ zone: SyncZone, keepingPriorDigests: Bool = false) {
         var kept = Records()
-        if keepingPriorDigests, let records = zones[zone] {
+        if keepingPriorDigests, var records = zones[zone] {
             kept.priorDigests = records.priorDigests
+            records.links.keys.forEach { records.linksGo($0) }
+            kept.keptOut = records.keptOut
+            kept.unreadNotes = records.unreadNotes
             for base in records.bases.values {
                 if let path = base.path, let digest = base.digest {
                     kept.priorDigests[path.lowercased()] = digest
@@ -281,9 +268,9 @@ final class SyncBaseStore {
         zones[zone]?.priorDigests ?? [:]
     }
 
-    /// The zones keeping what their files held before this Mac forgot them.
-    var zonesWithPriorDigests: Set<SyncZone> {
-        Set(zones.filter { !$0.value.priorDigests.isEmpty }.keys)
+    /// The zones keeping what outlives this Mac forgetting them (`forget`).
+    var zonesWithHistory: Set<SyncZone> {
+        Set(zones.filter { !$0.value.priorDigests.isEmpty || !$0.value.keptOut.isEmpty || !$0.value.unreadNotes.isEmpty }.keys)
     }
 
     /// Keeps only `kept` of the digests `zone` keeps of what its files held before this Mac forgot it.
@@ -294,6 +281,17 @@ final class SyncBaseStore {
         changeRecords(in: zone) { $0.priorDigests = kept }
     }
 
+    func dropHistory(in zone: SyncZone) {
+        guard zonesWithHistory.contains(zone) else {
+            return
+        }
+        changeRecords(in: zone) { records in
+            records.priorDigests = [:]
+            records.keptOut = [:]
+            records.unreadNotes = []
+        }
+    }
+
     /// Drops what `zone` keeps of what the file at `path` held before this Mac forgot the zone.
     func dropPriorDigest(of path: String, in zone: SyncZone) {
         guard priorDigest(of: path, in: zone) != nil else {
@@ -302,7 +300,7 @@ final class SyncBaseStore {
         changeRecords(in: zone) { $0.priorDigests[path.lowercased()] = nil }
     }
 
-    private func changeRecords(in zone: SyncZone, _ body: (inout Records) -> Void) {
+    func changeRecords(in zone: SyncZone, _ body: (inout Records) -> Void) {
         body(&zones[zone, default: Records()])
         if zones[zone]?.isEmpty == true {
             zones[zone] = nil

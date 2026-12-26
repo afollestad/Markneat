@@ -116,6 +116,14 @@ extension SyncBaseStore {
         /// The name each account's latest version of a shared note gave (`Edit.editedOn`), by user record name, for people
         /// a share names to no one (`SharePerson.named(by:)`).
         var names: [String: String] = [:]
+        /// Each shared note's links, by its record's name; kept once it's no longer shared, for the next time it is.
+        var links: [String: KeptLinks] = [:]
+        /// The files other people's links named, or may have, in notes that went or were theirs, by record name. Any note's
+        /// first share leaves them out: it may be one of those, back under another record.
+        var keptOut: [String: SharedLinks.File] = [:]
+        /// What notes that went with links not read yet held, or ones other people shared, by digest, so those links count as
+        /// arrived once one is back, or stays.
+        var unreadNotes: Set<String> = []
 
         init() {}
 
@@ -133,11 +141,15 @@ extension SyncBaseStore {
             shares = try container.decodeIfPresent([String: Share].self, forKey: .shares) ?? [:]
             edits = try container.decodeIfPresent([String: [Edit]].self, forKey: .edits) ?? [:]
             names = try container.decodeIfPresent([String: String].self, forKey: .names) ?? [:]
+            links = try container.decodeIfPresent([String: KeptLinks].self, forKey: .links) ?? [:]
+            keptOut = try container.decodeIfPresent([String: SharedLinks.File].self, forKey: .keptOut) ?? [:]
+            unreadNotes = try container.decodeIfPresent(Set<String>.self, forKey: .unreadNotes) ?? []
         }
 
         var isEmpty: Bool {
             bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
-                && !followedMoves && shares.isEmpty && edits.isEmpty && names.isEmpty
+                && !followedMoves && shares.isEmpty && edits.isEmpty && names.isEmpty && links.isEmpty && keptOut.isEmpty
+                && unreadNotes.isEmpty
         }
     }
 

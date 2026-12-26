@@ -17,9 +17,13 @@ extension MarkdownFileStore {
     /// How many times a note changed while it was rewritten is read and rewritten again before it's left as it is.
     static let rewriteAttempts = 3
 
-    /// Writes what `change` makes of `url`'s text (`nil` for nothing), told to `rewrites` first. Blocks while it reads
-    /// and writes, so call it off the main actor.
-    static func rewrite(_ url: URL, rewrites: RewriteExpectations?, _ change: (LoadedMarkdownFile) -> [UInt8]?) -> Rewrite {
+    /// Writes what `change` makes of `url`'s text (`nil` for nothing), with what that does to its links, told to `rewrites`
+    /// first. Blocks while it reads and writes, so call it off the main actor.
+    static func rewrite(
+        _ url: URL,
+        rewrites: RewriteExpectations?,
+        _ change: (LoadedMarkdownFile) -> (bytes: [UInt8], renames: [MarkdownReferences.Rename])?
+    ) -> Rewrite {
         var lastError: any Error = MarkdownFileError.changedOnDisk
         for _ in 0..<rewriteAttempts {
             let file: LoadedMarkdownFile
@@ -28,13 +32,13 @@ extension MarkdownFileStore {
             } catch {
                 return .unread(error)
             }
-            guard let bytes = change(file) else {
+            guard let (bytes, renames) = change(file) else {
                 return .unchanged
             }
             if let reason = file.readOnlyReason {
                 return .readOnly(reason)
             }
-            rewrites?.expect(rewriting: file.source.bytes, into: bytes, isLocked: file.form.key != nil)
+            rewrites?.expect(rewriting: file.source.bytes, into: bytes, at: url, renames: renames, isLocked: file.form.key != nil)
             do {
                 try write(bytes, as: file.form, to: url, expecting: LinkFollower.expectation(for: file))
                 return .written(read: file.source.bytes, wrote: bytes)

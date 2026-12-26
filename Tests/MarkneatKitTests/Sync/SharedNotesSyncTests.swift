@@ -34,7 +34,7 @@ final class SharedNotesSyncTests {
         }
         #expect(await world.settle())
         let root = try #require(owner.fileID(note))
-        let share = try #require(owner.share(root, editor: owning.sync.sharingName))
+        let share = try #require(await owning.share(root, editor: owning.sync.sharingName))
         owner.invite("participant", to: share, permission: permission)
         try accepting(world.mac("Mac P"), root)
         owner.accept(share, by: "participant")

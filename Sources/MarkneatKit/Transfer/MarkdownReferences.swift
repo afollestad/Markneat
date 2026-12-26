@@ -18,14 +18,24 @@ public enum MarkdownReferences {
         public let reversal: Reversal
         /// The wiki links' targets it rewrote, as they were: what an undo puts back by name.
         public let wikiTargets: [String]
+        /// What its edits did to destinations, wiki links' left out.
+        public let renames: [Rename]
+    }
+
+    /// A destination a rewrite wrote anew, as each is read.
+    public struct Rename: Sendable, Equatable {
+        let old: String
+        let new: String
     }
 
     /// A rewrite's edits undone: each range of the rewritten bytes and what it held before, so undoing a move puts a
     /// note back byte for byte without keeping the whole of it.
     public struct Reversal: Sendable, Equatable {
         let pieces: [RewritePiece]
+        /// What undoing them does to destinations.
+        let renames: [Rename]
 
-        public static let none = Reversal(pieces: [])
+        public static let none = Reversal(pieces: [], renames: [])
 
         public var isEmpty: Bool {
             pieces.isEmpty
@@ -54,6 +64,7 @@ public enum MarkdownReferences {
         let range: Range<String.Index>
         let replacement: String
         let destination: String
+        let new: String
         let isWiki: Bool
     }
 
@@ -128,7 +139,10 @@ public enum MarkdownReferences {
         let isChanged = result.bytes != bytes
         let reversal = isChanged ? reversal(of: result.edits, in: text) : .none
         let targets = result.edits.filter(\.isWiki).map(\.destination)
-        return Rewrite(bytes: result.bytes, skipped: skipped, isChanged: isChanged, reversal: reversal, wikiTargets: targets)
+        let renames = result.edits.filter { !$0.isWiki }.map { Rename(old: $0.destination, new: $0.new) }
+        return Rewrite(
+            bytes: result.bytes, skipped: skipped, isChanged: isChanged, reversal: reversal, wikiTargets: targets, renames: renames
+        )
     }
 
     /// `batch`'s edits on top of `base`'s: all, if they hold together; otherwise each that holds alone (some edit landed
@@ -173,7 +187,9 @@ public enum MarkdownReferences {
             }
             let replacement = written(new, as: candidate.syntax)
             let isWiki = candidate.syntax == .wiki
-            edits.append(Edit(range: candidate.range, replacement: replacement, destination: candidate.destination, isWiki: isWiki))
+            edits.append(
+                Edit(range: candidate.range, replacement: replacement, destination: candidate.destination, new: new, isWiki: isWiki)
+            )
         }
         return edits
     }
@@ -196,7 +212,7 @@ public enum MarkdownReferences {
             pieces.append(RewritePiece(offset: start + shift, length: length, original: original))
             shift += length - original.count
         }
-        return Reversal(pieces: pieces)
+        return Reversal(pieces: pieces, renames: edits.filter { !$0.isWiki }.map { Rename(old: $0.new, new: $0.destination) })
     }
 
     /// The destinations `transform` maps that `rewritten` still reads more often than rewriting others into them

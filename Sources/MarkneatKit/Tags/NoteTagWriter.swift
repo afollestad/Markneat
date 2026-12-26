@@ -45,7 +45,7 @@ public enum NoteTagWriter {
                 return nil
             case .changed(let bytes, let replaced, let replacement):
                 spans = (replaced, replacement)
-                return bytes
+                return (bytes, [])
             }
         }
         guard let (read, wrote) = try written(result) else {
@@ -62,12 +62,12 @@ public enum NoteTagWriter {
         let result = MarkdownFileStore.rewrite(written.url, rewrites: rewrites) { file in
             let bytes = file.source.bytes
             if bytes.count >= written.afterCount, Data(SHA256.hash(data: bytes)) == written.digest {
-                return written.before + bytes[written.afterCount...]
+                return (written.before + bytes[written.afterCount...], [])
             }
             guard let opposite = opposite(of: written.edit), case .changed(let bytes, _, _) = applying(opposite, to: bytes) else {
                 return nil
             }
-            return bytes
+            return (bytes, [])
         }
         _ = try self.written(result)
     }

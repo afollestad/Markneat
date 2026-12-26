@@ -78,6 +78,7 @@ extension NotesLockService {
             keysChanged()
             noteActivity()
             await keep(opened)
+            await services.iCloud.sync?.notesWillOpen()
             await services.sessions.checkShut()
             return true
         }

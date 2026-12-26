@@ -202,7 +202,10 @@ struct TransferPlan {
         }
         let isComplete = rewrite.skipped.isEmpty && !missedCopy
         if rewrite.isChanged {
-            request.rewrites?.expect(rewriting: landed.source.bytes, into: rewrite.bytes, isLocked: landed.form.key != nil)
+            request.rewrites?.expect(
+                rewriting: landed.source.bytes, into: rewrite.bytes, at: document.landing, renames: rewrite.renames,
+                isLocked: landed.form.key != nil
+            )
             let expectation = LinkFollower.expectation(for: landed)
             let written = try? MarkdownFileStore.write(rewrite.bytes, as: landed.form, to: document.landing, expecting: expectation)
             guard written != nil else {

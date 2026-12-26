@@ -15,16 +15,25 @@ extension AssetAwareMover {
         var files: Set<URL> = []
     }
 
+    /// What a note's share goes without, as other people named it, or may have (`SharedLinks`): the links, by
+    /// `SharedMedia.Link.name`, and the files.
+    struct LeftOut: Sendable {
+        var links: Set<String> = []
+        var files: Set<URL> = []
+    }
+
     /// Copies into `assets` beside `note`, in the workspace at `root`, each file it shows that is above its folder, in
     /// `otherShares`, or one anything else in the workspace may show (`unshared`, which takes every one to be while a
-    /// note in `unsavedNotes` is there), then points the note's links at the copies. `madeEarlier`, the copies an attempt
-    /// to share it that failed later made, are its own unless a saved note shows them: the unsaved notes' caution would
-    /// copy them again at each attempt. Throws, with the copies taken back, when the note can't be read or rewritten, as
-    /// when it changed meanwhile. `keys` open it in place of `rewrites`'s, which a relock takes. Blocks: call it off the main actor.
+    /// note in `unsavedNotes` is there), then points the note's links at the copies; those `leavingOut` holds stay as they
+    /// are. `madeEarlier`, the copies an attempt to share it that failed later made, are its own unless a saved note shows
+    /// them: the unsaved notes' caution would copy them again at each attempt. Throws, with the copies taken back, when the
+    /// note can't be read or rewritten, as when it changed meanwhile. `keys` open it in place of `rewrites`'s, which a
+    /// relock takes. Blocks: call it off the main actor.
     static func copyForSharing(
         _ note: URL,
         in root: URL,
         otherShares: Set<URL>,
+        leavingOut: LeftOut = LeftOut(),
         unsavedNotes: [URL] = [],
         madeEarlier: Set<URL> = [],
         rewrites: RewriteExpectations? = nil,
@@ -38,9 +47,11 @@ extension AssetAwareMover {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: note])
         }
         let folder = document.originDirectory
+        let leftOut = Set(leavingOut.files.compactMap(FileNode.init(of:)))
         var shown: [FileNode: URL] = [:]
         for source in document.shownSources.sorted() {
-            guard let file = localFile(source, in: folder), isCopyableShownFile(file), let node = FileNode(of: file), shown[node] == nil else {
+            guard let file = localFile(source, in: folder), isCopyableShownFile(file), let node = FileNode(of: file), shown[node] == nil,
+                  !leftOut.contains(node), SharedMedia.name(of: source).map(leavingOut.links.contains) != true else {
                 continue
             }
             shown[node] = file
@@ -96,7 +107,10 @@ extension AssetAwareMover {
         guard SHA256.hash(data: current.source.bytes) == document.digest else {
             throw CocoaError(.fileWriteUnknown, userInfo: [NSURLErrorKey: document.origin])
         }
-        rewrites?.expect(rewriting: current.source.bytes, into: rewrite.bytes, isLocked: current.form.key != nil)
+        rewrites?.expect(
+            rewriting: current.source.bytes, into: rewrite.bytes, at: document.origin, renames: rewrite.renames,
+            isLocked: current.form.key != nil
+        )
         try MarkdownFileStore.write(rewrite.bytes, as: current.form, to: document.origin, expecting: LinkFollower.expectation(for: current))
         AssetImporter.discard(copies.filter { !used.contains($0.key) }.map(\.value))
         let files = Set(copies.filter { used.contains($0.key) }.compactMap { $0.value.copy })

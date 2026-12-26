@@ -84,6 +84,7 @@ extension WorkspaceSync {
             followed.path = ([path] + entry.path.split(separator: "/").dropFirst(depth).map(String.init)).joined(separator: "/")
             store.setEntry(id, followed)
         }
+        store.notePlaced(moved.map(\.0), in: zone)
         // A listing under way is stale now (`reconcile`): applied, it would take the item for a new one, and its own gone.
         appliedGeneration[zone, default: 0] += 1
         store.setFollowedMoves(true, in: zone)

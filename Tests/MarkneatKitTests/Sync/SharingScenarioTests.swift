@@ -219,7 +219,7 @@ extension SharingScenario {
             .write("map", "Trip/Media/map.png", on: "Mac A"),
             Step(name: "P joins by link") { world in
                 let root = try #require(world.owner.fileID("Trip/Plan.md"))
-                let share = try #require(world.owner.share(root))
+                let share = try #require(await world.mac("Mac A").share(root))
                 world.owner.setLink(.readWrite, of: share)
                 world.owner.acceptByLink(share, by: "participant")
             },
@@ -320,7 +320,7 @@ extension SharingScenario.Step {
     static func share(_ path: String, permission: SyncTestCloud.Permission = .readWrite) -> Self {
         Self(name: "Share \(path)") { world in
             let root = try #require(world.owner.fileID(path))
-            let share = try #require(world.owner.share(root))
+            let share = try #require(await world.mac("Mac A").share(root))
             world.owner.invite("participant", to: share, permission: permission)
             world.owner.accept(share, by: "participant")
         }

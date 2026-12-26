@@ -185,6 +185,7 @@ extension SharedNotesSync {
             return []
         }
         let placement = placed(root)
+        leaveLinksUnread(of: members(of: root), in: root)
         if let placement, let folder = sync.registry.intactDirectory(for: placement.workspace) {
             let files = sync.files(store, in: folder)
             let unsaved = { (url: URL) in self.sync.host?.hasUnsavedEdits(at: url) == true }
@@ -237,6 +238,7 @@ extension SharedNotesSync {
             return []
         }
         let placement = root(of: id).flatMap(placed)
+        root(of: id).map { leaveLinksUnread(of: [id], in: $0) }
         held.drop(id)
         if let entry = store.entry(id), let placement, let folder = sync.registry.intactDirectory(for: placement.workspace) {
             if trashUnchanged(id, entry: entry, base: base, files: sync.files(store, in: folder)) {
@@ -289,6 +291,7 @@ extension SharedNotesSync {
     /// A file of `root`'s detached share was deleted here: the note's deletion lets go of the whole share, leaving its
     /// media as the person's own; a medium's, of the medium.
     func letGo(_ id: SyncRecordID, of root: SyncRecordID, in workspace: WorkspaceID) {
+        leaveLinksUnread(of: id == root ? members(of: root) : [id], in: root)
         if id == root {
             forget(root)
         } else {
@@ -304,6 +307,31 @@ extension SharedNotesSync {
     /// `root` and the media in its share, as agreed here.
     func members(of root: SyncRecordID) -> [SyncRecordID] {
         store?.baseIDs(in: root.zone).filter { $0 == root || store?.base($0)?.parent == root.name }.sorted() ?? []
+    }
+
+    /// Has the links of the notes among `ids`, in `root`'s share, count as other people's should this account share them, now
+    /// that they leave it, and any file they show from outside it stay out: before they go to the Trash, which takes their
+    /// entries. One that names only files in the share needs none of that: a note of this account's own can hold the same,
+    /// as a pasted image's link always reads alike.
+    private func leaveLinksUnread(of ids: [SyncRecordID], in root: SyncRecordID) {
+        let notes = ids.compactMap { id in store?.entry(id).map { (id: id, entry: $0) } }
+            .filter { MarkdownFileTypes.isMarkdown(URL(fileURLWithPath: $0.entry.path)) }
+        guard let store, let workspace = placed(root)?.workspace, !notes.isEmpty else {
+            return
+        }
+        let folder = sync.registry.intactDirectory(for: workspace) ?? store.directory
+        // By file, not path: on a volume that tells case apart, as an iPhone's does, this person's can differ by that alone.
+        let node = { (path: String) in AssetAwareMover.FileNode(of: folder.appendingPathComponent(path)) }
+        let shared = Set(members(of: root).compactMap { store.entry($0).flatMap { node($0.path) } })
+        for (id, entry) in notes {
+            let links = store.baseContent(id).flatMap { SharedMedia.links(in: $0, at: entry.path, in: folder, keys: nil)?.links }
+            let others = links?.filter { $0.path.flatMap(node).map(shared.contains) != true }
+            if others?.isEmpty != true {
+                entry.digest.map { sync.store?.leaveLinksUnread(holding: $0, in: .workspace(workspace)) }
+                sync.keepOut(others ?? [], in: .workspace(workspace), root: folder)
+            }
+        }
+        sync.store?.save()
     }
 
     /// Lets go of `root`'s share here, its files left as they are.

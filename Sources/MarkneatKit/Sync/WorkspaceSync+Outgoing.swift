@@ -82,7 +82,7 @@ extension WorkspaceSync {
     /// again.
     private func forgetUnlisted(in store: SyncBaseStore) {
         let kept = Set(registry.workspaces.map(\.id)).union(removing)
-        let unlisted = store.zonesWithPriorDigests.subtracting(kept.map(SyncZone.workspace))
+        let unlisted = store.zonesWithHistory.subtracting(kept.map(SyncZone.workspace))
         let state = store.state
         let sets = [state.detached, state.outgoingWithdrawals, state.withdrawn, state.mergingWithdrawn, state.rejoining]
         guard sets.contains(where: { !$0.isSubset(of: kept) }) || !unlisted.isEmpty else {
@@ -96,7 +96,7 @@ extension WorkspaceSync {
             state.rejoining.formIntersection(kept)
         }
         for zone in unlisted {
-            store.setPriorDigests([:], in: zone)
+            store.dropHistory(in: zone)
         }
         publishChoices()
     }
@@ -207,7 +207,7 @@ extension WorkspaceSync {
                 }
                 registry.mergedRemadeFolder(id)
             }
-            let applied = appliedGeneration[zone, default: 0]
+            let (applied, renames) = (appliedGeneration[zone, default: 0], rewrites?.linkRenameCount ?? 0)
             guard let items = await WorkspaceScanner.scanInBackground(root, known: knownFiles(in: zone)) else {
                 report("Markneat couldn't read everything in “\(registry.workspace(id)?.name ?? "a workspace")”, so its changes wait.")
                 return
@@ -225,7 +225,7 @@ extension WorkspaceSync {
             store.setFollowedMoves(false, in: zone)
             uncompared.remove(id)
             offerWithdrawals()
-            await queueShareMembership(in: zone, root: root)
+            await queueShareMembership(in: zone, root: root, listedAfter: renames)
             publishSharing(in: zone)
             return
         }
@@ -260,6 +260,7 @@ extension WorkspaceSync {
             matched[newID(for: item, in: zone, taken: entries, putBack: putBack)] = item
         }
         var movedFolders: [(old: String, new: String)] = []
+        let placed = matched.filter { entries[$0.key]?.path != $0.value.path }.map(\.key)
         for (id, item) in matched {
             if item.isFolder, let old = entries[id]?.path, old != item.path {
                 movedFolders.append((old, item.path))
@@ -276,6 +277,7 @@ extension WorkspaceSync {
         for id in matcher.vanished.keys where !movesOnly {
             store.setEntry(id, nil)
         }
+        store.notePlaced(placed, in: zone)
         if case .workspace(let workspace) = zone, !movedFolders.isEmpty {
             placementsFollow(movedFolders, in: workspace)
         }

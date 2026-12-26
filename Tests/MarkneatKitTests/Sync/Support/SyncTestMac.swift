@@ -29,6 +29,8 @@ final class SyncTestMac {
     let personName: String?
     private let monitorFactory: WorkspaceChangeMonitorFactory?
     private let keys: NoteKeyring?
+    /// Told of each rewrite a test has Markneat make here (`LinkFollower`, `AssetAwareMover`), until it restarts.
+    private(set) var rewrites: RewriteExpectations
 
     init(
         cloud: SyncTestCloud,
@@ -40,6 +42,7 @@ final class SyncTestMac {
         keys: NoteKeyring? = nil
     ) {
         self.keys = keys
+        rewrites = RewriteExpectations(keys: keys)
         self.name = name
         self.monitorFactory = monitorFactory
         self.personName = personName
@@ -72,7 +75,7 @@ final class SyncTestMac {
             sleep: { _ in throw CancellationError() },
             welcomeTemplates: welcomeTemplates,
             sharedTransport: sharedTransport,
-            keys: keys
+            rewrites: rewrites
         )
     }
 
@@ -100,6 +103,7 @@ final class SyncTestMac {
         sharedTransport = sharedTransport.map { SyncTestSharedTransport(server: $0.server, home: cloud, staging: $0.staging) }
         configuring(transport)
         sharedTransport.map(configuringShared)
+        rewrites = RewriteExpectations(keys: keys)
         sync = makeSync()
         await sync.start()
     }
@@ -121,6 +125,15 @@ final class SyncTestMac {
             return
         }
         sync.shared?.place(SyncRecordID(zone: .shared(owner: owner.ownerName, workspace: zone), name: root.name), in: workspace)
+    }
+
+    /// Shares the synced note `root` from this Mac, as `WorkspaceSync.shareNote` does once it's sent; `nil` as
+    /// `SyncTestCloud.share`.
+    func share(_ root: SyncRecordID, editor: String? = nil) async -> String? {
+        if let workspace = root.zone.workspace {
+            _ = await sync.linksToShare(of: root, in: folder(workspace), keys: keys)
+        }
+        return cloud.share(root, editor: editor)
     }
 
     /// The paths of the shared notes' files in `workspace`.

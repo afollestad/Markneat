@@ -250,11 +250,16 @@ public enum AssetAwareMover {
     /// The file a destination names relative to `directory`: `nil` for a web address or any other scheme, an absolute
     /// path (which still holds wherever the file goes), or an anchor in the same file.
     static func localFile(_ destination: String, in directory: URL) -> URL? {
+        localPath(destination).map { URL(fileURLWithPath: directory.appendingPathComponent($0).standardizedFileURL.path) }
+    }
+
+    /// The relative path a destination holds, decoded; `nil` where `localFile(_:in:)` is.
+    static func localPath(_ destination: String) -> String? {
         let path = splitPath(destination.trimmingCharacters(in: .whitespaces)).path
         guard !path.isEmpty, !path.hasPrefix("/"), !path.hasPrefix("~"), !hasScheme(path) else {
             return nil
         }
-        return URL(fileURLWithPath: directory.appendingPathComponent(path.removingPercentEncoding ?? path).standardizedFileURL.path)
+        return path.removingPercentEncoding ?? path
     }
 
     /// Where `file` went with one of `earlier`'s items, by where each was: the item itself, or what's inside it.
@@ -310,7 +315,12 @@ public enum AssetAwareMover {
               values.isRegularFile == true, (values.fileSize ?? .max) <= ImageReads.maxFileBytes, let type = values.contentType else {
             return false
         }
-        return [UTType.image, .audiovisualContent, .pdf].contains { type.conforms(to: $0) }
+        return isShown(type)
+    }
+
+    /// Whether a note shows files of `type` in place.
+    static func isShown(_ type: UTType) -> Bool {
+        [.image, .audiovisualContent, .pdf].contains { type.conforms(to: $0) }
     }
 
     static func isInside(_ file: URL, _ folder: URL) -> Bool {

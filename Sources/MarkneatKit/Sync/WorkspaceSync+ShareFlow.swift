@@ -103,12 +103,16 @@ extension WorkspaceSync {
         if found.share != nil, let shared = try await existingShare(of: found, through: share) {
             return shared
         }
-        let others = Set(filesInOtherShares(than: found).map { WorkspacePaths.url(of: $0, in: root) })
         let url = WorkspacePaths.url(of: path, in: root)
+        guard let leftOut = await linksToShare(of: found.root, in: root, keys: keys ?? self.keys) else {
+            throw MarkdownFileStore.isLocked(url, to: keys ?? self.keys) ? MarkdownFileError.locked : CloudKitShareError.notSynced
+        }
+        let others = Set(filesInOtherShares(than: found).map { WorkspacePaths.url(of: $0, in: root) })
         let earlier = sharingCopies[url] ?? []
         let copies = try await Self.offMain {
             try AssetAwareMover.copyForSharing(
-                url, in: root, otherShares: others, unsavedNotes: unsavedNotes, madeEarlier: earlier, rewrites: rewrites, keys: keys
+                url, in: root, otherShares: others, leavingOut: leftOut, unsavedNotes: unsavedNotes, madeEarlier: earlier,
+                rewrites: rewrites, keys: keys
             )
         }
         if rewrites?.keys?.isEmpty == true {
@@ -121,6 +125,8 @@ extension WorkspaceSync {
             if sends {
                 await reconcile(workspace)
                 await syncAndWait()
+                // Rewritten since it was read, and locked meanwhile, it would bring its media in only once it opens.
+                _ = await readLinks(of: note(found.root).map { [$0] } ?? [], in: found.root.zone, root: root, keys: keys ?? self.keys)
             }
             sends = true
             guard let note = shareableNote(at: path, in: workspace) else {
@@ -132,6 +138,17 @@ extension WorkspaceSync {
                 refused = true
             }
         }
+    }
+
+    /// Notes the links of `id`, a note about to be shared, as this person's, but for what it returns
+    /// (`leftOut`). `nil` when it can't be read, or changed meanwhile.
+    func linksToShare(of id: SyncRecordID, in root: URL, keys: NoteKeyring?) async -> AssetAwareMover.LeftOut? {
+        guard let note = note(id), await readLinks(of: [note], in: id.zone, root: root, keys: keys, sharingBegins: true),
+              let media = sharedMedia[id], media.read == note else {
+            return nil
+        }
+        store?.save()
+        return leftOut(of: media, in: root)
     }
 
     /// `share`'s result for the note at `path`, shared as this Mac last fetched it, without syncing or copying; `nil`

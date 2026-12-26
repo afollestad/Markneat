@@ -50,8 +50,8 @@ public final class WorkspaceSync {
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
     /// `WelcomeTemplate.versions`, or the templates a test stands in for releases.
     @ObservationIgnored let welcomeTemplates: [String]
-    /// What opens a locked note for the media it shows (`SharedMedia.read`).
-    @ObservationIgnored let keys: NoteKeyring?
+    /// Every rewrite Markneat makes of a note's links, which stay whosever they were (`SharedLinks`).
+    @ObservationIgnored let rewrites: RewriteExpectations?
     @ObservationIgnored var store: SyncBaseStore?
     /// Called when sync turns itself off (its iCloud data was deleted or reset), so the setting can follow.
     @ObservationIgnored public var onStop: ((SyncStopReason) -> Void)?
@@ -193,7 +193,7 @@ public final class WorkspaceSync {
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         welcomeTemplates: [String] = WelcomeTemplate.versions,
         sharedTransport: (any SyncTransport)? = nil,
-        keys: NoteKeyring? = nil
+        rewrites: RewriteExpectations? = nil
     ) {
         self.registry = registry
         self.settings = settings
@@ -208,12 +208,17 @@ public final class WorkspaceSync {
         self.now = now
         self.sleep = sleep
         self.welcomeTemplates = welcomeTemplates
-        self.keys = keys
+        self.rewrites = rewrites
         if let sharedTransport {
             let shared = SharedNotesSync(sync: self, transport: sharedTransport)
             self.shared = shared
             claimSource = shared
         }
+    }
+
+    /// What opens a locked note for the media it shows (`SharedMedia.read`).
+    var keys: NoteKeyring? {
+        rewrites?.keys
     }
 
     /// `SyncBaseStore.State.clockSkew`.

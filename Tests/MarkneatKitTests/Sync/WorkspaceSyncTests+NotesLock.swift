@@ -314,7 +314,7 @@ extension WorkspaceSyncTests {
         try LockedNoteEnvelope.seal(Data("Plan\n".utf8), with: Self.first).write(to: note)
         await phone.sync()
         let root = try #require(cloud.fileID("Plan.md"))
-        _ = try #require(cloud.share(root))
+        _ = try #require(await phone.share(root))
         await phone.sync()
 
         try LockedNoteEnvelope.seal(Data("![Map](map.png)\n".utf8), with: Self.first).write(to: note)

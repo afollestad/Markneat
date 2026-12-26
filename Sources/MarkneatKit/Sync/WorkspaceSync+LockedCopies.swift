@@ -1,9 +1,10 @@
 import Foundation
 
-/// The plain copies sync keeps of a note, once it's locked: its agreed text for merging (`SyncBaseStore`'s `Bases/`), and
-/// the one in the backup taken before each account's first sync here, with its images.
+/// The plain copies sync keeps of a note, once it's locked: its agreed text for merging (`SyncBaseStore`'s `Bases/`), its
+/// links once it's shared (`SyncBaseStore.KeptLinks`), and the one in the backup taken before each account's first sync
+/// here, with its images.
 extension WorkspaceSync {
-    /// Drops the first and seals the second, with each note's own key, for `notes`, locked and with their keys in `keys`,
+    /// Drops the first and seals the others, with each note's own key, for `notes`, locked and with their keys in `keys`,
     /// whether or not sync runs. Left as they were: a backup copy whose note was renamed or moved since, as nothing says
     /// which note it is, and what's kept of a note another person shares (`SharedNotesSync`).
     public func notesLocked(_ notes: [URL], keys: NoteKeyring) async {
@@ -17,7 +18,7 @@ extension WorkspaceSync {
             return
         }
         let accounts = accountFolders
-        dropBaseContents(of: locked, in: accounts)
+        dropBaseContents(of: locked, in: accounts, keys: keys)
         let workspaces = registry.workspaces.compactMap { workspace in
             locked[workspace.id].map { paths in
                 LockedCopies(workspace: workspace.id, folderName: workspace.folderName, folder: registry.folder(of: workspace), paths: paths)
@@ -40,8 +41,8 @@ extension WorkspaceSync {
     }
 
     /// Without it, a merge keeps both versions, as it does with a locked one anyway. An entry whose file is gone may be the
-    /// note's, renamed or moved while sync was off, so its text goes too.
-    private func dropBaseContents(of locked: [WorkspaceID: Set<String>], in accounts: [String]) {
+    /// note's, renamed or moved while sync was off, so its text and links go too.
+    private func dropBaseContents(of locked: [WorkspaceID: Set<String>], in accounts: [String], keys: NoteKeyring) {
         for folder in accounts {
             let isOpen = store?.directory.lastPathComponent == folder
             guard let store = isOpen ? store : SyncBaseStore(directory: directory, folder: folder) else {
@@ -57,9 +58,11 @@ extension WorkspaceSync {
                     let isGone = { !FileManager.default.fileExists(atPath: root.appendingPathComponent(entry.path).path) }
                     if paths.contains(entry.path.lowercased()) || isGone() {
                         store.setBaseContent(nil, for: id)
+                        store.sealLinks(of: id, as: try? Data(contentsOf: root.appendingPathComponent(entry.path)), keys: keys)
                     }
                 }
             }
+            store.save()
         }
     }
 

@@ -56,7 +56,7 @@ package final class AppServices {
             stores: SyncedStores(workspaces: workspaces, settings: settings, notesLock: notesLock),
             host: syncHost,
             machine: machine,
-            keys: noteKeys
+            rewrites: sessions.rewrites
         )
         return ICloudSyncModel(
             sync: sync,

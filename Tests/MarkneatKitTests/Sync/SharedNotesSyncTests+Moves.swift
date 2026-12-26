@@ -237,7 +237,7 @@ extension SharedNotesSyncTests {
         try macA.write("map", "map.png")
         #expect(await world.settle())
         let root = try #require(owner.fileID("Plan.md"))
-        let share = try #require(owner.share(root))
+        let share = try #require(await macA.share(root))
         owner.invite("participant", to: share, permission: .readOnly)
         macP.accept(root, of: owner, into: work.id)
         owner.accept(share, by: "participant")

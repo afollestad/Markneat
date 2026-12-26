@@ -1,9 +1,10 @@
 import Foundation
 
 /// The notes this account shares, as their owner's Macs sync them: each medium a shared note shows from its folder or
-/// below joins its share as a child (`SyncRecord.parent`), unless another live share holds it. Membership only grows
-/// while the note stays (`isLeaving`): a medium the note stops showing keeps its parent, so an image a participant just
-/// added can't flap out before this Mac reads the version of the note that shows it.
+/// below joins its share as a child (`SyncRecord.parent`), once the person adds its link on this Mac (`SharedLinks`), unless
+/// another live share holds it. Membership only grows while the note stays (`isLeaving`): a medium the note stops showing
+/// keeps its parent, so an image a participant just added can't flap out before this Mac reads the version of the note that
+/// shows it.
 extension WorkspaceSync {
     /// The name this account's shared versions carry (`SyncPayloads.File.editedOn`): iCloud's, or else the login account's
     /// (`personName`), as iCloud names a Managed Apple Account to no one.
@@ -141,20 +142,19 @@ extension WorkspaceSync {
     }
 
     /// Reads the zone's shared notes changed since they were last read, then queues each synced medium that joins a
-    /// share; a new one joins with its first save (`outgoingRecord`).
-    func queueShareMembership(in zone: SyncZone, root: URL) async {
+    /// share; a new one joins with its first save (`outgoingRecord`). `renames`: `RewriteExpectations.linkRenameCount` as
+    /// its folder began to be listed.
+    func queueShareMembership(in zone: SyncZone, root: URL, listedAfter renames: Int) async {
         guard let store else {
             return
         }
-        let unread = sharedNotes(in: zone, store).filter { sharedMedia[$0.id]?.read != $0 }
-        if !unread.isEmpty {
-            let read = await SharedMedia.read(unread, in: root, keys: keys)
-            guard self.store === store else {
-                return
-            }
-            sharedMedia.merge(read) { _, new in new }
+        guard await readLinks(of: followedNotes(in: zone, store).filter(isUnread), in: zone, root: root, keys: keys) else {
+            return
         }
-        let parents = chooseShareParents(in: zone, store)
+        noteLinkedFiles(of: followedNotes(in: zone, store), in: zone, root: root)
+        let unread = followedNotes(in: zone, store).filter(isUnread).map { root.appendingPathComponent($0.path) }
+        rewrites?.forgetLinkRenames(in: root, before: renames, except: unread)
+        let parents = chooseShareParents(in: zone, root: root, store)
         shareParents[zone] = parents.isEmpty ? nil : parents
         var changes: [SyncPendingChange] = []
         for name in parents.keys.sorted() {
@@ -168,17 +168,28 @@ extension WorkspaceSync {
         queueLocal(changes)
     }
 
-    /// Reads the notes this account shares that were locked until now, whose new images wait to join their shares.
-    public func notesUnlocked() {
+    /// Reads the notes that changed while they were locked, or were never read, with the keys just added: called before any
+    /// opens, or an image added at once would count among the links that arrived meanwhile. Files put here meanwhile, which
+    /// the others' links may lead to, wait for the compare after (`notesUnlocked`).
+    public func notesWillOpen() async {
         guard let store else {
             return
         }
         for workspace in registry.workspaces {
-            let notes = sharedNotes(in: .workspace(workspace.id), store)
-            if notes.contains(where: { sharedMedia[$0.id]?.read != $0 }) {
+            let zone = SyncZone.workspace(workspace.id)
+            let notes = followedNotes(in: zone, store)
+            let unread = notes.filter(isUnread)
+            let waits = !unread.isEmpty || notes.contains { store.links(of: $0.id)?.isBehind == true }
+            if waits, let root = registry.intactDirectory(for: workspace.id) {
+                _ = await readLinks(of: unread, in: zone, root: root, keys: keys)
                 dirtyWorkspaces.insert(workspace.id)
             }
         }
+        store.save()
+    }
+
+    /// Compares the workspaces with notes just read, or files put here (`notesWillOpen`), which wait to join their shares.
+    public func notesUnlocked() {
         scheduleLocalSync()
     }
 
@@ -188,7 +199,7 @@ extension WorkspaceSync {
         guard isRunning, let store else {
             return
         }
-        for workspace in registry.workspaces where !sharedNotes(in: .workspace(workspace.id), store).isEmpty {
+        for workspace in registry.workspaces where !followedNotes(in: .workspace(workspace.id), store).isEmpty {
             await reconcile(workspace.id)
         }
         scheduleLocalSync()
@@ -207,18 +218,37 @@ extension WorkspaceSync {
         scheduleLocalSync()
     }
 
-    private func sharedNotes(in zone: SyncZone, _ store: SyncBaseStore) -> [SharedMedia.Note] {
-        store.baseIDs(in: zone).compactMap { id in
-            guard store.base(id)?.shareName != nil, let entry = store.entry(id), !entry.isFolder, let digest = entry.digest else {
-                return nil
-            }
-            return SharedMedia.Note(id: id, path: entry.path, digest: digest)
-        }.sorted { $0.id < $1.id }
+    /// The note `id` as this Mac last saw it; `nil` when it's gone.
+    func note(_ id: SyncRecordID) -> SharedMedia.Note? {
+        guard let entry = store?.entry(id), !entry.isFolder, let digest = entry.digest else {
+            return nil
+        }
+        return SharedMedia.Note(id: id, path: entry.path, digest: digest)
     }
 
-    /// Each medium a shared note shows, by record name, with the note whose share it joins: the live one it's in
-    /// already, or the first note by record name.
-    private func chooseShareParents(in zone: SyncZone, _ store: SyncBaseStore) -> [String: String] {
+    /// Whether `note` changed since it was read, or holds links not told apart yet.
+    private func isUnread(_ note: SharedMedia.Note) -> Bool {
+        guard let kept = store?.links(of: note.id) else {
+            return true
+        }
+        return sharedMedia[note.id]?.read != note || kept.isUnread || kept.data.isEmpty
+    }
+
+    private func sharedNotes(in zone: SyncZone, _ store: SyncBaseStore) -> [SharedMedia.Note] {
+        store.baseIDs(in: zone).filter { store.base($0)?.shareName != nil }.compactMap(note).sorted { $0.id < $1.id }
+    }
+
+    /// The notes whose links are kept up with: those shared, and those that were, whose next share leaves out what other
+    /// people named.
+    private func followedNotes(in zone: SyncZone, _ store: SyncBaseStore) -> [SharedMedia.Note] {
+        let kept = store.linkIDs(in: zone).filter { store.base($0)?.shareName == nil }.compactMap(note)
+        return sharedNotes(in: zone, store) + kept.sorted { $0.id < $1.id }
+    }
+
+    /// Each medium that joins a share, by record name, with the note whose share it is: the live one it's in already, or
+    /// the first note by record name this person linked it from. A note whose text or folder changed since it was read, as
+    /// while it's locked, brings nothing in, as it may not show it any more.
+    private func chooseShareParents(in zone: SyncZone, root: URL, _ store: SyncBaseStore) -> [String: String] {
         let notes = sharedNotes(in: zone, store)
         guard !notes.isEmpty else {
             return [:]
@@ -235,11 +265,18 @@ extension WorkspaceSync {
         }
         var parents: [String: String] = [:]
         for note in notes {
-            for path in sharedMedia[note.id]?.paths ?? [] {
-                guard let medium = byPath[path], parents[medium.name] == nil, store.base(medium)?.shareName == nil else {
+            let (media, files) = (sharedMedia[note.id], store.links(of: note.id)?.files ?? [:])
+            for link in media?.links ?? [] where link.isShown && link.isInReach {
+                guard let medium = link.path.flatMap({ byPath[SharedMedia.key($0)] }),
+                      parents[medium.name] == nil, store.base(medium)?.shareName == nil else {
                     continue
                 }
-                parents[medium.name] = store.base(medium)?.parent.flatMap { isLive($0) ? $0 : nil } ?? note.id.name
+                if let parent = store.base(medium)?.parent, isLive(parent) {
+                    parents[medium.name] = parent
+                } else if media?.read.links(alike: note) == true, files[medium.name]?.joins == true, let path = store.entry(medium)?.path,
+                          AssetAwareMover.isCopyableShownFile(root.appendingPathComponent(path)) {
+                    parents[medium.name] = note.id.name
+                }
             }
         }
         return parents

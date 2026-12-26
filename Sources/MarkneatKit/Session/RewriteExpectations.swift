@@ -31,9 +31,17 @@ public final class RewriteExpectations: Sendable {
         var total = 0
     }
 
+    /// What rewrites did to notes' links, until sync follows them.
+    private struct Renamed {
+        /// By `place(of:)`, each note's in order.
+        var notes: [String: [RenamedLinks]] = [:]
+        var count = 0
+    }
+
     /// How much text it keeps: one no open session ever takes (a note no window shows) is let go of once newer ones come.
     private let byteLimit: Int
     private let entries = Mutex(Entries())
+    private let renamed = Mutex(Renamed())
     /// What opens the locked notes among those rewritten; one it can't open is left as it is.
     let keys: NoteKeyring?
 
@@ -42,9 +50,57 @@ public final class RewriteExpectations: Sendable {
         self.keys = keys
     }
 
-    /// Notes that `rewritten`, about to be written, rewrote `base`, a locked note's text or not (`forgetLocked()`).
-    public func expect(rewriting base: [UInt8], into rewritten: [UInt8], isLocked: Bool) {
+    /// Takes what rewrites did to the links of the note at `url`, read as the text whose digest is `digest`: all since the
+    /// last call, but for any not written yet as it was read. A locked note's stay past its key: they never leave memory.
+    func takeLinkRenames(of url: URL, asOf digest: Data) -> LinkRenames {
+        renamed.withLock { renamed in
+            let place = Self.place(of: url)
+            let all = renamed.notes[place] ?? []
+            let count = all.firstIndex { $0.base == digest } ?? all.count
+            renamed.notes[place] = count == all.count ? nil : Array(all[count...])
+            return all[..<count].reduce(into: LinkRenames()) { $0.add($1.renames) }
+        }
+    }
+
+    /// How many rewrites of links it was told of, for `forgetLinkRenames(in:before:except:)`.
+    var linkRenameCount: Int {
+        renamed.withLock { $0.count }
+    }
+
+    /// Lets go of what the first `count` rewrites did to the links of notes in `folder`, but for `notes`. A note that goes
+    /// leaves its own for whatever takes its place, and one rewritten and put back is never read again.
+    func forgetLinkRenames(in folder: URL, before count: Int, except notes: [URL]) {
+        let (within, kept) = (Self.place(of: folder) + "/", Set(notes.map(Self.place)))
+        renamed.withLock { renamed in
+            for (place, all) in renamed.notes where place.hasPrefix(within) && !kept.contains(place) {
+                let newer = all.filter { $0.order >= count }
+                renamed.notes[place] = newer.isEmpty ? nil : newer
+            }
+        }
+    }
+
+    /// The same whichever way a workspace's folder is reached.
+    private static func place(of url: URL) -> String {
+        SharedMedia.key(url.resolvingSymlinksInPath().path)
+    }
+
+    /// Notes that `rewritten`, about to be written to the note at `url`, rewrote `base`, a locked note's text or not
+    /// (`forgetLocked()`), with what that does to its links.
+    public func expect(
+        rewriting base: [UInt8],
+        into rewritten: [UInt8],
+        at url: URL,
+        renames: [MarkdownReferences.Rename],
+        isLocked: Bool
+    ) {
         let key = Key(base: MarkdownFileStore.digest(ofText: base), rewritten: MarkdownFileStore.digest(ofText: rewritten))
+        if !renames.isEmpty {
+            renamed.withLock { renamed in
+                let links = RenamedLinks(base: key.base, renames: LinkRenames(renames), order: renamed.count)
+                renamed.notes[Self.place(of: url), default: []].append(links)
+                renamed.count += 1
+            }
+        }
         entries.withLock { entries in
             if var entry = entries.bases[key] {
                 entry.order = entries.next
@@ -101,4 +157,13 @@ public final class RewriteExpectations: Sendable {
             }
         }
     }
+}
+
+/// What one rewrite did to a note's links.
+private struct RenamedLinks {
+    /// The digest of the text it was made from.
+    let base: Data
+    let renames: LinkRenames
+    /// How many came before it.
+    let order: Int
 }

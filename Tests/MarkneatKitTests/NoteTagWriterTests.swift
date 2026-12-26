@@ -179,7 +179,7 @@ struct NoteTagWriterTests {
             if reads == 1 {
                 try? "Body, longer now\n".write(to: note, atomically: true, encoding: .utf8)
             }
-            return file.source.bytes + Array("Added\n".utf8)
+            return (file.source.bytes + Array("Added\n".utf8), [])
         }
 
         guard case .written = result else {

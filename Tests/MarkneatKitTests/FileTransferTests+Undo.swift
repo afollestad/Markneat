@@ -123,6 +123,17 @@ extension FileTransferTests {
         #expect(rewritten(markdown, [:]).reversal.isEmpty)
     }
 
+    /// Only path links', only those it wrote: one in code, which reads the same, stays.
+    @Test
+    func aRewriteTellsWhatItAndItsReversalDoToLinks() {
+        let markdown = "![](a.png) [[a.png]] [b](<b c.md>) ![](d.png)\n\n`![](a.png)`\n"
+        let mapping = ["a.png": "x/a.png", "b c.md": "y%20z.md"]
+        let rewrite = MarkdownReferences.rewrite(Array(markdown.utf8), { mapping[$0] }, wiki: { mapping[$0] })
+
+        #expect(rewrite.renames == [.init(old: "a.png", new: "x/a.png"), .init(old: "b c.md", new: "y%20z.md")])
+        #expect(rewrite.reversal.renames == [.init(old: "x/a.png", new: "a.png"), .init(old: "y%20z.md", new: "b c.md")])
+    }
+
     /// A trashed item goes back where it was, only while nothing has taken its place.
     @Test
     func aTrashedItemGoesBackWhereItWas() throws {

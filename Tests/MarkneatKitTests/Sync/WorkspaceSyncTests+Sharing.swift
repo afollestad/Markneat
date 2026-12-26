@@ -8,7 +8,7 @@ extension WorkspaceSyncTests {
     /// Shares the synced note at `path`, as the share service does, and fetches the share on Mac A.
     func share(_ path: String) async throws -> (root: SyncRecordID, share: String) {
         let root = try #require(cloud.fileID(path))
-        let share = try #require(cloud.share(root))
+        let share = try #require(await macA.share(root))
         await macA.sync()
         return (root, share)
     }
@@ -34,16 +34,19 @@ extension WorkspaceSyncTests {
     }
 
     @Test
-    func aNoteSharedOnAnotherMacBringsItsImagesInWithoutAChangeHere() async throws {
+    func aNoteSharedOnAnotherMacLeavesItsImagesToThatMac() async throws {
         try macA.write("![Map](map.png)\n", "Plan.md")
         try macA.write("map", "map.png")
         await syncBoth()
         let root = try #require(cloud.fileID("Plan.md"))
-        _ = try #require(cloud.share(root))
+        _ = try #require(await macB.share(root))
 
-        await macA.sync.syncNow()
-        await macA.sync.syncLocalChanges()
+        await macA.sync()
+        await macA.sync()
+        #expect(cloud.fileID("map.png").flatMap { cloud.record($0)?.parent } == nil)
 
+        await macB.sync.syncNow()
+        await macB.sync.syncLocalChanges()
         #expect(cloud.fileID("map.png").flatMap { cloud.record($0)?.parent } == root.name)
     }
 
@@ -88,10 +91,10 @@ extension WorkspaceSyncTests {
         await syncBoth()
         // The note whose record sorts last is shared first, so only the rule keeps the image there.
         let notes = try [#require(cloud.fileID("Plan.md")), #require(cloud.fileID("Trip.md"))].sorted(by: >)
-        _ = try #require(cloud.share(notes[0]))
+        _ = try #require(await macA.share(notes[0]))
         await macA.sync()
         await macA.sync()
-        _ = try #require(cloud.share(notes[1]))
+        _ = try #require(await macA.share(notes[1]))
         await macA.sync()
         await macA.sync()
 
@@ -110,7 +113,7 @@ extension WorkspaceSyncTests {
 
         cloud.stopSharing(share)
         let trip = try #require(cloud.fileID("Trip.md"))
-        _ = try #require(cloud.share(trip))
+        _ = try #require(await macA.share(trip))
         await macA.sync()
         await macA.sync()
 
@@ -123,7 +126,7 @@ extension WorkspaceSyncTests {
         try macA.write("![Map](map.png)\n", "Trip/Plan.md")
         await syncBoth()
         let root = try #require(cloud.fileID("Trip/Plan.md"))
-        _ = try #require(cloud.share(root))
+        _ = try #require(await macA.share(root))
         await macA.sync()
         await macA.sync()
         #expect(cloud.fileID("map.png").flatMap { cloud.record($0)?.parent } == nil)

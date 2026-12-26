@@ -141,7 +141,9 @@ public enum LinkFollower {
                 continue
             }
             let bytes = note.reversal.undo(file.source.bytes)
-            rewrites?.expect(rewriting: file.source.bytes, into: bytes, isLocked: file.form.key != nil)
+            rewrites?.expect(
+                rewriting: file.source.bytes, into: bytes, at: url, renames: note.reversal.renames, isLocked: file.form.key != nil
+            )
             if (try? MarkdownFileStore.write(bytes, as: file.form, to: url, expecting: expectation(for: file))) == nil {
                 changed.append(url)
                 histories[url] = note.history
@@ -194,7 +196,7 @@ public enum LinkFollower {
         let result = MarkdownFileStore.rewrite(note, rewrites: rewrites) { file in
             let parsed = MarkdownParser.parse(file.source)
             made = rewrite(file.source.bytes, parsed: parsed, in: folder, move, earlier: earlier)
-            return made?.rewrite.isChanged == true ? made?.rewrite.bytes : nil
+            return made.flatMap { $0.rewrite.isChanged ? ($0.rewrite.bytes, $0.rewrite.renames) : nil }
         }
         if let made {
             // One with an earlier history is as found now, though nothing's left of it.

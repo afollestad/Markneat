@@ -203,6 +203,6 @@ struct LockedNoteReaderTests {
         let id = SyncRecordID(zone: .workspace(.notes), name: "file-1")
         let notes = [SharedMedia.Note(id: id, path: "Trip.md", digest: "d")]
         #expect(await SharedMedia.read(notes, in: folder.url, keys: nil).isEmpty)
-        #expect(await SharedMedia.read(notes, in: folder.url, keys: NoteKeyring(key))[id]?.paths == ["s.png"])
+        #expect(await SharedMedia.read(notes, in: folder.url, keys: NoteKeyring(key))[id]?.links.map(\.path) == ["s.png"])
     }
 }

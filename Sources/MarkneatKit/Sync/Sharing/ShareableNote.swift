@@ -7,9 +7,8 @@ public struct ShareableNote: Hashable, Sendable {
     let share: SyncRecordID?
     /// Whom its records name as their editor once shared (`SyncShareInfo.userName`); `nil` until a share says.
     let editor: String?
-    /// What the note holds here (`SyncDigest`), which the server's version must hold too before it's shared: another
-    /// of the owner's Macs fills the share from its own copy, so links `AssetAwareMover.copyForSharing` just rewrote,
-    /// not yet sent, would bring the files it kept out into the share there.
+    /// What the note holds here (`SyncDigest`), which the server's version must hold too before it's shared: its people
+    /// would otherwise get it with links `AssetAwareMover.copyForSharing` just rewrote still leading to files it kept out.
     let digest: String
     /// The note's name, which titles its share.
     public let title: String

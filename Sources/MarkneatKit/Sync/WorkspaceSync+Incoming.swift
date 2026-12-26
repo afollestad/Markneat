@@ -103,9 +103,9 @@ extension WorkspaceSync {
         // Files deleted go first, leaving their places to folders, as one another Mac replaced with a folder of its name;
         // so do files moving away from where a folder arrives, which would otherwise go beside it (`besideAFile`), and it
         // beside them in turn on the other Mac.
-        for id in deletions(in: fetched, present: present) where store.entry(id)?.isFolder != true {
-            applyDeletion(id, root: root)
-        }
+        let deleted = deletions(in: fetched, present: present).filter { store.entry($0)?.isFolder != true }
+        filesDeleted(deleted, arriving: changed)
+        deleted.forEach { applyDeletion($0, root: root) }
         let files = changed.filter { $0.type == .file }
         let leaving = filesLeaving(files, from: arriving)
         for record in movingAwayFirst(files.filter { leaving.contains($0.id) }) {
@@ -221,7 +221,7 @@ extension WorkspaceSync {
             return false
         }
         // A new folder: nothing in it has a history here, whatever this Mac kept of one it trashed.
-        store.setPriorDigests([:], in: .workspace(id))
+        store.dropHistory(in: .workspace(id))
         store.setEntry(.workspace(id), .init(path: adopted.name, isFolder: false))
         return true
     }
@@ -297,12 +297,12 @@ extension WorkspaceSync {
         let agreed = SyncBaseStore.Base(
             path: placement.agreed, digest: SyncDigest.of(incoming), origin: payload.origin, movedFrom: placement.movedFrom
         ).agreeing(with: record)
-        let files = files(store, in: root)
         var place = FilePlacement(
-            id: id, files: files, target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
+            id: id, files: files(store, in: root), target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
             editedOn: Self.conflictName(of: record, editedOn: payload.editedOn), basedOn: payload.basedOn
         )
-        let applied = if let entry, let local = files.currentDigest(of: entry, id: id) {
+        linksArrived(in: place, from: record)
+        let applied = if let entry, let local = place.files.currentDigest(of: entry, id: id) {
             applyOverLocal(&place, entry: entry, localDigest: local)
         } else {
             placeNew(&place)

@@ -21,9 +21,20 @@ struct SharedMediaTests {
         Case(markdown: "[A](a.png)", path: "Plan.md", expected: [])
     ]
 
+    private let root = URL(fileURLWithPath: "/workspaces/Notes", isDirectory: true)
+
     @Test(arguments: cases)
     func mediaAtOrBelowTheNotesFolder(_ test: Case) {
-        let root = URL(fileURLWithPath: "/workspaces/Notes", isDirectory: true)
-        #expect(SharedMedia.paths(shownBy: SourceBuffer(bytes: Array(test.markdown.utf8)), at: test.path, in: root) == test.expected)
+        let links = SharedMedia.links(in: SourceBuffer(bytes: Array(test.markdown.utf8)), at: test.path, in: root)
+        #expect(Set(links.filter { $0.isShown && $0.isInReach }.compactMap(\.path).map(SharedMedia.key)) == test.expected)
+    }
+
+    /// By its name alone, as where it leads changes when the note moves.
+    @Test(arguments: ["Trips/Plan.md", "Work/2026/Plan.md"])
+    func aLinkIsNamedAsWritten(_ path: String) {
+        let text = "![](../A%20b.png#page) ![](x/%CC%88y/../b.png)\n\n```\n![](c.pdf)\n```\n\n[D](d.pdf) [E](e.md) ![](f.txt)\n"
+        let links = SharedMedia.links(in: SourceBuffer(bytes: Array(text.utf8)), at: path, in: root)
+        #expect(Set(links.filter(\.isShown).map(\.name)) == ["../a b.png", "x/\u{308}y/../b.png", "f.txt"])
+        #expect(Set(links.filter { !$0.isShown }.map(\.name)) == ["c.pdf", "d.pdf", "e.md"])
     }
 }

@@ -10,7 +10,7 @@ extension WorkspaceSync {
         stores: SyncedStores,
         host: any WorkspaceSyncHost,
         machine: SyncMachine,
-        keys: NoteKeyring
+        rewrites: RewriteExpectations
     ) -> WorkspaceSync? {
         guard !profile.isEphemeral, machine.isEntitled else {
             return nil
@@ -28,7 +28,7 @@ extension WorkspaceSync {
             personName: machine.personName,
             monitorFactory: machine.monitorFactory,
             sharedTransport: CloudKitSyncTransport(stagingDirectory: staging.appendingPathComponent("Shared", isDirectory: true), scope: .shared),
-            keys: keys
+            rewrites: rewrites
         )
     }
 

@@ -7,7 +7,7 @@ import Observation
 ///
 /// Its operations run one at a time (`serially`), so a relock never lands inside an unlock. Work on many files takes keys of
 /// its own and runs outside that order, or a relock would wait for it, the notes showing meanwhile; only
-/// sync's compare of shared notes (`notesWillLock()`), which needs the keys, holds one up.
+/// sync's reads of shared notes (`notesWillOpen()`, `notesWillLock()`), which need the keys, hold one up.
 @MainActor
 @Observable
 package final class NotesLockService {
@@ -239,6 +239,7 @@ package final class NotesLockService {
         opened.forEach(keys.add)
         keysChanged()
         noteActivity()
+        await services.iCloud.sync?.notesWillOpen()
         await services.sessions.checkShut()
         catchUp()
     }

@@ -209,7 +209,7 @@ extension WorkspaceWindowModelTests {
         document.editor.onTextChange?()
         await document.commitPendingText()
         let rewritten = "# Index\n\nBody\n\n[o](Archive/Other.md)\n"
-        app.services.sessions.rewrites.expect(rewriting: Array(base.utf8), into: Array(rewritten.utf8), isLocked: false)
+        app.services.sessions.rewrites.expect(rewriting: Array(base.utf8), into: Array(rewritten.utf8), at: note, renames: [], isLocked: false)
         // Written as a follow writes it, unannounced: the session learns of it as its save finds it.
         try Data(rewritten.utf8).write(to: note)
         var orphaned = false
