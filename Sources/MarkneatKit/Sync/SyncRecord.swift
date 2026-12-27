@@ -264,12 +264,17 @@ struct SyncRecord: Equatable, Sendable {
         serverModifiedAt.map { min(editedAt, $0) } ?? editedAt
     }
 
+    /// Whether this account saved it, or the server doesn't say who did.
+    var isOwn: Bool {
+        (modifiedBy ?? .thisAccount) == .thisAccount
+    }
+
     /// Whether the record counts in `zone`: anyone who can edit a shared note can save one of any type under it, so a
     /// workspace's name and folders count only as this account saved them, or the server doesn't say who did.
     func belongs(in zone: SyncZone) -> Bool {
         switch (type, zone) {
         case (.settings, .library), (.tombstone, .library), (.placement, .library), (.pin, .library), (.notesLock, .library): true
-        case (.workspace, .workspace), (.folder, .workspace): (modifiedBy ?? .thisAccount) == .thisAccount
+        case (.workspace, .workspace), (.folder, .workspace): isOwn
         case (.file, .workspace): true
         // A note and the media it embeds are all a share holds.
         case (.file, .shared): true

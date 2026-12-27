@@ -70,7 +70,7 @@ struct CloudKitShareServiceTests {
     }
 
     private func note(editor: String? = "Aidan", digest: String = "abc", title: String = "Plan") -> ShareableNote {
-        ShareableNote(root: rootID, share: nil, editor: editor, digest: digest, title: title)
+        ShareableNote(root: rootID, share: nil, newShare: "Share-new", editor: editor, digest: digest, title: title)
     }
 
     /// Puts the note on the server, as a Mac saved it.
@@ -111,7 +111,8 @@ struct CloudKitShareServiceTests {
         #expect(SyncPayloads.decode(SyncPayloads.File.self, from: root.payload) == file)
         #expect(root.schemaVersion == SyncPayloads.sharedSchemaVersion)
         #expect(root.content == .inline(Data("abc".utf8)))
-        #expect(root.shareName == share.recordID.recordName)
+        #expect(root.shareName == "Share-new")
+        #expect(share.recordID == CKRecord.ID(recordName: "Share-new", zoneID: CloudKitRecords.recordID(rootID).zoneID))
         #expect(share[CKShare.SystemFieldKey.title] as? String == "Plan")
         #expect(database.state.withLock(\.saves) == [[CloudKitRecords.recordID(rootID), share.recordID]])
     }
@@ -130,7 +131,9 @@ struct CloudKitShareServiceTests {
     @Test
     func aShareThisMacKnowsOfThatEndedIsRefused() async throws {
         saveRoot()
-        let ended = ShareableNote(root: rootID, share: SyncRecordID(zone: rootID.zone, name: "share-gone"), editor: nil, digest: "abc", title: "Plan")
+        let ended = ShareableNote(
+            root: rootID, share: SyncRecordID(zone: rootID.zone, name: "share-gone"), newShare: "Share-new", editor: nil, digest: "abc", title: "Plan"
+        )
 
         await #expect(throws: CloudKitShareError.notSynced) {
             try await service.prepareShare(of: ended)

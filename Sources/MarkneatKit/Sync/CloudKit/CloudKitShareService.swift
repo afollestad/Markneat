@@ -57,7 +57,7 @@ public final class CloudKitShareService: Sendable {
                 throw CloudKitShareError.notSynced
             }
             try Self.stamp(root, editor: note.editor, digest: note.digest)
-            let share = CKShare(rootRecord: root)
+            let share = CKShare(rootRecord: root, shareID: CKRecord.ID(recordName: note.newShare, zoneID: root.recordID.zoneID))
             share[CKShare.SystemFieldKey.title] = note.title as CKRecordValue
             let results = try await database.modifyRecords(
                 saving: [root, share], deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: true

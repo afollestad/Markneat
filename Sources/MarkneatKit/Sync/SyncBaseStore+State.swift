@@ -101,6 +101,8 @@ extension SyncBaseStore {
         /// version when that supersedes it (`SyncPayloads.File.basedOn`, `origin`), and otherwise is kept beside it,
         /// unless a Welcome note merges over its templates.
         var priorDigests: [String: String] = [:]
+        /// The record each of those files was, by the same path (`SyncBaseStore.wasAgreed`).
+        var priorNames: [String: String] = [:]
         /// Folders by where they were before a move of them, or of a folder holding them, agreed here, by lowercased path,
         /// which a Mac that hadn't seen the move still names for an item it adds there (`WorkspaceSync.placement`): one
         /// folder's each, the last to move from it, until that one moves again or goes, or another is agreed there.
@@ -124,6 +126,15 @@ extension SyncBaseStore {
         /// What notes that went with links not read yet held, or ones other people shared, by digest, so those links count as
         /// arrived once one is back, or stays.
         var unreadNotes: Set<String> = []
+        /// The media sync put in the place of another file, by record name, with the notes whose links were followed since:
+        /// a link first seen in any other may be for the file that was there.
+        var swapped: [String: Set<String>] = [:]
+        /// The notes whose `links` were first kept for a share that may never be made: what those of a share made on another
+        /// device meanwhile added since can't be told from them.
+        var offered: Set<String> = []
+        /// What the share made here for a note is named, until it comes back from the server: a request that failed may have
+        /// made it all the same.
+        var newShares: [String: String] = [:]
 
         init() {}
 
@@ -136,6 +147,7 @@ extension SyncBaseStore {
             pending = try container.decodeIfPresent([String: Pending].self, forKey: .pending) ?? [:]
             tooLarge = try container.decodeIfPresent([String: String].self, forKey: .tooLarge) ?? [:]
             priorDigests = try container.decodeIfPresent([String: String].self, forKey: .priorDigests) ?? [:]
+            priorNames = try container.decodeIfPresent([String: String].self, forKey: .priorNames) ?? [:]
             earlierFolders = try container.decodeIfPresent([String: String].self, forKey: .earlierFolders) ?? [:]
             followedMoves = try container.decodeIfPresent(Bool.self, forKey: .followedMoves) ?? false
             shares = try container.decodeIfPresent([String: Share].self, forKey: .shares) ?? [:]
@@ -144,12 +156,15 @@ extension SyncBaseStore {
             links = try container.decodeIfPresent([String: KeptLinks].self, forKey: .links) ?? [:]
             keptOut = try container.decodeIfPresent([String: SharedLinks.File].self, forKey: .keptOut) ?? [:]
             unreadNotes = try container.decodeIfPresent(Set<String>.self, forKey: .unreadNotes) ?? []
+            swapped = try container.decodeIfPresent([String: Set<String>].self, forKey: .swapped) ?? [:]
+            offered = try container.decodeIfPresent(Set<String>.self, forKey: .offered) ?? []
+            newShares = try container.decodeIfPresent([String: String].self, forKey: .newShares) ?? [:]
         }
 
         var isEmpty: Bool {
             bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
                 && !followedMoves && shares.isEmpty && edits.isEmpty && names.isEmpty && links.isEmpty && keptOut.isEmpty
-                && unreadNotes.isEmpty
+                && unreadNotes.isEmpty && swapped.isEmpty && offered.isEmpty && newShares.isEmpty
         }
     }
 

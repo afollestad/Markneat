@@ -236,13 +236,17 @@ extension WorkspaceSyncTests {
         try LockedNoteEnvelope.seal(Data("![](map.png) ![](../logo.png)\n".utf8), with: key)
             .write(to: phone.folder().appendingPathComponent("Trips/Plan.md"))
         await phone.sync()
+        let plan = try #require(await phone.sync.noteToShare(at: "Trips/Plan.md", in: .notes))
         let sharing = Task { @MainActor in
-            try await share("Trips/Plan.md", from: phone)
+            try await phone.sync.shareNote(plan, unsavedNotes: [], rewrites: phone.rewrites) { try shareLikeTheService($0) }
         }
         await Task.yield()
         await phone.sync.notesWillLock()
         keys.removeAll()
-        let root = try await sharing.value
+        _ = try await sharing.value
+        await phone.sync()
+        await phone.sync()
+        let root = plan.id
 
         #expect(pathsInShare(of: root) == ["Trips/map.png", "Trips/assets/logo.png"])
     }

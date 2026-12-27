@@ -5,6 +5,8 @@ public struct ShareableNote: Hashable, Sendable {
     let root: SyncRecordID
     /// Its share's record, as this Mac last agreed it.
     let share: SyncRecordID?
+    /// What to name the share made should it have none, by which this Mac knows it as its own (`SyncBaseStore.madeShare`).
+    let newShare: String
     /// Whom its records name as their editor once shared (`SyncShareInfo.userName`); `nil` until a share says.
     let editor: String?
     /// What the note holds here (`SyncDigest`), which the server's version must hold too before it's shared: its people

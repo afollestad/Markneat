@@ -53,10 +53,10 @@ extension WorkspaceSyncTests {
     }
 
     /// Puts a file at `path` in the share of `root`, as another person who adds it to the note does.
-    func participantAdds(_ text: String, at path: String, to root: SyncRecordID) {
+    func participantAdds(_ text: String, at path: String, to root: SyncRecordID, name: String? = nil) {
         let content = Data(text.utf8)
         cloud.plant(SyncRecord(
-            id: .make(.file, in: root.zone), type: .file,
+            id: name.map { SyncRecordID(zone: root.zone, name: $0) } ?? .make(.file, in: root.zone), type: .file,
             payload: SyncPayloads.encode(SyncPayloads.File(path: path, digest: SyncDigest.of(content), size: content.count)),
             content: .inline(content), parent: root.name, modifiedBy: .account("someone")
         ))

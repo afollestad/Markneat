@@ -62,53 +62,63 @@ extension WorkspaceSync {
         return .available
     }
 
-    /// Shares the note at `path` through `share`, which makes its share or finds the one it has
+    /// The note at `path` in `workspace`, compared first when no record has it yet. Sharing goes by it, not by its path:
+    /// another Mac's note can take that before the person picks whom to share with, or as the note syncs. Its links are
+    /// followed now for the same reason (`SharedLinks.Sharing.begins`).
+    func noteToShare(at path: String, in workspace: WorkspaceID) async -> SharedMedia.Note? {
+        if seenNote(at: path, in: workspace) == nil {
+            await reconcile(workspace)
+        }
+        guard let note = seenNote(at: path, in: workspace) else {
+            return nil
+        }
+        if let store, store.base(note.id)?.shareName == nil, let root = registry.intactDirectory(for: workspace) {
+            store.offerLinks(of: note.id)
+            _ = await linksToShare(of: note.id, in: root, keys: keys, sharing: .begins)
+        }
+        return note
+    }
+
+    /// Shares `note` (`noteToShare`) through `share`, which makes its share or finds the one it has
     /// (`CloudKitShareService.prepareShare`), refusing a note the server holds otherwise. Not yet shared, the note is
     /// compared and synced, then gets copies of the images its share can't hold as they are
     /// (`AssetAwareMover.copyForSharing`, with `unsavedNotes` and `rewrites`), which another sync sends. Refused twice, as
     /// for another Mac's change not here yet, it throws that.
-    public func shareNote<Shared>(
-        at path: String,
-        in workspace: WorkspaceID,
+    func shareNote<Shared>(
+        _ note: SharedMedia.Note,
         unsavedNotes: [URL],
         rewrites: RewriteExpectations?,
         through share: (ShareableNote) async throws -> Shared
     ) async throws -> Shared {
-        let shared = try await sharing(at: path, in: workspace, unsavedNotes: unsavedNotes, rewrites: rewrites, through: share)
-        if let root = registry.intactDirectory(for: workspace) {
-            sharingCopies[WorkspacePaths.url(of: path, in: root)] = nil
-        }
+        let shared = try await sharing(note, unsavedNotes: unsavedNotes, rewrites: rewrites, through: share)
+        sharingCopies[note.id] = nil
         return shared
     }
 
     private func sharing<Shared>(
-        at path: String,
-        in workspace: WorkspaceID,
+        _ begun: SharedMedia.Note,
         unsavedNotes: [URL],
         rewrites: RewriteExpectations?,
         through share: (ShareableNote) async throws -> Shared
     ) async throws -> Shared {
-        if let shared = try await knownShare(at: path, in: workspace, through: share) {
+        if let shared = try await knownShare(begun.id, through: share) {
             return shared
         }
         // Its own: the notes can lock while it syncs, as when the person goes to another app to send the link.
         let keys = rewrites?.keys.map { NoteKeyring($0.all) }
-        // Compared and fetched first, a note just made or renamed is found, and another Mac's change to a link, sent
-        // already, arrives before the rewrite rather than meeting it as a conflict.
-        await reconcile(workspace)
-        await syncAndWait()
-        guard let found = shareableNote(at: path, in: workspace), let root = registry.intactDirectory(for: workspace) else {
+        guard let workspace = begun.id.zone.workspace, let found = await synced(begun, keys: keys),
+              let path = note(found.root)?.path, let root = registry.intactDirectory(for: workspace) else {
             throw CloudKitShareError.notSynced
         }
         if found.share != nil, let shared = try await existingShare(of: found, through: share) {
             return shared
         }
         let url = WorkspacePaths.url(of: path, in: root)
-        guard let leftOut = await linksToShare(of: found.root, in: root, keys: keys ?? self.keys) else {
+        guard let leftOut = await linksToShare(of: found.root, in: root, keys: keys ?? self.keys, sharing: .synced) else {
             throw MarkdownFileStore.isLocked(url, to: keys ?? self.keys) ? MarkdownFileError.locked : CloudKitShareError.notSynced
         }
         let others = Set(filesInOtherShares(than: found).map { WorkspacePaths.url(of: $0, in: root) })
-        let earlier = sharingCopies[url] ?? []
+        let earlier = sharingCopies[begun.id] ?? []
         let copies = try await Self.offMain {
             try AssetAwareMover.copyForSharing(
                 url, in: root, otherShares: others, leavingOut: leftOut, unsavedNotes: unsavedNotes, madeEarlier: earlier,
@@ -118,7 +128,7 @@ extension WorkspaceSync {
         if rewrites?.keys?.isEmpty == true {
             rewrites?.forgetLocked()
         }
-        sharingCopies[url, default: []].formUnion(copies.files)
+        sharingCopies[begun.id, default: []].formUnion(copies.files)
         var refused = false
         var sends = copies.count > 0
         while true {
@@ -129,7 +139,7 @@ extension WorkspaceSync {
                 _ = await readLinks(of: note(found.root).map { [$0] } ?? [], in: found.root.zone, root: root, keys: keys ?? self.keys)
             }
             sends = true
-            guard let note = shareableNote(at: path, in: workspace) else {
+            guard let note = shareableNote(found.root) else {
                 throw CloudKitShareError.notSynced
             }
             do {
@@ -140,10 +150,33 @@ extension WorkspaceSync {
         }
     }
 
+    /// `begun`, compared and fetched first: a note just made or renamed is found, and another Mac's change to a link, sent
+    /// already, arrives before the rewrite rather than meeting it as a conflict. Under its record, or, once another Mac's
+    /// record of the same new note took its file, under that.
+    private func synced(_ begun: SharedMedia.Note, keys: NoteKeyring?) async -> ShareableNote? {
+        guard let workspace = begun.id.zone.workspace else {
+            return nil
+        }
+        await reconcile(workspace)
+        let begun = note(begun.id) ?? begun
+        if let root = registry.intactDirectory(for: workspace) {
+            // Where its links lead before another Mac's files can take those places; from the start for one whose share ended.
+            let hadShare = store?.base(begun.id)?.shareName != nil
+            _ = await linksToShare(of: begun.id, in: root, keys: keys ?? self.keys, sharing: hadShare ? .begins : .synced)
+        }
+        await syncAndWait()
+        guard note(begun.id) == nil else {
+            return shareableNote(begun.id)
+        }
+        return shareableNote(at: begun.path, in: workspace).flatMap { $0.digest == begun.digest ? $0 : nil }
+    }
+
     /// Notes the links of `id`, a note about to be shared, as this person's, but for what it returns
     /// (`leftOut`). `nil` when it can't be read, or changed meanwhile.
-    func linksToShare(of id: SyncRecordID, in root: URL, keys: NoteKeyring?) async -> AssetAwareMover.LeftOut? {
-        guard let note = note(id), await readLinks(of: [note], in: id.zone, root: root, keys: keys, sharingBegins: true),
+    func linksToShare(
+        of id: SyncRecordID, in root: URL, keys: NoteKeyring?, sharing: SharedLinks.Sharing
+    ) async -> AssetAwareMover.LeftOut? {
+        guard let note = note(id), await readLinks(of: [note], in: id.zone, root: root, keys: keys, sharing: sharing),
               let media = sharedMedia[id], media.read == note else {
             return nil
         }
@@ -151,14 +184,10 @@ extension WorkspaceSync {
         return leftOut(of: media, in: root)
     }
 
-    /// `share`'s result for the note at `path`, shared as this Mac last fetched it, without syncing or copying; `nil`
+    /// `share`'s result for the note `id`, shared as this Mac last fetched it, without syncing or copying; `nil`
     /// when it isn't, or its share ended since.
-    func knownShare<Shared>(
-        at path: String,
-        in workspace: WorkspaceID,
-        through share: (ShareableNote) async throws -> Shared
-    ) async throws -> Shared? {
-        guard let known = shareableNote(at: path, in: workspace), known.share != nil else {
+    func knownShare<Shared>(_ id: SyncRecordID, through share: (ShareableNote) async throws -> Shared) async throws -> Shared? {
+        guard let known = shareableNote(id), known.share != nil else {
             return nil
         }
         return try await existingShare(of: known, through: share)
@@ -176,6 +205,10 @@ extension WorkspaceSync {
 
     /// `share`'s result for `note`, after which a sync fetches the note as its share stamped it.
     private func shared<Shared>(_ note: ShareableNote, through share: (ShareableNote) async throws -> Shared) async throws -> Shared {
+        if note.share == nil {
+            // First, as a fetch can bring the share, and what others did to the note in it, before this hears it was made.
+            store?.noteSharing(note.root, as: note.newShare)
+        }
         let shared = try await share(note)
         // Not awaited: the share sheet waits on this, and goes on once it has the share.
         Task { await syncNow() }
@@ -190,6 +223,11 @@ extension WorkspaceSync {
     /// Carries the shared and pinned notes at or below `old` to `new` for a move Markneat made, before sync hears it
     /// (`itemMoved`).
     public func sharedItemMoved(from old: String, to new: String, in workspace: WorkspaceID) {
+        // A window reports sync's own move of its file too, once the file that took the name may be there (`moveAside`).
+        if let root = registry.directory(for: workspace),
+           FileNames.isTaken(root.appendingPathComponent(old), excluding: root.appendingPathComponent(new)) {
+            return
+        }
         pinsMoved(from: old, to: new, in: workspace)
         let notes = sharedNotes[workspace].map { Self.moving($0, from: old, to: new) }
         if notes != sharedNotes[workspace] {

@@ -11,8 +11,19 @@ extension WorkspaceSync {
         if record.modifiedBy != .thisAccount, before.map({ $0.path != place.agreed.path }) == true {
             store.noteFreed([id])
         }
+        // Another device's share may bring someone else's links, or the ones read here put back.
+        if store.madeShare(place.agreed.shareName, of: id) {
+            store.keepOfferedLinks(of: id)
+        } else if Self.isNoteInShare(place.agreed, at: place.target), store.isOffered(id) {
+            store.dropOfferedLinks(of: id)
+            // Read again by the next compare, or a link just added here would go unnoticed.
+            sharedMedia[id] = nil
+        }
         if LockedNoteEnvelope.isLocked(place.incoming) {
             store.sealLinks(of: id, as: place.incoming, keys: keys)
+        }
+        guard !store.isOffered(id) else {
+            return
         }
         let (kept, wasInShare) = (store.links(of: id), before.map { Self.isNoteInShare($0, at: place.target) } == true)
         let isOwn = record.modifiedBy == .thisAccount && before.map { Self.follows(place, $0) } == true && kept?.isUnread != true
@@ -93,7 +104,9 @@ extension WorkspaceSync {
 
     /// Reads `notes`, in `zone`'s folder `root`, and tells their links apart. `false` when sync moved to another account's
     /// store meanwhile.
-    func readLinks(of notes: [SharedMedia.Note], in zone: SyncZone, root: URL, keys: NoteKeyring?, sharingBegins: Bool = false) async -> Bool {
+    func readLinks(
+        of notes: [SharedMedia.Note], in zone: SyncZone, root: URL, keys: NoteKeyring?, sharing: SharedLinks.Sharing = .none
+    ) async -> Bool {
         let store = store
         let read = notes.isEmpty ? [:] : await SharedMedia.read(notes, in: root, keys: keys)
         guard let store, self.store === store else {
@@ -103,14 +116,14 @@ extension WorkspaceSync {
         let files = read.isEmpty ? LinkableFiles() : linkableFiles(in: zone)
         // One another version was written over since is read again by the compare that asks for (`sharedNoteArrived`).
         for media in read.values where media.read == note(media.read.id) {
-            tellApart(media, in: root, files: files, keys: keys, sharingBegins: sharingBegins)
+            tellApart(media, in: root, files: files, keys: keys, sharing: sharing)
         }
         return true
     }
 
     /// Tells apart the links of `media`'s note. One not seen before was added here, since `linksArrived` noted those of
     /// each version sync wrote; and as its first share begins, so was every link in it.
-    private func tellApart(_ media: SharedMedia, in root: URL, files: LinkableFiles, keys: NoteKeyring?, sharingBegins: Bool) {
+    private func tellApart(_ media: SharedMedia, in root: URL, files: LinkableFiles, keys: NoteKeyring?, sharing: SharedLinks.Sharing) {
         let id = media.read.id
         let key = media.lock.flatMap { keys?.key(for: $0) }
         guard let store, media.lock == nil || key != nil else {
@@ -118,11 +131,11 @@ extension WorkspaceSync {
         }
         let kept = store.links(of: id)
         let before = store.openLinks(of: id, keys: keys)?.links
-        let isUnread = kept.map { $0.isUnread || before == nil } ?? !sharingBegins
+        let isUnread = kept.map { $0.isUnread || before == nil } ?? (sharing == .none)
         var links = before ?? kept.map { SharedLinks(files: $0.files) } ?? store.newLinks(in: id.zone)
         let renames = rewrites?.takeLinkRenames(of: root.appendingPathComponent(media.read.path), asOf: media.text) ?? LinkRenames()
-        let changes = links.follow(media.links, isUnread: isUnread, sharingBegins: sharingBegins, renames: renames)
-        let reading = LinkReading(note: media.read, links: media.links, changes: changes, sharingBegins: sharingBegins)
+        let changes = links.follow(media.links, isUnread: isUnread, sharing: sharing, renames: renames)
+        let reading = LinkReading(note: media.read, links: media.links, changes: changes, sharing: sharing)
         noteFiles(in: &links, of: reading, root: root, files: files)
         links.folder = Self.folder(of: media.read.path)
         if before == nil {
@@ -197,9 +210,18 @@ extension WorkspaceSync {
             // Left out before, it may be another device's own, put in the share just after its link came.
             let isIn = store.base(SyncRecordID(zone: id.zone, name: record))?.parent == id.name
             // In the place of another, a file is this Mac's to bring in only when this person put it there here, not sync.
-            if !reading.sharingBegins, [.here, .elsewhere].contains(links.origins[name]), links.leads[name].map({ $0 != record }) == true {
+            let isSwapped = store.swapped(in: id.zone, since: id).contains(record)
+            let isAnother = switch store.isOffered(id) && reading.sharing == .none ? .synced : reading.sharing {
+            case .none: links.leads[name].map { $0 != record } ?? isSwapped
+            case .begins: false
+            // One this account's other device put there once the one before it went counts as what the person shares, as does
+            // the same picture.
+            case .synced: links.leads[name].map { files.entries[$0].map { $0.digest != digest } ?? false } ?? isSwapped
+            }
+            if isAnother, [.here, .elsewhere].contains(links.origins[name]) {
+                let isPlaced = kept.isPlaced(record, at: entry.path) && !isSwapped && !isMoved
                 // Someone else may have written this person's link anew in a version not read yet.
-                links.origins[name] = kept.isUnread && !isIn ? .arrived : kept.placed.contains(record) ? .here : .elsewhere
+                links.origins[name] = kept.isUnread && !isIn ? .arrived : isPlaced ? .here : .elsewhere
             }
             // What was left out may be a move's copy, maybe from before the links were first followed; or back from the Trash,
             // unless this person just added it.
@@ -231,7 +253,8 @@ extension WorkspaceSync {
         let files = linkableFiles(in: media.read.id.zone)
         let records = records(media.links, in: root, files: files)
         let names = links.origins.filter { name, origin in
-            origin == .arrived && records[name].flatMap { links.files[$0]?.joins } != true
+            // Elsewhere, as its share begins, is one sync put another file under meanwhile (`SharedLinks.Sharing.synced`).
+            [.arrived, .elsewhere].contains(origin) && records[name].flatMap { links.files[$0]?.joins } != true
         }
         let paths = links.files.filter { !$0.value.joins }.keys.compactMap { files.entries[$0]?.path }
         return .init(links: Set(names.keys), files: Set(paths.map { WorkspacePaths.url(of: $0, in: root) }))
@@ -290,5 +313,5 @@ private struct LinkReading {
     let links: Set<SharedMedia.Link>
     /// None once they were followed as they are.
     var changes = SharedLinks.Changes()
-    var sharingBegins = false
+    var sharing = SharedLinks.Sharing.none
 }

@@ -299,7 +299,7 @@ extension WorkspaceSync {
         ).agreeing(with: record)
         var place = FilePlacement(
             id: id, files: files(store, in: root), target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
-            editedOn: Self.conflictName(of: record, editedOn: payload.editedOn), basedOn: payload.basedOn
+            editedOn: Self.conflictName(of: record, editedOn: payload.editedOn), basedOn: payload.basedOn, isOthers: !record.isOwn
         )
         linksArrived(in: place, from: record)
         let applied = if let entry, let local = place.files.currentDigest(of: entry, id: id) {
@@ -314,13 +314,21 @@ extension WorkspaceSync {
             return
         }
         held.drop(id, keeping: content)
+        if store.entry(id)?.path.lowercased() != entry?.path.lowercased() {
+            store.noteBrought(id)
+        }
         if case .file(let staged) = content {
             try? FileManager.default.removeItem(at: staged)
         }
-        sharedNoteArrived(record, from: store.base(id), as: agreed)
-        store.setBase(id, agreed)
-        store.setBaseContent(SyncFileReader.mergeableText(incoming), for: id)
-        queueIfDiffering(id)
+        agree(on: record, as: agreed, holding: incoming)
+    }
+
+    /// Has `record`'s version, just applied, be the one agreed here.
+    private func agree(on record: SyncRecord, as agreed: SyncBaseStore.Base, holding incoming: Data) {
+        sharedNoteArrived(record, from: store?.base(record.id), as: agreed)
+        store?.setBase(record.id, agreed)
+        store?.setBaseContent(SyncFileReader.mergeableText(incoming), for: record.id)
+        queueIfDiffering(record.id)
     }
 
     /// What applying one file needs, passed between its steps.
@@ -336,11 +344,13 @@ extension WorkspaceSync {
         let editedOn: String?
         /// The version the incoming one supersedes (`SyncPayloads.File.basedOn`).
         let basedOn: String?
+        /// Whether someone else saved the version.
+        let isOthers: Bool
     }
 
     /// The record's file is here: moved where theirs puts it, then resolved (`SyncFileMerge.resolve`). `false` when a
     /// write or move it needed failed.
-    private func applyOverLocal(_ place: inout FilePlacement, entry: SyncBaseStore.Entry, localDigest: String) -> Bool {
+    func applyOverLocal(_ place: inout FilePlacement, entry: SyncBaseStore.Entry, localDigest: String) -> Bool {
         let (store, path) = (place.files.store, place.target)
         let base = store.base(place.id)
         // Nothing agreed since this Mac forgot the zone: the file as last agreed before says whether it changed here.
@@ -431,65 +441,15 @@ extension WorkspaceSync {
         }
         files.setEntry(occupant, path: moved)
         queueIfDiffering(occupant)
+        files.store.noteTookPlace(id, at: path)
         return true
-    }
-
-    /// Nothing here holds the record's file: it's new, or was deleted here, which an edit from another Mac wins over. An
-    /// item already at its path is the same file when it holds the same content; one never synced becomes this record's
-    /// version here, the other kept as a conflict copy, unless it's claimed (`placeBesideClaim`); and of two synced records
-    /// claiming one path, the one that `yields` moves to a free name. `false` when a write or move it needed failed, or it
-    /// waits (`placeBesideClaim`).
-    private func placeNew(_ place: inout FilePlacement) -> Bool {
-        let files = place.files
-        let store = files.store
-        let path = place.target
-        let target = files.root.appendingPathComponent(path)
-        guard let occupant = WorkspaceScanner.item(at: target, path: path) else {
-            return files.write(place.incoming, at: path, id: place.id)
-        }
-        let occupantID = store.entries(in: place.id.zone)
-            .first { $0.key != place.id && $0.value.path.lowercased() == path.lowercased() }?.key
-        let synced = occupantID.map { store.base($0) != nil } ?? false
-        guard !occupant.isFolder else {
-            return files.write(place.incoming, at: files.freePath(beside: path), id: place.id)
-        }
-        if occupantID == nil, let placed = placeBesideClaim(place) {
-            return placed
-        }
-        if !synced {
-            // This Mac's own, never synced: it's this record's version here.
-            guard let digest = SyncDigest.ofFile(target) else {
-                return false
-            }
-            if let occupantID {
-                store.setEntry(occupantID, nil)
-                store.clearPending(occupantID)
-            }
-            files.setEntry(place.id, path: path, digest: digest)
-            guard digest != place.agreed.digest, let entry = store.entry(place.id) else {
-                return true
-            }
-            return applyOverLocal(&place, entry: entry, localDigest: digest)
-        }
-        guard let occupantID, let held = store.base(occupantID) else {
-            return false
-        }
-        guard Self.yields(occupantID, held, to: place.id, place.agreed) else {
-            return files.write(place.incoming, at: files.freePath(beside: path), id: place.id)
-        }
-        guard let moved = files.move(path, to: files.freePath(beside: path)) else {
-            return false
-        }
-        files.setEntry(occupantID, path: moved)
-        queueIfDiffering(occupantID)
-        return files.write(place.incoming, at: path, id: place.id)
     }
 
     /// Whether the synced file `occupant` makes way for `id` moving onto its path, as every Mac decides alike: otherwise
     /// two Macs that each moved a different file there keep moving the other's aside. A shared file yields to one outside
     /// its share, which a participant who renamed it there never saw: of two shares' files the one placed later, so one
     /// there before stays; else the greater ID.
-    private static func yields(
+    static func yields(
         _ occupant: SyncRecordID, _ held: SyncBaseStore.Base, to id: SyncRecordID, _ agreed: SyncBaseStore.Base
     ) -> Bool {
         let shareRoot = { (name: String, base: SyncBaseStore.Base) in base.shareName != nil ? name : base.parent }

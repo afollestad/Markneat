@@ -376,4 +376,33 @@ extension WorkspaceSyncTests {
         #expect(macB.folders() == [lastName])
         #expect(macA.folders() == [lastName])
     }
+
+    @Test
+    func aNoteMovedAsideOnceItsEditsWereSavedStaysOneWhenTheAppEndsDuringTheSend() async throws {
+        await syncBoth()
+        try macB.write("theirs\n", "Note.md")
+        await macB.sync()
+        let url = try macA.write("mine\n", "Note.md")
+        macA.host.unsaved = [url.standardizedFileURL.path]
+        await macA.sync()
+        macA.host.unsaved = []
+        try macA.write("mine, longer\n", "Note.md")
+        let store = try #require(macA.sync.store).directory
+        let saved = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: saved) }
+        macA.transport.whileSending = { [transport = macA.transport] in
+            transport.whileSending = nil
+            try? FileManager.default.copyItem(at: store, to: saved)
+        }
+        await macA.sync()
+        await macA.restart { _ in
+            _ = try? FileManager.default.replaceItemAt(store, withItemAt: saved)
+        }
+        await settle()
+
+        for mac in [macA, macB] {
+            #expect(mac.files().filter { $0.key != "Welcome.md" }
+                == ["Note.md": "theirs\n", "Note (Conflict from Mac A).md": "mine, longer\n"])
+        }
+    }
 }

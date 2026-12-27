@@ -223,8 +223,8 @@ extension WorkspaceSyncTests {
     }
 
     /// Mac B quit before the picture joined, and may never sync again.
-    @Test
-    func aPictureMyOtherMacAddedJoinsAShareThatBeginsHere() async throws {
+    @Test(arguments: [true, false])
+    func aPictureMyOtherMacAddedJoinsAShareThatBeginsHere(knowsLastEnded: Bool) async throws {
         try macA.write("# Plan\n", "Plan.md")
         await syncBoth()
         let root = try await shareFromMacA("Plan.md")
@@ -236,7 +236,9 @@ extension WorkspaceSyncTests {
         await syncMacA()
         #expect(parent(of: "map.png") == nil)
         try cloud.stopSharing(#require(cloud.record(root)?.shareName))
-        await syncMacA()
+        if knowsLastEnded {
+            await syncMacA()
+        }
 
         _ = try await shareFromMacA("Plan.md")
         await syncMacA()
@@ -304,5 +306,29 @@ extension WorkspaceSyncTests {
 
         #expect(cloud.fileID("Work/Plan.md") == root)
         #expect(pathsInShare(of: root) == ["Trips/map.png"])
+    }
+
+    @Test
+    func aPrivatePictureJustMovedStaysOutAsMyOtherMacMovesTheNoteBesideIt() async throws {
+        try macA.write("map", "Trip/image.png")
+        try macA.write("![](image.png)\n", "Trip/Plan.md")
+        try macA.write("x\n", "Tour/x.md")
+        try macA.write("private", "Work/image.png")
+        await syncBoth()
+        let root = try await share("Trip/Plan.md", from: macA)
+        await settle()
+        try macB.move("Trip/Plan.md", to: "Tour/Plan.md")
+        try macB.write("Edited\n\n![](image.png)\n", "Tour/Plan.md")
+        await macB.sync()
+        await macB.sync()
+        try macA.move("Work/image.png", to: "Tour/image.png")
+        let folder = macA.folder()
+        macA.sync.itemMoved(from: folder.appendingPathComponent("Work/image.png"), to: folder.appendingPathComponent("Tour/image.png"))
+        // What arrived applies before this Mac compares the workspace.
+        await macA.sync.syncNow()
+        await settle()
+
+        #expect(macA.read("Tour/image.png") == "private")
+        #expect(!isInShare("private", of: root))
     }
 }

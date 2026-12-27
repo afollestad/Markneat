@@ -15,7 +15,7 @@ extension WorkspaceSyncTests {
         guard note.share == nil, server?.digest == note.digest else {
             throw CloudKitShareError.notSynced
         }
-        return try #require(cloud.share(note.root))
+        return try #require(cloud.share(note.root, as: note.newShare))
     }
 
     @Test
@@ -42,8 +42,9 @@ extension WorkspaceSyncTests {
         let url = macA.folder().appendingPathComponent("Plan.md")
         try LockedNoteEnvelope.seal(Data("# Plan\n".utf8), with: key).write(to: url)
         let keys = NoteKeyring([key])
+        let plan = try #require(await macA.sync.noteToShare(at: "Plan.md", in: .notes))
         let sharing = Task { @MainActor in
-            try await macA.sync.shareNote(at: "Plan.md", in: .notes, unsavedNotes: [], rewrites: RewriteExpectations(keys: keys)) { note in
+            try await macA.sync.shareNote(plan, unsavedNotes: [], rewrites: RewriteExpectations(keys: keys)) { note in
                 try shareLikeTheService(note)
             }
         }
@@ -232,10 +233,10 @@ extension WorkspaceSyncTests {
         await syncBoth()
         let (_, share) = try await share("Trips/Plan.md")
 
-        #expect(try await macA.sync.knownShare(at: "Trips/Plan.md", in: .notes) { $0.share?.name } == share)
-        #expect(try await macA.sync.knownShare(at: "Trip.md", in: .notes) { $0.share?.name } == nil)
+        #expect(try await macA.sync.knownShare(try #require(cloud.fileID("Trips/Plan.md"))) { $0.share?.name } == share)
+        #expect(try await macA.sync.knownShare(try #require(cloud.fileID("Trip.md"))) { $0.share?.name } == nil)
         cloud.stopSharing(share)
-        #expect(try await macA.sync.knownShare(at: "Trips/Plan.md", in: .notes) { try shareLikeTheService($0) } == nil)
+        #expect(try await macA.sync.knownShare(try #require(cloud.fileID("Trips/Plan.md"))) { try shareLikeTheService($0) } == nil)
 
         #expect(cloud.files(in: .notes)["Trips/Plan.md"] == "![Map](../map.png)\n")
         #expect(try FileManager.default.contentsOfDirectory(atPath: macA.folder().appendingPathComponent("Trips").path) == ["Plan.md"], "No copies")

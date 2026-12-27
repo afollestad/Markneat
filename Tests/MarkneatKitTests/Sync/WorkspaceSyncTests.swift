@@ -123,7 +123,7 @@ final class WorkspaceSyncTests {
         await syncBoth()
         await syncBoth()
 
-        let expected = ["Welcome.md": WelcomeTemplate.markdown, "Ideas.md": "from B\n", "Ideas (Conflict from Mac A).md": "from A\n"]
+        let expected = ["Welcome.md": WelcomeTemplate.markdown, "Ideas.md": "from A\n", "Ideas (Conflict from Mac B).md": "from B\n"]
         #expect(macA.files() == expected)
         #expect(macB.files() == expected)
     }

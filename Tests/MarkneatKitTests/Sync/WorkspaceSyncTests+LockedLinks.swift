@@ -18,8 +18,8 @@ extension WorkspaceSyncTests {
         return phone
     }
 
-    func seal(_ text: String, on phone: SyncTestMac, with key: NoteKey) throws {
-        try LockedNoteEnvelope.seal(Data(text.utf8), with: key).write(to: phone.folder().appendingPathComponent("Plan.md"))
+    func seal(_ text: String, on phone: SyncTestMac, with key: NoteKey, at path: String = "Plan.md") throws {
+        try LockedNoteEnvelope.seal(Data(text.utf8), with: key).write(to: phone.folder().appendingPathComponent(path))
     }
 
     func share(on phone: SyncTestMac, _ keys: NoteKeyring) async throws {

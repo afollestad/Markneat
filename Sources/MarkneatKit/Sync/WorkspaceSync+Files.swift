@@ -61,8 +61,14 @@ extension WorkspaceSync {
         guard let copyPath = files.writeConflictCopy(data, beside: path, from: editor) else {
             return false
         }
-        // A new file, which what an earlier one at its path held before this Mac forgot the zone mustn't claim to follow.
-        files.store.dropPriorDigest(of: copyPath, in: zone)
+        sendNewFile(at: copyPath, files: files, zone: zone)
+        return true
+    }
+
+    /// Has the next compare send the file at `path`, which sync just put there as one of the workspace's own.
+    func sendNewFile(at path: String, files: SyncFileWriter, zone: SyncZone) {
+        // What an earlier file at its path held before this Mac forgot the zone mustn't claim to follow.
+        files.store.dropPriorDigest(of: path, in: zone)
         if let workspace = zone.workspace {
             dirtyWorkspaces.insert(workspace)
             // A withdrawal waits for it to go up too (`isUp`).
@@ -71,7 +77,6 @@ extension WorkspaceSync {
             }
         }
         scheduleLocalSync()
-        return true
     }
 
     /// Queues `id` when this Mac holds it differently from what was agreed, and otherwise forgets any edit queued.

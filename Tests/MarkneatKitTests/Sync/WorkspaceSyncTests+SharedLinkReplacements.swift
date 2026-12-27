@@ -260,4 +260,19 @@ extension WorkspaceSyncTests {
         #expect(cloud.record(root)?.shareName != nil)
         #expect(pathsInShare(of: root) == ["map.png"])
     }
+
+    @Test
+    func aPictureReplacedOnceItsNotesMoveWasUndoneJoins() async throws {
+        try macA.write("x\n", "Tour/x.md")
+        let (root, _) = try await shareWithAPicture(from: macA)
+        for (old, new) in [("Plan.md", "Tour/Plan.md"), ("Tour/Plan.md", "Plan.md")] {
+            try macA.move(old, to: new)
+            macA.sync.itemMoved(from: macA.folder().appendingPathComponent(old), to: macA.folder().appendingPathComponent(new))
+        }
+        await settle()
+
+        try await replace("map.png", on: macA, with: "newer map")
+
+        #expect(isInShare("newer map", of: root))
+    }
 }

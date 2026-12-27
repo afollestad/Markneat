@@ -59,25 +59,25 @@ extension WorkspaceSync {
             let share = try await service.receivedShare(received.share)
             return ShareSheetOffer(share: .existing(share), isViewOnly: received.isReadOnly, lettingParticipantsInvite: false)
         }
-        if let share = try await knownShare(at: path, in: workspace, through: service.prepareShare) {
+        guard let note = await noteToShare(at: path, in: workspace) else {
+            throw CloudKitShareError.notSynced
+        }
+        if let share = try await knownShare(note.id, through: service.prepareShare) {
             return ShareSheetOffer(share: .existing(share), isViewOnly: false, lettingParticipantsInvite: true)
         }
         let make: @Sendable () async throws -> CKShare = { [self] in
-            try await share(path, in: workspace, holding: await documents(), through: service)
+            try await share(note, holding: await documents(), through: service)
         }
         return ShareSheetOffer(share: .new(make), isViewOnly: false, lettingParticipantsInvite: true)
     }
 
     private func share(
-        _ path: String,
-        in workspace: WorkspaceID,
+        _ note: SharedMedia.Note,
         holding held: SharingDocuments,
         through service: CloudKitShareService
     ) async throws -> CKShare {
         do {
-            return try await shareNote(
-                at: path, in: workspace, unsavedNotes: held.unsavedNotes, rewrites: held.rewrites, through: service.prepareShare
-            )
+            return try await shareNote(note, unsavedNotes: held.unsavedNotes, rewrites: held.rewrites, through: service.prepareShare)
         } catch {
             // The share sheet shows only "A link couldn't be created", whatever the reason.
             SyncLog.logger.error("Couldn't share a note: \(CloudKitRecords.logReason(error), privacy: .public)")

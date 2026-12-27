@@ -35,7 +35,7 @@ extension WorkspaceSyncTests {
     }
 
     @Test
-    func aCopyKeptBesideALockedFileIsKeptOnce() async throws {
+    func aLockedFileInTheWayWaitsAndIsSetAsideOnce() async throws {
         let macC = SyncTestMac(cloud: cloud, name: "Mac C")
         defer { macC.cleanUp() }
         await macC.start()
@@ -54,13 +54,13 @@ extension WorkspaceSyncTests {
         await macB.sync.syncAgain(work.id)
         await macB.sync()
 
-        // C's X.md, unchanged since the deletion but newer than B's, can't be written over.
+        // C's X.md, unchanged since the deletion but newer than B's, can't be moved out of the way.
         let locked = macC.folder(work.id).appendingPathComponent("X.md").path
         try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: locked)
         defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: locked) }
         await macC.sync()
         await macC.sync()
-        #expect(macC.files(in: work.id) == ["X.md": "x2\n", "X (Conflict from Mac C).md": "x2\n"], "Kept beside once, however often tried")
+        #expect(macC.files(in: work.id) == ["X.md": "x2\n"])
 
         try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: locked)
         await macC.sync()

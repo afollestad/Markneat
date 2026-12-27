@@ -88,6 +88,16 @@ final class SyncTestCloud {
         recordLog.append((sequence, record.id))
     }
 
+    /// Puts a file another of the account's devices sent in Notes, as the record `name`: a fetch brings records in the
+    /// order of their names, and of two at one path the lesser keeps it.
+    @discardableResult
+    func plantPicture(_ name: String, at path: String, holding text: String) -> SyncRecordID {
+        let (id, data) = (SyncRecordID(zone: .workspace(.notes), name: name), Data(text.utf8))
+        let file = SyncPayloads.File(path: path, digest: SyncDigest.of(data), size: data.count)
+        plant(SyncRecord(id: id, type: .file, payload: SyncPayloads.encode(file), content: .inline(data), modifiedBy: .thisAccount))
+        return id
+    }
+
     /// Changes the record at `id` on the server directly, giving it a new version.
     func restamp(_ id: SyncRecordID, _ change: (inout SyncRecord) -> Void) {
         guard var record = records[id] else {

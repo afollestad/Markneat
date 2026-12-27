@@ -39,6 +39,47 @@ extension SyncBaseStore {
         changeRecords(in: id.zone) { $0.links[id.name] = links }
     }
 
+    /// Has the links of `id`, a note never shared, kept anew for a share about to be offered (`Records.offered`).
+    func offerLinks(of id: SyncRecordID) {
+        dropOfferedLinks(of: id)
+        if links(of: id) == nil {
+            changeRecords(in: id.zone) { $0.offered.insert(id.name) }
+        }
+    }
+
+    /// Drops the links of `id` if they were kept only for a share offered here.
+    func dropOfferedLinks(of id: SyncRecordID) {
+        if isOffered(id) {
+            changeRecords(in: id.zone) { records in
+                records.links[id.name] = nil
+                records.offered.remove(id.name)
+            }
+        }
+    }
+
+    func isOffered(_ id: SyncRecordID) -> Bool {
+        zones[id.zone]?.offered.contains(id.name) == true
+    }
+
+    /// The share offered for `id` was made, so its links stay.
+    func keepOfferedLinks(of id: SyncRecordID) {
+        changeRecords(in: id.zone) { $0.offered.remove(id.name) }
+    }
+
+    /// What to name the next share of `id`: as the last one tried here, which may be there after all.
+    func newShareName(of id: SyncRecordID) -> String {
+        zones[id.zone]?.newShares[id.name] ?? "Share-\(UUID().uuidString)"
+    }
+
+    func noteSharing(_ id: SyncRecordID, as name: String) {
+        changeRecords(in: id.zone) { $0.newShares[id.name] = name }
+    }
+
+    /// Whether `share`, new to `id`, was made here (`Records.newShares`).
+    func madeShare(_ share: String?, of id: SyncRecordID) -> Bool {
+        share != nil && zones[id.zone]?.newShares[id.name] == share
+    }
+
     /// Has the links new when `id` is next read count as arrived (`KeptLinks.isUnread`).
     func leaveLinksUnread(of id: SyncRecordID) {
         changeRecords(in: id.zone) { $0.links[id.name, default: KeptLinks()].isUnread = true }
@@ -68,11 +109,16 @@ extension SyncBaseStore {
         /// The files this person put where they are, on this Mac, since the links were last followed, by record name: once
         /// synced, nothing else tells one in the place of another from one sync put there.
         var placed: Set<String> = []
+        /// The media sync put where they are since then, by record name, with the file name each came with. One still under it
+        /// isn't one this person put where a link leads, though it's `placed` too, as once its folder was renamed.
+        var brought: [String: String] = [:]
         /// The media someone else took from where they were meanwhile, or may have, by record name and by path
         /// (`SharedMedia.key`), as a link may not have been followed to the last one there: what's there next, as a screenshot
         /// pasted into another note, isn't what the links were for. By the folder the note was in then, as it may have moved
         /// there, or away, since the links were followed.
         var freed: [String: Set<String>] = [:]
+        /// Whether the note changed folder since then, perhaps to another of the same name.
+        var hasMoved = false
         /// Whether the note may hold links that arrived without being noted, as in a version no key here could open: those
         /// new when it's next read count as arrived.
         var isUnread = true
@@ -81,9 +127,19 @@ extension SyncBaseStore {
             LockedNoteEnvelope.isLocked(data)
         }
 
-        /// Whether files came or went since the links were last followed.
+        /// Whether files came or went, or the note moved, since the links were last followed.
         var isBehind: Bool {
-            !placed.isEmpty || !freed.isEmpty
+            !placed.isEmpty || !brought.isEmpty || !freed.isEmpty || hasMoved
+        }
+
+        /// Whether this person put the file `name`, now at `path`, where the note's link leads since then, rather than moving
+        /// the note beside it.
+        func isPlaced(_ name: String, at path: String) -> Bool {
+            placed.contains(name) && brought[name] != Self.fileName(path) && !hasMoved
+        }
+
+        static func fileName(_ path: String) -> String {
+            SharedMedia.key((path as NSString).lastPathComponent)
         }
     }
 
@@ -97,6 +153,37 @@ extension SyncBaseStore {
         }
     }
 
+    /// Adds `id`, which sync puts at `path` in the place of another file, to its zone's `Records.swapped`.
+    func noteTookPlace(_ id: SyncRecordID, at path: String) {
+        if SharedMedia.isMedia(path) {
+            changeRecords(in: id.zone) { $0.swapped[id.name] = [] }
+        }
+    }
+
+    /// Adds `id`, which sync put where it is, to the `KeptLinks.brought` of each note in its zone.
+    func noteBrought(_ id: SyncRecordID) {
+        if let path = entry(id)?.path, SharedMedia.isMedia(path) {
+            changeLinks(in: id.zone) { _, kept in kept.brought[id.name] = KeptLinks.fileName(path) }
+        }
+    }
+
+    /// Notes in the `Records.swapped` of `zone` that the links of `notes` were followed since `names` were read from it, which
+    /// go once those of `all` its notes were.
+    func settleSwapped(_ names: Set<String>, in zone: SyncZone, followed notes: Set<String>, all: Bool) {
+        var swapped = zones[zone]?.swapped ?? [:]
+        for name in names {
+            swapped[name] = all ? nil : swapped[name]?.union(notes)
+        }
+        if let before = zones[zone]?.swapped, swapped != before {
+            changeRecords(in: zone) { $0.swapped = swapped }
+        }
+    }
+
+    /// The `Records.swapped` of `zone` that the links of `note` weren't followed since; of any, with none given.
+    func swapped(in zone: SyncZone, since note: SyncRecordID? = nil) -> Set<String> {
+        Set((zones[zone]?.swapped ?? [:]).filter { swapped in note.map { !swapped.value.contains($0.name) } ?? true }.keys)
+    }
+
     /// Adds the media among `ids`, in one zone, to the `KeptLinks.freed` of each note there: any may show one, which a locked
     /// one can't tell.
     func noteFreed(_ ids: [SyncRecordID]) {
@@ -104,7 +191,8 @@ extension SyncBaseStore {
             entry(id).map { SharedMedia.isMedia($0.path) ? [id.name, SharedMedia.key($0.path)] : [] } ?? []
         }
         if let zone = ids.first?.zone, !freed.isEmpty {
-            changeLinks(in: zone) { note, kept in
+            // Nobody else had a note whose first share is only offered.
+            changeLinks(in: zone, isOffered: false) { note, kept in
                 kept.freed[(note.path as NSString).deletingLastPathComponent, default: []].formUnion(freed)
             }
         }
@@ -116,14 +204,14 @@ extension SyncBaseStore {
     }
 
     /// Changes what's kept of each note's links in `zone`, given its entry: with its file gone, all of them count as arrived anyway.
-    private func changeLinks(in zone: SyncZone, _ change: (Entry, inout KeptLinks) -> Void) {
+    private func changeLinks(in zone: SyncZone, isOffered: Bool = true, _ change: (Entry, inout KeptLinks) -> Void) {
         guard zones[zone]?.links.isEmpty == false else {
             return
         }
         changeRecords(in: zone) { records in
             // Not `keys` itself, which has the first change copy them all.
             for note in Array(records.links.keys) {
-                if let entry = records.entries[note] {
+                if let entry = records.entries[note], isOffered || !records.offered.contains(note) {
                     change(entry, &records.links[note, default: KeptLinks()])
                 }
             }
@@ -176,6 +264,10 @@ extension SyncBaseStore.Records {
             if entries[name] == nil, links[name] == nil, entry.digest.map(unreadNotes.contains) == true {
                 links[name] = .init()
             }
+            let folders = [entries[name], entry].compactMap { ($0?.path as NSString?)?.deletingLastPathComponent }
+            if folders.count == 2, folders[0] != folders[1] {
+                links[name]?.hasMoved = true
+            }
         } else if bases[name]?.shareName != nil || bases[name]?.parent != nil {
             links[name]?.data = Data()
         } else {
@@ -184,14 +276,30 @@ extension SyncBaseStore.Records {
     }
 
     /// Drops the links of the note `name`, but for what must hold should it be back: that gives it another record, which
-    /// nothing sure ties to this one.
+    /// nothing sure ties to this one. Only offered, it was in no share, so nobody else linked anything in it.
     mutating func linksGo(_ name: String) {
-        guard let kept = links.removeValue(forKey: name) else {
+        let wasOffered = offered.remove(name) != nil
+        newShares[name] = nil
+        guard let kept = links.removeValue(forKey: name), !wasOffered else {
             return
         }
         keptOut.merge(kept.files.filter { !$0.value.joins }) { _, now in now }
         if kept.isUnread, let digest = entries[name]?.digest ?? bases[name]?.digest {
             unreadNotes.insert(digest)
         }
+    }
+}
+
+extension SyncBaseStore.KeptLinks {
+    /// One from before `brought` and `hasMoved` were kept reads without them, as a key missing fails the whole zone's file.
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        data = try container.decode(Data.self, forKey: .data)
+        files = try container.decode([String: SharedLinks.File].self, forKey: .files)
+        placed = try container.decode(Set<String>.self, forKey: .placed)
+        brought = try container.decodeIfPresent([String: String].self, forKey: .brought) ?? [:]
+        freed = try container.decode([String: Set<String>].self, forKey: .freed)
+        hasMoved = try container.decodeIfPresent(Bool.self, forKey: .hasMoved) ?? false
+        isUnread = try container.decode(Bool.self, forKey: .isUnread)
     }
 }

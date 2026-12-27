@@ -388,14 +388,8 @@ extension WorkspaceSyncTests {
         try macA.write("one\n", "Note.md")
         await syncBoth()
         let records = cloud.records.count
-        let zones = try #require(macB.sync.store).directory.appendingPathComponent("Zones")
 
-        await macB.restart { _ in
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: zones.path)) ?? []
-            for name in names where name.hasPrefix("workspace-notes.") {
-                try? Data("{".utf8).write(to: zones.appendingPathComponent(name))
-            }
-        }
+        await restartWithDamagedRecords(macB)
         await macB.sync()
         await macA.sync()
 
@@ -404,5 +398,19 @@ extension WorkspaceSyncTests {
         #expect(macA.files() == expected)
         #expect(macB.files() == expected)
         #expect(macB.sync.store?.base(.workspace(.notes)) != nil, "Agreed again")
+    }
+
+    /// Restarts `mac` with what it kept of the Notes zone unreadable.
+    func restartWithDamagedRecords(_ mac: SyncTestMac) async {
+        guard let zones = mac.sync.store?.directory.appendingPathComponent("Zones") else {
+            Issue.record("Sync isn't on")
+            return
+        }
+        await mac.restart { _ in
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: zones.path)) ?? []
+            for name in names where name.hasPrefix("workspace-notes.") {
+                try? Data("{".utf8).write(to: zones.appendingPathComponent(name))
+            }
+        }
     }
 }

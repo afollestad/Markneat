@@ -14,6 +14,15 @@ struct SharedLinks: Codable, Equatable {
         case arrived
     }
 
+    /// Where a first share of the note stands as its links are followed.
+    enum Sharing {
+        case none
+        /// The person just asked for it: what this account added anywhere is brought in, as they see it now.
+        case begins
+        /// The same, once it synced, which may have put other files where the links lead.
+        case synced
+    }
+
     /// What was settled of a file the note shows, whosever link leads to it since.
     struct File: Codable, Equatable {
         /// Whether it may join: `true` lasts while a link that let it in stays, `false` for good.
@@ -62,8 +71,8 @@ struct SharedLinks: Codable, Equatable {
     }
 
     /// Follows the note's text as it is here, whose new links were added here unless it `isUnread` (`KeptLinks`), or are
-    /// among `renames`. This Mac brings in what this account added anywhere once `sharingBegins` here.
-    mutating func follow(_ links: Set<SharedMedia.Link>, isUnread: Bool, sharingBegins: Bool, renames: LinkRenames) -> Changes {
+    /// among `renames`. This Mac brings in what this account added anywhere once `sharing` begins here.
+    mutating func follow(_ links: Set<SharedMedia.Link>, isUnread: Bool, sharing: Sharing, renames: LinkRenames) -> Changes {
         let (names, shown) = (Set(links.map(\.name)), Self.shown(links))
         var changes = Changes(rewritten: inherit(names, renames))
         let before = self
@@ -76,7 +85,7 @@ struct SharedLinks: Codable, Equatable {
             }
             let origin = known ?? (isUnread ? .arrived : .here)
             origins[name] = isShown || origin == .arrived ? origin : .mention
-            if sharingBegins, origins[name] == .elsewhere {
+            if sharing == .begins, origins[name] == .elsewhere {
                 origins[name] = .here
             }
         }

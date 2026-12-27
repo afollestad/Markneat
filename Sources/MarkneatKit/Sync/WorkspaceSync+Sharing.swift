@@ -92,19 +92,20 @@ extension WorkspaceSync {
     /// The note at `path`, relative to `workspace`'s folder, as sharing starts from it: one the server has, as this Mac
     /// last compared it (`reconcile`); `nil` otherwise.
     func shareableNote(at path: String, in workspace: WorkspaceID) -> ShareableNote? {
-        guard let store, isSyncable(workspace) else {
-            return nil
-        }
-        let key = SharedMedia.key(path)
-        let found = store.entries(in: .workspace(workspace)).first { id, entry in
-            !entry.isFolder && SharedMedia.key(entry.path) == key && store.base(id) != nil
-        }
-        guard let (id, entry) = found, let digest = entry.digest else {
+        seenNote(at: path, in: workspace).flatMap { shareableNote($0.id) }
+    }
+
+    /// The same for the note `id`, wherever it is.
+    func shareableNote(_ id: SyncRecordID) -> ShareableNote? {
+        guard let store, id.zone.workspace.map(isSyncable) == true, store.base(id) != nil,
+              let entry = store.entry(id), !entry.isFolder, let digest = entry.digest else {
             return nil
         }
         let share = store.base(id)?.shareName.map { SyncRecordID(zone: id.zone, name: $0) }
         let title = ((entry.path as NSString).lastPathComponent as NSString).deletingPathExtension
-        return ShareableNote(root: id, share: share, editor: sharingName, digest: digest, title: title)
+        return ShareableNote(
+            root: id, share: share, newShare: store.newShareName(of: id), editor: sharingName, digest: digest, title: title
+        )
     }
 
     /// The files of `note`'s workspace another of its notes' shares holds, relative to its folder, which
@@ -148,11 +149,18 @@ extension WorkspaceSync {
         guard let store else {
             return
         }
+        let swapped = store.swapped(in: zone)
         guard await readLinks(of: followedNotes(in: zone, store).filter(isUnread), in: zone, root: root, keys: keys) else {
             return
         }
         noteLinkedFiles(of: followedNotes(in: zone, store), in: zone, root: root)
-        let unread = followedNotes(in: zone, store).filter(isUnread).map { root.appendingPathComponent($0.path) }
+        let followed = followedNotes(in: zone, store)
+        let unread = followed.filter(isUnread).map { root.appendingPathComponent($0.path) }
+        if !swapped.isEmpty {
+            // A link not saved yet, as to a picture just pasted, was made for the file that was there.
+            let settled = followed.filter { !isUnread($0) && opensLinks(of: $0.id) && isSavedAsSeen($0, in: root) }
+            store.settleSwapped(swapped, in: zone, followed: Set(settled.map(\.id.name)), all: settled.count == followed.count)
+        }
         rewrites?.forgetLinkRenames(in: root, before: renames, except: unread)
         let parents = chooseShareParents(in: zone, root: root, store)
         shareParents[zone] = parents.isEmpty ? nil : parents
@@ -226,12 +234,35 @@ extension WorkspaceSync {
         return SharedMedia.Note(id: id, path: entry.path, digest: digest)
     }
 
+    /// The note at `path`, relative to `workspace`'s folder, as this Mac last saw it, synced or not.
+    func seenNote(at path: String, in workspace: WorkspaceID) -> SharedMedia.Note? {
+        let key = SharedMedia.key(path)
+        let found = store?.entries(in: .workspace(workspace)).first { !$0.value.isFolder && SharedMedia.key($0.value.path) == key }
+        return found.flatMap { note($0.key) }
+    }
+
     /// Whether `note` changed since it was read, or holds links not told apart yet.
     private func isUnread(_ note: SharedMedia.Note) -> Bool {
         guard let kept = store?.links(of: note.id) else {
             return true
         }
         return sharedMedia[note.id]?.read != note || kept.isUnread || kept.data.isEmpty
+    }
+
+    /// Whether the key of the note `id`, as last read, is loaded, without which its links can't be followed.
+    private func opensLinks(of id: SyncRecordID) -> Bool {
+        sharedMedia[id]?.lock.map { keys?.key(for: $0) != nil } ?? true
+    }
+
+    /// Whether `note` has no edits this Mac hasn't compared, saved or not.
+    private func isSavedAsSeen(_ note: SharedMedia.Note, in root: URL) -> Bool {
+        let url = root.appendingPathComponent(note.path)
+        // Asked first: they may be saved in between.
+        guard host?.hasUnsavedEdits(at: url) != true, let entry = store?.entry(note.id) else {
+            return false
+        }
+        let item = WorkspaceScanner.item(at: url, path: note.path)
+        return item?.size == entry.size && item?.modified == entry.modified && item?.fileID == entry.fileID
     }
 
     private func sharedNotes(in zone: SyncZone, _ store: SyncBaseStore) -> [SharedMedia.Note] {

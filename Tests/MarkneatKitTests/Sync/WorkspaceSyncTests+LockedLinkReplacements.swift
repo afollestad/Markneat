@@ -49,6 +49,53 @@ extension WorkspaceSyncTests {
         cloud.records.values.contains { $0.parent == root.name && $0.content?.data() == Data(text.utf8) }
     }
 
+    /// Pasted into the note just before it locked, the picture made way for one from another of this account's devices.
+    @Test
+    func aPictureThatTookThePlaceOfOnePastedBeforeALockStaysOut() async throws {
+        let key = NoteKey.unstretched(salt: 1)
+        let keys = NoteKeyring([key])
+        let phone = try await phoneSharingALockedNote(key, keys)
+        defer { phone.cleanUp() }
+        let root = try #require(cloud.fileID("Plan.md"))
+        try phone.write("pasted", "map.png")
+        try seal("Plan\n\n![](map.png)\n", on: phone, with: key)
+        keys.removeAll()
+        cloud.plantPicture("file-0", at: "map.png", holding: "private")
+        await phone.sync()
+        await phone.sync()
+        await unlock(phone, keys, with: key)
+
+        #expect(phone.read("map.png") == "private")
+        #expect(!isInShare("private", of: root))
+    }
+
+    /// The locked note may still show the one it took the name of; another, read since, doesn't.
+    @Test
+    func aPictureThatTookANameJoinsANoteShownItSinceWhileAnotherIsLocked() async throws {
+        let key = NoteKey.unstretched(salt: 1)
+        let keys = NoteKeyring([key])
+        let phone = try await phoneSharingALockedNote(key, keys)
+        defer { phone.cleanUp() }
+        try phone.write("# Trip\n", "Trip.md")
+        await phone.sync()
+        _ = try await phone.sync.shareNote(at: "Trip.md", in: .notes, unsavedNotes: [], rewrites: phone.rewrites) { try shareLikeTheService($0) }
+        await phone.sync()
+        await phone.sync()
+        let trip = try #require(cloud.fileID("Trip.md"))
+        keys.removeAll()
+        await phone.restart()
+        await phone.sync()
+        try phone.write("mine", "image.png")
+        cloud.plantPicture("file-0", at: "image.png", holding: "chosen")
+        await phone.sync()
+        await phone.sync()
+        try phone.write("# Trip\n\n![](image.png)\n", "Trip.md")
+        await phone.sync()
+        await phone.sync()
+
+        #expect(isInShare("chosen", of: trip))
+    }
+
     @Test(arguments: [false, true], [false, true])
     func aPictureReplacedWhileItsNoteIsLockedJoinsOnceItOpens(linkedOnTablet: Bool, relaunched: Bool) async throws {
         let key = NoteKey.unstretched(salt: 1)

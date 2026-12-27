@@ -139,7 +139,9 @@ struct SyncFileWriter {
     func setEntry(_ id: SyncRecordID, path: String, digest: String? = nil) {
         let url = root.appendingPathComponent(path)
         let item = WorkspaceScanner.item(at: url, path: path)
-        let known = digest ?? store.entry(id)?.digest ?? SyncDigest.ofFile(url)
+        // Edited since it was last read, the file holds something else.
+        let entry = store.entry(id).flatMap { $0.size == item?.size && $0.modified == item?.modified ? $0 : nil }
+        let known = digest ?? entry?.digest ?? SyncDigest.ofFile(url)
         store.setEntry(id, .init(path: path, isFolder: false, digest: known, size: item?.size, modified: item?.modified, fileID: item?.fileID))
     }
 

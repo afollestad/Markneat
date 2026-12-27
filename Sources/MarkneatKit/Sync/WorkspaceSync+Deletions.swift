@@ -391,6 +391,8 @@ extension WorkspaceSync: SyncTransportDelegate {
         deliveredZones.insert(zone.zone)
         apply(zone)
         keepShares(of: zone)
+        // Now, or with the app ended before the fetch is, someone else's file is taken for this person's own at the next.
+        store?.save()
     }
 
     func transport(didDeleteZone zone: SyncZone, reason: SyncZoneDeletionReason) {

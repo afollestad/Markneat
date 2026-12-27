@@ -55,11 +55,11 @@ extension SyncTestCloud {
     /// Shares `root` as the share service does, saving the share with the root, whose new version names it, written at
     /// the shared schema version and naming `editor` (`ShareableNote.editor`), not a Mac; `nil` when it's gone or already
     /// shared.
-    func share(_ root: SyncRecordID, editor: String? = nil) -> String? {
+    func share(_ root: SyncRecordID, editor: String? = nil, as newShare: String? = nil) -> String? {
         guard let record = records[root], record.shareName == nil else {
             return nil
         }
-        let name = "share-" + UUID().uuidString.lowercased()
+        let name = newShare ?? "share-" + UUID().uuidString.lowercased()
         shares[name] = Share(name: name, root: root)
         issuedShares.insert(SyncRecordID(zone: root.zone, name: name))
         restamp(root) { record in

@@ -8,6 +8,8 @@ extension WorkspaceSync {
         var shared: Set<SyncZone> = []
         defer {
             shared.forEach { publishSharedNotes(in: $0) }
+            // The app may end during the send that follows: the files are where this put them, and nothing fetches these again.
+            store?.save()
         }
         for (id, record) in held.records.sorted(by: { $0.key < $1.key }) {
             guard case .workspace(let workspace) = id.zone, isSyncable(workspace), registry.workspace(workspace) != nil else {

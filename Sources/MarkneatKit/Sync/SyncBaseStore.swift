@@ -96,10 +96,16 @@ final class SyncBaseStore {
         }
         changeRecords(in: id.zone) { records in
             records.bases[id.name] = base
+            if base.shareName != nil || base.parent != nil {
+                records.offered.remove(id.name)
+            }
+            if base.shareName != nil, base.shareName == records.newShares[id.name] {
+                records.newShares[id.name] = nil
+            }
             records.tooLarge[id.name] = nil
             // Agreed again: what the file held before this Mac forgot its zone no longer serves.
             if let path = base.path?.lowercased() {
-                records.priorDigests[path] = nil
+                records.dropPrior(at: path, for: id.name)
                 // A folder agreed where another was: the place is its own now.
                 if id.name.hasPrefix(SyncRecordID.folderPrefix) {
                     records.earlierFolders[path] = nil
@@ -242,13 +248,14 @@ final class SyncBaseStore {
     func forget(_ zone: SyncZone, keepingPriorDigests: Bool = false) {
         var kept = Records()
         if keepingPriorDigests, var records = zones[zone] {
-            kept.priorDigests = records.priorDigests
+            (kept.priorDigests, kept.priorNames) = (records.priorDigests, records.priorNames)
             records.links.keys.forEach { records.linksGo($0) }
             kept.keptOut = records.keptOut
             kept.unreadNotes = records.unreadNotes
-            for base in records.bases.values {
-                if let path = base.path, let digest = base.digest {
-                    kept.priorDigests[path.lowercased()] = digest
+            for (name, base) in records.bases {
+                // Where the file is here: its old name may be another's by now.
+                if let path = (records.entries[name]?.path ?? base.path)?.lowercased(), let digest = base.digest {
+                    (kept.priorDigests[path], kept.priorNames[path]) = (digest, name)
                 }
             }
         }
@@ -256,48 +263,6 @@ final class SyncBaseStore {
         agreedFolders[zone] = nil
         dirtyZones.insert(zone)
         try? FileManager.default.removeItem(at: basesDirectory.appendingPathComponent(zone.storageKey, isDirectory: true))
-    }
-
-    /// What the file at `path` in `zone` held when last agreed before this Mac forgot the zone, if it kept that.
-    func priorDigest(of path: String, in zone: SyncZone) -> String? {
-        zones[zone]?.priorDigests[path.lowercased()]
-    }
-
-    /// Every digest `zone` keeps of what its files held before this Mac forgot it, by lowercased path.
-    func priorDigests(in zone: SyncZone) -> [String: String] {
-        zones[zone]?.priorDigests ?? [:]
-    }
-
-    /// The zones keeping what outlives this Mac forgetting them (`forget`).
-    var zonesWithHistory: Set<SyncZone> {
-        Set(zones.filter { !$0.value.priorDigests.isEmpty || !$0.value.keptOut.isEmpty || !$0.value.unreadNotes.isEmpty }.keys)
-    }
-
-    /// Keeps only `kept` of the digests `zone` keeps of what its files held before this Mac forgot it.
-    func setPriorDigests(_ kept: [String: String], in zone: SyncZone) {
-        guard kept != priorDigests(in: zone) else {
-            return
-        }
-        changeRecords(in: zone) { $0.priorDigests = kept }
-    }
-
-    func dropHistory(in zone: SyncZone) {
-        guard zonesWithHistory.contains(zone) else {
-            return
-        }
-        changeRecords(in: zone) { records in
-            records.priorDigests = [:]
-            records.keptOut = [:]
-            records.unreadNotes = []
-        }
-    }
-
-    /// Drops what `zone` keeps of what the file at `path` held before this Mac forgot the zone.
-    func dropPriorDigest(of path: String, in zone: SyncZone) {
-        guard priorDigest(of: path, in: zone) != nil else {
-            return
-        }
-        changeRecords(in: zone) { $0.priorDigests[path.lowercased()] = nil }
     }
 
     func changeRecords(in zone: SyncZone, _ body: (inout Records) -> Void) {
@@ -403,9 +368,8 @@ final class SyncBaseStore {
     }
 
     /// Reads each zone's records from the file `state` names. One missing or damaged is set aside, and its zone merges
-    /// again as one forgotten does (`WorkspaceSync.forgetToMerge`), its text files' agreed content (`Bases/`) kept for
-    /// merging: everything is fetched again, and nothing of its workspace that never synced goes out until that's applied,
-    /// since without bases it can't tell what the zone already holds.
+    /// again as one forgotten does (`WorkspaceSync.forgetToMerge`): everything is fetched again, and nothing of its workspace
+    /// that never synced goes out until that's applied, since without bases it can't tell what the zone already holds.
     private func loadZones() {
         for (name, generation) in state.zoneFiles {
             guard let zone = SyncZone(storageKey: name) else {

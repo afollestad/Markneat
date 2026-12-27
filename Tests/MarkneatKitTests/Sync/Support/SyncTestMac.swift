@@ -131,9 +131,13 @@ final class SyncTestMac {
     /// `SyncTestCloud.share`.
     func share(_ root: SyncRecordID, editor: String? = nil) async -> String? {
         if let workspace = root.zone.workspace {
-            _ = await sync.linksToShare(of: root, in: folder(workspace), keys: keys)
+            _ = await sync.linksToShare(of: root, in: folder(workspace), keys: keys, sharing: .begins)
         }
-        return cloud.share(root, editor: editor)
+        let name = sync.store?.newShareName(of: root)
+        if let name {
+            sync.store?.noteSharing(root, as: name)
+        }
+        return cloud.share(root, editor: editor, as: name)
     }
 
     /// The paths of the shared notes' files in `workspace`.
@@ -192,6 +196,8 @@ final class TestSyncHost: WorkspaceSyncHost {
     @ObservationIgnored weak var registry: InternalWorkspaceRegistry?
     /// Files open with edits not yet saved, by path.
     var unsaved: Set<String> = []
+    /// Runs as sync asks for unsaved edits.
+    var beforeAnswering: (() -> Void)?
     var refusesRelease = false
     /// Whether letting go of a workspace waits for `finishRelease()`, so a test can act while it's under way.
     var holdsRelease = false
@@ -200,7 +206,8 @@ final class TestSyncHost: WorkspaceSyncHost {
     private(set) var renamed: [WorkspaceID] = []
 
     func hasUnsavedEdits(at url: URL) -> Bool {
-        unsaved.contains(url.standardizedFileURL.path)
+        beforeAnswering?()
+        return unsaved.contains(url.standardizedFileURL.path)
     }
 
     func releaseWorkspace(_ id: WorkspaceID) async -> Bool {
@@ -238,5 +245,21 @@ final class TestSyncHost: WorkspaceSyncHost {
 
     func filesChanged(_ events: [WorkspaceFileEvent]) {
         heard.append(events)
+    }
+}
+
+extension WorkspaceSync {
+    /// Shares the note at `path` as the share sheet does once the person picks whom to share it with.
+    func shareNote<Shared>(
+        at path: String,
+        in workspace: WorkspaceID,
+        unsavedNotes: [URL],
+        rewrites: RewriteExpectations?,
+        through share: (ShareableNote) async throws -> Shared
+    ) async throws -> Shared {
+        guard let note = await noteToShare(at: path, in: workspace) else {
+            throw CloudKitShareError.notSynced
+        }
+        return try await shareNote(note, unsavedNotes: unsavedNotes, rewrites: rewrites, through: share)
     }
 }

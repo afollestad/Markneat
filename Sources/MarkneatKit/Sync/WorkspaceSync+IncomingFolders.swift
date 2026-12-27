@@ -214,6 +214,7 @@ extension WorkspaceSync {
                 var entry = entry
                 entry.path = path
                 store.setEntry(id, entry)
+                store.noteBrought(id)
             }
         }
         for id in store.baseIDs(in: zone) {

@@ -175,6 +175,22 @@ extension WorkspaceSyncTests {
         #expect(macB.files() == expected)
     }
 
+    @Test
+    func anEditBesideALockedNoteIsKeptOnceHoweverOftenTried() async throws {
+        try macA.write("secret\n", "Note.md")
+        await syncBoth()
+        try MarkdownFileStore.lock(macA.folder().appendingPathComponent("Note.md"), with: Self.first)
+        await macA.sync()
+        try macB.write("secret, edited\n", "Note.md")
+        let path = macB.folder().appendingPathComponent("Note.md").path
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: path) }
+        await macB.sync()
+        await macB.sync()
+
+        #expect(macB.files().keys.sorted() == ["Note (Conflict from Mac B).md", "Note.md", "Welcome.md"])
+    }
+
     /// The rename sends the locked version again.
     @Test
     func aLockRemovedHereStaysRemovedAsAnotherMacRenamesTheNote() async throws {

@@ -22,7 +22,7 @@ extension SharedNotesSyncTests {
 
     private func shareOn(_ path: String, from mac: SyncTestMac) async throws -> SyncRecordID {
         _ = try await mac.sync.shareNote(at: path, in: .notes, unsavedNotes: [], rewrites: mac.rewrites) { note in
-            try #require(mac.cloud.share(note.root))
+            try #require(mac.cloud.share(note.root, as: note.newShare))
         }
         #expect(await world.settle())
         let note = try #require(mac.cloud.fileID(path))
