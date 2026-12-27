@@ -7,9 +7,18 @@ import Foundation
 struct StoredJSON<Value: Codable> {
     let url: URL
 
-    /// The stored value, or `nil` when there's no file or it doesn't decode.
+    /// `read()`, or `nil` when the file can't be read.
     func load() -> Value? {
-        guard let data = try? Data(contentsOf: url) else {
+        try? read()
+    }
+
+    /// The stored value, or `nil` when there's no file or it doesn't decode. Throws when it's there but can't be read, as
+    /// before the device's first unlock since it started, when a push can launch the app.
+    func read() throws -> Value? {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch CocoaError.fileReadNoSuchFile {
             return nil
         }
         if let value = try? JSONDecoder().decode(Value.self, from: data) {

@@ -5,6 +5,7 @@ import SwiftUI
 struct RootScreen: View {
     let watch: WatchServices
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         let system = watch.system
@@ -16,7 +17,7 @@ struct RootScreen: View {
                 ProgressView()
             }
         }
-        .onAppear { watch.browsing.start() }
+        .onChange(of: phase, initial: true) { watch.browsing.start(isActive: phase == .active) }
         // A sheet rather than an alert: SwiftUI replaces a sheet as its item changes, but drops an alert presented while
         // the one before is still going away, as the next question in a queue would be.
         .sheet(item: Binding(get: { system.question }, set: { _ in })) { question in

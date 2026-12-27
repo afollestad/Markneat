@@ -9,15 +9,21 @@ import Observation
 @Observable
 public final class RestoreSetStore {
     public private(set) var windows: [WorkspaceRef]
-    @ObservationIgnored private let file: StoredJSON<[WorkspaceRef]>
+    @ObservationIgnored private let file: StateFile<[WorkspaceRef]>
     @ObservationIgnored private var isTerminating = false
 
     public init(fileURL: URL) {
-        file = StoredJSON(url: fileURL)
+        file = StateFile(url: fileURL)
         windows = file.load() ?? []
     }
 
+    /// Takes the set once a file unread at launch reads.
+    public func readAgain() {
+        file.readAgain { windows = $0 ?? [] }
+    }
+
     public func windowOpened(_ workspace: WorkspaceRef) {
+        readAgain()
         guard !isTerminating, !windows.contains(workspace) else {
             return
         }
@@ -26,6 +32,7 @@ public final class RestoreSetStore {
     }
 
     public func windowClosed(_ workspace: WorkspaceRef) {
+        readAgain()
         guard !isTerminating, windows.contains(workspace) else {
             return
         }
@@ -35,6 +42,7 @@ public final class RestoreSetStore {
 
     /// Replaces a window's workspace in place, as when its folder moved.
     public func workspaceMoved(from old: WorkspaceRef, to new: WorkspaceRef) {
+        readAgain()
         guard let index = windows.firstIndex(of: old) else {
             return
         }
@@ -46,6 +54,7 @@ public final class RestoreSetStore {
     /// Makes `windows` the set, as when launch opened what Finder handed over instead of restoring: the next launch
     /// reopens what's open now, not what was open before.
     public func replace(with windows: [WorkspaceRef]) {
+        readAgain()
         var unique: [WorkspaceRef] = []
         for workspace in windows where !unique.contains(workspace) {
             unique.append(workspace)

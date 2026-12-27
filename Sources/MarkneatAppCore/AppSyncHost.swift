@@ -35,8 +35,9 @@ final class AppSyncHost: WorkspaceSyncHost {
         services.windows.model(for: .internal(id))?.rootMoved()
     }
 
-    func pinnedPaths(in id: WorkspaceID) -> Set<String> {
-        services.workspaceState.unobservedPins(in: .internal(id))
+    func pinnedPaths(in id: WorkspaceID) -> Set<String>? {
+        services.workspaceState.readAgain()
+        return services.workspaceState.isUnread ? nil : services.workspaceState.unobservedPins(in: .internal(id))
     }
 
     func pinnedPathsChanged(_ paths: Set<String>, in id: WorkspaceID) {

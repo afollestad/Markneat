@@ -72,14 +72,24 @@ public final class WorkspaceStateStore {
     @ObservationIgnored private var pins: [String: Set<String>] = [:]
     /// Told of each workspace's pins as they change, but for a move (`itemMoved`).
     @ObservationIgnored public var onPinsChanged: ((WorkspaceRef, Set<String>) -> Void)?
-    @ObservationIgnored private let file: StoredJSON<[String: WorkspaceViewState]>
+    @ObservationIgnored private let file: StateFile<[String: WorkspaceViewState]>
     /// How many times the file has been written, which tests count.
     @ObservationIgnored private(set) var writes = 0
 
     public init(fileURL: URL) {
-        file = StoredJSON(url: fileURL)
+        file = StateFile(url: fileURL)
         states = file.load() ?? [:]
         pins = states.mapValues(\.pinnedFiles)
+    }
+
+    /// Whether what's kept is yet to be read: a workspace without pins then says nothing.
+    package var isUnread: Bool {
+        file.isUnread
+    }
+
+    /// Takes the states once a file unread at launch reads.
+    public func readAgain() {
+        file.readAgain { states = $0 ?? [:] }
     }
 
     public func state(for workspace: WorkspaceRef) -> WorkspaceViewState {
@@ -91,6 +101,7 @@ public final class WorkspaceStateStore {
     }
 
     private func update(_ workspace: WorkspaceRef, reportingPins: Bool, _ transform: (inout WorkspaceViewState) -> Void) {
+        readAgain()
         let key = Self.key(for: workspace)
         let before = states[key] ?? WorkspaceViewState()
         var state = before
@@ -240,6 +251,7 @@ public final class WorkspaceStateStore {
 
     /// Moves a folder workspace's state to its new location, after the folder itself moved.
     public func workspaceMoved(from old: WorkspaceRef, to new: WorkspaceRef) {
+        readAgain()
         let oldKey = Self.key(for: old)
         let newKey = Self.key(for: new)
         guard oldKey != newKey, let state = states[oldKey] else {
@@ -251,6 +263,7 @@ public final class WorkspaceStateStore {
     }
 
     public func forget(_ workspace: WorkspaceRef) {
+        readAgain()
         guard states.removeValue(forKey: Self.key(for: workspace)) != nil else {
             return
         }

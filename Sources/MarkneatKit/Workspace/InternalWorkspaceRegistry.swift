@@ -14,10 +14,10 @@ public final class InternalWorkspaceRegistry {
     /// Sorted by name.
     public internal(set) var workspaces: [InternalWorkspace] = []
     /// The workspace launch and the Dock icon open; always one of `workspaces`.
-    public private(set) var lastUsedID: WorkspaceID = .notes
+    public internal(set) var lastUsedID: WorkspaceID = .notes
     @ObservationIgnored let directory: URL
     @ObservationIgnored private let syncDirectory: URL
-    @ObservationIgnored private let file: StoredJSON<RegistryFile>
+    @ObservationIgnored private let file: StateFile<RegistryFile>
     @ObservationIgnored private let trash: any FileTrashing
     /// The file number of the folder each listed workspace has here, saved once that folder merged (`remadeFolders`).
     @ObservationIgnored private var folders: [WorkspaceID: UInt64] = [:]
@@ -36,12 +36,29 @@ public final class InternalWorkspaceRegistry {
     public init(profile: AppStorageProfile) {
         directory = profile.workspacesDirectory
         syncDirectory = profile.syncDirectory
-        file = StoredJSON(url: profile.workspaceRegistryURL)
+        file = StateFile(url: profile.workspaceRegistryURL)
         trash = profile.trash
-        let stored = file.load()
+        take(file.load())
+    }
+
+    /// Whether the list is yet to be read: `workspaces` then holds what the folders record.
+    package var isUnread: Bool {
+        file.isUnread
+    }
+
+    /// Takes the list once a file unread at launch reads.
+    public func readAgain() {
+        file.readAgain(take)
+    }
+
+    private func take(_ stored: RegistryFile?) {
+        guard !file.isUnread else {
+            listRecordedFolders()
+            return
+        }
         if stored?.skippedEntries == true {
             // The rewrite below drops what this version couldn't read, perhaps a newer version's workspaces.
-            UndecodableFileBackup.preserve(profile.workspaceRegistryURL)
+            UndecodableFileBackup.preserve(file.url)
         }
         workspaces = stored?.workspaces ?? []
         folders = stored?.folderNumbers ?? [:]
@@ -96,6 +113,7 @@ public final class InternalWorkspaceRegistry {
 
     @discardableResult
     public func create(named name: String) throws -> InternalWorkspace {
+        readAgain()
         let name = try validated(name, renaming: nil)
         let folderName = uniqueFolderName(for: name, excluding: nil)
         let workspace = InternalWorkspace(id: .make(), name: name, folderName: folderName)
@@ -119,6 +137,7 @@ public final class InternalWorkspaceRegistry {
     /// (`newImportFolder()`) is: named `name`, or `name 2` and so on when another workspace has that name.
     @discardableResult
     public func create(named name: String, adopting imported: URL) throws -> InternalWorkspace {
+        readAgain()
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let stem = trimmed.isEmpty ? "Workspace" : trimmed
         var candidate = stem
@@ -141,6 +160,7 @@ public final class InternalWorkspaceRegistry {
     /// Renames the workspace and its folder. The folder moves through a coordinated move, so sessions of files inside it
     /// follow them.
     public func rename(_ id: WorkspaceID, to name: String) throws {
+        readAgain()
         guard let index = workspaces.firstIndex(where: { $0.id == id }) else {
             throw WorkspaceRegistryError.notFound
         }
@@ -189,6 +209,7 @@ public final class InternalWorkspaceRegistry {
     /// telling no one. A folder at its path that doesn't record it stays; one it moved to would bring it back at the next
     /// launch (`adoptUnlistedFolders`).
     func remove(_ id: WorkspaceID, forGood: Bool = false) throws {
+        readAgain()
         guard let workspace = workspace(id) else {
             throw WorkspaceRegistryError.notFound
         }
@@ -212,6 +233,7 @@ public final class InternalWorkspaceRegistry {
     }
 
     public func markUsed(_ id: WorkspaceID) {
+        readAgain()
         guard id != lastUsedID, workspace(id) != nil else {
             return
         }
@@ -347,7 +369,7 @@ public final class InternalWorkspaceRegistry {
     }
 
     /// The folders in `Workspaces/`, by name, sorted, but hidden ones (an import's, a case-only rename's).
-    private func folderNames() -> [String] {
+    func folderNames() -> [String] {
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.isDirectoryKey],
@@ -392,7 +414,7 @@ public final class InternalWorkspaceRegistry {
     /// Lists the folder `folderName` as workspace `id`, named `name`, or its folder's name when that's blank, or else the
     /// first variant no other workspace has.
     @discardableResult
-    private func adopt(_ folderName: String, as id: WorkspaceID, named name: String) -> InternalWorkspace {
+    func adopt(_ folderName: String, as id: WorkspaceID, named name: String) -> InternalWorkspace {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? folderName : name
         let workspace = InternalWorkspace(id: id, name: availableName(name, excluding: id), folderName: folderName)
         workspaces.append(workspace)

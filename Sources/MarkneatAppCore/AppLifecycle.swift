@@ -57,6 +57,7 @@ package final class AppLifecycle {
 
     package func enterForeground() {
         isInBackground = false
+        services.readAgain()
         services.windows.models.forEach { $0.resumeWatching() }
         services.sessions.resumePresenting()
         services.iCloud.enterForeground()

@@ -4,6 +4,8 @@ import Foundation
 import MarkneatTestSupport
 import Testing
 
+@testable import Markneat
+
 @MainActor
 struct WorkspaceBrowsingTests {
     @Test
@@ -18,6 +20,47 @@ struct WorkspaceBrowsingTests {
 
         #expect(browsing.browser?.workspace == .internal(trips.id))
         await browsing.browser?.deactivate()
+    }
+
+    /// Launched in the background before the watch's first unlock.
+    @Test
+    func waitsForTheLastUsedWorkspaceToRead() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let trips = try app.services.workspaces.create(named: "Trips")
+        app.services.workspaces.markUsed(trips.id)
+        app.services.workspaceState.setPinned(true, "Lisbon.md", in: .internal(trips.id))
+        let launched = try app.launchedBeforeFirstUnlock()
+        let browsing = WorkspaceBrowsing(services: launched.services)
+        browsing.start(isActive: false)
+        #expect(browsing.browser == nil)
+
+        try app.unlockDevice()
+        browsing.start(isActive: true)
+        let browser = try #require(browsing.browser)
+        #expect(browser.workspace == .internal(trips.id))
+        #expect(browser.pinnedPaths == ["Lisbon.md"])
+        await browser.deactivate()
+    }
+
+    @Test
+    func aWidgetsNewNoteGoesToTheLastUsedWorkspaceThoughItWasntReadAtLaunch() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let trips = try app.services.workspaces.create(named: "Trips")
+        app.services.workspaces.markUsed(trips.id)
+        app.services.workspaceState.setPinned(true, "Lisbon.md", in: .internal(trips.id))
+        let launched = try app.launchedBeforeFirstUnlock()
+        let browsing = WorkspaceBrowsing(services: launched.services)
+        browsing.start(isActive: false)
+
+        try app.unlockDevice()
+        launched.services.router.follow(.new(workspace: nil))
+        browsing.start(isActive: true)
+
+        let browser = try #require(browsing.browser)
+        #expect(browser.workspace == .internal(trips.id))
+        await browser.deactivate()
     }
 
     @Test

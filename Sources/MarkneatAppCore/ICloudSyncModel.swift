@@ -105,6 +105,13 @@ package final class ICloudSyncModel {
         }
     }
 
+    /// Stops sync where settings that couldn't be read at launch have it off: until they're read, it's on.
+    func settingsRead() {
+        if !isOn, sync?.isStarted == true {
+            sync?.stop()
+        }
+    }
+
     package func setSyncsWorkspaces(_ isOn: Bool) {
         settings.update { $0.syncsWorkspaces = isOn }
         togglesChanged()

@@ -15,9 +15,14 @@ package final class WorkspaceBrowsing {
         self.services = services
     }
 
-    /// Shows what the router has waiting, else the last-used workspace.
-    package func start() {
+    /// Shows what the router has waiting, else the last-used workspace. Which that is and its pins aren't known before the
+    /// watch's first unlock, when it can be launched but isn't `isActive`.
+    package func start(isActive: Bool = true) {
+        guard browser == nil, services.readAgain() || isActive else {
+            return
+        }
         services.router.attach { [weak self] in self?.show($0) }
+        // The router may have had one waiting, which shows as it's attached.
         if browser == nil {
             services.router.openLastICloudWorkspace()
         }

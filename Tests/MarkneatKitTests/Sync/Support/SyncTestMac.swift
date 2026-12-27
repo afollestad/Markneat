@@ -233,7 +233,7 @@ final class TestSyncHost: WorkspaceSyncHost {
     /// The app's pinned notes, by workspace, which sync's changes write to.
     var pins: [WorkspaceID: Set<String>] = [:]
 
-    func pinnedPaths(in id: WorkspaceID) -> Set<String> {
+    func pinnedPaths(in id: WorkspaceID) -> Set<String>? {
         pins[id] ?? []
     }
 

@@ -305,6 +305,24 @@ struct TestApp {
         profile.cleanUp()
     }
 
+    /// A second launch over the same storage, whose workspaces and pins can't be read till `unlockDevice()`.
+    func launchedBeforeFirstUnlock() throws -> MacServices {
+        try setMode(0o000)
+        return MacServices(
+            profile: profile, system: system, monitorFactory: { _, _ in nil }, summarizer: UnavailableSummarizer(), companionApp: nil
+        )
+    }
+
+    func unlockDevice() throws {
+        try setMode(0o600)
+    }
+
+    private func setMode(_ mode: Int) throws {
+        for file in [profile.workspaceRegistryURL, profile.workspaceStateURL] {
+            try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: file.path)
+        }
+    }
+
     /// A window model for `workspace`, activated and loaded, as a window that just appeared. In source mode unless
     /// `sourceMode` is false: most tests type, and only source mode loads the text to type into.
     func window(_ workspace: WorkspaceRef, sourceMode: Bool = true) async -> WorkspaceWindowModel {

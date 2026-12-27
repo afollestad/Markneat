@@ -43,8 +43,8 @@ public protocol WorkspaceSyncHost: AnyObject {
     func workspaceRemoved(_ id: WorkspaceID)
     /// The workspace's folder moved for a name another Mac gave it: windows that show it follow.
     func workspaceRenamed(_ id: WorkspaceID)
-    /// The workspace's pinned notes, by path (`WorkspaceSync.setPinnedPaths`).
-    func pinnedPaths(in id: WorkspaceID) -> Set<String>
+    /// The workspace's pinned notes, by path (`WorkspaceSync.setPinnedPaths`); `nil` while they can't be read.
+    func pinnedPaths(in id: WorkspaceID) -> Set<String>?
     /// Sync changed the workspace's pinned notes.
     func pinnedPathsChanged(_ paths: Set<String>, in id: WorkspaceID)
     /// What sync's monitor heard change under the workspaces' folder, where a workspace no window shows has no other.

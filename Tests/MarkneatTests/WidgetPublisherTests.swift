@@ -159,6 +159,25 @@ struct WidgetPublisherTests {
 
         #expect(try widgets.notes(in: widgets.saved()).recent.first?.summary?.contains("Buy a stove") == true)
     }
+
+    @Test
+    func aLaunchBeforeTheFirstUnlockLeavesTheWidgetsTheirNotes() async throws {
+        let widgets = try Widgets()
+        defer { widgets.cleanUp() }
+        try widgets.write(["A.md"])
+        widgets.state { $0.pinnedFiles = ["A.md"] }
+        #expect(try await widgets.notes(in: widgets.published()).pinned.map(\.path) == ["A.md"])
+
+        let launched = try widgets.app.launchedBeforeFirstUnlock()
+        let publisher = WidgetPublisher(services: launched.services, file: widgets.file, clock: ManualClock()) {}
+        publisher.start()
+        await publisher.flush()
+        #expect(try widgets.notes(in: widgets.saved()).pinned.map(\.path) == ["A.md"])
+
+        try widgets.app.unlockDevice()
+        await publisher.refresh()
+        #expect(try widgets.notes(in: widgets.saved()).pinned.map(\.path) == ["A.md"])
+    }
 }
 
 /// A publisher over a test app's services, writing to its own file on its own clock.

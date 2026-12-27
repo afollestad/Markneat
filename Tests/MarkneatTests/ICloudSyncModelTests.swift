@@ -52,6 +52,46 @@ struct ICloudSyncModelTests {
         #expect(!app.services.settings.settings.syncsWorkspaces)
     }
 
+    /// Started on settings that couldn't be read, which say on. `connecting`: sync reads them first, as it tries again.
+    @Test(arguments: [false, true])
+    func settingsReadLateWithSyncOffStopIt(connecting: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let transport = StubSyncTransport()
+        transport.account = nil
+        let sync = WorkspaceSync.stubbed(for: app, transport: transport)
+        let model = model(app, sync: sync)
+        model.start()
+        try await waitUntil { sync.status == .signedOut }
+
+        let kept = MemoryPreferences()
+        SettingsStore(preferences: kept).update { ($0.syncsWorkspaces, $0.syncsSettings) = (false, false) }
+        app.profile.preferences.set(kept.data(forKey: SettingsStore.defaultsKey), forKey: SettingsStore.defaultsKey)
+        transport.account = "account"
+        if connecting {
+            await sync.syncNow()
+        } else {
+            app.services.settings.readAgain()
+            model.settingsRead()
+        }
+
+        #expect(!sync.isStarted)
+        #expect(sync.status == .off)
+        #expect(transport.started == 0)
+    }
+
+    /// As New Note in a widget does, followed before the app has finished launching.
+    @Test
+    func aLinkThatLaunchedTheAppLeavesSyncToStartOnce() throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync)
+        app.services.iCloud = model
+        app.services.router.follow(.new(workspace: nil))
+        #expect(model.starting == nil)
+    }
+
     @Test
     func syncStoppingItselfTurnsTheTogglesOff() async throws {
         let app = TestApp()

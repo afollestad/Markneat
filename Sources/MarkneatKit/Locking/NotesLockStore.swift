@@ -10,21 +10,35 @@ public final class NotesLockStore {
     /// Locks with keys the account's lacks, as a password set offline while another device set one: kept until
     /// `unlock(with:)` has both passwords' keys, since notes may still be under theirs.
     package private(set) var superseded: [NotesLock]
-    @ObservationIgnored private let file: StoredJSON<NotesLockFile>
+    @ObservationIgnored private let file: StateFile<NotesLockFile>
     /// Told of each change made here, for sync to send (`WorkspaceSync`); never of one `take(_:)` brings.
     @ObservationIgnored var onLocalChange: (() -> Void)?
 
     public init(fileURL: URL) {
-        file = StoredJSON(url: fileURL)
+        file = StateFile(url: fileURL)
         let stored = file.load()
         lock = stored?.lock
         superseded = stored?.superseded ?? []
+    }
+
+    /// Whether the password kept here is yet to be read: `lock` being `nil` then says nothing.
+    var isUnread: Bool {
+        file.isUnread
+    }
+
+    /// Takes the password once a file unread at launch reads.
+    public func readAgain() {
+        file.readAgain { stored in
+            lock = stored?.lock
+            superseded = stored?.superseded ?? []
+        }
     }
 
     /// Makes `lock` the account's password in place of `current`, the one it was made from. Throws
     /// `NoteLockError.passwordChanged` when another device's arrived since, as while the person typed: over it, notes
     /// already under that one would need a password this one doesn't know.
     public func set(_ lock: NotesLock, replacing current: NotesLock?) throws {
+        readAgain()
         guard self.lock == current else {
             throw NoteLockError.passwordChanged
         }
@@ -36,6 +50,7 @@ public final class NotesLockStore {
     /// `remote`'s password goes on standing, as notes here are under it already. Two that hold each other's keys, as
     /// switching accounts can leave them, say nothing of which came last, so there too the account's stands.
     func take(_ remote: NotesLock) throws {
+        readAgain()
         guard let lock else {
             try store(remote)
             return
@@ -52,6 +67,7 @@ public final class NotesLockStore {
     /// Leaves the account without a lock, as a new account starting fresh here must not get the last one's. It's kept, as
     /// folders outside iCloud may hold notes under it.
     func setAside() throws {
+        readAgain()
         try store(nil, superseding: lock)
     }
 
@@ -59,6 +75,7 @@ public final class NotesLockStore {
     /// proves, as a mistyped password's or a shared note's, is left out. Once `lock`'s own is among them, the superseded
     /// locks' keys join it for the account's other devices.
     public func unlock(with keys: [NoteKey]) -> [NoteKey] {
+        readAgain()
         let locks = superseded + (lock.map { [$0] } ?? [])
         var opened: [NoteKeyParameters: NoteKey] = [:]
         var pending = keys.filter { key in locks.contains { $0.isOpened(by: key) } }

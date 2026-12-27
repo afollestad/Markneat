@@ -24,7 +24,9 @@ extension WorkspaceSync {
             return
         }
         for workspace in registry.workspaces {
-            _ = takePinnedPaths(host.pinnedPaths(in: workspace.id), in: workspace.id)
+            if let paths = host.pinnedPaths(in: workspace.id) {
+                _ = takePinnedPaths(paths, in: workspace.id)
+            }
         }
     }
 

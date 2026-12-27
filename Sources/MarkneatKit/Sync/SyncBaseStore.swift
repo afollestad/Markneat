@@ -367,8 +367,11 @@ final class SyncBaseStore {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
+    /// The folder in an account's that holds each zone's records.
+    static let zonesFolderName = "Zones"
+
     private var zonesDirectory: URL {
-        directory.appendingPathComponent("Zones", isDirectory: true)
+        directory.appendingPathComponent(Self.zonesFolderName, isDirectory: true)
     }
 
     private func zoneFileURL(_ name: String, _ generation: Int) -> URL {

@@ -314,6 +314,9 @@ public final class WorkspaceSync {
         connection += 1
         let attempt = connection
         dropConnection()
+        guard readsWhatsKept() else {
+            return
+        }
         shared?.readReceivedPaths()
         let account: String?
         do {
@@ -351,12 +354,7 @@ public final class WorkspaceSync {
             store.reset(keepingChoices: true)
         }
         self.store = store
-        takeAppPins()
-        // Once the store says which workspaces sync.
-        shared?.publishReceivedNotes()
-        lastReceivedPaths = [:]
-        status = .syncing
-        removeStaging()
+        opened()
         guard await prepare(store, choosing: choice, attempt: attempt) else {
             return
         }
@@ -383,24 +381,6 @@ public final class WorkspaceSync {
             return
         }
         await syncNow()
-    }
-
-    /// Backs up what's here before an account's first sync, and sets it aside when starting fresh; `false` when another
-    /// connection replaced `attempt` meanwhile.
-    private func prepare(_ store: SyncBaseStore, choosing choice: AccountChoice?, attempt: Int) async -> Bool {
-        if store.isFirstSync {
-            SyncLog.logger.notice("First sync for this account: backing up the workspaces")
-            await backUp(into: store.directory.appendingPathComponent(SyncBaseStore.backupFolderName, isDirectory: true))
-            guard attempt == connection else {
-                return false
-            }
-            store.update { $0.backedUp = true }
-            store.save()
-        }
-        if choice == .startFresh {
-            await setAsideForNewAccount()
-        }
-        return attempt == connection
     }
 
     /// Forgets the connection in use, so nothing of a previous account's applies to the next, and nothing syncs until

@@ -92,6 +92,8 @@ package final class WorkspaceRouter {
     /// only a workspace Markneat knows, and selects only a Markdown file there.
     package func follow(_ link: WidgetLink) {
         receivedOpenRequest = true
+        // A link can come before the app is active, which reads what a launch before the first unlock couldn't.
+        services.readAgain()
         let lastUsed = WorkspaceRef.internal(services.workspaces.lastUsedID)
         switch link {
         case .open(let key, let path):

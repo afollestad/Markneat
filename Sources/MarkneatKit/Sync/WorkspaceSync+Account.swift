@@ -32,6 +32,26 @@ extension WorkspaceSync {
         )
     }
 
+    /// Whether everything sync compares with the account reads: before that, what's missing here would go out as deleted
+    /// or reset. Tried again with the next sync.
+    func readsWhatsKept() -> Bool {
+        registry.readAgain()
+        // Started on settings not read yet, which say on.
+        if settings.readAgain(), !settings.settings.syncsWorkspaces, !settings.settings.syncsSettings {
+            stop()
+            return false
+        }
+        notesLock?.readAgain()
+        let readsPins = host.map { $0.pinnedPaths(in: registry.lastUsedID) != nil } ?? true
+        guard !registry.isUnread, notesLock?.isUnread != true, readsPins, !SyncBaseStore.isUnread(in: directory) else {
+            SyncLog.logger.error("Couldn't read what's kept on this device; syncing later")
+            needsReconnect = true
+            status = .failed("Markneat couldn't read its files on this device. It tries again with the next sync.")
+            return false
+        }
+        return true
+    }
+
     func accountReadFailed(_ error: any Error) {
         if case SyncTransportError.unentitled = error {
             SyncLog.logger.error("This build can't use the iCloud container")
@@ -41,6 +61,34 @@ extension WorkspaceSync {
             needsReconnect = true
             status = .failed("Markneat couldn't reach iCloud. It tries again with the next sync.")
         }
+    }
+
+    /// Takes up the account's store, just opened.
+    func opened() {
+        takeAppPins()
+        // Once the store says which workspaces sync.
+        shared?.publishReceivedNotes()
+        lastReceivedPaths = [:]
+        status = .syncing
+        removeStaging()
+    }
+
+    /// Backs up what's here before an account's first sync, and sets it aside when starting fresh; `false` when another
+    /// connection replaced `attempt` meanwhile.
+    func prepare(_ store: SyncBaseStore, choosing choice: AccountChoice?, attempt: Int) async -> Bool {
+        if store.isFirstSync {
+            SyncLog.logger.notice("First sync for this account: backing up the workspaces")
+            await backUp(into: store.directory.appendingPathComponent(SyncBaseStore.backupFolderName, isDirectory: true))
+            guard attempt == connection else {
+                return false
+            }
+            store.update { $0.backedUp = true }
+            store.save()
+        }
+        if choice == .startFresh {
+            await setAsideForNewAccount()
+        }
+        return attempt == connection
     }
 
     /// After another account signed in: merges this Mac's workspaces into it, or sets them aside for its own.

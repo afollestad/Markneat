@@ -101,6 +101,8 @@ private struct WorkspaceScene: View {
         // The scene in front opens what the router asks for.
         .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {
+                // First, or a link followed before then asks for a second window on the workspace this scene takes.
+                check()
                 attachOpener()
                 #if DEBUG
                 DemoLaunch.current?.markShown(in: services)
@@ -110,6 +112,10 @@ private struct WorkspaceScene: View {
     }
 
     private func check() {
+        // Launched by a push before the device's first unlock, which workspace to show isn't known yet.
+        guard !isChecked, services.readAgain() || scenePhase == .active else {
+            return
+        }
         guard let shown = services.router.workspace(forWindow: workspace) else {
             // A new window, with a window on every workspace already.
             services.router.openLastICloudWorkspace()

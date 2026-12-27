@@ -87,7 +87,12 @@ package final class WidgetPublisher {
     private func publish() async {
         generation += 1
         let current = generation
+        let isRead = services.readAgain()
         let candidates = observing { candidates() }
+        // Launched before the device's first unlock, it would empty the widgets; reading the stores publishes again.
+        guard isRead else {
+            return
+        }
         let found = await withCheckedContinuation { continuation in
             queue.async {
                 continuation.resume(returning: candidates.compactMap(Self.find))

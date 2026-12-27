@@ -9,28 +9,40 @@ public final class RecentWorkspacesStore {
     public static let limit = 10
 
     public private(set) var folders: [FolderLocation]
-    @ObservationIgnored private let file: StoredJSON<[FolderLocation]>
+    @ObservationIgnored private let file: StateFile<[FolderLocation]>
 
     public init(fileURL: URL) {
-        file = StoredJSON(url: fileURL)
-        folders = Array((file.load() ?? []).prefix(Self.limit))
+        file = StateFile(url: fileURL)
+        folders = Self.listed(file.load())
+    }
+
+    /// Takes the folders once a file unread at launch reads.
+    public func readAgain() {
+        file.readAgain { folders = Self.listed($0) }
     }
 
     public func noteOpened(_ workspace: WorkspaceRef) {
         guard case .folder(let location) = workspace else {
             return
         }
+        readAgain()
         var updated = folders.filter { $0 != location }
         updated.insert(location, at: 0)
         set(Array(updated.prefix(Self.limit)))
     }
 
     public func remove(_ location: FolderLocation) {
+        readAgain()
         set(folders.filter { $0 != location })
     }
 
     public func clear() {
+        readAgain()
         set([])
+    }
+
+    private static func listed(_ stored: [FolderLocation]?) -> [FolderLocation] {
+        Array((stored ?? []).prefix(limit))
     }
 
     private func set(_ updated: [FolderLocation]) {
