@@ -233,7 +233,7 @@ extension SharedNotesSync {
         guard paths.contains(where: lands) else {
             return placement
         }
-        let stem = ((notePath as NSString).lastPathComponent as NSString).deletingPathExtension
+        let stem = Self.folderStem(for: notePath)
         // The folder made for it there already, which its files hold, unless the person put something in it where one goes.
         if let placed = placed(root), placed.workspace == placement.workspace, !placed.folder.isEmpty,
            (placed.folder as NSString).deletingLastPathComponent == placement.folder,

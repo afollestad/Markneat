@@ -216,14 +216,14 @@ extension FileOperations {
 
     /// `name`, trimmed, unless it's one an item can't take.
     private static func validated(_ name: String) throws -> String {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = FileNames.withoutLeadingMarks(name.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !name.isEmpty else {
             throw FileOperationError.emptyName
         }
-        guard !name.contains("/"), !name.contains(":") else {
+        guard !name.unicodeScalars.contains("/"), !name.unicodeScalars.contains(":") else {
             throw FileOperationError.invalidCharacter
         }
-        guard !name.hasPrefix(".") else {
+        guard name.unicodeScalars.first != "." else {
             throw FileOperationError.hiddenName
         }
         return name

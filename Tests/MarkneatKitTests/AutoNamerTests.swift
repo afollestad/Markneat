@@ -31,10 +31,18 @@ struct AutoNamerTests {
         #expect(AutoNamer.sanitizedStem("  lots \t of   space ") == "lots of space")
         #expect(AutoNamer.sanitizedStem("...hidden") == "hidden")
         #expect(AutoNamer.sanitizedStem(". . .") == "Untitled")
+        #expect(AutoNamer.sanitizedStem(".\u{FE0F}hidden") == "hidden")
+        #expect(AutoNamer.sanitizedStem("... \u{FE0F}\u{200B}.hidden") == "hidden")
         #expect(AutoNamer.sanitizedStem(String(repeating: "a", count: 100)).count == AutoNamer.maximumLength)
         let emoji = AutoNamer.sanitizedStem(String(repeating: "🧑‍🚀", count: 80))
         #expect(emoji.utf8.count <= AutoNamer.maximumBytes)
         #expect(emoji.allSatisfy { $0 == "🧑‍🚀" })
+    }
+
+    /// Every note the sidebar lists has its first line read so.
+    @Test(.timeLimit(.minutes(1)))
+    func aLineOfMarksIsNamedInNoTime() {
+        #expect(AutoNamer.sanitizedStem(String(repeating: "\u{FE0F}", count: 200_000) + "Trip") == "Trip")
     }
 
     @Test

@@ -137,7 +137,7 @@ public enum AssetImporter {
                 pendingDash = true
             }
         }
-        let trimmed = String(stem.prefix(80)).trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
+        let trimmed = FileNames.withoutLeadingMarks(String(stem.prefix(80))).trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
         return trimmed.isEmpty ? "image" : trimmed
     }
 

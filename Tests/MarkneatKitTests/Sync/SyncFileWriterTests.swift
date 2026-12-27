@@ -19,6 +19,18 @@ struct SyncFileWriterTests {
         #expect(SyncFileWriter.isValidPath(path))
     }
 
+    /// In either spelling, as a file URL's is decomposed.
+    @Test(arguments: [("각", 85), ("が", 127), ("é", 127), ("漢", 255), ("a", 255)], [false, true])
+    func aNameAsLongAsTheDiskTakesIsTaken(longest: (String, Int), decomposed: Bool) {
+        let (character, count) = longest
+        let isValid = { (count: Int) in
+            let name = String(repeating: character, count: count)
+            return SyncFileWriter.isValidPath("Trip/" + (decomposed ? name.decomposedStringWithCanonicalMapping : name))
+        }
+        #expect(isValid(count))
+        #expect(!isValid(count + 1))
+    }
+
     @Test
     func aPathReadsAsTheDiskSpellsIt() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Writer-\(UUID().uuidString)", isDirectory: true)

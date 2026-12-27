@@ -45,6 +45,10 @@ struct FileOperationsTests {
         #expect(throws: FileOperationError.nameTaken) { try operations.createFolder(in: folder.url, named: "Taken.md") }
         #expect(throws: FileOperationError.invalidCharacter) { try operations.createFolder(in: folder.url, named: "a/b") }
         #expect(throws: FileOperationError.hiddenName) { try operations.createFolder(in: folder.url, named: ".hidden") }
+        // A mark joins the character before it.
+        #expect(throws: FileOperationError.invalidCharacter) { try operations.createFolder(in: folder.url, named: "a/\u{301}b") }
+        #expect(throws: FileOperationError.invalidCharacter) { try operations.createFolder(in: folder.url, named: "a:\u{FE0F}b") }
+        #expect(throws: FileOperationError.hiddenName) { try operations.createFolder(in: folder.url, named: ".\u{301}x") }
         #expect(throws: FileOperationError.emptyName) { try operations.createFolder(in: folder.url, named: " ") }
         var isFolder: ObjCBool = false
         #expect(FileManager.default.fileExists(atPath: folder.url.appendingPathComponent("Trips").path, isDirectory: &isFolder))

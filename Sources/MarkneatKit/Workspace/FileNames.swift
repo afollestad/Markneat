@@ -39,6 +39,15 @@ public enum FileNames {
         return number >= 2
     }
 
+    /// `name` without the marks it starts with that join what's before them, as an emoji's leftover U+FE0F does: they'd join
+    /// the `/` in a path, which sync then refuses (`SyncFileWriter.isValidPath`). Spaces go too, as a mark can follow one, and
+    /// with `orDots`, dots.
+    static func withoutLeadingMarks(_ name: String, orDots: Bool = false) -> String {
+        String(String.UnicodeScalarView(name.unicodeScalars.drop {
+            $0.properties.isWhitespace || $0 == "\u{200B}" || orDots && $0 == "." || "/\($0)".first != "/"
+        }))
+    }
+
     /// Whether anything is at `url`, a symbolic link counting as itself, unfollowed: one leading nowhere from where it
     /// is (out of the Trash, say) is still there.
     static func exists(_ url: URL) -> Bool {

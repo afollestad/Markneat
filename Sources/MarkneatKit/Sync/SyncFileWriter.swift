@@ -31,7 +31,7 @@ struct SyncFileWriter {
     func write(_ data: Data, at path: String, id: SyncRecordID) -> Bool {
         let url = root.appendingPathComponent(path)
         do {
-            try checkInside(path)
+            try check(path)
             try CoordinatedFiles.makeFolder(url.deletingLastPathComponent())
             try CoordinatedFiles.write(data, to: url)
         } catch {
@@ -47,9 +47,15 @@ struct SyncFileWriter {
         Self.onDisk(path, in: root) ?? path
     }
 
-    private func checkInside(_ path: String) throws {
+    /// Throws for a path that leads out of the folder, or is longer whole than the disk takes: an atomic write makes that
+    /// file all the same, and nothing in the folder can then be listed.
+    private func check(_ path: String) throws {
         guard Self.onDisk(path, in: root) != nil else {
             throw CocoaError(.fileWriteNoPermission)
+        }
+        let top = Self.canonicalPath(root.resolvingSymlinksInPath()) ?? root.path
+        guard (top + "/" + path).decomposedStringWithCanonicalMapping.utf8.count < Int(PATH_MAX) else {
+            throw CocoaError(.fileWriteInvalidFileName)
         }
     }
 
@@ -65,13 +71,15 @@ struct SyncFileWriter {
         let url = root.appendingPathComponent(path)
         let stem = Self.copyStem(url.deletingPathExtension().lastPathComponent, labeled: label, pathExtension: url.pathExtension)
         let copy = FileNames.unique(stem: stem, pathExtension: url.pathExtension, in: url.deletingLastPathComponent())
+        let copyPath = ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(copy.lastPathComponent)
         do {
+            try check(copyPath)
             try CoordinatedFiles.write(data, to: copy)
         } catch {
             report("Markneat couldn't save a copy of “\(url.lastPathComponent)”. It tries again with the next sync.")
             return nil
         }
-        return ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(copy.lastPathComponent)
+        return copyPath
     }
 
     /// Whether a conflict copy from `editor` holding `digest` is beside `path` already (`writeConflictCopy`).
@@ -104,7 +112,7 @@ struct SyncFileWriter {
         return "Conflict from \(name)"
     }
 
-    /// "Stem (label)", shortened to leave a name the file system takes (255 bytes) with its extension and a " N" to make
+    /// "Stem (label)", shortened to leave a name any file system takes (255 bytes) with its extension and a " N" to make
     /// it unique.
     static func copyStem(_ stem: String, labeled label: String, pathExtension: String) -> String {
         let suffix = " (\(label))"
@@ -124,7 +132,7 @@ struct SyncFileWriter {
         let destination = isTaken ? freePath(beside: new, excluding: source) : new
         let target = root.appendingPathComponent(destination)
         do {
-            try checkInside(destination)
+            try check(destination)
             try CoordinatedFiles.makeFolder(target.deletingLastPathComponent())
             try CoordinatedFiles.move(source, to: target)
             return destination
@@ -180,15 +188,17 @@ struct SyncFileWriter {
 
     /// Whether a path from another device stays inside its folder and names something sync would list: relative, with
     /// no empty, `.`, `..`, or hidden component. Read by bytes, as the disk does: in a `Character`, a mark such as U+0600 or
-    /// U+0301 hides the `/` or `.` beside it, and what splits the path so would then see fewer components.
+    /// U+0301 hides the `/` or `.` beside it, and what splits the path so would then see fewer components. A name's length is
+    /// counted as the disk does, decomposed and in UTF-16 units; the whole path's depends on where the folder is (`check`).
     nonisolated static func isValidPath(_ path: String) -> Bool {
         let slash = UInt8(ascii: "/")
+        let path = path.decomposedStringWithCanonicalMapping
         guard path.utf8.count <= 1_024, !path.utf8.contains(0) else {
             return false
         }
         let components = path.utf8.split(separator: slash, omittingEmptySubsequences: false)
         return components.count == path.split(separator: "/", omittingEmptySubsequences: false).count
-            && components.allSatisfy { !$0.isEmpty && $0.first != UInt8(ascii: ".") && $0.count <= 255 }
+            && components.allSatisfy { !$0.isEmpty && $0.first != UInt8(ascii: ".") && Substring($0).utf16.count <= 255 }
     }
 
     /// Whether a symbolic link is at `path`, wherever that leads, as a drive that isn't there.
@@ -212,15 +222,14 @@ struct SyncFileWriter {
     /// `path` as the disk spells what it opens under `root`, as far as that's there: APFS takes `Paßwords.md` for
     /// `Passwords.md`, which no comparison of strings tells reliably. `nil` when a symbolic link leads it out of `root`.
     nonisolated static func onDisk(_ path: String, in root: URL) -> String? {
-        let canonical = { (url: URL) in try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.canonicalPathKey]).canonicalPath }
-        guard let top = canonical(root.resolvingSymlinksInPath()).map({ $0 + "/" }) else {
+        guard let top = canonicalPath(root.resolvingSymlinksInPath()).map({ $0 + "/" }) else {
             return path
         }
         var (found, missing) = (path, "")
         while !found.isEmpty {
             let item = root.appendingPathComponent(found)
             // A link is an item of its own, but what's missing would go where it leads.
-            if let real = canonical(missing.isEmpty ? item : item.resolvingSymlinksInPath()) {
+            if let real = canonicalPath(missing.isEmpty ? item : item.resolvingSymlinksInPath()) {
                 let inside = real.utf8.starts(with: top.utf8) ? String(bytes: real.utf8.dropFirst(top.utf8.count), encoding: .utf8) : nil
                 return inside.map { $0 + missing }
             }
@@ -228,5 +237,11 @@ struct SyncFileWriter {
             found = (found as NSString).deletingLastPathComponent
         }
         return path
+    }
+
+    /// Not of a link it ends in, which is an item of its own.
+    private nonisolated static func canonicalPath(_ url: URL) -> String? {
+        // From its path: a URL keeps what it read before.
+        try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.canonicalPathKey]).canonicalPath
     }
 }

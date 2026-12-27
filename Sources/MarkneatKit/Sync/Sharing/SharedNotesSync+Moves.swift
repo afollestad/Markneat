@@ -195,10 +195,22 @@ extension SharedNotesSync {
         // At once: moved files that a crash left recorded where they were would go up as the person's own.
         store.save()
         // One named after the note is the folder `freePlacement` made it, which goes too.
-        let stem = store.base(root)?.path.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension }
+        let stem = store.base(root)?.path.map(Self.folderStem)
         let made = stem.map { FileNames.isVariant((from.folder as NSString).lastPathComponent, of: $0) } == true
         let top = made ? (from.folder as NSString).deletingLastPathComponent : from.folder
         return ([from.workspace, placement.workspace], VacatedFiles(paths: vacated, top: top, folder: source, workspace: from.workspace))
+    }
+
+    /// The name of the folder made for the note at `notePath`, short: the note's own name in it may be as long, and the two
+    /// together longer than a disk takes.
+    static func folderStem(for notePath: String) -> String {
+        var stem = ((notePath as NSString).lastPathComponent as NSString).deletingPathExtension.decomposedStringWithCanonicalMapping
+        let isLong = stem.utf8.count > 120
+        while stem.utf8.count > 120 || isLong && stem.last?.isWhitespace == true {
+            stem.removeLast()
+        }
+        // One letter under a hundred marks is longer than that by itself.
+        return stem.isEmpty ? "Note" : stem.precomposedStringWithCanonicalMapping
     }
 
     /// Each of `root`'s files' path relative to its note's folder, as `ownerPath` names it, so a rename made here and

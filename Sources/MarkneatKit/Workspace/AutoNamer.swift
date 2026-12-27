@@ -75,10 +75,7 @@ public enum AutoNamer {
             // Only `Cc`: `CharacterSet.controlCharacters` also holds format characters, such as the joiner inside 🧑‍🚀.
             scalar.properties.generalCategory == .control || scalar.properties.isWhitespace ? " " : Character(scalar)
         })
-        var stem = cleaned.split(separator: " ").joined(separator: " ")
-        while stem.hasPrefix(".") {
-            stem = String(stem.dropFirst()).trimmingCharacters(in: .whitespaces)
-        }
+        var stem = FileNames.withoutLeadingMarks(cleaned.split(separator: " ").joined(separator: " "), orDots: true)
         if stem.count > maximumLength {
             stem = String(stem.prefix(maximumLength))
         }

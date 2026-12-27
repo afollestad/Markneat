@@ -171,6 +171,22 @@ extension SharedNotesSyncTests {
         #expect(macQ.sync.issues.isEmpty)
     }
 
+    /// Its folder named after it too, the path would be longer than a disk takes.
+    @Test
+    func aSharedNoteWithALongNameArrivesBesideOneOfThatName() async throws {
+        let name = String(repeating: "각", count: 80) + ".md"
+        let macP = await world.addMac("Mac P", account: "participant")
+        try macP.write("mine\n", name)
+        #expect(await world.settle())
+        try await share([name: "# Plan\n"], note: name)
+        try macP.write("later\n", "Later.md")
+        #expect(await world.settle())
+
+        #expect(macP.read(name) == "mine\n")
+        #expect(macP.read(String(repeating: "각", count: 13) + "/" + name) == "# Plan\n")
+        #expect(world.server.cloud(for: "participant").files(in: .notes)["Later.md"] != nil)
+    }
+
     @Test
     func aSharedFileGoesNowhereALinkLeads() async throws {
         let root = try await share(permission: .readWrite)
