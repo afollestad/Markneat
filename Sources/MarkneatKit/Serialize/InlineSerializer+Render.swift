@@ -220,7 +220,7 @@ extension InlineSerializer {
         markdown.drop { $0 == " " || $0 == "\t" }.first == "\n"
     }
 
-    /// The wrappers `render` writes, indexed for its walk: which are open over each stretch between boundaries, and which
+    /// Wrappers indexed for a walk over them: which are open over each stretch between boundaries, and which
     /// start or end at an offset, each in the order given, which ties in nesting keep. Filtered whole for each stretch, a
     /// paragraph of thousands of styled lines took seconds to write.
     struct WrapperIndex {

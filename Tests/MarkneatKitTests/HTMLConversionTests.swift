@@ -85,6 +85,17 @@ struct HTMLConversionTests {
         #expect(HTMLRenderer.inline(content) == "<strong>ab<em>c</em></strong><em>d</em>")
     }
 
+    /// Takes minutes where each run looks through every style.
+    @Test(.timeLimit(.minutes(1)))
+    func renderingAParagraphOfThousandsOfStyles() {
+        let count = 40_000
+        let content = InlineContent(
+            text: String(repeating: "ab", count: count),
+            spans: (0..<count).map { InlineSpan($0 * 2..<$0 * 2 + 1, .strong(.asterisk)) }
+        )
+        #expect(HTMLRenderer.inline(content) == String(repeating: "<strong>a</strong>b", count: count))
+    }
+
     @Test
     func importingReadsBlocksAndStyles() throws {
         let fragment = try #require(HTMLImporter.fragment(from: """

@@ -359,7 +359,10 @@ private struct InlineHTMLWriter {
     func html() -> String {
         let units = Array(content.text.utf16)
         let atoms = content.spans.filter(\.style.isAtom).sorted { $0.range.lowerBound < $1.range.lowerBound }
+        // Outer spans first: the one starting earlier, then the longer one.
         let wrappers = content.spans.filter { !$0.style.isAtom && !$0.range.isEmpty && markup.writes($0.style) }
+            .sorted { ($0.range.lowerBound, -$0.range.upperBound) < ($1.range.lowerBound, -$1.range.upperBound) }
+        var walk = InlineSerializer.WrapperWalk(index: InlineSerializer.WrapperIndex(wrappers))
         var boundaries = Set([0, units.count])
         for span in content.spans {
             boundaries.insert(span.range.lowerBound)
@@ -370,9 +373,7 @@ private struct InlineHTMLWriter {
         var stack: [InlineSpan] = []
         var atomIndex = 0
         for (start, end) in zip(points, points.dropFirst()) {
-            // Outer spans first: the one starting earlier, then the longer one.
-            let active = wrappers.filter { $0.range.lowerBound <= start && $0.range.upperBound >= end }
-                .sorted { ($0.range.lowerBound, -$0.range.upperBound) < ($1.range.lowerBound, -$1.range.upperBound) }
+            let active = walk.active(from: start, to: end)
             let shared = zip(stack, active).prefix { $0 == $1 }.count
             for span in stack[shared...].reversed() {
                 output += span.style.closingTag
