@@ -291,13 +291,13 @@ public enum AssetAwareMover {
         return path.isEmpty ? "." : path
     }
 
-    /// A path as a destination writes it: anything a destination would read as an escape, a query, a fragment, an end,
-    /// or a quote, and any whitespace (a screenshot's name has U+202F), percent-encoded as UTF-8. Other characters,
+    /// A path as a destination writes it: anything a destination would read as an escape, a query, a fragment, a scheme, an
+    /// end, or a quote, and any whitespace (a screenshot's name has U+202F), percent-encoded as UTF-8. Other characters,
     /// letters beyond ASCII among them, stay as they are, but composed (`composed(_:)`).
     static func encoded(_ path: String) -> String {
         var result = ""
         for scalar in composed(path).unicodeScalars {
-            let isSyntax = scalar.isASCII && (scalar.value < 0x21 || scalar.value == 0x7F || "%#?()<>\\\"'`[]".unicodeScalars.contains(scalar))
+            let isSyntax = scalar.isASCII && (scalar.value < 0x21 || scalar.value == 0x7F || "%#?:()<>\\\"'`[]".unicodeScalars.contains(scalar))
             if isSyntax || scalar.properties.isWhitespace {
                 result += MarkdownReferences.percentEncoded(scalar)
             } else {

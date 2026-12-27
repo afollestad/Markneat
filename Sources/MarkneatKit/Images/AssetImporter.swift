@@ -141,8 +141,8 @@ public enum AssetImporter {
         return trimmed.isEmpty ? "image" : trimmed
     }
 
-    /// `file`'s path from `directory`, when it's inside it, with `%`, `#`, and `?` percent-encoded: unencoded, a source
-    /// reads them as an escape, a fragment, and a query (`ImageReference`).
+    /// `file`'s path from `directory`, when it's inside it, with `%`, `#`, `?`, and `:` percent-encoded: unencoded, a source
+    /// reads them as an escape, a fragment, a query, and a URL's scheme (`ImageReference`).
     public static func relativePath(of file: URL, from directory: URL) -> String? {
         let fileComponents = file.resolvingSymlinksInPath().standardizedFileURL.pathComponents
         let directoryComponents = directory.resolvingSymlinksInPath().standardizedFileURL.pathComponents
@@ -151,7 +151,7 @@ public enum AssetImporter {
         }
         let path = AssetAwareMover.composed(fileComponents.dropFirst(directoryComponents.count).joined(separator: "/"))
         // Literally: the `#` of an emoji such as `#️⃣` is one `Character` with its marks.
-        return [("%", "%25"), ("#", "%23"), ("?", "%3F")].reduce(path) { path, escape in
+        return [("%", "%25"), ("#", "%23"), ("?", "%3F"), (":", "%3A")].reduce(path) { path, escape in
             path.replacingOccurrences(of: escape.0, with: escape.1, options: .literal)
         }
     }

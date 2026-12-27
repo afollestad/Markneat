@@ -59,6 +59,25 @@ struct LinkFollowerTests {
         #expect(try String(contentsOf: index, encoding: .utf8) == "[g](Guide.md)\n", "As a file URL spells it")
     }
 
+    /// Finder shows it as `Q3/Q4`; unescaped, `Q3:` would read as a URL's scheme.
+    @Test
+    func aLinkFollowsToAndFromANameWithASlash() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let old = try workspace.write("# Note\n", to: "Plan.md")
+        let index = try workspace.write("[a](Plan.md)\n", to: "Index.md")
+        let new = workspace.url.appendingPathComponent("Q3:Q4.md")
+        #expect(AssetImporter.relativePath(of: new, from: workspace.url) == "Q3%3AQ4.md")
+
+        try FileManager.default.moveItem(at: old, to: new)
+        _ = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), rewrites: nil, root: workspace.url)
+        #expect(try contents(of: index) == "[a](Q3%3AQ4.md)\n")
+
+        try FileManager.default.moveItem(at: new, to: old)
+        _ = LinkFollower.follow(from: new, to: old, in: notes(in: workspace), rewrites: nil, root: workspace.url)
+        #expect(try contents(of: index) == "[a](Plan.md)\n")
+    }
+
     /// Links into a moved folder follow it; a renamed folder's own notes, climbing out and back in by the old name, do too.
     @Test
     func linksIntoARenamedFolderFollowIt() throws {
