@@ -26,6 +26,9 @@ public final class InternalWorkspaceRegistry {
     /// merges each with its zone instead of taking every file it lacks for deleted (`WorkspaceSync.reconcile`), however many
     /// launches that takes, as while workspaces don't sync. A first launch's Notes is one, as is each after a lost list.
     @ObservationIgnored private(set) var remadeFolders: Set<WorkspaceID> = []
+    /// When the person last deleted each workspace here, one back since included: a list that only lacks a workspace is an
+    /// older one, put back (`WorkspaceSync.isGone`).
+    @ObservationIgnored private(set) var deletions: [WorkspaceID: Date] = [:]
     /// Told of each workspace the person creates, renames, or deletes here, for sync to send (`WorkspaceSync`); never of
     /// a change sync applies through its own entry points (`InternalWorkspaceRegistry+Sync.swift`).
     @ObservationIgnored var onLocalChange: ((WorkspaceRegistryChange) -> Void)?
@@ -42,6 +45,7 @@ public final class InternalWorkspaceRegistry {
         }
         workspaces = stored?.workspaces ?? []
         folders = stored?.folderNumbers ?? [:]
+        deletions = stored?.deletionDates ?? [:]
         if let home = stored?.home, home != StorageHome.number(of: self.home), home == StorageHome.saved(in: syncDirectory) {
             takeCopiedFolders()
         }
@@ -177,14 +181,14 @@ public final class InternalWorkspaceRegistry {
 
     /// Moves the workspace's folder to the Trash and forgets the workspace. The last workspace can't be deleted.
     public func delete(_ id: WorkspaceID) throws {
-        try remove(id)
+        try remove(id, forGood: true)
         onLocalChange?(.deleted(id))
     }
 
     /// Moves the workspace's folder to the Trash, wherever in `Workspaces/` it went outside Markneat, and forgets it,
     /// telling no one. A folder at its path that doesn't record it stays; one it moved to would bring it back at the next
     /// launch (`adoptUnlistedFolders`).
-    func remove(_ id: WorkspaceID) throws {
+    func remove(_ id: WorkspaceID, forGood: Bool = false) throws {
         guard let workspace = workspace(id) else {
             throw WorkspaceRegistryError.notFound
         }
@@ -197,6 +201,10 @@ public final class InternalWorkspaceRegistry {
         workspaces.removeAll { $0.id == id }
         remadeFolders.remove(id)
         folders[id] = nil
+        if forGood {
+            // Later than the last one whatever the clock says, or sync would take it for that one, undone since.
+            deletions[id] = max(Date(), deletions[id]?.addingTimeInterval(1) ?? .distantPast)
+        }
         if lastUsedID == id {
             lastUsedID = workspaces[0].id
         }
@@ -412,7 +420,7 @@ public final class InternalWorkspaceRegistry {
 
     private var registryFile: RegistryFile {
         let merged = folders.filter { !remadeFolders.contains($0.key) }
-        return RegistryFile(workspaces: workspaces, lastUsed: lastUsedID, folders: merged, home: StorageHome.number(of: home))
+        return RegistryFile(workspaces: workspaces, lastUsed: lastUsedID, folders: merged, home: StorageHome.number(of: home), deletions: deletions)
     }
 
     /// Sync merged a remade folder with its zone, or found nothing to merge (`remadeFolders`).

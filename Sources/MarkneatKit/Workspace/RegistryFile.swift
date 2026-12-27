@@ -8,14 +8,21 @@ struct RegistryFile: Codable, Equatable {
     private var folders: [String: UInt64]
     /// The file number of the folder that holds the list, the workspaces and what sync keeps.
     var home: UInt64?
+    private var deletions: [String: Date]
     /// Whether decoding dropped an entry it couldn't read. Never stored.
     var skippedEntries = false
 
-    init(workspaces: [InternalWorkspace], lastUsed: WorkspaceID?, folders: [WorkspaceID: UInt64], home: UInt64?) {
+    init(workspaces: [InternalWorkspace], lastUsed: WorkspaceID?, folders: [WorkspaceID: UInt64], home: UInt64?, deletions: [WorkspaceID: Date]) {
         self.workspaces = workspaces
         self.lastUsed = lastUsed
         self.folders = Dictionary(uniqueKeysWithValues: folders.map { ($0.key.rawValue, $0.value) })
         self.home = home
+        self.deletions = Dictionary(uniqueKeysWithValues: deletions.map { ($0.key.rawValue, $0.value) })
+    }
+
+    /// When the person last deleted each workspace here, kept for good.
+    var deletionDates: [WorkspaceID: Date] {
+        Dictionary(uniqueKeysWithValues: deletions.map { (WorkspaceID(rawValue: $0.key), $0.value) })
     }
 
     /// Each workspace's folder's file number.
@@ -40,10 +47,12 @@ struct RegistryFile: Codable, Equatable {
         lastUsed = try? container.decodeIfPresent(WorkspaceID.self, forKey: .lastUsed)
         folders = (try? container.decode([String: UInt64].self, forKey: .folders)) ?? [:]
         home = try? container.decodeIfPresent(UInt64.self, forKey: .home)
+        deletions = (try? container.decode([String: Date].self, forKey: .deletions)) ?? [:]
     }
 
     static func == (lhs: RegistryFile, rhs: RegistryFile) -> Bool {
         lhs.workspaces == rhs.workspaces && lhs.lastUsed == rhs.lastUsed && lhs.folders == rhs.folders && lhs.home == rhs.home
+            && lhs.deletions == rhs.deletions
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -51,6 +60,7 @@ struct RegistryFile: Codable, Equatable {
         case lastUsed
         case folders
         case home
+        case deletions
     }
 
     /// Decodes anything, to step past an entry that isn't a workspace.

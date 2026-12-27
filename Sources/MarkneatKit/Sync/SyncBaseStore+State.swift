@@ -180,6 +180,9 @@ extension SyncBaseStore {
         var detached: Set<WorkspaceID> = []
         /// Workspaces deleted on purpose, by another Mac or, once its zone is gone, this one.
         var tombstones: Set<WorkspaceID> = []
+        /// When each workspace that came back here was last deleted here (`InternalWorkspaceRegistry.deletions`), by ID: an
+        /// older list, put back, may still say so.
+        var undoneDeletions: [String: Date] = [:]
         /// Workspaces deleted here whose tombstone must be saved before their zone is deleted.
         var outgoingTombstones: Set<WorkspaceID> = []
         /// Workspaces whose tombstone is saved and whose zone still has to be deleted.
@@ -275,6 +278,7 @@ extension SyncBaseStore {
             }
             detached = field(.detached, [])
             tombstones = field(.tombstones, [])
+            undoneDeletions = field(.undoneDeletions, [:])
             outgoingTombstones = field(.outgoingTombstones, [])
             outgoingZoneDeletions = field(.outgoingZoneDeletions, [])
             sharingDeletions = field(.sharingDeletions, [:])

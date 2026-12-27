@@ -78,6 +78,41 @@ extension WorkspaceSync {
         }
     }
 
+    /// Whether the workspace `id`, which the list lacks, is gone for good: deleted here, or by what sync has yet to do.
+    func isGone(_ id: WorkspaceID, in store: SyncBaseStore) -> Bool {
+        let state = store.state
+        let isDeleted = registry.deletions[id].map { $0 > state.undoneDeletions[id.rawValue] ?? .distantPast } ?? false
+        return isDeleted || state.tombstones.contains(id) || state.awaitingConfirmation.contains(id) || state.detached.contains(id)
+            || state.outgoingTombstones.contains(id) || state.outgoingZoneDeletions.contains(id)
+    }
+
+    /// Keeps that each of `workspaces`, listed here, is back from its last deletion, which an older list may still name
+    /// once it's put back (`isGone`).
+    func noteBack(_ workspaces: [WorkspaceID]) {
+        guard let store else {
+            return
+        }
+        let undone = store.state.undoneDeletions
+        let back = registry.deletions.filter { workspaces.contains($0.key) && $0.value > undone[$0.key.rawValue] ?? .distantPast }
+        guard !back.isEmpty else {
+            return
+        }
+        store.update { state in
+            back.forEach { state.undoneDeletions[$0.key.rawValue] = $0.value }
+        }
+    }
+
+    /// Has the synced workspace `id` come again whole, where the list only lacks it: an older one was put back, as from the
+    /// backup Settings shows. What outlives its links stays (`SyncBaseStore.forget`).
+    func fetchAgain(_ id: WorkspaceID) {
+        SyncLog.logger.notice("A synced workspace is missing from the list; fetching it again")
+        let zone = SyncZone.workspace(id)
+        held.drop(in: zone)
+        transport.cancelPending(in: zone)
+        store?.forget(zone, keepingPriorDigests: true)
+        requestRefetch()
+    }
+
     /// Whether `fetched` is a zone deleted and made again under the name of the one this Mac agreed, as by Sync Again on a
     /// Mac that kept the workspace, while this Mac saw neither the deletion nor its withdrawal: its workspace's record was
     /// first saved apart from the one agreed, or the zone comes without it, whole or listing it deleted, which Markneat

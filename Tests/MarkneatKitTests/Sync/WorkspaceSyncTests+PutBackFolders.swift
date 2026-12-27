@@ -204,6 +204,149 @@ extension WorkspaceSyncTests {
         #expect(macB.files(in: work.id) == ["X.md": "x\n"])
     }
 
+    /// From the backup Settings shows in Finder, or a copy of the storage, taken before another device made a workspace.
+    @Test(arguments: [false, true])
+    func anOlderListPutBackDeletesNoWorkspaceMadeSince(fromBackup: Bool) async throws {
+        try macA.write("x\n", "X.md")
+        await syncBoth()
+        macB.sync.flush()
+        let old = try copyOfStorage("old")
+        defer { try? FileManager.default.removeItem(at: old) }
+        let work = try macA.registry.create(named: "Work")
+        try macA.write("w\n", "W.md", in: work.id)
+        await syncBoth()
+        await syncBoth()
+
+        try await putBackList(from: fromBackup ? #require(macB.sync.backupDirectory) : old)
+        await syncBoth()
+        await syncBoth()
+
+        #expect(macA.sync.awaitingConfirmation.isEmpty)
+        #expect(cloud.files(in: work.id) == ["W.md": "w\n"])
+        #expect(macB.files(in: work.id) == ["W.md": "w\n"])
+    }
+
+    /// The list put back says it was deleted, which another device has undone since.
+    @Test
+    func anOlderListPutBackDeletesNoWorkspaceBackSince() async throws {
+        let work = try macA.registry.create(named: "Work")
+        try macA.write("w\n", "W.md", in: work.id)
+        await syncBoth()
+        try macB.registry.delete(work.id)
+        await syncBoth()
+        await syncBoth()
+        let old = try copyOfStorage("old")
+        defer { try? FileManager.default.removeItem(at: old) }
+        await macA.sync.confirmDeletion(of: work.id, false)
+        await macA.sync.syncAgain(work.id)
+        await syncBoth()
+        await syncBoth()
+        #expect(macB.files(in: work.id) == ["W.md": "w\n"])
+
+        try await putBackList(from: old)
+        #expect(macA.sync.awaitingConfirmation.isEmpty)
+        #expect(cloud.files(in: work.id) == ["W.md": "w\n"])
+        #expect(macB.files(in: work.id) == ["W.md": "w\n"])
+
+        macB.sync.stop()
+        try InternalWorkspaceRegistry(profile: macB.profile).delete(work.id)
+        await macB.restart()
+        await syncBoth()
+        #expect(macA.sync.awaitingConfirmation == [work.id])
+    }
+
+    /// The list set aside says Notes was deleted, which starting fresh with another account makes again.
+    @Test
+    func theBackupPutBackAfterStartingFreshDeletesNothing() async throws {
+        _ = try macB.registry.create(named: "Work")
+        try macB.registry.delete(.notes)
+        await syncBoth()
+        let other = SyncTestCloud(account: "account-b")
+        let macD = SyncTestMac(cloud: other, name: "Mac D")
+        defer { macD.cleanUp() }
+        try macD.write("mine\n", "Mine.md")
+        await macD.start()
+        await macD.sync()
+        await macB.switchAccount(to: other)
+        await macB.sync.resolveAccountChange(.startFresh)
+        for mac in [macB, macD, macB] {
+            await mac.sync()
+        }
+        #expect(macB.files()["Mine.md"] == "mine\n")
+
+        try await putBackList(from: #require(macB.sync.backupDirectory))
+        await macD.sync()
+        #expect(macD.sync.awaitingConfirmation.isEmpty)
+        #expect(other.files(in: .notes)["Mine.md"] == "mine\n")
+        #expect(macB.files()["Mine.md"] == "mine\n")
+    }
+
+    @Test
+    func aWorkspaceDeletedAgainOnceTheClockIsSetBackGoes() async throws {
+        let work = try macB.registry.create(named: "Work")
+        await syncBoth()
+        macB.sync.stop()
+        let list = macB.profile.applicationSupportDirectory.appendingPathComponent("workspaces.json")
+        var stored = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: list)) as? [String: Any])
+        stored["deletions"] = [work.id.rawValue: Date().timeIntervalSinceReferenceDate + 86_400]
+        try JSONSerialization.data(withJSONObject: stored).write(to: list)
+        await macB.restart()
+        await syncBoth()
+        #expect(macA.registry.workspace(work.id) != nil)
+
+        macB.sync.stop()
+        try InternalWorkspaceRegistry(profile: macB.profile).delete(work.id)
+        await macB.restart()
+        await syncBoth()
+        #expect(macB.registry.workspace(work.id) == nil)
+        #expect(macA.sync.awaitingConfirmation == [work.id])
+    }
+
+    @Test(arguments: [false, true])
+    func whatAnotherPersonNamedStaysOutOnceAnOlderListIsPutBack(putsBack: Bool) async throws {
+        await syncBoth()
+        let old = try copyOfStorage("old")
+        defer { try? FileManager.default.removeItem(at: old) }
+        let work = try macA.registry.create(named: "Work")
+        try macA.write("# Plan\n", "Plan.md", in: work.id)
+        try macA.write("private", "Taxes.pdf", in: work.id)
+        await syncBoth()
+        try await shareFromMacB("Plan.md", in: work.id)
+        let root = try #require(cloud.fileID("Plan.md", in: work.id))
+        try participantSaves(Data("![](Taxes.pdf)\n".utf8), as: root)
+        await settle()
+        try cloud.stopSharing(#require(cloud.record(root)?.shareName))
+        await settle()
+        if putsBack {
+            try await putBackList(from: old)
+        }
+        try await shareFromMacB("Plan.md", in: work.id)
+        await settle()
+
+        #expect(macB.files(in: work.id)["Taxes.pdf"] == "private")
+        #expect(try cloud.record(#require(cloud.fileID("Taxes.pdf", in: work.id)))?.parent == nil)
+    }
+
+    private func shareFromMacB(_ path: String, in workspace: WorkspaceID) async throws {
+        _ = try await macB.sync.shareNote(at: path, in: workspace, unsavedNotes: [], rewrites: macB.rewrites) { note in
+            try shareLikeTheService(note)
+        }
+        await macB.sync()
+        await macB.sync()
+    }
+
+    private func putBackList(from source: URL) async throws {
+        macB.sync.stop()
+        for name in ["Workspaces", "workspaces.json"] {
+            let item = macB.profile.applicationSupportDirectory.appendingPathComponent(name)
+            try FileManager.default.removeItem(at: item)
+            try FileManager.default.copyItem(at: source.appendingPathComponent(name), to: item)
+        }
+        await macB.restart()
+        await syncBoth()
+        await syncBoth()
+    }
+
     /// As a restore or a new Mac does, Markneat then opened there without sync.
     private func moveStorage() throws {
         let copy = try copyOfStorage("moved")

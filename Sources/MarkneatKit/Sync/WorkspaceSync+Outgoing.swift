@@ -59,12 +59,17 @@ extension WorkspaceSync {
         reconcileNotesLock()
         reconcilePlacements()
         queuePins()
+        noteBack(registry.workspaces.map(\.id))
         if syncsWorkspaces {
             for zone in store.syncedZones {
                 guard case .workspace(let id) = zone, registry.workspace(id) == nil, !removing.contains(id) else {
                     continue
                 }
-                workspaceDeletedHere(id)
+                if isGone(id, in: store) {
+                    workspaceDeletedHere(id)
+                } else {
+                    fetchAgain(id)
+                }
             }
             forgetUnlisted(in: store)
         }
@@ -82,7 +87,9 @@ extension WorkspaceSync {
     /// again.
     private func forgetUnlisted(in store: SyncBaseStore) {
         let kept = Set(registry.workspaces.map(\.id)).union(removing)
-        let unlisted = store.zonesWithHistory.subtracting(kept.map(SyncZone.workspace))
+        let unlisted = store.zonesWithHistory.subtracting(kept.map(SyncZone.workspace)).filter { zone in
+            zone.workspace.map { isGone($0, in: store) } ?? true
+        }
         let state = store.state
         let sets = [state.detached, state.outgoingWithdrawals, state.withdrawn, state.mergingWithdrawn, state.rejoining]
         guard sets.contains(where: { !$0.isSubset(of: kept) }) || !unlisted.isEmpty else {

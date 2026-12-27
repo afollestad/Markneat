@@ -220,8 +220,10 @@ extension WorkspaceSync {
             report("Markneat couldn't make a folder for “\(payload.name)” from another device.")
             return false
         }
-        // A new folder: nothing in it has a history here, whatever this Mac kept of one it trashed.
-        store.dropHistory(in: .workspace(id))
+        noteBack([id])
+        // A new folder: nothing in it has a history here, whatever this Mac kept of one it trashed. What other people named
+        // still stays out of a share.
+        store.setPriorDigests([:], in: .workspace(id))
         store.setEntry(.workspace(id), .init(path: adopted.name, isFolder: false))
         return true
     }
