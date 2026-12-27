@@ -257,4 +257,17 @@ extension EditorWindowTests {
         #expect(editing.list.insertOverSelection("zz\nyy"))
         #expect(editing.markdown.hasPrefix("- zz\n- yy\n"))
     }
+
+    @Test(arguments: [false, true])
+    func severalLinesPutOverANestedEmptyBulletTakeItsPlace(asBlocks: Bool) {
+        let editing = Editing("- a\n  - b\n  -\n  - d\n- e\n")
+        defer { editing.close() }
+        if asBlocks {
+            editing.list.engine.selectBlocks(BlockSelection(anchor: 0, focus: 2))
+        } else {
+            editing.list.engine.select(from: DocumentPosition(index: 0, offset: 0), to: DocumentPosition(index: 2, offset: 0), backward: false)
+        }
+        #expect(editing.list.insertOverSelection("zz\nyy"))
+        #expect(editing.markdown == "- zz\n  - d\n- yy\n- e\n")
+    }
 }

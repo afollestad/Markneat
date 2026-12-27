@@ -95,7 +95,7 @@ extension MarkdownDocument {
     }
 
     /// What's left of the items in `containers`, a delete's end's, settles into the leaf at `index` (`settleItems`), or,
-    /// `.byCaller`, goes in `ended`.
+    /// `.byCaller`, goes in `ended`, `nil` with nothing left.
     mutating func settle(
         _ containers: ContainerPath,
         joinedInto index: Int,
@@ -104,10 +104,21 @@ extension MarkdownDocument {
         ended: inout ContainerPath?
     ) {
         if settling == .byCaller {
-            ended = containers
+            // Nothing to settle otherwise, and the caller's lines may go past an item's nested blocks.
+            ended = hasRest(of: containers, after: index) ? containers : nil
         } else {
             settleItems(of: containers, joinedInto: index, keepingText: keepingText, beforeText: settling == .beforeText)
         }
+    }
+
+    /// Whether the leaf after the one at `index` is in an item of `containers` that the one at `index` isn't in.
+    private func hasRest(of containers: ContainerPath, after index: Int) -> Bool {
+        guard index + 1 < leaves.count else {
+            return false
+        }
+        let kept = Set(index < 0 ? [] : leaves[index].containers.frames.map(\.id))
+        let rest = Set(leaves[index + 1].containers.frames.map(\.id))
+        return containers.frames.contains { $0.listItem != nil && !kept.contains($0.id) && rest.contains($0.id) }
     }
 
     /// The containers of the leaf at `index` that the one before it is in too.
@@ -119,7 +130,8 @@ extension MarkdownDocument {
     /// Deletes blocks, as Delete and Cut do: what's left of an item whose first block went settles as after a join into
     /// the block before (`settleItems`), taken by the item that block is in or its nested items lifted into its place,
     /// rather than staying under a marker with nothing of its own, unless that block is empty (`settleRest`).
-    public mutating func deleteBlocks(_ range: Range<Int>) {
+    /// `keepingText`: text left first in an item stays there.
+    public mutating func deleteBlocks(_ range: Range<Int>, keepingText: Bool = false) {
         guard !range.isEmpty else {
             return
         }
@@ -127,7 +139,7 @@ extension MarkdownDocument {
         let ended = leaves[range.upperBound - 1].containers
         removeLeaves(range)
         // Lists meeting where the blocks went join as they settle, and tables are repaired.
-        settleItems(of: ended, joinedInto: range.lowerBound - 1)
+        settleItems(of: ended, joinedInto: range.lowerBound - 1, keepingText: keepingText)
     }
 
     /// After a delete that ended in `ended` and left the leaf at `index` before what follows, the items of `ended` that leaf

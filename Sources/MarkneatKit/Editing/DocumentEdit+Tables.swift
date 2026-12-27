@@ -263,7 +263,7 @@ extension MarkdownDocument {
     /// or an empty paragraph made where it was when it was all the document held.
     private mutating func deleteTable(_ rows: Range<Int>) -> DocumentPosition {
         let containers = leaves[rows.lowerBound].containers
-        deleteBlocks(rows)
+        deleteBlocks(rows, keepingText: true)
         if leaves.isEmpty {
             insert([(kind: .paragraph, content: .inline(.empty))], at: 0, containers: containers)
         }

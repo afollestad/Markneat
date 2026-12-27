@@ -68,7 +68,8 @@ extension DocumentEditTests {
     @Test(arguments: [
         ("- | h | i |\n  |---|---|\n  | j | k |\n  - c\n  - d\n- e\n", 0, "- c\n- d\n- e\n"),
         ("- a\n- | h | i |\n  |---|---|\n  | j | k |\n\n  - c\n- e\n", 1, "- a\n\n  - c\n- e\n"),
-        ("1. a\n2.\n3. | h | i |\n   |---|---|\n   | j | k |\n\n   c\n", 2, "1. a\n2.\n\n3. c\n")
+        ("1. a\n2.\n3. | h | i |\n   |---|---|\n   | j | k |\n\n   c\n", 2, "1. a\n2.\n\n3. c\n"),
+        ("1. a\n2. | h | i |\n   |---|---|\n   | j | k |\n\n   c\n3. d\n", 1, "1. a\n\n2. c\n3. d\n")
     ])
     func deletingATableThatOpensAnItemStrandsNoneUnderIt(source: String, header: Int, expected: String) {
         check(source, expected) { document in
