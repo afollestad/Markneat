@@ -207,6 +207,22 @@ struct LinkFollowerTests {
         #expect((outcome.followed.map(\.url) + outcome.unrewritten).map(\.lastPathComponent) == ["Latin.md"])
     }
 
+    @Test
+    func aLegacyEncodedNoteFollowsALinkThroughAnAccentedFolder() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let old = try workspace.write("# A\n", to: "R\u{E9}sum\u{E9}s/a.md")
+        let index = try workspace.write("", to: "Index.md")
+        try #require("D\u{E9}j\u{E0} [r](R\u{E9}sum\u{E9}s/a.md)\n".data(using: .windowsCP1252)).write(to: index)
+        let new = old.deletingLastPathComponent().appendingPathComponent("b.md")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        let followed = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), rewrites: nil)
+
+        #expect(followed.unrewritten.isEmpty)
+        #expect(try Data(contentsOf: index) == "D\u{E9}j\u{E0} [r](R\u{E9}sum\u{E9}s/b.md)\n".data(using: .windowsCP1252))
+    }
+
     /// An undo reports a followed note it can't read any more (made an alias since), rather than leaving its links
     /// leading where the item was without a word.
     @Test

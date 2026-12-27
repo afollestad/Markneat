@@ -16,7 +16,8 @@ public protocol DocumentStorage: Sendable {
     func stamp(of url: URL) -> FileStamp?
 }
 
-/// Reads and writes through `MarkdownFileStore`: coordinated, keeping the file's encoding, line endings, and metadata.
+/// Reads and writes through `MarkdownFileStore`: coordinated, keeping the file's line endings and metadata, and its encoding
+/// while that can hold the text (`MarkdownFileForm.holding`).
 public struct FileSystemDocumentStorage: DocumentStorage {
     private let keys: NoteKeyring?
 
@@ -36,7 +37,7 @@ public struct FileSystemDocumentStorage: DocumentStorage {
         presenter: (any NSFilePresenter)?,
         expecting expectation: WriteExpectation
     ) throws -> FileStamp? {
-        try MarkdownFileStore.write(text, as: form, to: url, filePresenter: presenter, expecting: expectation)
+        try MarkdownFileStore.write(text, as: form.holding(text), to: url, filePresenter: presenter, expecting: expectation)
     }
 
     public func stamp(of url: URL) -> FileStamp? {

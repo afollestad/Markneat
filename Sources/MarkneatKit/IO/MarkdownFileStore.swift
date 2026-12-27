@@ -22,6 +22,12 @@ public struct MarkdownFileForm: Sendable, Equatable {
         self.key = key
     }
 
+    /// This form, or the same in UTF-8 when its encoding can't represent `text`. Only for text the person sees as it's
+    /// written: a guess at a file's encoding that was wrong would become its text.
+    func holding(_ text: [UInt8]) -> MarkdownFileForm {
+        encoding.encode(text) == nil ? MarkdownFileForm(encoding: .utf8(byteOrderMark: false), key: key) : self
+    }
+
     func data(of text: [UInt8]) throws -> Data {
         guard let data = encoding.encode(text) else {
             throw MarkdownFileError.unencodable

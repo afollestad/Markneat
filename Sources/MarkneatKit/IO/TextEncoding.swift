@@ -1,6 +1,6 @@
 import Foundation
 
-/// How a file's bytes encode its text, recorded at load so a save writes the same encoding, byte order mark included.
+/// How a file's bytes encode its text, recorded at load so a save writes the same encoding where it can, byte order mark included.
 public enum TextEncoding: Sendable, Hashable {
     case utf8(byteOrderMark: Bool)
     case utf16(bigEndian: Bool)
@@ -23,7 +23,14 @@ public enum TextEncoding: Sendable, Hashable {
             }
             return Data(bigEndian ? Self.utf16BigEndianBOM : Self.utf16LittleEndianBOM) + body
         case .legacy(let rawValue):
-            return String(utf8: text).data(using: String.Encoding(rawValue: rawValue))
+            let encoding = String.Encoding(rawValue: rawValue)
+            let string = String(utf8: text)
+            // Foundation writes some characters as others near them, such as a Shift-JIS em dash, and calls that lossless.
+            // Strings, not bytes, compared: a path from a URL spells `é` as two characters, which read back as one.
+            guard let data = string.data(using: encoding), String(data: data, encoding: encoding) == string else {
+                return nil
+            }
+            return data
         }
     }
 }
@@ -107,6 +114,10 @@ public enum MarkdownFileError: LocalizedError, Sendable, Equatable {
     case locked
 
     public var errorDescription: String? {
-        self == .locked ? "This note is locked." : nil
+        switch self {
+        case .locked: "This note is locked."
+        case .unencodable: "This note is in an older text encoding that can't hold the change. Make it in the note itself, which then saves as UTF-8."
+        case .binary, .changedOnDisk: nil
+        }
     }
 }

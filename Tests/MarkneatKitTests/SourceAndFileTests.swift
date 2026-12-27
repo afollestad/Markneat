@@ -55,6 +55,35 @@ struct MarkdownFileStoreTests {
         }
     }
 
+    /// Foundation would write the em dash as a horizontal bar. Once the text fits its old encoding again, as after an undo, the
+    /// file is written as it was.
+    @Test(arguments: [("Café\n", String.Encoding.windowsCP1252, "Café → 🎉\n"), ("今日の予定を書く\n", .shiftJIS, "今日の予定—を書く\n")])
+    func textItsEncodingCantHoldIsSavedAsUTF8(original: String, encoding: String.Encoding, edited: String) throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("old.md")
+        let data = try #require(original.data(using: encoding))
+        try data.write(to: url)
+        let storage = FileSystemDocumentStorage()
+        let form = try storage.read(url, presenter: nil).form
+        #expect(form.encoding == .legacy(encoding.rawValue))
+        _ = try storage.write(Array(edited.utf8), as: form, to: url, presenter: nil, expecting: .anything)
+        #expect(try Data(contentsOf: url) == Data(edited.utf8))
+        #expect(try MarkdownFileStore.read(url).form.encoding == .utf8(byteOrderMark: false))
+        _ = try storage.write(Array(original.utf8), as: form, to: url, presenter: nil, expecting: .anything)
+        #expect(try Data(contentsOf: url) == data)
+    }
+
+    /// Windows-1251 is read as Windows-1252, so its text in UTF-8 would be that misreading.
+    @Test
+    func aTagAnOldEncodingCantHoldLeavesTheNoteAsItIs() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("old.md")
+        let data = try #require("# Заметки\n\nСегодня на встрече мы обсудили новый проект и сроки.\n".data(using: .windowsCP1251))
+        try data.write(to: url)
+        #expect(throws: MarkdownFileError.unencodable) { try NoteTagWriter.write(.addTag("работа"), to: url, rewrites: nil) }
+        #expect(try Data(contentsOf: url) == data)
+    }
+
     @Test
     func refusesBinaryFiles() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
