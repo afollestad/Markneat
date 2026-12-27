@@ -54,27 +54,33 @@ extension BlockListEngine {
         }
         editsSketch = true
         let keys = imageStore.keys
-        controller.sketching = Task { [weak self, weak controller] in
-            defer {
-                self?.editsSketch = false
-            }
+        controller.readingSketch = Task { [weak self, weak controller] in
             // Off the main actor: a file a cloud provider evicted downloads.
             let original = await ImageReads.onReads { ImageReads.openFile(url, keys: keys) }
-            guard let controller, let host = controller.shownEngine?.host else {
+            guard !Task.isCancelled, let controller else {
+                self?.editsSketch = false
                 return
             }
-            guard let (png, key) = original, let payload = SketchChunk.payload(in: png) else {
-                host.beep()
-                return
+            controller.sketching = Task { [weak self, weak controller] in
+                defer {
+                    self?.editsSketch = false
+                }
+                guard let controller, let host = controller.shownEngine?.host else {
+                    return
+                }
+                guard let (png, key) = original, let payload = SketchChunk.payload(in: png) else {
+                    host.beep()
+                    return
+                }
+                guard let edited = await draw(SketchFile(png: png, size: payload.canvasSize), payload.canvasSize.width) else {
+                    return
+                }
+                guard let shown = controller.shownEngine else {
+                    controller.onImagesRefused?(1)
+                    return
+                }
+                await shown.place(.sketch(edited.png, size: edited.size, key: key), size: edited.size, over: target, in: directory)
             }
-            guard let edited = await draw(SketchFile(png: png, size: payload.canvasSize), payload.canvasSize.width) else {
-                return
-            }
-            guard let shown = controller.shownEngine else {
-                controller.onImagesRefused?(1)
-                return
-            }
-            await shown.place(.sketch(edited.png, size: edited.size, key: key), size: edited.size, over: target, in: directory)
         }
     }
 

@@ -42,7 +42,9 @@ extension WorkspaceWindowModel {
         let system = editor.system
         let chooseImages: () async -> ChosenImages = { await system.chooseImages() }
         let drawSketch: (SketchFile?, CGFloat) async -> SketchFile? = { [weak self] editing, width in
-            await system.drawSketch(editing: editing, width: width, in: self?.hostWindow)
+            self?.isSketching = true
+            defer { self?.isSketching = false }
+            return await system.drawSketch(editing: editing, width: width, in: self?.hostWindow)
         }
         let onImportingImages: (ImageImportProgress) -> Void = { [weak self] progress in self?.importingImages(progress) }
         let contextMenuItems = editor.editorContextMenu

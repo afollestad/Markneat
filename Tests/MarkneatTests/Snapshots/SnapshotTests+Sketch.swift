@@ -48,7 +48,7 @@ extension SnapshotTests {
     }
 
     /// A transparent PNG with two strokes in fixed colors.
-    private static func scribble(width: Int, height: Int) throws -> Data {
+    static func scribble(width: Int, height: Int) throws -> Data {
         let rep = try #require(NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0

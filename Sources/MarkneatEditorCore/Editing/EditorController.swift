@@ -40,6 +40,8 @@ public final class EditorController {
     public var drawSketch: ((_ editing: SketchFile?, _ width: CGFloat) async -> SketchFile?)?
     /// Runs from the canvas opening until its sketch is in, or isn't.
     package var sketching: Task<Void, Never>?
+    /// Reads the sketch to edit, before the canvas opens on it, unless cancelled.
+    package var readingSketch: Task<Void, Never>?
     /// The images last set coming in (`BlockListEngine.insert(_:held:named:orAt:)`), which the next wait for, so images go in in
     /// the order they came, whichever list they were asked for in.
     package var imageImport: Task<Bool, Never>?

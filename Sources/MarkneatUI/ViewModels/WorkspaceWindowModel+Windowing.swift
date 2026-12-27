@@ -24,9 +24,7 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
         if let document, document.session?.isProtected == true {
             // First: a sketch waits its turn behind them, and one still downloading would keep the notes open.
             await stopImageImports()
-            editor.system.finishSketch(in: hostWindow)
-            await document.renderedEditor.sketching?.value
-            await document.editor.sketching?.value
+            await finishSketch()
             document.renderedEditor.finishFrontMatterInput()
         }
         if printsLockedNote || document?.session?.isProtected == true {
@@ -34,6 +32,19 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
             editor.system.endPrint(in: hostWindow)
         }
         await finishForBackground()
+    }
+
+    /// Ends the canvas open over the window, as its Done does, and waits for what's drawn to go into the note, which takes
+    /// the editor still showing it. One whose file is still being read doesn't open.
+    package func finishSketch() async {
+        document?.renderedEditor.readingSketch?.cancel()
+        // It waits its turn behind these, which may be downloading; once drawn, it's one of them.
+        if isSketching {
+            await stopImageImports()
+        }
+        editor.system.finishSketch(in: hostWindow)
+        await document?.renderedEditor.sketching?.value
+        await document?.editor.sketching?.value
     }
 
     private func commitTyping() async {

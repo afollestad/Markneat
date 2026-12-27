@@ -241,6 +241,7 @@ extension WorkspaceWindowModel {
         guard let document, let openFile else {
             return true
         }
+        await finishSketch()
         autoNameTimer?.cancel()
         document.renderedEditor.finishFrontMatterInput()
         if let session = document.session {

@@ -126,7 +126,14 @@ private struct WorkspaceScene: View {
             if UIApplication.shared.supportsMultipleScenes {
                 openWindow(value: workspace)
             } else {
-                binding.wrappedValue = workspace
+                // Immediate: with no sketch open, the workspace opens at once.
+                Task.immediate {
+                    // Not looked up by the workspace shown, whose folder may have moved since.
+                    for model in services.windows.models {
+                        await (model as? WorkspaceWindowModel)?.finishSketch()
+                    }
+                    binding.wrappedValue = workspace
+                }
             }
         }
     }

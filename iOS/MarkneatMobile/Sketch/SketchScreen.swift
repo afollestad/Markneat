@@ -218,7 +218,7 @@ final class SketchScreen: UIViewController {
         // Begun before the answer goes, so its caller waits the dismissal out.
         // By what presented it: dismissing itself takes down only what stands over it.
         (presentingViewController ?? self).dismiss(animated: animated)
-        finish(done && sketch != original ? sketch : nil)
+        finish(done && !sketch.drawing.strokes.isEmpty && sketch != original ? sketch : nil)
     }
 }
 
