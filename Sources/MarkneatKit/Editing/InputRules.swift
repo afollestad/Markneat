@@ -218,30 +218,26 @@ private struct RuleScanner {
     /// `![alt](source)` closed by the `)` just typed: the syntax becomes the image's one character. The alternative text
     /// may be empty, as it often is.
     func image() -> InputRules.Match? {
-        let close = (caret - 1)..<caret
-        guard let parenOpen = units[..<close.lowerBound].lastIndex(of: Unit.openParen), parenOpen > 1,
-              units[parenOpen - 1] == Unit.closeBracket else {
+        guard let destination = destinationJustClosed() else {
             return nil
         }
-        let destination = (parenOpen + 1)..<close.lowerBound
-        guard !destination.isEmpty, !units[destination].contains(where: { Unit.isSpace($0) || $0 == Unit.closeParen }) else {
-            return nil
-        }
-        let bracketClose = parenOpen - 1
+        let bracketClose = destination.lowerBound - 2
         guard let bracketOpen = units[..<bracketClose].lastIndex(of: Unit.openBracket), bracketOpen > 0,
               units[bracketOpen - 1] == Unit.bang, !units[(bracketOpen + 1)..<bracketClose].contains(Unit.closeBracket) else {
             return nil
         }
         let syntax = (bracketOpen - 1)..<caret
-        let spec = ImageSpec(
-            source: String(decoding: units[destination], as: UTF16.self),
-            alt: String(decoding: units[(bracketOpen + 1)..<bracketClose], as: UTF16.self)
-        )
-        guard isTyped([syntax], making: .image(spec), over: syntax), !hasHardBreak(in: syntax) else {
+        guard let source = address(in: destination, over: syntax) else {
             return nil
         }
-        // In the runs the syntax was typed in, which go on through it.
-        let runs = content.spans.filter { $0.range.overlaps(syntax) }.map { InlineSpan(0..<1, $0.style) }
+        let spec = ImageSpec(source: source, alt: String(decoding: units[(bracketOpen + 1)..<bracketClose], as: UTF16.self))
+        let delimiters = [syntax.lowerBound..<destination.lowerBound, destination.upperBound..<caret]
+        guard isTyped(delimiters, making: .image(spec), over: syntax), !hasHardBreak(in: syntax) else {
+            return nil
+        }
+        // In the runs the syntax was typed in, which go on through it, but not in the link a pasted address is.
+        let runs = content.spans.filter { $0.range.lowerBound <= syntax.lowerBound && syntax.upperBound <= $0.range.upperBound }
+            .map { InlineSpan(0..<1, $0.style) }
         let image = InlineContent(text: "\u{FFFC}", spans: [InlineSpan(0..<1, .image(spec))] + runs)
         let converted = content.slice(0..<syntax.lowerBound).appending(image).appending(content.slice(syntax.upperBound..<units.count))
         return InputRules.Match(content: converted, caret: syntax.lowerBound + 1, style: .image(spec))
@@ -271,30 +267,69 @@ private struct RuleScanner {
 
     /// `[text](url)` closed by the `)` just typed, not an image's `![…](…)`.
     func link() -> InputRules.Match? {
-        let close = (caret - 1)..<caret
-        guard let parenOpen = units[..<close.lowerBound].lastIndex(of: Unit.openParen), parenOpen > 0,
-              units[parenOpen - 1] == Unit.closeBracket else {
+        guard let destination = destinationJustClosed() else {
             return nil
         }
-        let destination = (parenOpen + 1)..<close.lowerBound
-        guard !destination.isEmpty, !units[destination].contains(where: { Unit.isSpace($0) || $0 == Unit.closeParen }) else {
-            return nil
-        }
-        let bracketClose = parenOpen - 1
+        let bracketClose = destination.lowerBound - 2
         guard let bracketOpen = units[..<bracketClose].lastIndex(of: Unit.openBracket), bracketOpen < bracketClose - 1,
               !units[(bracketOpen + 1)..<bracketClose].contains(Unit.closeBracket),
-              bracketOpen == 0 || units[bracketOpen - 1] != Unit.bang else {
+              bracketOpen == 0 || units[bracketOpen - 1] != Unit.bang,
+              let address = address(in: destination, over: bracketOpen..<caret) else {
             return nil
         }
         let text = (bracketOpen + 1)..<bracketClose
-        let link = InlineStyle.link(LinkSpec(destination: String(decoding: units[destination], as: UTF16.self)))
+        let link = InlineStyle.link(LinkSpec(destination: address))
         // A link in a link wouldn't read back.
         let holdsLink = content.spans.contains { $0.style.isLink && $0.range.overlaps(text) }
-        guard isTyped([bracketOpen..<text.lowerBound, bracketClose..<caret], making: link, over: bracketOpen..<caret),
-              !hasHardBreak(in: bracketOpen..<caret), !holdsLink else {
+        let delimiters = [bracketOpen..<text.lowerBound, bracketClose..<destination.lowerBound, destination.upperBound..<caret]
+        guard isTyped(delimiters, making: link, over: bracketOpen..<caret), !hasHardBreak(in: bracketOpen..<caret), !holdsLink else {
             return nil
         }
         return converting(open: bracketOpen..<text.lowerBound, close: bracketClose..<caret, inner: text, to: link)
+    }
+
+    /// The address between `](` and the `)` just typed.
+    private func destinationJustClosed() -> Range<Int>? {
+        guard let open = units[..<(caret - 1)].lastIndex(of: Unit.openParen), open > 0, units[open - 1] == Unit.closeBracket else {
+            return nil
+        }
+        let destination = (open + 1)..<(caret - 1)
+        let isWhole = !destination.isEmpty && !units[destination].contains { Unit.isSpace($0) || $0 == Unit.closeParen }
+        return isWhole ? destination : nil
+    }
+
+    /// Where the text at `range` leads: as itself, or, pasted as a link showing its address (`www.x.example`), with the scheme
+    /// that link adds, however its text was edited since. `nil` when it has another style, but for one over all of `extent`,
+    /// or a link that shows something else, or its address as a page shortened it or broke it up with invisible characters.
+    private func address(in range: Range<Int>, over extent: Range<Int>) -> String? {
+        let text = String(decoding: units[range], as: UTF16.self)
+        let spans = content.spans.filter { span in
+            span.range.overlaps(range) && !(span.range.lowerBound <= extent.lowerBound && extent.upperBound <= span.range.upperBound)
+        }
+        guard !spans.isEmpty else {
+            return text
+        }
+        var scheme: String?
+        var showsAddress = true
+        for span in spans {
+            guard case .link(let link) = span.style, link.title?.isEmpty != false,
+                  range.lowerBound <= span.range.lowerBound, span.range.upperBound <= range.upperBound else {
+                return nil
+            }
+            let shown = String(decoding: units[span.range], as: UTF16.self)
+            guard link.destination.contains(shown) || !Self.isAltered(shown) else {
+                return nil
+            }
+            // Cut short, one with a scheme is still an address, but `README` only names `README.md`.
+            let isShown = link.destination == shown || shown.contains(":") && link.destination.hasPrefix(shown)
+            showsAddress = showsAddress && (link.form == .autolink || isShown)
+            scheme = scheme ?? link.scheme(addedTo: text)
+        }
+        return scheme.map { $0 + text } ?? InlineContent.ownAddress(text) ?? (showsAddress ? text : nil)
+    }
+
+    private static func isAltered(_ shown: String) -> Bool {
+        shown.contains("…") || shown.contains("...") || shown.unicodeScalars.contains { $0.properties.generalCategory == .format }
     }
 
     private func style(for delimiter: UInt16, count: Int) -> InlineStyle? {
@@ -432,5 +467,19 @@ private extension InlineStyle {
         default:
             false
         }
+    }
+}
+
+private extension LinkSpec {
+    /// The scheme this link's destination has before the address `text` is, when that leads to the same host, whatever its
+    /// case, which a browser lowers in a destination alone.
+    func scheme(addedTo text: String) -> String? {
+        ["https://", "http://", "mailto:"].first { scheme in
+            destination.hasPrefix(scheme) && Self.host(of: destination.dropFirst(scheme.count)) == Self.host(of: text[...])
+        }
+    }
+
+    private static func host(of address: Substring) -> String {
+        address.prefix { !"/?#".contains($0) }.lowercased()
     }
 }

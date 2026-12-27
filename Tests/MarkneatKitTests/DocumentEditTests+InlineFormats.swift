@@ -194,6 +194,81 @@ extension DocumentEditTests {
         #expect(match.content.spans.filter { $0.style == spans[0].style }.map(\.range) == [0..<match.content.length])
     }
 
+    /// A paste brings an address in as a link: from plain text a bare one, from a web page one that shows its address.
+    @Test(arguments: [
+        ("https://example.com/a_b", "https://example.com/a_b"), ("www.example.com", "http://www.example.com"),
+        ("a@example.com", "mailto:a@example.com"), ("[https://example.com/a](https://example.com/a)", "https://example.com/a"),
+        ("[https://example.com](https://example.com/)", "https://example.com"),
+        ("[www.example.com](https://evil.example)", "http://www.example.com"),
+        ("[www.example.com/a](https://www.example.com/a)", "https://www.example.com/a"),
+        ("[www.example.com](https://www.example.com/)", "https://www.example.com"),
+        ("[obsidian://open?vault=a](obsidian://open?vault=a)", "obsidian://open?vault=a"),
+        ("[https://example.com/a](https://example.com/a \"\")", "https://example.com/a")
+    ])
+    func inputRulesTakeAPastedAddress(pasted: String, destination: String) throws {
+        let address = try inline(pasted)
+        #expect(address.spans.contains { $0.style.isLink })
+        let link = InlineContent(text: "[docs](").appending(address).appending(InlineContent(text: ")"))
+        #expect(try #require(InputRules.match(link, caret: link.length)).content == InlineContent(
+            text: "docs", spans: [InlineSpan(0..<4, .link(LinkSpec(destination: destination)))]
+        ))
+        let image = InlineContent(text: "![](").appending(address).appending(InlineContent(text: ")"))
+        #expect(try #require(InputRules.match(image, caret: image.length)).content == InlineContent(
+            text: "\u{FFFC}", spans: [InlineSpan(0..<1, .image(ImageSpec(source: destination, alt: "")))]
+        ))
+    }
+
+    /// Cut short, a pasted address still leads where it did, until the link is typed around it.
+    @Test(arguments: [
+        ("https://example.com/docs/a.md", 19..<29, "/docs/a.md"),
+        ("[https://example.com/a?utm=1](https://example.com/a?utm=1)", 0..<21, "https://example.com/a"),
+        ("[https://example.com/a/](https://example.com/a/)", 0..<21, "https://example.com/a"),
+        ("[www.example.com/a?b](https://www.example.com/a?b)", 0..<17, "https://www.example.com/a"),
+        ("[https://example.com/a?b](https://example.com/a?b)", 0..<22, "https://example.com/a?"),
+        ("[www.Example.com/a?b](https://www.example.com/a?b)", 0..<17, "https://www.Example.com/a"),
+        ("[https://example.com/v1...v2?a=1](https://example.com/v1...v2?a=1)", 0..<27, "https://example.com/v1...v2")
+    ])
+    func inputRulesTakeAnAddressCutShortAsItShows(pasted: String, left: Range<Int>, destination: String) throws {
+        let link = try InlineContent(text: "[docs](").appending(inline(pasted).slice(left)).appending(InlineContent(text: ")"))
+        #expect(try #require(InputRules.match(link, caret: link.length)).style == .link(LinkSpec(destination: destination)))
+    }
+
+    /// The link a pasted address is runs on past the `)`, which joined it.
+    @Test(arguments: ["[docs](", "![]("])
+    func inputRulesLeaveAnAddressClosedInItsMiddle(opening: String) throws {
+        let pasted = try InlineContent(text: opening).appending(inline("https://example.com/a?utm=1"))
+        let caret = opening.utf16.count + 21
+        #expect(InputRules.match(pasted.replacing(caret..<caret, with: ")"), caret: caret + 1) == nil)
+    }
+
+    @Test(arguments: [
+        ("www.example.com", "http://www.example.com/more"), ("[www.example.com](http://www.example.com)", "http://www.example.com/more"),
+        ("[example.com](https://example.com)", "https://example.com/more"), ("a@example.com", "mailto:a@example.com/more")
+    ])
+    func inputRulesTakeAPastedAddressTypedOn(pasted: String, destination: String) throws {
+        let link = try InlineContent(text: "[docs](").appending(inline(pasted)).appending(InlineContent(text: "/more)"))
+        #expect(try #require(InputRules.match(link, caret: link.length)).style == .link(LinkSpec(destination: destination)))
+    }
+
+    @Test(arguments: [
+        "**https://example.com**", "[here](https://example.com)", "[https://example.com](https://example.com \"Title\")",
+        "[https://example.com/lo…](https://example.com/long)", "[https://example.com/.../a](https://example.com/b/a)",
+        "[https://example.com/\u{200B}a](https://example.com/a)", "[README](README.md)", "[docs](docs/)"
+    ])
+    func inputRulesLeaveAnAddressStyledOrNotShown(pasted: String) throws {
+        let link = try InlineContent(text: "[docs](").appending(inline(pasted)).appending(InlineContent(text: ")"))
+        #expect(InputRules.match(link, caret: link.length) == nil)
+    }
+
+    private func inline(_ markdown: String) throws -> InlineContent {
+        let content: InlineContent? = if case .inline(let inline) = MarkdownParser.parse(SourceBuffer(markdown + "\n")).content(at: 0) {
+            inline
+        } else {
+            nil
+        }
+        return try #require(content)
+    }
+
     /// A delimiter still as the file had it (`untouched`, which the editor knows though an edit took the run's origin)
     /// is the author's, escaped or not; one typed beside it closes nothing with it.
     @Test
