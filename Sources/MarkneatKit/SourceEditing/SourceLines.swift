@@ -80,7 +80,11 @@ struct SourceLines {
         let state = state ?? states(lineStart)
         let next = MarkdownLineLexer.state(after: units, startingIn: state, isFirstLine: lineStart == 0)
         let kind: SourceLine.Kind = switch (state, next) {
-        case (.frontMatter, _), (.normal, .frontMatter):
+        case (.normal, .frontMatterStart):
+            opensFrontMatter(at: lineEnd) ? .frontMatter : .prose
+        case (.frontMatterStart, .normal) where units.allSatisfy(MarkdownLineLexer.isSpace):
+            .prose
+        case (.frontMatterStart, _), (.frontMatter, _), (.normal, .frontMatter):
             .frontMatter
         case (.fencedCode, _), (.normal, .fencedCode):
             .code
@@ -93,6 +97,11 @@ struct SourceLines {
         }
         let prefixes = SourceLinePrefixes(units, codeQuoteDepth: codeQuoteDepth)
         return SourceLine(range: lineStart..<lineEnd, units: units, ending: ending, state: state, next: next, kind: kind, prefixes: prefixes)
+    }
+
+    /// Whether the line at `second`, after an opening `---`, makes that front matter's.
+    private func opensFrontMatter(at second: Int) -> Bool {
+        second < length && line(startingAt: second, in: .frontMatterStart).kind == .frontMatter
     }
 
     /// The line holding `location`.

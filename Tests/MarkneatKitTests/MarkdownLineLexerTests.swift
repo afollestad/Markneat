@@ -112,7 +112,11 @@ struct MarkdownLineLexerTests {
     @Test
     func frontMatterOnlyOpensOnTheFirstLine() {
         let open = MarkdownLineLexer.lex("---", startingIn: .normal, isFirstLine: true)
-        #expect(open.next == .frontMatter)
+        #expect(open.next == .frontMatterStart)
+        #expect(tokens("title: x", in: .frontMatterStart) == ["frontMatter:title: x"])
+        #expect(MarkdownLineLexer.lex("title: x", startingIn: .frontMatterStart).next == .frontMatter)
+        #expect(MarkdownLineLexer.lex("---", startingIn: .frontMatterStart).next == .normal)
+        #expect(MarkdownLineLexer.lex(" ", startingIn: .frontMatterStart).next == .normal, "A divider, not front matter")
         #expect(tokens("title: x", in: .frontMatter) == ["frontMatter:title: x"])
         #expect(MarkdownLineLexer.lex("---", startingIn: .frontMatter).next == .normal)
         #expect(MarkdownLineLexer.lex("---", startingIn: .normal).next == .normal)

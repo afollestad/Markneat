@@ -17,6 +17,7 @@ extension MarkdownLineLexerTests {
         "",
         "```",
         "---\n",
+        "---\n\n# Title\n```\ncode\n",
         "```\ncode\n```\n",
         "```\ncode\n```\u{2028}"
     ]

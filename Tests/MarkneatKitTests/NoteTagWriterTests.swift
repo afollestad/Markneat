@@ -34,6 +34,22 @@ struct NoteTagWriterTests {
         #expect(FrontMatterHead.tags(in: Data(text.utf8), limit: text.utf8.count) == ["travel"])
     }
 
+    /// The first line reads as front matter's only when the next one isn't blank (`FrontMatterScanner`).
+    @Test(arguments: [
+        ("---\n\n# Title\n\n---\n\nMore\n", "---\ntags: [travel]\n---\n\n---\n\n# Title\n\n---\n\nMore\n"),
+        ("---\n \n# Title\n", "---\ntags: [travel]\n---\n\n---\n \n# Title\n"),
+        ("---\n\n---\n\nTwo dividers\n", "---\ntags: [travel]\n---\n\n---\n\n---\n\nTwo dividers\n"),
+        ("---\n \n---\n", "---\ntags: [travel]\n---\n\n---\n \n---\n"),
+        ("--- \ntitle: Kyoto\n---\t\n\n# Kyoto\n", "--- \ntitle: Kyoto\ntags: [travel]\n---\t\n\n# Kyoto\n")
+    ])
+    func readsFrontMatterWhereTheParserDoes(source: String, tagged: String) throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let note = try folder.write(source, to: "Kyoto.md")
+        try NoteTagWriter.write(.addTag("travel"), to: note, rewrites: nil)
+        #expect(try text(of: note) == tagged)
+    }
+
     @Test
     func removesATagWrittenInAnyCase() throws {
         let folder = try TemporaryFolder()

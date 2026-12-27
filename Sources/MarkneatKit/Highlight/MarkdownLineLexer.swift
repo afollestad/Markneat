@@ -45,6 +45,8 @@ public enum MarkdownLineLexer {
     public enum State: Hashable, Sendable {
         case normal
         case fencedCode(OpenFence)
+        /// After a document's opening `---`, which opens front matter unless the next line is blank (`FrontMatterScanner`).
+        case frontMatterStart
         case frontMatter
     }
 
@@ -77,12 +79,14 @@ public enum MarkdownLineLexer {
         switch state {
         case .fencedCode(let open):
             return lexInside(open, units: units, line: line)
-        case .frontMatter:
-            let next: State = isFrontMatterFence(units) || units == Array("...".utf16) ? .normal : .frontMatter
+        case .frontMatterStart where units.allSatisfy(isSpace):
+            return ([], .normal)
+        case .frontMatterStart, .frontMatter:
+            let next: State = isFrontMatterFence(units) || isFrontMatterFence(units, of: "...") ? .normal : .frontMatter
             return (units.isEmpty ? [] : [MarkdownLineToken(0..<units.count, .frontMatter)], next)
         case .normal:
             if isFirstLine, isFrontMatterFence(units) {
-                return ([MarkdownLineToken(0..<units.count, .frontMatter)], .frontMatter)
+                return ([MarkdownLineToken(0..<units.count, .frontMatter)], .frontMatterStart)
             }
             var lexer = Lexer(units: units)
             let next = lexer.lexLine()
@@ -100,11 +104,11 @@ public enum MarkdownLineLexer {
     /// text.
     public static func state(after units: [UInt16], startingIn state: State, isFirstLine: Bool = false) -> State {
         switch state {
-        case .fencedCode, .frontMatter:
+        case .fencedCode, .frontMatterStart, .frontMatter:
             return lex(String(utf16CodeUnits: units, count: units.count), startingIn: state, isFirstLine: isFirstLine).next
         case .normal:
             if isFirstLine, isFrontMatterFence(units) {
-                return .frontMatter
+                return .frontMatterStart
             }
             var lexer = Lexer(units: units)
             return lexer.openedFence().map { .fencedCode($0) } ?? .normal
@@ -121,7 +125,7 @@ public enum MarkdownLineLexer {
             ([backtick, tilde], 3)
         case .fencedCode(let open):
             open.quoteDepth == 0 ? ([open.character], open.length) : nil
-        case .frontMatter:
+        case .frontMatterStart, .frontMatter:
             nil
         }
     }
@@ -197,8 +201,9 @@ public enum MarkdownLineLexer {
         return Fence(character: character, length: end - start, start: start, end: end)
     }
 
-    private static func isFrontMatterFence(_ units: [UInt16]) -> Bool {
-        units == Array("---".utf16)
+    /// Spaces after it don't count, as `FrontMatterScanner` reads it.
+    static func isFrontMatterFence(_ units: [UInt16], of fence: String = "---") -> Bool {
+        units.starts(with: fence.utf16) && units[3...].allSatisfy(isSpace)
     }
 
     static let backtick: UInt16 = 0x60

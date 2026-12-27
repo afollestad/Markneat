@@ -72,6 +72,11 @@ extension SourceCommandsTests {
     func frontMatterGetsALineToTypeOn() {
         #expect(Self.run("Bo‸dy", Self.insert(.frontMatter)) == "---\n‸\n---\n\nBody")
         #expect(Self.run("---\ntitle: x\n---\nBo‸dy", Self.insert(.frontMatter)) == "---\ntitle: x\n‸\n---\nBody")
+        #expect(Self.run("---\n\nBo‸dy", Self.insert(.frontMatter)) == "---\n‸\n---\n\n---\n\nBody", "Opens with a divider")
+        // Asked again before a field is typed.
+        #expect(Self.run("---\n‸\n---\n\nBody", Self.insert(.frontMatter)) == "---\n‸\n---\n\nBody")
+        #expect(Self.run("---\n‸\n---\n\nBody", Self.insert(.tags)) == "---\ntags: [‸]\n---\n\nBody")
+        #expect(Self.run("---\r\n ‸\r\n---\r\nBody", Self.insert(.tags)) == "---\r\ntags: [‸]\r\n---\r\nBody")
     }
 
     @Test(arguments: [

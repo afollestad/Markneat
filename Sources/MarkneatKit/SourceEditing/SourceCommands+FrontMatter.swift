@@ -27,16 +27,42 @@ extension SourceCommands {
         return nil
     }
 
+    /// The closing one of the fences `insertFrontMatterLine` writes, with only blank lines typed between them yet. The file
+    /// reads as two dividers, which match too, so only an insert asks.
+    private static func blankFenceCloser(from first: SourceLine, in lines: SourceLines) -> SourceLine? {
+        guard first.kind != .frontMatter, first.next == .frontMatterStart else {
+            return nil
+        }
+        var current = first
+        for _ in 0..<MarkdownDocument.headerBreakLimit {
+            guard let next = lines.next(after: current) else {
+                return nil
+            }
+            if MarkdownLineLexer.isFrontMatterFence(next.units) {
+                return next
+            }
+            guard next.units.allSatisfy(MarkdownLineLexer.isSpace) else {
+                return nil
+            }
+            current = next
+        }
+        return nil
+    }
+
     static func insertFrontMatterLine(in lines: SourceLines) -> SourceEdit? {
         let first = lines.line(startingAt: 0, in: .normal)
         let ending = lineEnding(near: first, in: lines)
         var builder = SourceEditBuilder()
-        if first.kind == .frontMatter {
-            guard let closer = frontMatter(in: lines)?.closer else {
-                return nil
-            }
+        if blankFenceCloser(from: first, in: lines) != nil {
+            // On the first line: a field after a blank one would leave the `---` a break.
+            return SourceEdit(changes: [], selection: first.range.upperBound..<first.range.upperBound)
+        }
+        if let closer = frontMatter(in: lines)?.closer {
             builder.insert(ending, at: closer.start)
             return builder.edit(in: lines.text, selection: closer.start..<closer.start)
+        }
+        guard first.kind != .frontMatter else {
+            return nil
         }
         // A `---` with a blank line after it reads as a break until a field is typed there.
         builder.insert("---" + ending + ending + "---" + ending + separator(before: first, ending: ending), at: 0)
@@ -56,7 +82,13 @@ extension SourceCommands {
         while existing?.contains(placeholder) == true {
             placeholder += "x"
         }
-        guard let (replaced, written) = frontMatter(.addTag(placeholder), in: lines), let place = written.range(of: placeholder) else {
+        let first = lines.line(startingAt: 0, in: .normal)
+        let blank = blankFenceCloser(from: first, in: lines).flatMap { closer in
+            FrontMatterFields.creating(.addTag(placeholder)).map {
+                (replacing: closer.contentEnd, with: $0.replacingOccurrences(of: "\n", with: lineEnding(near: first, in: lines)))
+            }
+        }
+        guard let (replaced, written) = blank ?? frontMatter(.addTag(placeholder), in: lines), let place = written.range(of: placeholder) else {
             return nil
         }
         var builder = SourceEditBuilder()
