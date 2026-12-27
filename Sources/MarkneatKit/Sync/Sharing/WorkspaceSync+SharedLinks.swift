@@ -11,14 +11,7 @@ extension WorkspaceSync {
         if record.modifiedBy != .thisAccount, before.map({ $0.path != place.agreed.path }) == true {
             store.noteFreed([id])
         }
-        // Another device's share may bring someone else's links, or the ones read here put back.
-        if store.madeShare(place.agreed.shareName, of: id) {
-            store.keepOfferedLinks(of: id)
-        } else if Self.isNoteInShare(place.agreed, at: place.target), store.isOffered(id) {
-            store.dropOfferedLinks(of: id)
-            // Read again by the next compare, or a link just added here would go unnoticed.
-            sharedMedia[id] = nil
-        }
+        let isSharedAnew = shareArrived(in: place, after: before, store: store)
         if LockedNoteEnvelope.isLocked(place.incoming) {
             store.sealLinks(of: id, as: place.incoming, keys: keys)
         }
@@ -31,7 +24,7 @@ extension WorkspaceSync {
         let renames = isOwn && kept != nil ? renames(in: place) : nil
         // Out of any share, only this account's devices change it.
         guard wasInShare || Self.isNoteInShare(place.agreed, at: place.target) || renames != nil,
-              kept == nil || before?.digest != place.agreed.digest else {
+              kept == nil || isSharedAnew || before?.digest != place.agreed.digest else {
             return
         }
         // What the versions before it brought is unknown.
@@ -60,6 +53,27 @@ extension WorkspaceSync {
             // The text here may stay as it was read, as when theirs goes beside it.
             sharedMedia[id]?.origins = links
         }
+    }
+
+    /// Has what's kept of the links of `place` hold in a share this device didn't make, which may bring someone else's, ones
+    /// first added here included. Returns whether they're to be noted again, whatever the version holds.
+    private func shareArrived(in place: FilePlacement, after before: SyncBaseStore.Base?, store: SyncBaseStore) -> Bool {
+        let (id, share) = (place.id, place.agreed.shareName)
+        guard !store.madeShare(share, of: id) else {
+            store.keepOfferedLinks(of: id)
+            return false
+        }
+        let isShared = share != nil && before?.shareName != share
+        if Self.isNoteInShare(place.agreed, at: place.target), store.isOffered(id) {
+            store.dropOfferedLinks(of: id)
+        } else if isShared {
+            store.forgetOwnLinks(of: id, keys: keys)
+        } else {
+            return false
+        }
+        // Read again by the next compare, or a link just added here would go unnoticed.
+        sharedMedia[id] = nil
+        return isShared
     }
 
     /// Notes `deleted`, about to go, as freed (`KeptLinks.freed`): another of this account's devices deleted them, or someone

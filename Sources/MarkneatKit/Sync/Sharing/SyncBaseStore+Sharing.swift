@@ -75,6 +75,24 @@ extension SyncBaseStore {
         changeRecords(in: id.zone) { $0.newShares[id.name] = name }
     }
 
+    /// Forgets which links of `id`, shared again by another device, are this person's, as one added since its last share ended
+    /// may be anyone's now. Someone else's stay so, and what stays out for good does.
+    func forgetOwnLinks(of id: SyncRecordID, keys: NoteKeyring?) {
+        guard let kept = links(of: id) else {
+            return
+        }
+        let files = kept.files.filter { !$0.value.joins }
+        guard let (opened, key) = openLinks(of: id, keys: keys) else {
+            setLinks(of: id, KeptLinks(files: files))
+            return
+        }
+        var links = opened
+        links.origins = links.origins.filter { $0.value == .arrived }
+        links.leads = links.leads.filter { links.origins[$0.key] != nil }
+        links.files = files
+        keep(links, of: id, isUnread: kept.isUnread, key: key)
+    }
+
     /// Whether `share`, new to `id`, was made here (`Records.newShares`).
     func madeShare(_ share: String?, of id: SyncRecordID) -> Bool {
         share != nil && zones[id.zone]?.newShares[id.name] == share
