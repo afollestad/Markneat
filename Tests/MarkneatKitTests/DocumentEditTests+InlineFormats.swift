@@ -99,6 +99,12 @@ extension DocumentEditTests {
         ("~~gone~~", "gone", .strikethrough(.tilde(count: 2))),
         ("`x = 1`", "x = 1", .code(backticks: 1)),
         ("go [here](https://x.example)", "go here", .link(LinkSpec(destination: "https://x.example"))),
+        ("(go [here](/a_(b(c)_d))", "(go here", .link(LinkSpec(destination: "/a_(b(c)_d)"))),
+        ("go [here](/a_\\(b\\)\\_c)", "go here", .link(LinkSpec(destination: "/a_(b)_c"))),
+        ("go [here](<https://x.example>)", "go here", .link(LinkSpec(destination: "https://x.example"))),
+        ("a ` b [c](/d)", "a ` b c", .link(LinkSpec(destination: "/d"))),
+        ("`a`, [c](/d)", "`a`, c", .link(LinkSpec(destination: "/d"))),
+        ("`a\u{2028}[c](/d)", "`a\u{2028}c", .link(LinkSpec(destination: "/d"))),
         // Punctuation past ASCII goes around delimiters as ASCII's does, and in scripts written without spaces between
         // words, `*` and `~` open between letters.
         ("\u{AB}_q_\u{BB}", "\u{AB}q\u{BB}", .emphasis(.underscore)),
@@ -125,6 +131,7 @@ extension DocumentEditTests {
     /// letter.
     @Test(arguments: [
         "**bold*", "_it_", "a * b *", "snake_case_", "_load_c", "2*3*", "x*y*", "2*(3+4)*", "*_*", "^_^ a ^_^", "**", "![a](b c)",
+        "[a](/b_(c)", "![a](/b_(c)", "[a](/b\\)", "[a](<>)", "[a](<b)", "`a[0](b)", "``a` b[i](c(d))",
         "\u{E9}*b*", "\u{4E2D}_\u{6587}_\u{3002}", "(*\u{2267}\u{25BD}\u{2266}*)", "\u{4E2D}*\u{AB}\u{6587}\u{BB}*", "*\u{3000}\u{6587}*"
     ])
     func inputRulesLeaveOtherTextAlone(typed: String) {
@@ -162,6 +169,9 @@ extension DocumentEditTests {
         #expect(InputRules.match(content, caret: content.length) == nil)
         let coded = InlineContent(text: "*a*", spans: [InlineSpan(0..<1, .code(backticks: 1))])
         #expect(InputRules.match(coded, caret: 3) == nil)
+        // The backtick in the first code closes nothing after it.
+        let twice = InlineContent(text: "k`k `a[0](b)", spans: [InlineSpan(0..<3, .code(backticks: 2))])
+        #expect(InputRules.match(twice, caret: 12) == nil)
     }
 
     /// Markdown typed inside bold, italic, strikethrough, underline, or a link's text nests in it, and the run goes on
@@ -195,26 +205,28 @@ extension DocumentEditTests {
     }
 
     /// A paste brings an address in as a link: from plain text a bare one, from a web page one that shows its address.
-    @Test(arguments: [
-        ("https://example.com/a_b", "https://example.com/a_b"), ("www.example.com", "http://www.example.com"),
+    @Test(arguments: ["", "<>"], [
+        ("https://example.com/a_(b)", "https://example.com/a_(b)"), ("www.example.com", "http://www.example.com"),
         ("a@example.com", "mailto:a@example.com"), ("[https://example.com/a](https://example.com/a)", "https://example.com/a"),
         ("[https://example.com](https://example.com/)", "https://example.com"),
         ("[www.example.com](https://evil.example)", "http://www.example.com"),
         ("[www.example.com/a](https://www.example.com/a)", "https://www.example.com/a"),
         ("[www.example.com](https://www.example.com/)", "https://www.example.com"),
         ("[obsidian://open?vault=a](obsidian://open?vault=a)", "obsidian://open?vault=a"),
-        ("[https://example.com/a](https://example.com/a \"\")", "https://example.com/a")
+        ("[https://example.com/a](https://example.com/a \"\")", "https://example.com/a"),
+        ("https://example.com/?q=\\d\\.", "https://example.com/?q=\\d\\.")
     ])
-    func inputRulesTakeAPastedAddress(pasted: String, destination: String) throws {
-        let address = try inline(pasted)
+    func inputRulesTakeAPastedAddress(angles: String, _ pasted: (address: String, destination: String)) throws {
+        let address = try inline(pasted.address)
+        let (open, close) = (InlineContent(text: "(" + angles.prefix(1)), InlineContent(text: angles.suffix(1) + ")"))
         #expect(address.spans.contains { $0.style.isLink })
-        let link = InlineContent(text: "[docs](").appending(address).appending(InlineContent(text: ")"))
+        let link = InlineContent(text: "[docs]").appending(open).appending(address).appending(close)
         #expect(try #require(InputRules.match(link, caret: link.length)).content == InlineContent(
-            text: "docs", spans: [InlineSpan(0..<4, .link(LinkSpec(destination: destination)))]
+            text: "docs", spans: [InlineSpan(0..<4, .link(LinkSpec(destination: pasted.destination)))]
         ))
-        let image = InlineContent(text: "![](").appending(address).appending(InlineContent(text: ")"))
+        let image = InlineContent(text: "![]").appending(open).appending(address).appending(close)
         #expect(try #require(InputRules.match(image, caret: image.length)).content == InlineContent(
-            text: "\u{FFFC}", spans: [InlineSpan(0..<1, .image(ImageSpec(source: destination, alt: "")))]
+            text: "\u{FFFC}", spans: [InlineSpan(0..<1, .image(ImageSpec(source: pasted.destination, alt: "")))]
         ))
     }
 

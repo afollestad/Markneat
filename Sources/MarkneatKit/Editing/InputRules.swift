@@ -111,8 +111,11 @@ private enum Unit {
     static let closeBracket: UInt16 = 0x5D
     static let openParen: UInt16 = 0x28
     static let closeParen: UInt16 = 0x29
+    static let openAngle: UInt16 = 0x3C
+    static let closeAngle: UInt16 = 0x3E
     static let bang: UInt16 = 0x21
     static let caret: UInt16 = 0x5E
+    static let backslash: UInt16 = 0x5C
     static let hardBreak: UInt16 = 0x2028
 
     static func isSpace(_ unit: UInt16) -> Bool {
@@ -218,10 +221,9 @@ private struct RuleScanner {
     /// `![alt](source)` closed by the `)` just typed: the syntax becomes the image's one character. The alternative text
     /// may be empty, as it often is.
     func image() -> InputRules.Match? {
-        guard let destination = destinationJustClosed() else {
+        guard let (bracketClose, destination) = destinationJustClosed() else {
             return nil
         }
-        let bracketClose = destination.lowerBound - 2
         guard let bracketOpen = units[..<bracketClose].lastIndex(of: Unit.openBracket), bracketOpen > 0,
               units[bracketOpen - 1] == Unit.bang, !units[(bracketOpen + 1)..<bracketClose].contains(Unit.closeBracket) else {
             return nil
@@ -267,10 +269,9 @@ private struct RuleScanner {
 
     /// `[text](url)` closed by the `)` just typed, not an image's `![…](…)`.
     func link() -> InputRules.Match? {
-        guard let destination = destinationJustClosed() else {
+        guard let (bracketClose, destination) = destinationJustClosed() else {
             return nil
         }
-        let bracketClose = destination.lowerBound - 2
         guard let bracketOpen = units[..<bracketClose].lastIndex(of: Unit.openBracket), bracketOpen < bracketClose - 1,
               !units[(bracketOpen + 1)..<bracketClose].contains(Unit.closeBracket),
               bracketOpen == 0 || units[bracketOpen - 1] != Unit.bang,
@@ -288,26 +289,52 @@ private struct RuleScanner {
         return converting(open: bracketOpen..<text.lowerBound, close: bracketClose..<caret, inner: text, to: link)
     }
 
-    /// The address between `](` and the `)` just typed.
-    private func destinationJustClosed() -> Range<Int>? {
-        guard let open = units[..<(caret - 1)].lastIndex(of: Unit.openParen), open > 0, units[open - 1] == Unit.closeBracket else {
+    /// The `]` before the `(` that the `)` just typed closes, past the pairs of parentheses between, and the address there,
+    /// without the `<` and `>` it may be written in.
+    private func destinationJustClosed() -> (bracketClose: Int, address: Range<Int>)? {
+        let end = caret - 1
+        var (start, depth) = (end, 0)
+        while start > 0, !Unit.isSpace(units[start - 1]), depth + nesting(at: start - 1) >= 0 {
+            start -= 1
+            depth += nesting(at: start)
+        }
+        guard start > 1, units[start - 1] == Unit.openParen, units[start - 2] == Unit.closeBracket, nesting(at: end) > 0,
+              !isInCode(at: start - 2) else {
             return nil
         }
-        let destination = (open + 1)..<(caret - 1)
-        let isWhole = !destination.isEmpty && !units[destination].contains { Unit.isSpace($0) || $0 == Unit.closeParen }
-        return isWhole ? destination : nil
+        guard units[start] == Unit.openAngle else {
+            return start == end ? nil : (start - 2, start..<end)
+        }
+        return start + 2 < end && units[end - 1] == Unit.closeAngle ? (start - 2, (start + 1)..<(end - 1)) : nil
     }
 
-    /// Where the text at `range` leads: as itself, or, pasted as a link showing its address (`www.x.example`), with the scheme
-    /// that link adds, however its text was edited since. `nil` when it has another style, but for one over all of `extent`,
-    /// or a link that shows something else, or its address as a page shortened it or broke it up with invisible characters.
+    /// Whether `index` is in code still being typed (`InputRules.openCode(in:)`), which a link in it would keep from closing.
+    private func isInCode(at index: Int) -> Bool {
+        let code = content.spans.filter { $0.style.isKind(of: .code(backticks: 1)) }.map(\.range)
+        let open = InputRules.openCode(in: units[..<index], leavingOut: untouched + content.origins.map(\.displayRange) + code)
+        return open.map { isTyped([$0], making: .code(backticks: $0.count), over: $0.lowerBound..<caret) } ?? false
+    }
+
+    /// 1 for a `)` at `index`, -1 for a `(`, and 0 for anything else, as one after a backslash is.
+    private func nesting(at index: Int) -> Int {
+        guard [Unit.openParen, Unit.closeParen].contains(units[index]) else {
+            return 0
+        }
+        let isEscaped = (index - runStart(of: Unit.backslash, endingAt: index)) % 2 == 1
+        return isEscaped ? 0 : units[index] == Unit.closeParen ? 1 : -1
+    }
+
+    /// Where the text at `range` leads: as itself, its backslash escapes read, or, pasted as a link showing its address
+    /// (`www.x.example`), with the scheme that link adds, however its text was edited since. `nil` when it has another style,
+    /// but for one over all of `extent`, or a link that shows something else, or its address as a page shortened it or
+    /// broke it up with invisible characters.
     private func address(in range: Range<Int>, over extent: Range<Int>) -> String? {
         let text = String(decoding: units[range], as: UTF16.self)
         let spans = content.spans.filter { span in
             span.range.overlaps(range) && !(span.range.lowerBound <= extent.lowerBound && extent.upperBound <= span.range.upperBound)
         }
         guard !spans.isEmpty else {
-            return text
+            return MarkdownReferences.unescaped(text)
         }
         var scheme: String?
         var showsAddress = true
@@ -467,19 +494,5 @@ private extension InlineStyle {
         default:
             false
         }
-    }
-}
-
-private extension LinkSpec {
-    /// The scheme this link's destination has before the address `text` is, when that leads to the same host, whatever its
-    /// case, which a browser lowers in a destination alone.
-    func scheme(addedTo text: String) -> String? {
-        ["https://", "http://", "mailto:"].first { scheme in
-            destination.hasPrefix(scheme) && Self.host(of: destination.dropFirst(scheme.count)) == Self.host(of: text[...])
-        }
-    }
-
-    private static func host(of address: Substring) -> String {
-        address.prefix { !"/?#".contains($0) }.lowercased()
     }
 }

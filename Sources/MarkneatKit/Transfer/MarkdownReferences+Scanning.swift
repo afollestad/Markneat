@@ -312,6 +312,10 @@ extension MarkdownReferences {
 
     /// A Markdown destination as read: backslash escapes and character references decoded.
     static func decoded(_ raw: Substring) -> String {
+        HTMLEntities.decode(Substring(unescaped(raw)))
+    }
+
+    static func unescaped(_ raw: some StringProtocol) -> String {
         var unescaped = ""
         var index = raw.startIndex
         while index < raw.endIndex {
@@ -325,7 +329,7 @@ extension MarkdownReferences {
                 index = next
             }
         }
-        return HTMLEntities.decode(Substring(unescaped))
+        return unescaped
     }
 }
 

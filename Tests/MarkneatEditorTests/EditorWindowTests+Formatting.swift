@@ -202,7 +202,12 @@ extension EditorWindowTests {
     @Test(arguments: [
         ("See (note)\n", Int.max, " [l](https://x.example)", "See (note) [l](https://x.example)\n"),
         ("foo (bar) baz\n", 9, " ![](i.png)", "foo (bar) ![](i.png) baz\n"),
-        ("Rated 5\\*\n", Int.max, " **bold**", "Rated 5\\* **bold**\n")
+        ("Rated 5\\*\n", Int.max, " **bold**", "Rated 5\\* **bold**\n"),
+        ("don`t\n", Int.max, " [l](/b)", "don`t [l](/b)\n"),
+        ("don`t\n", Int.max, " use `a[0](b)`", "don\\`t use `a[0](b)`\n"),
+        ("Key `` ` ``, then\n", Int.max, " use `a[0](b)`", "Key `` ` ``, then use `a[0](b)`\n"),
+        ("**don`t** x\n", 5, " `a[0](b)`", "**don\\`t `a[0](b)`** x\n"),
+        ("Go\n", Int.max, " **a `b** [l](/b)", "Go **a \\`b** [l](/b)\n")
     ])
     func typedMarkdownConvertsAfterTheFilesText(markdown: String, offset: Int, typed: String, expected: String) {
         let editing = Editing(markdown)
