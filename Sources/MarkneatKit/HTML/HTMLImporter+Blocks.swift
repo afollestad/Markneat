@@ -146,6 +146,22 @@ struct TableBuilder {
     }
 }
 
+// MARK: - Converted spaces
+
+extension HTMLTokenizer.Token {
+    /// Whether `tokens` are what a browser writes for a space as it copies, so that no app collapses it: a span that says so,
+    /// or says nothing, around one no-break space. More are an author's, Word's or Cocoa's, and may be an
+    /// underlined blank to fill in.
+    static func isConvertedSpace(_ tokens: ArraySlice<Self>) -> Bool {
+        guard tokens.count == 3, case .tag(let opening)? = tokens.first, case .text(let text) = tokens[tokens.startIndex + 1],
+              case .tag(let closing)? = tokens.last, opening.name == "span", !opening.isClosing, closing.name == "span", closing.isClosing else {
+            return false
+        }
+        let isMarked = opening.attributes.isEmpty || opening.value(of: "class") == "Apple-converted-space"
+        return isMarked && text == "\u{A0}"
+    }
+}
+
 // MARK: - Preformatted text
 
 extension HTMLBlockBuilder {

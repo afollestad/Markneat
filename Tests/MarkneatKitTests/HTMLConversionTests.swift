@@ -202,6 +202,21 @@ struct HTMLConversionTests {
         #expect(String(utf8: fragment.markdown) == "| a |\n| --- |\n| b |\n")
     }
 
+    /// As Safari and Chrome write spaces in a copy.
+    @Test(arguments: ["<span class=\"Apple-converted-space\">\u{A0}</span>", "<span>&nbsp;</span>"])
+    func importingReadsConvertedSpacesAsSpaces(space: String) throws {
+        let html = "<p>See the\(space)<a href=\"https://x.dev\">docs</a>\(space)for more</p>"
+        #expect(try String(utf8: #require(HTMLImporter.fragment(from: html)).markdown) == "See the [docs](https://x.dev) for more\n")
+    }
+
+    @Test
+    func importingKeepsNoBreakSpacesAnAuthorWrote() throws {
+        let distances = "10<span style='color:red'>&nbsp;</span><span>km&nbsp;or</span> <span><b>5</b>&nbsp;<i>mi</i></span>"
+        let html = "<p>\(distances)</p><p>Name: <u><span>&nbsp;&nbsp;</span></u></p><pre>a<span>&nbsp;</span>b</pre>"
+        let fragment = try #require(HTMLImporter.fragment(from: html))
+        #expect(String(utf8: fragment.markdown) == "10\u{A0}km\u{A0}or **5**\u{A0}*mi*\n\nName: <u>\u{A0}\u{A0}</u>\n\n```\na\u{A0}b\n```\n")
+    }
+
     @Test
     func importingMakesATableWithAHeader() throws {
         let fragment = try #require(HTMLImporter.fragment(from: """

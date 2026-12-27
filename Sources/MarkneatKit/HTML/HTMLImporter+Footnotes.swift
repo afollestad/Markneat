@@ -229,6 +229,11 @@ extension HTMLBlockBuilder {
                 index = end
                 continue
             }
+            if preDepth == 0, HTMLTokenizer.Token.isConvertedSpace(tokens[index..<min(index + 3, range.upperBound)]) {
+                text(" ")
+                index += 3
+                continue
+            }
             switch tokens[index] {
             case .text(let text):
                 self.text(text)
