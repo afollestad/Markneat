@@ -24,18 +24,11 @@ extension LiveSystem {
         popUp.selectItem(at: workspaces.firstIndex { $0.id == suggested } ?? 0)
         popUp.setAccessibilityLabel("Workspace")
         alert.accessoryView = popUp
-        let response = if let window { await alert.beginSheetModal(for: window) } else { alert.runModal() }
+        let response = if let window { await alert.beginSheetModal(for: window) } else { await answer(to: alert) }
         guard response == .alertFirstButtonReturn, workspaces.indices.contains(popUp.indexOfSelectedItem) else {
             return nil
         }
         return workspaces[popUp.indexOfSelectedItem].id
-    }
-
-    func showNotice(_ message: String, detail: String) {
-        let alert = NSAlert()
-        alert.messageText = message
-        alert.informativeText = detail
-        alert.runModal()
     }
 
     func showWait(_ message: String, in window: NSWindow?, cancel: @escaping () -> Void) -> () -> Void {

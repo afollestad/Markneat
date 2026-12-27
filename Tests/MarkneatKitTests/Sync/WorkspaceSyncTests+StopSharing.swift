@@ -92,7 +92,10 @@ extension WorkspaceSyncTests {
         let questions = macA.sync.stopSharingQuestions
         let keep = try #require(questions.first { $0.subject == .note(path: "Plan.md", audience: ShareAudience(people: 0, byLink: false)) })
         let stop = try #require(questions.first { $0.id != keep.id })
-        await macA.sync.answer([(keep, false), (stop, true)])
+        let kept = Task.immediate { await macA.sync.answer(keep, stopSharing: false) }
+        #expect(macA.sync.stopSharingQuestions.map(\.id) == [stop.id])
+        await macA.sync.answer(stop, stopSharing: true)
+        await kept.value
         await macA.sync()
 
         #expect(macA.sync.stopSharingQuestions.isEmpty)

@@ -25,7 +25,9 @@ extension LiveSystem {
     }
 
     func finishSketch(in window: NSWindow?) {
-        (window?.attachedSheet?.contentViewController as? NSHostingController<SketchSheet>)?.rootView.finish(true)
+        for sheet in window?.sheets ?? [] {
+            (sheet.contentViewController as? NSHostingController<SketchSheet>)?.rootView.finish(true)
+        }
     }
 
     /// Shows `model`'s canvas until the person ends it, saying whether they chose Done.

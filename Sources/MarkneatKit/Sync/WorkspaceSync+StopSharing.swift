@@ -1,6 +1,6 @@
 import Foundation
 
-/// A deletion made here that would stop sharing, waiting for the person (`WorkspaceSync.answer(_:)`).
+/// A deletion made here that would stop sharing, waiting for the person (`WorkspaceSync.answer(_:stopSharing:)`).
 public struct StopSharingQuestion: Hashable, Sendable, Identifiable {
     public enum Subject: Hashable, Sendable {
         /// A shared note, by its path relative to its workspace's folder, and whom its share reaches.
@@ -182,26 +182,16 @@ extension WorkspaceSync {
     }
 
     /// Lets the deletion asked about stop its shares, or, declined, brings back what it deleted here from iCloud, where
-    /// those sharing it still have it.
+    /// those sharing it still have it. The answer is kept before this first waits.
     public func answer(_ question: StopSharingQuestion, stopSharing: Bool) async {
-        await answer([(question, stopSharing)])
-    }
-
-    /// Answers several questions, then syncs once: each Cancel's alone would be a whole refetch.
-    public func answer(_ answers: [(question: StopSharingQuestion, stopSharing: Bool)]) async {
-        guard let store else {
-            return
-        }
-        let settled = answers.filter { settle($0.question, stopSharing: $0.stopSharing, in: store) }
-        guard !settled.isEmpty else {
+        guard let store, settle(question, stopSharing: stopSharing, in: store) else {
             return
         }
         store.save()
         publishSharing()
-        // The folders that held a note let go wait for a compare (`queueDifferences`).
-        let workspaces = Set(settled.filter { $0.question.note != nil && $0.stopSharing }.map(\.question.workspace))
-        for workspace in workspaces.sorted(by: { $0.rawValue < $1.rawValue }) {
-            await reconcile(workspace)
+        if question.note != nil, stopSharing {
+            // The folders that held a note let go wait for a compare (`queueDifferences`).
+            await reconcile(question.workspace)
         }
         await syncNow()
     }

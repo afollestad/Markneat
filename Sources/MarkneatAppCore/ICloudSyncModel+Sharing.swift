@@ -74,14 +74,13 @@ extension ICloudSyncModel {
             return
         }
         for await questions in Observations({ sync.stopSharingQuestions }) {
-            // All asked, then answered together: an answer waits on a sync.
-            var answers: [(question: StopSharingQuestion, stopSharing: Bool)] = []
             // Syncing goes on while a question waits, which can settle the ones after it, as by Put Back.
             for question in questions where sync.stopSharingQuestions.contains(where: { $0.id == question.id }) {
                 let (message, detail) = words(for: question)
-                answers.append((question, await system.askToStopSharing(message, detail: detail)))
+                let stops = await system.askToStopSharing(message, detail: detail)
+                // Taken at once, not waited for: the next may stay up for hours, or until the app quits.
+                Task.immediate { await sync.answer(question, stopSharing: stops) }
             }
-            await sync.answer(answers)
         }
     }
 

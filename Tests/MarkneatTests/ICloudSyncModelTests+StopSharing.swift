@@ -71,6 +71,37 @@ extension ICloudSyncModelTests {
         #expect(asked.questions.map(\.message) == ["Stop sharing “Plan” with 2 people?", "Stop sharing “Trip” with 2 people?"])
     }
 
+    /// The next may stay up until the app quits.
+    @Test
+    func anAnswerIsKeptBeforeTheNextQuestionIsAsked() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync)
+        let asked = app.system.stopSharing
+        model.start()
+        try await waitUntil { sync.isStarted && sync.status != .syncing && sync.store != nil }
+        let store = try #require(sync.store)
+        let deleted = [WorkspaceID(rawValue: "a"), WorkspaceID(rawValue: "b")]
+        store.update { state in
+            for workspace in deleted {
+                state.sharingDeletions[workspace] = SyncBaseStore.SharingDeletion(name: "Work", sharedNotes: 1)
+            }
+        }
+        var unanswered: [Int] = []
+        asked.whileAsking = { unanswered.append(store.state.sharingDeletions.count) }
+        asked.answer = true
+
+        sync.stopSharingQuestions = deleted.map { workspace in
+            StopSharingQuestion(
+                id: "workspace/" + workspace.rawValue, workspace: workspace, subject: .workspace("Work", sharedNotes: 1), note: nil
+            )
+        }
+        try await waitUntil { asked.questions.count == 2 }
+
+        #expect(unanswered == [2, 1])
+    }
+
     @Test(arguments: [
         (0, false, "Stop sharing “Plan”?"),
         (0, true, "Stop sharing “Plan” with anyone with the link?"),

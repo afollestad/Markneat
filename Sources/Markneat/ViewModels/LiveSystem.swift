@@ -88,13 +88,17 @@ final class LiveSystem: MacSystem {
         guard let window else {
             return operation.run()
         }
+        // Queued behind another sheet, the panel would come up over a note locked since, which `endPrint` can't stop.
+        if operation.showsPrintPanel, await !sheetsClose(in: window) {
+            return false
+        }
         return await withCheckedContinuation { continuation in
             PrintOperationEnd.run(operation, in: window) { continuation.resume(returning: $0) }
         }
     }
 
     func endPrint(in window: NSWindow?) {
-        if let window, PrintOperationEnd.windows.contains(window), let panel = window.attachedSheet {
+        if let window, PrintOperationEnd.windows.contains(window), let panel = window.sheets.first(where: { $0.identifier != Self.alert }) {
             window.endSheet(panel, returnCode: .cancel)
         }
     }
@@ -176,7 +180,7 @@ final class LiveSystem: MacSystem {
         let discard = alert.addButton(withTitle: "Discard Changes")
         discard.hasDestructiveAction = true
         // Shown even when nothing can save them, so they're never discarded without a word.
-        let response = alert.runModal()
+        let response = await answer(to: alert)
         return situation.saveAction != nil && response == .alertFirstButtonReturn
     }
 
@@ -203,15 +207,34 @@ final class LiveSystem: MacSystem {
         // It can appear unasked, at launch or as a download ends, while someone is typing: a stray Return mustn't quit.
         install.keyEquivalent = ""
         later.keyEquivalent = "\u{1b}"
-        // As a sheet where one can show: run modally, it would hold off relocking the notes behind it until answered.
+        return await answer(to: alert) == .alertFirstButtonReturn
+    }
+
+    /// Names an alert's window, which may come up between a print's panel and its progress.
+    private static let alert = NSUserInterfaceItemIdentifier("alert")
+
+    /// `alert`'s answer, with the app going on meanwhile, as relocking the notes behind it: as a sheet where a window shows,
+    /// which waits for one already on it.
+    func answer(to alert: NSAlert) async -> NSApplication.ModalResponse {
         // No window is main while another app is active.
-        let windows = [NSApp.mainWindow].compactMap(\.self) + NSApp.orderedWindows
-        if let window = windows.first(where: { $0.isVisible && $0.canBecomeMain && $0.attachedSheet == nil }) {
-            // Settings can install meanwhile, which quits.
-            alert.window.preventsApplicationTerminationWhenModal = false
-            return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+        let windows = ([NSApp.mainWindow].compactMap(\.self) + NSApp.orderedWindows).filter { $0.isVisible && $0.canBecomeMain }
+        guard let window = windows.first(where: { $0.attachedSheet == nil }) ?? windows.first else {
+            // From the run loop: run in a task, it would keep every other one from the main actor until answered.
+            return await withCheckedContinuation { answered in
+                RunLoop.main.perform { MainActor.assumeIsolated { answered.resume(returning: alert.runModal()) } }
+            }
         }
-        return alert.runModal() == .alertFirstButtonReturn
+        alert.window.identifier = Self.alert
+        // Settings can install an update meanwhile, which quits.
+        alert.window.preventsApplicationTerminationWhenModal = false
+        return await alert.beginSheetModal(for: window)
+    }
+
+    func showNotice(_ message: String, detail: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = detail
+        Task { await answer(to: alert) }
     }
 
     func askToStopSharing(_ message: String, detail: String) async -> Bool {
@@ -222,7 +245,7 @@ final class LiveSystem: MacSystem {
         alert.addButton(withTitle: "Cancel")
         let stop = alert.addButton(withTitle: "Stop Sharing")
         stop.hasDestructiveAction = true
-        return alert.runModal() == .alertSecondButtonReturn
+        return await answer(to: alert) == .alertSecondButtonReturn
     }
 
     func showSharingPicker(
