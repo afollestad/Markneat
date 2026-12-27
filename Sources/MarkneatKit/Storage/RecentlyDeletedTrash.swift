@@ -50,7 +50,7 @@ public struct RecentlyDeletedTrash: FileTrashing {
             }
         }
         let id = UUID()
-        let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
+        let folder = folder(id)
         let destination = folder.appendingPathComponent(note.lastPathComponent)
         let companions = FileOperations.paths(of: companions, besides: note)
         // The record goes first, so an item here always has one.
@@ -118,14 +118,37 @@ public struct RecentlyDeletedTrash: FileTrashing {
     public func purgeExpired() {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         let cutoff = now().addingTimeInterval(-Self.keptFor)
-        for id in Set(names.compactMap { UUID(uuidString: ($0 as NSString).deletingPathExtension) })
-        where item(id).map({ $0.deletedAt < cutoff }) ?? true {
+        for id in Set(names.compactMap { UUID(uuidString: ($0 as NSString).deletingPathExtension) }) where isOver(id, cutoff: cutoff) {
             forget(id)
         }
     }
 
+    /// A record that can't be read, as when a push launches the app before the device's first unlock, says nothing of whether
+    /// its item was put back, so that goes by when its folder was made.
+    private func isOver(_ id: UUID, cutoff: Date) -> Bool {
+        let folder = folder(id)
+        let waiting: [String]
+        do {
+            waiting = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        } catch {
+            return (error as? CocoaError)?.code == .fileReadNoSuchFile
+        }
+        guard !waiting.isEmpty else {
+            return true
+        }
+        guard let record = record(id).load() else {
+            let made = (try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate
+            return made.map { $0 < cutoff } ?? false
+        }
+        return record.name.map(waiting.contains) == false || record.deletedAt < cutoff
+    }
+
+    private func folder(_ id: UUID) -> URL {
+        directory.appendingPathComponent(id.uuidString, isDirectory: true)
+    }
+
     private func item(_ id: UUID) -> Item? {
-        let folder = directory.appendingPathComponent(id.uuidString, isDirectory: true)
+        let folder = folder(id)
         guard let record = record(id).load(),
               let name = record.name ?? (try? FileManager.default.contentsOfDirectory(atPath: folder.path).first),
               FileNames.exists(folder.appendingPathComponent(name)) else {
@@ -159,7 +182,7 @@ public struct RecentlyDeletedTrash: FileTrashing {
     }
 
     private func forget(_ id: UUID) {
-        try? FileManager.default.removeItem(at: directory.appendingPathComponent(id.uuidString, isDirectory: true))
+        try? FileManager.default.removeItem(at: folder(id))
         try? FileManager.default.removeItem(at: record(id).url)
     }
 

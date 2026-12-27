@@ -133,6 +133,66 @@ struct RecentlyDeletedTrashTests {
         #expect(after.items().map(\.name) == ["New.md"])
     }
 
+    @Test(arguments: [false, true])
+    func purgingKeepsAnItemWhoseRecordCantBeReadUntilItsTime(isDamaged: Bool) throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: RefusingTrash())
+        let waiting = try #require(try trash.trash(try folder.write("one", to: "Own/Note.md")))
+        let record = waiting.deletingLastPathComponent().appendingPathExtension("json")
+        if isDamaged {
+            try Data("{".utf8).write(to: record)
+        } else {
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: record.path)
+        }
+
+        trash.purgeExpired()
+        #expect(try contents(of: waiting) == "one")
+
+        let past = Date().addingTimeInterval(RecentlyDeletedTrash.keptFor + 60)
+        recentlyDeleted(in: folder, provider: RefusingTrash(), now: past).purgeExpired()
+        #expect(!FileManager.default.fileExists(atPath: waiting.path))
+    }
+
+    @Test
+    func purgingKeepsTheRecordOfAnItemWhoseFolderCantBeRead() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: RefusingTrash())
+        let own = try #require(try trash.trash(try folder.write("one", to: "Own/Note.md"))).deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: own.path)
+
+        trash.purgeExpired()
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: own.path)
+        #expect(trash.items().count == 1)
+    }
+
+    @Test
+    func purgingRemovesARecordWithoutItsFolder() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: RefusingTrash())
+        let waiting = try #require(try trash.trash(try folder.write("one", to: "Own/Note.md")))
+        try FileManager.default.removeItem(at: waiting.deletingLastPathComponent())
+
+        trash.purgeExpired()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trash.directory.path).isEmpty)
+    }
+
+    @Test
+    func purgingRemovesWhatIsLeftOfAnItemPutBackWhoseRecordCantBeRead() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = recentlyDeleted(in: folder, provider: RefusingTrash())
+        let waiting = try #require(try trash.trash(try folder.write("one", to: "Own/Note.md")))
+        let record = waiting.deletingLastPathComponent().appendingPathExtension("json")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: record.path)
+        try FileManager.default.moveItem(at: waiting, to: folder.url.appendingPathComponent("Own/Note.md"))
+
+        trash.purgeExpired()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trash.directory.path).isEmpty)
+    }
+
     private func recentlyDeleted(in folder: TemporaryFolder, provider: (any FileTrashing)?, now: Date = Date()) -> RecentlyDeletedTrash {
         RecentlyDeletedTrash(
             directory: folder.url.appendingPathComponent("Recently Deleted"),
@@ -185,6 +245,9 @@ extension RecentlyDeletedTrashTests {
         try files.putBack(trashed, to: note)
         // Its emptied `assets` folder stays: the lookup by name mustn't take it for the item.
         #expect(trash.items().isEmpty)
+
+        trash.purgeExpired()
+        #expect(try FileManager.default.contentsOfDirectory(atPath: trash.directory.path).isEmpty)
     }
 
     @Test
@@ -230,6 +293,7 @@ extension RecentlyDeletedTrashTests {
         object["companions"] = nil
         try JSONSerialization.data(withJSONObject: object).write(to: record)
 
+        trash.purgeExpired()
         #expect(trash.items().map(\.name) == ["Note.md"])
     }
 }
