@@ -178,8 +178,8 @@ private struct WorkspaceConfirmationActions: View {
             }
         case .openLink(let url):
             Button("Open") { model.confirmOpenLink(url) }
-        case .lockNote(let path, _, _):
-            Button("Lock") { Task { await model.lockNote(path) } }
+        case .lockNote(let path, let readableImages, _):
+            Button("Lock") { Task { await model.lockNote(path, readableImages: readableImages) } }
         case .shareLockedNote:
             Button("Share…") { Task { await model.confirmShareLockedNote() } }
         }

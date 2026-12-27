@@ -47,8 +47,8 @@ extension WorkspaceBrowserTests {
         let browser = await browse(app)
         try await app.services.notes.setPassword("one", hint: nil)
 
-        #expect(try await browser.lockQuestion("Kyoto.md").contains("One of its images stays readable"))
-        #expect(await browser.lock("Kyoto.md") == .done("Kyoto.md"))
+        #expect(try await browser.lockQuestion("Kyoto.md").detail.contains("One of its images stays readable"))
+        #expect(await browser.lock("Kyoto.md", readableImages: 1) == .done("Kyoto.md"))
         #expect(LockedImageEnvelope.isLocked(root.appendingPathComponent("a.png")))
         #expect(!LockedImageEnvelope.isLocked(root.appendingPathComponent("b.png")))
         #expect(await !browser.isShut("Kyoto.md"))
@@ -69,6 +69,29 @@ extension WorkspaceBrowserTests {
         await browser.deactivate()
     }
 
+    /// The image is locked in Finder, so it can't be sealed.
+    @Test
+    func anImageThatCouldntBeLockedIsNamed() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let root = try notes(in: app, ["Kyoto.md": "![](a.png)\n"])
+        let image = root.appendingPathComponent("a.png")
+        try Data("a".utf8).write(to: image)
+        #expect(chflags(image.path, UInt32(UF_IMMUTABLE)) == 0)
+        defer { chflags(image.path, 0) }
+        let browser = await browse(app)
+        try await app.services.notes.setPassword("one", hint: nil)
+        let question = try await browser.lockQuestion("Kyoto.md")
+        #expect(question.readableImages == 0)
+
+        guard case .done("Kyoto.md", let warning) = await browser.lock("Kyoto.md", readableImages: question.readableImages) else {
+            Issue.record("The note wasn't locked")
+            return
+        }
+        #expect(warning?.message.contains("“a.png”") == true)
+        await browser.deactivate()
+    }
+
     @Test
     func aNoteLockedWhileSearchedLosesItsMatches() async throws {
         let app = TestApp()
@@ -82,7 +105,7 @@ extension WorkspaceBrowserTests {
         app.clock.advance(by: WorkspaceBrowser.searchDelay)
         try await waitUntil { browser.searchResults.map(\.path) == ["Kyoto.md"] && !browser.isSearching }
 
-        #expect(await browser.lock("Kyoto.md") == .done("Kyoto.md"))
+        #expect(await browser.lock("Kyoto.md", readableImages: 0) == .done("Kyoto.md"))
         await app.clock.waitForSleepers(2)
         app.clock.advance(by: WorkspaceBrowser.searchDelay)
         try await waitUntil { browser.searchResults.isEmpty && !browser.isSearching }
@@ -97,7 +120,7 @@ extension WorkspaceBrowserTests {
         let service = app.services.notes
         let browser = await browse(app)
         try await service.setPassword("one", hint: nil)
-        #expect(await browser.lock("Kyoto.md") == .done("Kyoto.md"))
+        #expect(await browser.lock("Kyoto.md", readableImages: 0) == .done("Kyoto.md"))
         let note = try #require(browser.open("Kyoto.md"))
         try await waitUntil { note.canEdit && note.isProtected }
 
@@ -108,5 +131,24 @@ extension WorkspaceBrowserTests {
         note.used()
         #expect(service.lastActivity == .seconds(200))
         await browser.deactivate()
+    }
+
+    /// The images locked in Finder and read-only, not one another note shows, which the question told of, or the one sealed.
+    @Test
+    func aWindowNamesTheImagesItCouldntLock() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let root = try notes(in: app, ["Kyoto.md": "![](a.png) ![](ro.png) ![](ok.png) ![](b.png)\n", "Lisbon.md": "![](b.png)\n"])
+        let images = ["a.png", "ro.png", "ok.png", "b.png"].map { root.appendingPathComponent($0) }
+        try images.forEach { try Data("a".utf8).write(to: $0) }
+        #expect(chflags(images[0].path, UInt32(UF_IMMUTABLE)) == 0 && chmod(images[1].path, 0o444) == 0)
+        defer { chflags(images[0].path, 0) }
+        let window = await app.window(.internal(.notes))
+        try await app.services.notes.setPassword("one", hint: nil)
+
+        await window.lockNote("Kyoto.md", readableImages: 1)
+        let message = try #require(window.error).message
+        #expect(message.contains("“a.png”") && message.contains("“ro.png”") && !message.contains("“ok.png”"))
+        await window.deactivate()
     }
 }

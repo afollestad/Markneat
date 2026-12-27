@@ -127,7 +127,7 @@ extension WorkspaceWindowModelTests {
         let busy = Task { await app.services.notes.serially { begin.yield(); for await _ in gate {} } }
         for await _ in began { break }
 
-        let locking = Task { await window.lockNote("Secret.md") }
+        let locking = Task { await window.lockNote("Secret.md", readableImages: 0) }
         try await waitUntil { window.locking != nil }
         let sharing = Task { await window.shareOpenFile() }
         open.finish()

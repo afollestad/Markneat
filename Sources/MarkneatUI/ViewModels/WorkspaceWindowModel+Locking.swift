@@ -91,14 +91,14 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Locks the note at `path`, which keeps the name it has from now on.
-    package func lockNote(_ path: String) async {
-        let task = Task { await lock(path) }
+    /// Locks the note at `path`, which keeps the name it has from now on, its question having told of `readableImages`.
+    package func lockNote(_ path: String, readableImages: Int) async {
+        let task = Task { await lock(path, readableImages: readableImages) }
         locking = task
         await task.value
     }
 
-    private func lock(_ path: String) async {
+    private func lock(_ path: String, readableImages: Int) async {
         autoNameTimer?.cancel()
         // An auto-name under way moves it.
         await transferring?.value
@@ -106,10 +106,14 @@ extension WorkspaceWindowModel {
             return
         }
         services.workspaceState.setAutoNamed(false, path, in: workspace)
+        let name = (path as NSString).lastPathComponent
         do {
-            try await services.notes.lock(place(of: path), in: root)
+            let readable = try await services.notes.lock(place(of: path), in: root)
+            if let left = WorkspaceError.imagesStillReadable(readable, told: readableImages, in: name) {
+                show(left)
+            }
         } catch {
-            show(WorkspaceError("Couldn't Lock “\((path as NSString).lastPathComponent)”", error))
+            show(WorkspaceError("Couldn't Lock “\(name)”", error))
         }
     }
 

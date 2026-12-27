@@ -5,7 +5,7 @@ import SwiftUI
 struct LockNoteSheet: View {
     let browser: WorkspaceBrowser
     let path: String
-    @State private var question: Result<String, any Error>?
+    @State private var question: Result<LockQuestion, any Error>?
 
     var body: some View {
         if !browser.services.notes.isUnlocked {
@@ -24,8 +24,10 @@ struct LockNoteSheet: View {
                             question = .failure(error)
                         }
                     }
-            case .success(let detail):
-                ConfirmSheet(message: title, detail: detail, action: "Lock") { SheetResult(await browser.lock(path)) }
+            case .success(let asked):
+                ConfirmSheet(message: title, detail: asked.detail, action: "Lock") {
+                    SheetResult(await browser.lock(path, readableImages: asked.readableImages))
+                }
             case .failure(let error):
                 ConfirmSheet(message: title, detail: error.localizedDescription, action: nil) { .done }
             }

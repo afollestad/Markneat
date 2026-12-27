@@ -9,21 +9,22 @@ extension WorkspaceBrowser {
     }
 
     /// What asks about locking the note at `path`, once the open notes are saved. Throws while its images can't be told.
-    package func lockQuestion(_ path: String) async throws -> String {
+    package func lockQuestion(_ path: String) async throws -> LockQuestion {
         let root = try foundRoot()
         await services.sessions.flush(within: root)
         let images = try await services.readableImages(lockingNote: WorkspacePaths.url(of: path, in: root), in: root)
-        return services.lockQuestion(path, readableImages: images, in: workspace)
+        return LockQuestion(detail: services.lockQuestion(path, readableImages: images, in: workspace), readableImages: images)
     }
 
-    /// Locks the note at `path`, once the notes are unlocked.
-    package func lock(_ path: String) async -> FileOutcome {
+    /// Locks the note at `path`, once the notes are unlocked, its question having told of `readableImages`.
+    package func lock(_ path: String, readableImages: Int) async -> FileOutcome {
+        let name = (path as NSString).lastPathComponent
         do {
             let root = try foundRoot()
-            try await services.notes.lock(WorkspacePaths.url(of: path, in: root), in: root)
-            return .done(path)
+            let readable = try await services.notes.lock(WorkspacePaths.url(of: path, in: root), in: root)
+            return .done(path, warning: .imagesStillReadable(readable, told: readableImages, in: name))
         } catch {
-            return .failed(WorkspaceError("Couldn't Lock “\((path as NSString).lastPathComponent)”", error))
+            return .failed(WorkspaceError("Couldn't Lock “\(name)”", error))
         }
     }
 

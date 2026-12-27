@@ -1,6 +1,12 @@
 import Foundation
 import MarkneatKit
 
+/// What asks about locking a note, and how many of its images it says stay readable.
+package struct LockQuestion: Equatable, Sendable {
+    package let detail: String
+    package let readableImages: Int
+}
+
 /// What locking a workspace's notes asks, the same on every device.
 extension AppServices {
     /// How many of the images the note at `note` shows would stay readable once it's locked, the open notes being saved.
@@ -45,6 +51,12 @@ extension AppServices {
 }
 
 extension WorkspaceError {
+    /// For the note named `name`, locked, when more than the `told` images its question told of stay `readable`.
+    package static func imagesStillReadable(_ readable: [URL], told: Int, in name: String) -> WorkspaceError? {
+        readable.count <= told ? nil : WorkspaceError("Some Images Aren't Locked", message: "“\(name)” is locked, but \(names(readable)) can "
+            + "still be opened without your password. To lock one that only this note shows, unlock your notes again once it can be changed.")
+    }
+
     /// For the note named `name`, whose lock is gone, but not that of the images `sealed`.
     package static func imagesStillLocked(_ sealed: [URL], in name: String) -> WorkspaceError? {
         sealed.isEmpty ? nil : WorkspaceError("Some Images Are Still Locked", message: "“\(name)” isn't locked anymore, but "

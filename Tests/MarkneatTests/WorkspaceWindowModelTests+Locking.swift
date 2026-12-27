@@ -49,7 +49,8 @@ extension WorkspaceWindowModelTests {
         #expect(window.confirmation == .lockNote("Secret.md", readableImages: 1))
         #expect(!MarkdownFileStore.isLocked(url))
         window.confirmation = nil
-        await window.lockNote("Secret.md")
+        await window.lockNote("Secret.md", readableImages: 1)
+        #expect(window.error == nil)
         #expect(MarkdownFileStore.isLocked(url))
         #expect(window.isLocked("Secret.md"))
         #expect(!window.isLocked("Plain.md"))
@@ -103,7 +104,7 @@ extension WorkspaceWindowModelTests {
         #expect(window.confirmation == .lockNote("Untitled.md", readableImages: 0))
         await window.autoName()
         #expect(window.openFile == "Untitled.md")
-        await window.lockNote("Untitled.md")
+        await window.lockNote("Untitled.md", readableImages: 0)
         window.confirmation = nil
         await window.autoName()
         #expect(window.openFile == "Untitled.md")
