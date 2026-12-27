@@ -37,7 +37,11 @@ public struct FileSystemDocumentStorage: DocumentStorage {
         presenter: (any NSFilePresenter)?,
         expecting expectation: WriteExpectation
     ) throws -> FileStamp? {
-        try MarkdownFileStore.write(text, as: form.holding(text), to: url, filePresenter: presenter, expecting: expectation)
+        // A deleted note may have gone with its folder.
+        if expectation == .missing {
+            try CoordinatedFiles.makeFolder(MarkdownFileStore.writeTarget(for: url).deletingLastPathComponent())
+        }
+        return try MarkdownFileStore.write(text, as: form.holding(text), to: url, filePresenter: presenter, expecting: expectation)
     }
 
     public func stamp(of url: URL) -> FileStamp? {

@@ -391,6 +391,9 @@ extension WorkspaceBrowser: WorkspaceWindowing {
     package func rootMoved() {
         if isActive {
             startShowingRoot(keepingSearch: true)
+            if let root, let note {
+                note.session.restore(to: root.appendingPathComponent(note.path))
+            }
         }
     }
 

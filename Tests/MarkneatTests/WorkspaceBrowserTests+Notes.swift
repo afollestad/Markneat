@@ -1,6 +1,6 @@
 import AppKit
 @testable import MarkneatAppCore
-import MarkneatKit
+@testable import MarkneatKit
 import MarkneatTestSupport
 import Testing
 
@@ -453,5 +453,29 @@ extension WorkspaceBrowserTests {
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
         ))
         return try #require(rep.representation(using: .png, properties: [:]))
+    }
+
+    @Test
+    func aNoteRestoredOnceItsWorkspaceIsRenamedGoesBackInIt() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let old = try notes(in: app, ["Trips/A.md"])
+        let browser = await browse(app)
+        let note = try #require(browser.open("Trips/A.md"))
+        try await waitUntil { note.session.phase == .ready }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let trash = try folder.folder(".Trash").appendingPathComponent("Trips")
+        try await Task.detached { try CoordinatedFiles.move(old.appendingPathComponent("Trips"), to: trash) }.value
+        try await waitUntil { note.session.isDeleted }
+
+        try app.services.workspaces.rename(.notes, to: "Renamed")
+        browser.rootMoved()
+        await note.session.recreate()
+
+        let now = try #require(app.services.workspaces.directory(for: .notes))
+        #expect(FileManager.default.fileExists(atPath: now.appendingPathComponent("Trips/A.md").path))
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        await browser.deactivate()
     }
 }

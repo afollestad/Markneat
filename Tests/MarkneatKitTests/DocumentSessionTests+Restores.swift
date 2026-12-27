@@ -33,6 +33,25 @@ extension DocumentSessionTests {
     }
 
     @Test
+    func aNoteWhoseFolderWentTooIsRestoredInItsPlace() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = try folder.write(Self.original, to: "Trips/2026/Note.md")
+        let session = DocumentSession(url: url, clock: ManualClock())
+        await session.open()
+        session.edit { $0.setBody("Mine") }
+        try FileManager.default.removeItem(at: folder.url.appendingPathComponent("Trips"))
+        await session.checkDisk()
+        #expect(session.isDeleted)
+
+        await session.recreate()
+        #expect(session.saveFailure == nil)
+        #expect(!session.isDeleted)
+        #expect(try contents(of: url) == "# Title\n\nMine\n")
+        await session.close()
+    }
+
+    @Test
     func followsARenameOfAFileAnotherWriterBroughtBack() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

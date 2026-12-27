@@ -431,10 +431,13 @@ extension WorkspaceWindowModel {
         await session.save()
     }
 
-    /// Keeps this version over the one that changed on disk.
+    /// Keeps this version over the one that changed on disk, or that went since.
     package func keepMyVersion() async {
         guard let document, let session = document.session else {
             return
+        }
+        guard !session.isDeleted else {
+            return await restoreDeletedFile()
         }
         await document.commitPendingText()
         await session.keepMine()
@@ -450,13 +453,16 @@ extension WorkspaceWindowModel {
         await session.useTheirs()
     }
 
-    /// Writes a deleted file back where it was.
+    /// Writes a deleted file back where it was, and lists its folder again, which may have gone with it.
     package func restoreDeletedFile() async {
         guard let document, let session = document.session else {
             return
         }
         await document.commitPendingText()
         await session.recreate()
+        if let openFile, !session.isDeleted {
+            await reloadFolders(of: [], beside: openFile)
+        }
     }
 
     /// Closes a deleted file, letting its edits go.

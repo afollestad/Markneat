@@ -383,6 +383,9 @@ package final class WorkspaceWindowModel {
             return
         }
         startShowingRoot(selecting: nil, keepingSearch: true)
+        if let root, let openFile {
+            document?.session?.restore(to: root.appendingPathComponent(openFile))
+        }
         if let url = document?.session?.url {
             let oldRealPath = openFileRealPath
             openFileRealPath = FileTreeLister.realPath(of: url)

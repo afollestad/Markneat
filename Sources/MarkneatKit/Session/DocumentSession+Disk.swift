@@ -90,6 +90,22 @@ extension DocumentSession {
         await performSave(.recreating)
     }
 
+    /// Has a deleted file go back to `new`, its workspace's folder having moved: a deletion once announced, the presenter
+    /// follows nothing, and the old folder would be made again.
+    public func restore(to new: URL) {
+        guard isDeleted, phase != .closed else {
+            return
+        }
+        if !isPresentingSuspended {
+            NSFileCoordinator.removeFilePresenter(presenter)
+        }
+        state.update { $0.url = new }
+        url = new
+        if !isPresentingSuspended {
+            NSFileCoordinator.addFilePresenter(presenter)
+        }
+    }
+
     /// Applies one event from the stream, in order. Requests disk checks rather than waiting on them: a check's result
     /// arrives on this same stream, behind the event being applied.
     func handle(_ event: SessionEvent) async {
