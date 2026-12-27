@@ -195,7 +195,7 @@ extension MarkdownDocument {
         return delete(from: start, to: end, whole: whole, settling: true, ended: &ended)
     }
 
-    /// `delete(from:to:whole:)`, which settles what's left of the items the joined end was in (`settleItems`) and joins
+    /// `delete(from:to:whole:)`, which settles what's left of the items the end was in (`settleItems`) and joins
     /// the lists that meet, unless not `settling`: the end's containers go in `ended` instead, for a caller typing more
     /// lines at the joint (`replaceText`) to settle once they're in, so the rest follows the last, and join the lists.
     mutating func delete(
@@ -234,20 +234,19 @@ extension MarkdownDocument {
         guard start.index < end.index else {
             return delete(within: start.index, from: start.offset, to: end.offset, shownWhole: whole.contains(start.index))
         }
-        let first = content(at: start.index)
-        let last = content(at: end.index)
+        let (first, last) = (content(at: start.index), content(at: end.index))
         let head = first.slice(0..<min(max(start.offset, 0), first.length))
         let tail = last.slice(min(max(end.offset, 0), last.length)..<last.length)
-        let kind = leaves[start.index].kind
-        // A table that loses its header with rows left over gets one back.
+        let (kind, endKind) = (leaves[start.index].kind, leaves[end.index].kind)
+        // A header left with no rows of its own right before another table, which `settleItems` takes for that table's.
         defer { repairTables(near: start.index) }
-        let endKind = leaves[end.index].kind
         let joinsStart = kind.holdsText && !whole.contains(start.index)
         let joinsEnd = endKind.holdsText && !whole.contains(end.index)
         let apart = joinsStart && joinsEnd && Self.keepsApart(kind, from: endKind, tail: tail)
         if joinsStart, joinsEnd, let joint = joiningCutHTML(from: start, to: end, head: head, tail: tail, apart: apart) {
             return joint
         }
+        let endContainers = leaves[end.index].containers
         guard joinsStart, joinsEnd, !apart else {
             // A divider, table row, empty container, or block shown whole can't join text: it goes when the selection
             // covers it whole, and otherwise stays as it is; the other end keeps what wasn't selected. Kept apart, the
@@ -261,14 +260,17 @@ extension MarkdownDocument {
                 replaceContent(at: start.index, with: head)
             }
             let removesStart = apart ? head.length == 0 : !joinsStart && start.offset == 0
+            let cut = removesEnd ? endContainers : containersOpened(before: end.index)
             removeLeaves((start.index + 1)..<(removesEnd ? end.index + 1 : end.index))
-            if removesStart, removesEnd, whole.contains(start.index) || whole.contains(end.index) {
-                // Nothing's left of either end: as for one block shown whole, an empty paragraph takes their place.
-                emptyParagraph(replacing: start.index)
-                return DocumentPosition(index: start.index, offset: 0)
-            }
+            let isGone = removesStart && !(removesEnd && (whole.contains(start.index) || whole.contains(end.index)))
+            defer { settle(cut, joinedInto: isGone ? start.index - 1 : start.index, keepingText: removesStart, now: settling, ended: &ended) }
             if removesStart {
-                removeLeaves(start.index..<(start.index + 1))
+                if isGone {
+                    removeLeaves(start.index..<(start.index + 1))
+                } else {
+                    // Nothing's left of either end: as for one block shown whole, an empty paragraph takes their place.
+                    emptyParagraph(replacing: start.index)
+                }
                 return DocumentPosition(index: start.index, offset: 0)
             }
             if apart {
@@ -278,7 +280,6 @@ extension MarkdownDocument {
             // whose definition went is text again, and longer. A block shown whole stays as it was, the caret in it.
             return DocumentPosition(index: start.index, offset: whole.contains(start.index) ? head.length : content(at: start.index).length)
         }
-        let endContainers = leaves[end.index].containers
         let joint = joining(head, tail, from: start.index, through: end.index)
         settle(endContainers, joinedInto: start.index, now: settling, ended: &ended)
         return joint

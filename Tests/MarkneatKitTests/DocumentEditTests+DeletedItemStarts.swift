@@ -133,9 +133,10 @@ extension DocumentEditTests {
             ("- a\n  1. b\n     - [ ] c\n", 1..<2),
             ("- b\n  - c\n", 0..<1),
             ("- a\n- b\n\n  more\n", 1..<2),
-            ("Para\n\n- b\n  - c\n", 1..<2)
+            ("Para\n\n- b\n  - c\n", 1..<2),
+            ("| a |\n| --- |\n\n- b\n  - c\n", 1..<3)
         ],
-        ["- a\n  - [ ] c\n", "- a\n  - [ ] c\n", "- c\n", "- a\n\n  more\n", "Para\n\n- c\n"]
+        ["- a\n  - [ ] c\n", "- a\n  - [ ] c\n", "- c\n", "- a\n\n  more\n", "Para\n\n- c\n", "| a |\n| --- |\n\n- c\n"]
     ))
     func selectedBlocksDeletedSettleWhatsLeftOfTheirItems(_ deleted: (String, Range<Int>), expected: String) {
         var document = MarkdownParser.parse(SourceBuffer(deleted.0))

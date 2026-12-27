@@ -75,4 +75,61 @@ extension DocumentEditTests {
             _ = document.apply(.deleteTable, at: DocumentPosition(index: header, offset: 0))
         }
     }
+
+    /// `offset` is in the first block, and the selection ends after the first letter of block `end`.
+    @Test(arguments: [
+        ("***\n\n- b\n  - hello\n", 0, 2, "- ello\n"),
+        ("***\n\n- b\n  - hello\n", 1, 2, "***\n\n- ello\n"),
+        ("***\n\n- b\n  - hello\n    - d\n  - e\n- f\n", 0, 2, "- ello\n  - d\n- e\n- f\n"),
+        ("***\n\n- hello\n  - c\n", 0, 1, "- ello\n  - c\n"),
+        ("***\n\n- - hello\n", 0, 1, "- - ello\n"),
+        ("***\n\n- b\n\n  hello\n", 0, 2, "- ello\n"),
+        ("***\n\n- a\n  - ***\n    - c\n", 0, 2, "- c\n"),
+        ("| a |\n| --- |\n\n- b\n  - hello\n", 0, 3, "- ello\n"),
+        ("| ab |\n| --- |\n\n- b\n  - hello\n", 1, 3, "| ab |\n| --- |\n\n- ello\n"),
+        ("***\n\n- | t |\n  | --- |\n\n  - c\n", 0, 1, "- c\n"),
+        ("***\n\n- - | t |\n    | --- |\n\n  more\n", 0, 1, "- more\n")
+    ])
+    func aDeleteFromWhatJoinsNoTextLeavesNoItemEmpty(source: String, offset: Int, end: Int, expected: String) {
+        check(source, expected) { document in
+            document.delete(from: DocumentPosition(index: 0, offset: offset), to: DocumentPosition(index: end, offset: 1))
+        }
+    }
+
+    @Test(arguments: [
+        ("- a\n- ***\n\n  hello\n- c\n", 2, "- a\n- ello\n- c\n"),
+        ("- a\n- ***\n\n  > hello\n- c\n", 2, "- a\n- > ello\n- c\n"),
+        ("- a\n- ***\n\n  - hello\n- c\n", 2, "- a\n  - ello\n- c\n"),
+        ("1. a\n2. | t |\n   | --- |\n   | u |\n\n   hello\n3. c\n", 4, "1. a\n\n2. ello\n3. c\n")
+    ])
+    func aDeleteFromAnItemsFirstBlockLeavesItsText(source: String, end: Int, expected: String) {
+        check(source, expected) { document in
+            document.delete(from: DocumentPosition(index: 1, offset: 0), to: DocumentPosition(index: end, offset: 1))
+        }
+    }
+
+    @Test
+    func aHeaderLeftBeforeAnotherTableStaysATable() {
+        check("| ab |\n| --- |\n| c |\n\n| d |\n| --- |\n", "| ab |\n| --- |\n\n| d |\n| --- |\n") { document in
+            document.delete(from: DocumentPosition(index: 0, offset: 1), to: DocumentPosition(index: 2, offset: 1))
+        }
+    }
+
+    /// The emptied paragraph is where what's typed over them goes.
+    @Test(arguments: [
+        ("<div>one</div>\n\n- <div>two</div>\n\n  - c\n", 0, "X\n\n- c\n"),
+        ("- <div>one</div>\n\n  - <div>two</div>\n\n    - c\n", 0, "- X\n\n  - c\n"),
+        ("1. a\n2. <div>one</div>\n\n   <div>two</div>\n3. c\n", 1, "1. a\n\n2. X\n\n3. c\n"),
+        ("- a\n\n  <div>one</div>\n- <div>two</div>\n\n  more\n- c\n", 1, "- a\n\n  X\n\n- more\n- c\n")
+    ])
+    func typingOverHTMLShownWholeStaysInItsItem(source: String, index: Int, expected: String) {
+        check(source, expected) { document in
+            let position = document.delete(
+                from: DocumentPosition(index: index, offset: 0),
+                to: DocumentPosition(index: index + 1, offset: 14),
+                whole: [index, index + 1]
+            )
+            document.replaceText(in: 0..<0, ofLeaf: position.index, with: "X")
+        }
+    }
 }

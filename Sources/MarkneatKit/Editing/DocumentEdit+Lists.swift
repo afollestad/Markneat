@@ -94,14 +94,26 @@ extension MarkdownDocument {
         joinAdjacentLists(at: index + 1)
     }
 
-    /// What's left of the items in `containers`, a delete's joined end's, settles into the leaf at `index`
-    /// (`settleItems`), or, not `now`, goes in `ended` for the caller to settle.
-    mutating func settle(_ containers: ContainerPath, joinedInto index: Int, now: Bool, ended: inout ContainerPath?) {
+    /// What's left of the items in `containers`, a delete's end's, settles into the leaf at `index` (`settleItems`), or,
+    /// not `now`, goes in `ended` for the caller to settle.
+    mutating func settle(
+        _ containers: ContainerPath,
+        joinedInto index: Int,
+        keepingText: Bool = false,
+        now: Bool,
+        ended: inout ContainerPath?
+    ) {
         if now {
-            settleItems(of: containers, joinedInto: index)
+            settleItems(of: containers, joinedInto: index, keepingText: keepingText)
         } else {
             ended = containers
         }
+    }
+
+    /// The containers of the leaf at `index` that the one before it is in too.
+    func containersOpened(before index: Int) -> ContainerPath {
+        let frames = leaves[index].containers.frames
+        return ContainerPath(zip(frames, leaves[index - 1].containers.frames).prefix { $0.id == $1.id }.map(\.0))
     }
 
     /// Deletes blocks, as Delete and Cut do: what's left of an item whose first block went settles as after a join into
@@ -114,48 +126,40 @@ extension MarkdownDocument {
         // An item that lost its first block and goes on past the range holds every leaf from there, the last one too.
         let ended = leaves[range.upperBound - 1].containers
         removeLeaves(range)
-        if range.lowerBound > 0 {
-            settleItems(of: ended, joinedInto: range.lowerBound - 1)
-        } else {
-            // Nothing before takes the rest of any: each is lifted, innermost first.
-            var ends: [Int] = []
-            for depth in ended.frames.indices.reversed() {
-                if let item = ended.frames[depth].listItem {
-                    let opener = ContainerPath(Array(ended.frames.prefix(depth + 1)))
-                    ends.append(settleRest(of: item, from: 0, into: .root, opener: opener))
-                }
-            }
-            for end in ends {
-                joinAdjacentLists(at: end)
-            }
-        }
-        // Lists meeting where the blocks went joined as they settled (`settleItems`, or none before the first).
-        repairTables(near: range.lowerBound)
+        // Lists meeting where the blocks went join as they settle, and tables are repaired.
+        settleItems(of: ended, joinedInto: range.lowerBound - 1)
     }
 
-    /// After a delete joined a block in `ended` into the leaf at `index`, the items of `ended` that leaf isn't in lost
-    /// the block that opened them (the joined one, or one deleted before it): what's left of each, from `index + 1`,
-    /// settles as after a join (`settleRest`), innermost first, rather than staying an item with no text of its own.
-    mutating func settleItems(of ended: ContainerPath, joinedInto index: Int) {
-        let kept = Set(leaves[index].containers.frames.map(\.id))
+    /// After a delete that ended in `ended` and left the leaf at `index` before what follows, the items of `ended` that leaf
+    /// isn't in lost the block that opened them: what's left of each, just after it, settles as after a join
+    /// (`settleRest`), innermost first, rather than staying an item with no text of its own. With no leaf before (`index` is
+    /// -1), nothing takes the rest of any: each is lifted. `keepingText`, for a selection that took no text of the leaf at
+    /// `index`: only a rest that starts with a nested item goes to that leaf's item.
+    mutating func settleItems(of ended: ContainerPath, joinedInto index: Int, keepingText: Bool = false) {
+        // First, or a delimiter row whose header went counts as what its item still holds.
+        let rest = repairTables(near: index + 1)
+        let target = index < 0 ? .root : leaves[index].containers
+        let kept = Set(target.frames.map(\.id))
         // An empty block first in the item that would take the rest doesn't: with more after it in its item, it
         // would end the item (`1.` alone on its line, then a blank line), and the rest would read as something else.
-        let emptyFirst = [.paragraph, .empty].contains(leaves[index].kind) && content(at: index).length == 0 && opensInnermostContainer(at: index)
+        let emptyFirst = index >= 0 && [.paragraph, .empty].contains(leaves[index].kind) && content(at: index).length == 0
+            && opensInnermostContainer(at: index)
         var ends: [Int] = []
         for depth in ended.frames.indices.reversed() {
             guard let item = ended.frames[depth].listItem, !kept.contains(item.itemID) else {
                 continue
             }
             let opener = ContainerPath(Array(ended.frames.prefix(depth + 1)))
-            let taking = !(emptyFirst && leaves[index].containers.depth == opener.depth)
-            ends.append(settleRest(of: item, from: index + 1, into: leaves[index].containers, taking: taking, opener: opener))
+            let next = rest < leaves.count ? leaves[rest].containers.frames.dropFirst(opener.depth).first : nil
+            let taking = !(emptyFirst && target.depth == opener.depth) && !(keepingText && next?.listItem == nil)
+            ends.append(settleRest(of: item, from: rest, into: target, taking: taking, opener: opener))
         }
         // Lists that now meet join once every item has settled (a join between passes could merge lists an outer pass
         // then lifts blocks between), at either end of what moved.
         for end in ends {
             joinAdjacentLists(at: end)
         }
-        joinAdjacentLists(at: index + 1)
+        joinAdjacentLists(at: rest)
     }
 
     /// `moveRest(of:from:into:opener:)` into `target`, unless not `taking`. Where no item takes the rest (the block

@@ -388,16 +388,19 @@ extension MarkdownDocument {
     /// Makes a table a table again after a deletion that ended at leaf `index` (or `index + 1`) took some of its rows:
     /// rows left at its start take a header (its first body row) and a delimiter under it, a delimiter left first goes, and
     /// a header left without its delimiter gets it back. Rows without them would read back as text. Only a deletion's
-    /// edge can break a table, so only the leaves there are read, however long the table.
-    mutating func repairTables(near index: Int) {
+    /// edge can break a table, so only the leaves there are read, however long the table. Returns where the leaf at `index`
+    /// is now: after a delimiter put back before it, one on.
+    @discardableResult
+    mutating func repairTables(near index: Int) -> Int {
         // The later edge first, so the earlier one stays where it is.
         repairTable(at: index + 1)
-        repairTable(at: index)
+        return repairTable(at: index)
     }
 
-    private mutating func repairTable(at index: Int) {
+    @discardableResult
+    private mutating func repairTable(at index: Int) -> Int {
         guard index >= 0, index <= leaves.count else {
-            return
+            return index
         }
         let before = index > 0 ? tableRowInfo(at: index - 1) : nil
         var first = tableRowInfo(at: index)
@@ -408,7 +411,7 @@ extension MarkdownDocument {
                 first = tableRowInfo(at: index).flatMap { $0.table.id == row.table.id ? $0 : nil }
             }
             guard let header = first else {
-                return
+                return index
             }
             if header.role != .header {
                 // Written afresh, with a cell for every column: a header with fewer cells than its delimiter row (which a
@@ -420,17 +423,20 @@ extension MarkdownDocument {
             insertDelimiter(after: index, of: header.table)
         } else if let header = before, header.role == .header {
             // A header the deletion took the delimiter from.
-            insertDelimiter(after: index - 1, of: header.table)
+            return insertDelimiter(after: index - 1, of: header.table) ? index + 1 : index
         }
+        return index
     }
 
-    /// A delimiter row after the header at `index`, unless one is there.
-    private mutating func insertDelimiter(after index: Int, of table: TableShape) {
+    /// A delimiter row after the header at `index`, or `false` when one is there.
+    @discardableResult
+    private mutating func insertDelimiter(after index: Int, of table: TableShape) -> Bool {
         let next = tableRowInfo(at: index + 1)
         guard next?.role != .delimiter || next?.table.id != table.id else {
-            return
+            return false
         }
         insert([(kind: .tableRow(TableRowInfo(table: table, role: .delimiter)), content: .none)], at: index + 1, containers: leaves[index].containers)
+        return true
     }
 }
 
