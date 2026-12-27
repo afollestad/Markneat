@@ -8,6 +8,41 @@ import Testing
 
 /// A canvas's sketch going to the view showing its file once the canvas closes, which may not be the one that opened it.
 extension EditorWindowTests {
+    /// As a list rebuilt for another window size does; anything that held the engine then would crash reading its view.
+    @Test
+    func aSketchWaitingItsTurnLetsItsViewGo() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let canvas = SketchCanvas(answer: try Self.sketch(width: 40, height: 20))
+        let asked = SketchEdits()
+        let (earlier, download) = AsyncStream<Void>.makeStream()
+        weak var engine: BlockListEngine?
+        var window: NSWindow?
+        let controller = autoreleasepool {
+            let editing = Editing("Text.\n")
+            editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
+            editing.controller.drawSketch = { await canvas.draw($0, $1) }
+            editing.controller.onImportingImages = { _ in asked.count += 1 }
+            editing.controller.imageImport = Task {
+                for await _ in earlier {}
+                return false
+            }
+            editing.place(0, 5)
+            editing.list.engine.insertBlock(.sketch)
+            engine = editing.list.engine
+            window = editing.window
+            return editing.controller
+        }
+        defer { download.finish() }
+        try await waitUntil { asked.count == 1 }
+        autoreleasepool {
+            engine.map(controller.detach)
+            window?.close()
+            window = nil
+        }
+        #expect(engine == nil)
+    }
+
     @Test(arguments: [false, true])
     func anEditedSketchGoesToTheListShowingItsFile(builtWhileItCopies: Bool) async throws {
         let folder = try TemporaryFolder()

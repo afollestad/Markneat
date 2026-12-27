@@ -121,8 +121,9 @@ extension BlockListEngine {
     /// An open card goes as Writing Tools turn off, which a field being edited wouldn't follow. Later, as it may be
     /// SwiftUI's update turning them off, in which iOS can't move the keyboard.
     func closeLinkCardIfWritingToolsAreOff() {
-        Task {
-            if !allowsWritingTools {
+        // Held, it could outlive its view, as where a locked note's gives way to the lock screen, and `host` with it.
+        Task { [weak self] in
+            if let self, !allowsWritingTools {
                 closeLinkCard(returningCaret: linkCardHasKeyboard)
             }
         }

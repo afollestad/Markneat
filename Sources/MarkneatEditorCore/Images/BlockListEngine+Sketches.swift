@@ -25,12 +25,16 @@ extension BlockListEngine {
             guard let sketch = await draw(nil, width) else {
                 return
             }
-            guard let engine = controller?.shownEngine else {
-                controller?.onImagesRefused?(1)
-                return
-            }
-            engine.restoreCaret(to: place)
-            _ = await engine.insert([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch", orAt: place)?.value
+            // Not held as it waits behind another import: its view may go, and `host` with it.
+            let insert = {
+                guard let engine = controller?.shownEngine else {
+                    controller?.onImagesRefused?(1)
+                    return nil as Task<Bool, Never>?
+                }
+                engine.restoreCaret(to: place)
+                return engine.insert([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch", orAt: place)
+            }()
+            _ = await insert?.value
         }
     }
 

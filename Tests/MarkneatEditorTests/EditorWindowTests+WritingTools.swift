@@ -294,6 +294,22 @@ extension EditorWindowTests {
     }
 
     @Test
+    func aLinkCardOpenAsTheNoteLocksGoesWithAViewGoneAtOnce() async throws {
+        weak var engine: BlockListEngine?
+        try autoreleasepool {
+            let editing = Editing("Body text.\n")
+            defer { editing.close() }
+            engine = editing.list.engine
+            editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 4))
+            editing.list.engine.editLink()
+            try editing.focusLinkCard()
+            editing.list.engine.allowsWritingTools = false
+        }
+        #expect(engine == nil)
+        await Task { @MainActor in }.value
+    }
+
+    @Test
     func aCompositionOpenAsTheNoteLocksKeepsItsText() {
         let editing = Editing("One\n")
         defer { editing.close() }
