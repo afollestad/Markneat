@@ -95,7 +95,7 @@ struct HTMLBlockBuilder {
     /// How many images have been taken in, none of which a later tag takes out: `HTMLDisplay` tells by this which tag
     /// made each one it shows.
     private(set) var imagesTaken = 0
-    private var elements: [Element] = []
+    var elements: [Element] = []
     private var containers: [ContainerFrame] = []
     private var lists: [ListState] = []
     private var heading: Int?
@@ -139,9 +139,14 @@ struct HTMLBlockBuilder {
             let opened = openElement(tag) + styleEffects(of: tag, declarations: declarations)
             effects = alignmentEffects(of: tag, declarations: declarations) + opened
         }
-        // A style already open adds nothing but another span over the same text.
-        let open = Set(elements.flatMap(\.effects).compactMap(\.style))
-        effects.removeAll { $0.style.map(open.contains) == true }
+        // A style already open adds nothing but another span over the same text. Never hashed: a link's address can be long,
+        // and thousands of tags can open in it.
+        effects.removeAll { effect in
+            effect.style.map { style in elements.contains { $0.effects.contains { $0.style == style } } } == true
+        }
+        if effects.contains(where: { $0.style?.isLink == true }) {
+            endOpenLinks()
+        }
         guard !Self.voidElements.contains(name) else {
             return
         }
@@ -452,20 +457,6 @@ struct HTMLBlockBuilder {
                 isStyled = true
             }
             emit(.paragraph, .inline(content))
-        }
-    }
-
-    /// Ends the styles still open over the inline text about to be finished, and starts them again from the start of
-    /// whatever comes next: `<b><p>one</p><p>two</p></b>` bolds both.
-    mutating func carryOpenStyles() {
-        for index in elements.indices {
-            elements[index].effects = elements[index].effects.map { effect in
-                guard case let .style(style, start) = effect else {
-                    return effect
-                }
-                inline.addSpan(style, from: start)
-                return .style(style, start: 0)
-            }
         }
     }
 

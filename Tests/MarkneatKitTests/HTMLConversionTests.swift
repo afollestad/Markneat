@@ -243,6 +243,25 @@ struct HTMLConversionTests {
     }
 
     @Test
+    func importingEndsALinkLeftOpenWhereAnotherBegins() throws {
+        let fragment = try #require(HTMLImporter.fragment(from: "<div><a href=\"/a\">one <b><a href=\"/b\">two</a> three</b><p>four</p></div>"))
+        #expect(String(utf8: fragment.markdown) == "[one ](/a)**[two](/b) three**\n\nfour\n")
+        let card = "<a href=\"/a\"><table><tr><td>one <a href=\"/b\">two</a></td><td>three</td></tr></table></a>"
+        #expect(try String(utf8: #require(HTMLImporter.fragment(from: card)).markdown).hasPrefix("| [one ](/a)[two](/b) | three |\n"))
+        let links = (0..<200).map { "<a href=\"/\($0)\">" }.joined()
+        let many = try #require(HTMLImporter.fragment(from: "<div>" + links + "<p>a</p><p>b</p></div>"))
+        #expect(String(utf8: many.markdown) == "[a](/199)\n\n[b](/199)\n")
+    }
+
+    /// Hangs where each tag goes through the whole address of the link around it.
+    @Test(.timeLimit(.minutes(1)))
+    func importingTakesThousandsOfTagsInALinkWithALongAddress() throws {
+        let link = "<a href=\"/" + String(repeating: "x", count: 3_000_000) + "\">"
+        let fragment = try #require(HTMLImporter.fragment(from: "<div>" + link + String(repeating: "a<br>", count: 100_000) + "</a></div>"))
+        #expect(fragment.document.leaves.count == 1)
+    }
+
+    @Test
     func entitiesDecode() {
         #expect(HTMLEntities.decode("a &lt;b&gt; &#233;&#x1F600; &bogus; & &amp;") == "a <b> é😀 &bogus; & &")
         #expect(HTMLEntities.decode("&hearts;\u{FE0F} &\u{301} &amp;\u{301}") == "♥\u{FE0F} &\u{301} &\u{301}")

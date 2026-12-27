@@ -189,3 +189,33 @@ extension HTMLBlockBuilder {
         return longest
     }
 }
+
+// MARK: - Open styles
+
+extension HTMLBlockBuilder {
+    /// Ends the styles still open over the inline text about to be finished, and starts them again from the start of
+    /// whatever comes next: `<b><p>one</p><p>two</p></b>` bolds both.
+    mutating func carryOpenStyles() {
+        // Only those with a style: hundreds of open elements rebuilt at each of thousands of blocks take seconds.
+        for index in elements.indices where elements[index].effects.contains(where: { $0.style != nil }) {
+            elements[index].effects = elements[index].effects.map { effect in
+                guard case let .style(style, start) = effect else {
+                    return effect
+                }
+                inline.addSpan(style, from: start)
+                return .style(style, start: 0)
+            }
+        }
+    }
+
+    /// A link ends the one open around it: Markdown holds no link in a link, and each of hundreds left open would lie over
+    /// every block after. A browser keeps one around a table whose cell holds the other, which isn't worth cutting apart.
+    mutating func endOpenLinks() {
+        for index in elements.indices {
+            for case let .style(style, start) in elements[index].effects where style.isLink {
+                inline.addSpan(style, from: start)
+            }
+            elements[index].effects.removeAll { $0.style?.isLink == true }
+        }
+    }
+}
