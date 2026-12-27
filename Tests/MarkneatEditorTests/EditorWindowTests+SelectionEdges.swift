@@ -199,4 +199,62 @@ extension EditorWindowTests {
         editing.list.engine.paste(asPlainText: false)
         #expect(editing.markdown == pasted)
     }
+
+    /// What's nested under the last bullet taken goes to the one the new text is in.
+    @Test
+    func typingOrPastingOverWholeItemsKeepsWhatsNested() {
+        let source = "- foo\n- bar\n  - c\n- d\n"
+        for (paste, expected) in [
+            (nil, "- x\n  - c\n- d\n"),
+            ("text", "- text\n  - c\n- d\n"),
+            ("- x\n- y", "- x\n- y\n  - c\n- d\n")
+        ] {
+            let editing = Editing(source)
+            defer { editing.close() }
+            editing.list.engine.select(from: DocumentPosition(index: 0, offset: 0), to: DocumentPosition(index: 1, offset: 3), backward: false)
+            if let paste {
+                editing.list.engine.pasteFragment(DocumentFragment(markdown: paste), named: "Paste")
+            } else {
+                editing.list.typeOverSelection("x", event: nil)
+            }
+            #expect(editing.markdown == expected)
+            editing.controller.undoManager.undo()
+            #expect(editing.markdown == source)
+        }
+    }
+
+    /// ⇧Return's break goes into the item left, as text does; Return's new line goes in elsewhere.
+    @Test(arguments: [
+        (true, "- \\\n  x\n  - c\n- d\n"), (false, "x\n\n- - c\n- d\n")
+    ])
+    func returnOverWholeItemsThenText(shift: Bool, expected: String) {
+        let editing = Editing("- foo\n- bar\n  - c\n- d\n")
+        defer { editing.close() }
+        editing.list.engine.select(from: DocumentPosition(index: 0, offset: 0), to: DocumentPosition(index: 1, offset: 3), backward: false)
+        editing.sendReturn(shift ? .shift : [])
+        editing.type("x")
+        #expect(editing.markdown == expected)
+    }
+
+    /// A definition takes no line break: typed into it, the text would take the definition with it.
+    @Test
+    func shiftReturnOverADefinitionKeepsTheNextOne() {
+        let editing = Editing("Intro\n\n[a]: http://x.y\n\n[b]: http://z.w\n\nSee [a] and [b]\n")
+        defer { editing.close() }
+        editing.list.engine.select(from: DocumentPosition(index: 1, offset: 0), to: DocumentPosition(index: 2, offset: 0), backward: false)
+        editing.sendReturn(.shift)
+        editing.press(#selector(NSResponder.moveUp(_:)))
+        editing.type("zz")
+        #expect(editing.markdown == "Intro\n\nzz\n\n[b]: http://z.w\n\nSee [a] and [b]\n")
+    }
+
+    /// Over a divider, which text can't replace by itself.
+    @Test
+    func severalLinesPutOverASelectionStayTogether() {
+        let editing = Editing("- foo\n- ***\n- bar\n  - c\n- d\n")
+        defer { editing.close() }
+        editing.list.engine.select(from: DocumentPosition(index: 0, offset: 0), to: DocumentPosition(index: 2, offset: 3), backward: false)
+        #expect(editing.list.insertOverSelection("zz\nyy"))
+        #expect(editing.markdown.hasPrefix("- zz\n- yy\n"))
+    }
 }

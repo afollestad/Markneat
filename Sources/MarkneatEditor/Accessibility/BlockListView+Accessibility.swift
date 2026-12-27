@@ -156,7 +156,7 @@ extension BlockListView {
         engine.reconcile(shownEnds, in: &trial)
         guard trial.replaceText(from: start, to: end, with: string, keepingOffsets: keepingOffsets) != nil else {
             // Typing over it takes the selection whole; the text then goes in where it was.
-            if !keepingOffsets, engine.selection != nil, engine.replaceSelection() != nil, engine.selection == nil {
+            if !keepingOffsets, engine.selection != nil, engine.replaceSelection(withText: !string.contains("\n")) != nil, engine.selection == nil {
                 return insertOverSelection(lines: string, keepingOffsets: false)
             }
             NSSound.beep()

@@ -95,18 +95,18 @@ extension MarkdownDocument {
     }
 
     /// What's left of the items in `containers`, a delete's end's, settles into the leaf at `index` (`settleItems`), or,
-    /// not `now`, goes in `ended` for the caller to settle.
+    /// `.byCaller`, goes in `ended`.
     mutating func settle(
         _ containers: ContainerPath,
         joinedInto index: Int,
         keepingText: Bool = false,
-        now: Bool,
+        _ settling: ItemSettling,
         ended: inout ContainerPath?
     ) {
-        if now {
-            settleItems(of: containers, joinedInto: index, keepingText: keepingText)
-        } else {
+        if settling == .byCaller {
             ended = containers
+        } else {
+            settleItems(of: containers, joinedInto: index, keepingText: keepingText, beforeText: settling == .beforeText)
         }
     }
 
@@ -135,14 +135,14 @@ extension MarkdownDocument {
     /// (`settleRest`), innermost first, rather than staying an item with no text of its own. With no leaf before (`index` is
     /// -1), nothing takes the rest of any: each is lifted. `keepingText`, for a selection that took no text of the leaf at
     /// `index`: only a rest that starts with a nested item goes to that leaf's item.
-    mutating func settleItems(of ended: ContainerPath, joinedInto index: Int, keepingText: Bool = false) {
+    mutating func settleItems(of ended: ContainerPath, joinedInto index: Int, keepingText: Bool = false, beforeText: Bool = false) {
         // First, or a delimiter row whose header went counts as what its item still holds.
         let rest = repairTables(near: index + 1)
         let target = index < 0 ? .root : leaves[index].containers
         let kept = Set(target.frames.map(\.id))
         // An empty block first in the item that would take the rest doesn't: with more after it in its item, it
         // would end the item (`1.` alone on its line, then a blank line), and the rest would read as something else.
-        let emptyFirst = index >= 0 && [.paragraph, .empty].contains(leaves[index].kind) && content(at: index).length == 0
+        let emptyFirst = !beforeText && index >= 0 && [.paragraph, .empty].contains(leaves[index].kind) && content(at: index).length == 0
             && opensInnermostContainer(at: index)
         var ends: [Int] = []
         for depth in ended.frames.indices.reversed() {
@@ -203,4 +203,12 @@ extension MarkdownDocument {
         }
         return end
     }
+}
+
+/// When what's left of a deleted range's last items settles (`MarkdownDocument.settleItems(of:joinedInto:)`).
+enum ItemSettling {
+    case now
+    /// Now, with text about to go in where the range was.
+    case beforeText
+    case byCaller
 }

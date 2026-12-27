@@ -20,7 +20,9 @@ extension BlockListView {
         if engine.blockSelection == nil, engine.selection != nil, engine.moveCaretBelowFrontMatterHeader(for: command) {
             return true
         }
-        return engine.performOnSelection(command)
+        // macOS binds ⇧Return to `insertNewline:`, and the block left decides what it is there.
+        let breaksLine = command == .newline && canvas.keyEvent?.modifierFlags.contains(.shift) == true
+        return engine.performOnSelection(command, breaksLine: breaksLine)
     }
 
     package func beep() {

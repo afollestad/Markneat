@@ -267,7 +267,7 @@ extension MarkdownDocument {
             edited.changeKind(at: start.index, to: .paragraph)
         }
         var ended: ContainerPath?
-        var caret = edited.delete(from: start, to: end, whole: [], settling: false, ended: &ended)
+        var caret = edited.delete(from: start, to: end, whole: [], settling: .byCaller, ended: &ended)
         for (number, line) in lines.enumerated() {
             if number > 0 {
                 // The next part goes right after this one, or the text no longer reads as `string` lays it out. Not past

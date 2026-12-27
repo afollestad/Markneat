@@ -267,8 +267,9 @@ extension BlockListEngine {
 
     // MARK: - The canvas's keys
 
-    /// Handles `command` for the canvas while it holds the list's selection or selected blocks. Returns whether it did.
-    package func performOnSelection(_ command: EditorCommand) -> Bool {
+    /// Handles `command` for the canvas while it holds the list's selection or selected blocks, `breaksLine` when it's a
+    /// Return that breaks the line where it can. Returns whether it did.
+    package func performOnSelection(_ command: EditorCommand, breaksLine: Bool = false) -> Bool {
         if blockSelection != nil {
             return performOnBlocks(command)
         }
@@ -301,7 +302,7 @@ extension BlockListEngine {
                 host.beep()
             }
         case .newline, .newlineIgnoringFieldEditor, .lineBreak, .tab:
-            insertOverSelection(command)
+            insertOverSelection(command, breaksLine: breaksLine || command == .lineBreak)
         case .moveLeft, .moveBackward, .moveUp, .moveWordLeft, .moveToLineStart:
             collapse(to: selection.start, backward: true)
         case .moveRight, .moveForward, .moveDown, .moveWordRight, .moveToLineEnd:
@@ -329,13 +330,13 @@ extension BlockListEngine {
 
     /// Return, ⇧Return, or Tab over the list's selection: it goes, and the key acts at the caret left, in its block, as
     /// one undo step.
-    private func insertOverSelection(_ command: EditorCommand) {
+    private func insertOverSelection(_ command: EditorCommand, breaksLine: Bool) {
         // A Writing Tools session under way becomes its own step first, not part of the key's.
         if isEditable {
             writingTools.personWillEdit()
         }
         history.asOneStep {
-            guard isEditable, replaceSelection() != nil, let view = host.keyboardView else {
+            guard isEditable, replaceSelection(withText: breaksLine) != nil, let view = host.keyboardView else {
                 host.beep()
                 return
             }
@@ -369,7 +370,7 @@ extension BlockListEngine {
     /// Deletes the list's selection as one undo step (`name`), and puts the caret where it was. Returns the caret, or
     /// `nil` when nothing could be deleted.
     @discardableResult
-    package func deleteSelection(named name: String) -> DocumentPosition? {
+    package func deleteSelection(named name: String, replacing: Bool = false) -> DocumentPosition? {
         guard isEditable, let selection = selection, let document = document else {
             return nil
         }
@@ -387,7 +388,7 @@ extension BlockListEngine {
         let whole = shownWhole(range)
         let committed = commitStructural(touching: range.start.index, named: name, selection: selection, span: ends) { document in
             reconcile([range.start.index, range.end.index], in: &document)
-            caret = document.delete(from: range.start, to: range.end, whole: whole)
+            caret = document.delete(from: range.start, to: range.end, whole: whole, replacing: replacing)
         }
         guard committed, let caret else {
             return nil
@@ -401,10 +402,11 @@ extension BlockListEngine {
 
     /// Deletes the selection for what replaces it (typing, a Return, a paste), and joins whatever is typed next to the
     /// same undo step; where the delete took nothing, and recorded no step, what's typed next makes one of its own, not
-    /// joining a run of typing before. Returns the caret.
-    package func replaceSelection() -> DocumentPosition? {
+    /// joining a run of typing before. Returns the caret. Not `withText` when what's put in goes elsewhere, or only its first
+    /// line goes in there: that line's item would take what's nested, and the rest go in after it.
+    package func replaceSelection(withText: Bool = true) -> DocumentPosition? {
         let deletes = selection.flatMap { selection in document.flatMap { deletedRange(of: selection, in: $0) } } != nil
-        guard let caret = deleteSelection(named: "Typing"), let document = document, caret.index < document.leaves.count else {
+        guard let caret = deleteSelection(named: "Typing", replacing: withText), let document = document, caret.index < document.leaves.count else {
             return nil
         }
         if deletes {

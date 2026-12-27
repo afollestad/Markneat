@@ -189,21 +189,22 @@ extension MarkdownDocument {
     /// `whole` holds the leaves (by index) shown as something other than their text, such as rendered HTML, whose
     /// offsets count in text nobody sees: an end in one joins nothing, as a divider's doesn't, so its source never becomes
     /// another block's text, nor another block's text its source.
+    ///
+    /// `replacing`, where text or blocks go in at the position returned: an item left empty there then takes what's left of
+    /// the last item deleted.
     @discardableResult
-    public mutating func delete(from start: DocumentPosition, to end: DocumentPosition, whole: Set<Int> = []) -> DocumentPosition {
+    public mutating func delete(
+        from start: DocumentPosition, to end: DocumentPosition, whole: Set<Int> = [], replacing: Bool = false
+    ) -> DocumentPosition {
         var ended: ContainerPath?
-        return delete(from: start, to: end, whole: whole, settling: true, ended: &ended)
+        return delete(from: start, to: end, whole: whole, settling: replacing ? .beforeText : .now, ended: &ended)
     }
 
     /// `delete(from:to:whole:)`, which settles what's left of the items the end was in (`settleItems`) and joins
-    /// the lists that meet, unless not `settling`: the end's containers go in `ended` instead, for a caller typing more
-    /// lines at the joint (`replaceText`) to settle once they're in, so the rest follows the last, and join the lists.
+    /// the lists that meet, unless `settling` is `.byCaller`: the end's containers go in `ended` instead, for a caller typing
+    /// more lines at the joint (`replaceText`) to settle once they're in, so the rest follows the last, and join the lists.
     mutating func delete(
-        from start: DocumentPosition,
-        to end: DocumentPosition,
-        whole: Set<Int>,
-        settling: Bool,
-        ended: inout ContainerPath?
+        from start: DocumentPosition, to end: DocumentPosition, whole: Set<Int>, settling: ItemSettling, ended: inout ContainerPath?
     ) -> DocumentPosition {
         let first = min(start, end).index
         let containers = first < leaves.count ? leaves[first].containers : .root
@@ -217,17 +218,13 @@ extension MarkdownDocument {
     }
 
     private mutating func deleteText(
-        from start: DocumentPosition,
-        to end: DocumentPosition,
-        whole: Set<Int>,
-        settling: Bool,
-        ended: inout ContainerPath?
+        from start: DocumentPosition, to end: DocumentPosition, whole: Set<Int>, settling: ItemSettling, ended: inout ContainerPath?
     ) -> DocumentPosition {
         let (start, end) = (min(start, end), max(start, end))
         // Lists the deleted blocks stood between now meet, and may read as one: once what's left of the end's items has
-        // settled, which may lift a list between them (the caller joins them then, not `settling`).
+        // settled, which may lift a list between them (the caller joins them then, if `.byCaller`).
         defer {
-            if settling {
+            if settling != .byCaller {
                 joinLists(meetingAt: start.index)
             }
         }
@@ -263,7 +260,7 @@ extension MarkdownDocument {
             let cut = removesEnd ? endContainers : containersOpened(before: end.index)
             removeLeaves((start.index + 1)..<(removesEnd ? end.index + 1 : end.index))
             let isGone = removesStart && !(removesEnd && (whole.contains(start.index) || whole.contains(end.index)))
-            defer { settle(cut, joinedInto: isGone ? start.index - 1 : start.index, keepingText: removesStart, now: settling, ended: &ended) }
+            defer { settle(cut, joinedInto: isGone ? start.index - 1 : start.index, keepingText: removesStart, settling, ended: &ended) }
             if removesStart {
                 if isGone {
                     removeLeaves(start.index..<(start.index + 1))
@@ -281,7 +278,7 @@ extension MarkdownDocument {
             return DocumentPosition(index: start.index, offset: whole.contains(start.index) ? head.length : content(at: start.index).length)
         }
         let joint = joining(head, tail, from: start.index, through: end.index)
-        settle(endContainers, joinedInto: start.index, now: settling, ended: &ended)
+        settle(endContainers, joinedInto: start.index, settling, ended: &ended)
         return joint
     }
 
