@@ -2,6 +2,8 @@ import UIKit
 
 extension MobileSystem {
     func sheetsClose(in window: UIWindow) async -> Bool {
+        // SwiftUI takes nothing to show before the commit that follows its own alert's end.
+        await nextCommit(in: window)
         while !Task.isCancelled, let sheet = window.rootViewController?.presentedViewController {
             // Never `presentationController`'s, which a popover shown as a sheet leaves `nil`.
             if let container = sheet.activePresentationController?.containerView {

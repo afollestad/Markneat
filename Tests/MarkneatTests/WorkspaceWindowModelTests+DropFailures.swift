@@ -97,7 +97,7 @@ extension WorkspaceWindowModelTests {
             await drop.value
         }
 
-        #expect(Self.alerts(of: window).map(\.title).sorted() == ["Couldn't Move “One.md”", "Couldn't Move “Two.md”"])
+        #expect(await Self.alerts(of: window).map(\.title).sorted() == ["Couldn't Move “One.md”", "Couldn't Move “Two.md”"])
         await window.deactivate()
         await other.deactivate()
     }
@@ -126,7 +126,7 @@ extension WorkspaceWindowModelTests {
         await window.endRename("Three.md", to: "Two.md")
         await drop.value
 
-        #expect(Self.alerts(of: window).map(\.title) == ["Couldn't Move “One.md”", "Couldn't Rename “Three.md”"])
+        #expect(await Self.alerts(of: window).map(\.title) == ["Couldn't Move “One.md”", "Couldn't Rename “Three.md”"])
         await window.deactivate()
     }
 
@@ -149,27 +149,43 @@ extension WorkspaceWindowModelTests {
 
         try setLocked(redoing)
         await asOneEvent(manager) { await window.drop([.here("One.md"), .here("Two.md")], into: "Archive", copying: false) }
-        _ = Self.alerts(of: window)
+        _ = await Self.alerts(of: window)
         try setLocked(true)
         await settle(window) { manager.undo() }
         if redoing {
-            _ = Self.alerts(of: window)
+            _ = await Self.alerts(of: window)
             await settle(window) { manager.redo() }
         }
 
-        let alerts = Self.alerts(of: window)
+        let alerts = await Self.alerts(of: window)
         #expect(alerts.map(\.title) == [redoing ? "Some Links Weren't Updated" : "Some Links Weren't Put Back"])
         #expect(alerts.first?.message.contains("“A.md”") == true && alerts.first?.message.contains("“B.md”") == true)
         await window.deactivate()
     }
 
+    /// As from another drop, before the second is up.
+    @Test
+    func anErrorRightAfterOKWaitsItsTurn() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        ["One", "Two"].forEach { window.show(WorkspaceError($0, message: "")) }
+        window.error = nil
+        window.alertClosed()
+        window.show(WorkspaceError("Three", message: ""))
+        await window.errors.raising?.value
+        #expect(await Self.alerts(of: window).map(\.title) == ["Two", "Three"])
+        await window.deactivate()
+    }
+
     /// The window's alerts, each dismissed for the next.
-    private static func alerts(of window: WorkspaceWindowModel) -> [WorkspaceError] {
+    private static func alerts(of window: WorkspaceWindowModel) async -> [WorkspaceError] {
         var alerts: [WorkspaceError] = []
         while let error = window.error {
             alerts.append(error)
             window.error = nil
             window.alertClosed()
+            await window.errors.raising?.value
         }
         return alerts
     }

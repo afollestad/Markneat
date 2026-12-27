@@ -1,7 +1,7 @@
 import MarkneatAppCore
 import MarkneatKit
 import MarkneatTestSupport
-import MarkneatUI
+@testable import MarkneatUI
 import SwiftUI
 import Testing
 import UIKit
@@ -16,6 +16,28 @@ extension SnapshotTests {
         #expect(try await pointedAtInSidebar(by: .lockNote("Plain.md", readableImages: 0, fromRow: true)) == plain)
         let welcome = try await pointedAtInSidebar(by: .lockNote("Welcome.md", readableImages: 0, fromRow: true))
         #expect(!welcome.isEmpty && !welcome.intersects(plain), "Points at \(welcome), with the other row at \(plain)")
+    }
+
+    @Test func anErrorBehindAnAlertShowsOnceItCloses() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let model = WorkspaceWindowModel(workspace: .internal(.notes), services: mobile.services, editor: mobile.editor)
+        await model.activate()?.value
+        let window = try shownWindow()
+        defer { window.isHidden = true }
+        window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+        try await poll { model.hostWindow === window }
+        let titles = ["One", "Two", "Three"]
+        titles.forEach { model.show(WorkspaceError($0, message: "")) }
+
+        for title in titles {
+            try await poll { (MobileSystem.topController(in: window) as? UIAlertController)?.title == title }
+            await MobileSystem.transitionsEnd(in: window)
+            model.error = nil
+        }
+        try await poll { window.rootViewController?.presentedViewController == nil }
+        await model.deactivate()
     }
 
     @Test func aLockQuestionIsAnAlertOnceItsRowHasScrolledAway() async throws {

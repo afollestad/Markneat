@@ -63,13 +63,13 @@ struct LockedNoteGate: View {
 
     private func moved(to place: NotesUnlockModel.Place, quietly: Bool) {
         uncovering?.cancel()
-        guard place == .inFront, let window = model.hostWindow, window.showsSheet else {
+        guard place == .inFront, let window = model.hostWindow, window.showsSheet || model.showsErrors else {
             tell(place, quietly: quietly)
             return
         }
         tell(.behind, quietly: quietly)
-        uncovering = Task { [system = model.editor.system] in
-            if await system.sheetsClose(in: window) {
+        uncovering = Task {
+            if await model.uncovers(window) {
                 tell(.inFront, quietly: quietly)
             }
         }

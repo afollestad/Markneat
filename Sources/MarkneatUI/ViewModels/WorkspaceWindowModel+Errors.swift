@@ -1,12 +1,16 @@
 import MarkneatAppCore
+import Observation
 
 /// What went wrong in a window that its alert doesn't show yet.
+@Observable
 final class WindowErrors {
     /// Those of the drop under way in this window, or of its undo, which show together once it ends.
-    fileprivate(set) var gathered: GatheredErrors?
+    @ObservationIgnored fileprivate(set) var gathered: GatheredErrors?
     /// How many were ever reported, for telling whether a step said anything.
-    fileprivate(set) var count = 0
+    @ObservationIgnored fileprivate(set) var count = 0
     fileprivate var waiting: [WorkspaceError] = []
+    /// Raises the next of `waiting` once the alert that closed is out of the way.
+    @ObservationIgnored fileprivate(set) var raising: Task<Void, Never>?
 }
 
 /// What went wrong with several items, by the window each went through.
@@ -44,19 +48,46 @@ extension WorkspaceWindowModel {
         return try await work()
     }
 
+    /// Whether an error's alert is up, or still to come.
+    var showsErrors: Bool {
+        error != nil || !errors.waiting.isEmpty
+    }
+
+    /// Waits until no sheet or alert is over `window`, nor an error's still to come; `false` when cancelled first.
+    func uncovers(_ window: PlatformWindow) async -> Bool {
+        repeat {
+            for await isShowing in Observations({ self.showsErrors }) where !isShowing {
+                break
+            }
+            guard await editor.system.sheetsClose(in: window) else {
+                return false
+            }
+        } while showsErrors
+        return true
+    }
+
     /// Shows `error`, after an alert already up: SwiftUI ignores a change to that one, which its OK would then clear unseen.
     func show(_ error: WorkspaceError) {
-        if self.error == nil {
+        if self.error == nil, errors.raising == nil {
             self.error = error
         } else {
             errors.waiting.append(error)
         }
     }
 
-    /// The alert was dismissed: the next goes up.
+    /// The alert was dismissed: the next goes up, once it has left, as iOS never shows one raised before that.
     package func alertClosed() {
-        if error == nil, !errors.waiting.isEmpty {
-            error = errors.waiting.removeFirst()
+        guard error == nil, errors.raising == nil else {
+            return
+        }
+        errors.raising = Task { [weak self, errors, system = editor.system, window = hostWindow] in
+            if let window {
+                _ = await system.sheetsClose(in: window)
+            }
+            errors.raising = nil
+            if !errors.waiting.isEmpty {
+                self?.error = errors.waiting.removeFirst()
+            }
         }
     }
 }
