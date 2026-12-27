@@ -31,7 +31,7 @@ extension InlineSerializer {
                 output.write(opening(span, text: text))
                 open.append(span)
             }
-            while atomIndex < atoms.count, atoms[atomIndex].range.upperBound <= start {
+            while atomIndex < atoms.count, atoms[atomIndex].range.upperBound <= start || isText(atoms[atomIndex], at: start, after: output) {
                 atomIndex += 1
             }
             if atomIndex < atoms.count, atoms[atomIndex].range.lowerBound == start {
@@ -60,16 +60,26 @@ extension InlineSerializer {
         return output
     }
 
-    /// Writes `atom`, as GFM would link it where it's a bare link, and where it ends with a footnote's marker (it ends at
-    /// one of `markerEnds`, as its `]`), what text right after it would change.
-    private func write(_ atom: Atom, into output: inout Output, endingMarkerAt markerEnds: Set<Int>) -> FootnoteMarkerEdge? {
-        let isLinked = atom.bareLink.map { kind in
+    /// Whether GFM would link `atom` after `output` where it's a bare link.
+    private func isLinked(_ atom: Atom, after output: Output) -> Bool {
+        atom.bareLink.map { kind in
             kind.starts(after: output.text.last) && (kind.linksInBrackets || !output.brackets.blockBareLinks)
                 && (kind == .address || !Self.endsInAddressStart(output.text))
         } ?? true
+    }
+
+    /// Whether `atom` starts at `start` but is to be written as plain text there (`Atom.unlinkedFallback`).
+    private func isText(_ atom: Atom, at start: Int, after output: Output) -> Bool {
+        atom.range.lowerBound == start && atom.unlinkedFallback == nil && !isLinked(atom, after: output)
+    }
+
+    /// Writes `atom`, as GFM would link it where it's a bare link, and where it ends with a footnote's marker (it ends at
+    /// one of `markerEnds`, as its `]`), what text right after it would change.
+    private func write(_ atom: Atom, into output: inout Output, endingMarkerAt markerEnds: Set<Int>) -> FootnoteMarkerEdge? {
         let endsMarker = atom.markdown.hasSuffix("]") && markerEnds.contains(atom.range.upperBound)
         let startsLine = endsMarker && atom.markdown.hasPrefix("[^") && output.lineIsBlank
-        output.write(isLinked ? atom.markdown : atom.unlinkedFallback ?? atom.markdown, isAtom: true, holdsBrackets: atom.holdsBrackets)
+        let markdown = isLinked(atom, after: output) ? atom.markdown : atom.unlinkedFallback ?? atom.markdown
+        output.write(markdown, isAtom: true, holdsBrackets: atom.holdsBrackets)
         return endsMarker ? FootnoteMarkerEdge(startsLine: startsLine) : nil
     }
 

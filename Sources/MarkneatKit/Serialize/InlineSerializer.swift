@@ -46,6 +46,7 @@ struct InlineSerializer {
                 wrappers.append(trimmed)
             }
         }
+        atoms += typedAddresses(in: text, outside: origins)
         // Of atoms starting together, the longer first, and a marker or image after one over the same text, which holds it.
         atoms.sort {
             ($0.range.lowerBound, -$0.range.upperBound, $0.isHeldInCode ? 1 : 0)
@@ -111,7 +112,7 @@ struct InlineSerializer {
         var markdown: String
         /// For a bare URL, address, or `www.` link: what to write instead where GFM wouldn't link it as written, which
         /// only the Markdown written before it decides (`BareLink.starts(after:)`, and an open `[`), and which kind of bare
-        /// link it is.
+        /// link it is. With no fallback, its text is written there as any other.
         var unlinkedFallback: String?
         var bareLink: BareLink?
         /// Whether a `[` or `]` in its Markdown can be one Markdown reads (`OpenBrackets`): not a code span's, a break's,
@@ -209,7 +210,7 @@ struct InlineSerializer {
         // (As far back as an address's start could be: a long run of text without blanks holds none GFM would join.)
         var word: [Character] = []
         for character in written.reversed() {
-            guard !character.isWhitespace, word.count < 256 else {
+            guard !character.isWhitespace, character != "<", word.count < 256 else {
                 break
             }
             word.append(character)

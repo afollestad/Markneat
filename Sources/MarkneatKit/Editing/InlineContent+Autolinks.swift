@@ -391,7 +391,8 @@ extension LeafContent {
     }
 }
 
-private extension InlineStyle {
+extension InlineStyle {
+    /// The link, for one showing its own address.
     var autolink: LinkSpec? {
         if case .link(let link) = self, link.form == .autolink {
             return link

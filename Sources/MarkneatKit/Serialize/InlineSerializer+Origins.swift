@@ -285,7 +285,7 @@ extension InlineSerializer {
             }
             end += 1
         }
-        if end < text.count, breakStyle(at: end) == .hardBreak(.backslash) {
+        if writesBackslashBreak(at: end, in: text) {
             return false
         }
         // A style starting there writes its delimiter against the link, unless it opens with a tag, whose `<` ends it.
@@ -304,6 +304,12 @@ extension InlineSerializer {
             return false
         }
         return !Self.takesIn(text[offset..<end], after: linked, in: text)
+    }
+
+    /// Whether a line break written `\` starts at `offset`: elsewhere than in a paragraph's lines, it's written `<br>`.
+    func writesBackslashBreak(at offset: Int, in text: [UInt16]) -> Bool {
+        context == .paragraph && spans.starting(at: offset).contains { $0.style == .hardBreak(.backslash) }
+            && !onlyBlanks(after: offset + 1, in: text)
     }
 
     /// Whether GFM takes punctuation it would leave off a link's end, `run`, into the link over `linked` after all: a

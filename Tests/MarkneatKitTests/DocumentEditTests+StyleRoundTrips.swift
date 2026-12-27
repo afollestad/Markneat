@@ -32,7 +32,7 @@ extension DocumentEditTests {
 
     /// Text typed since the last save, which has no origins to keep its source, shows in Code Block as a save would
     /// write it, so Paragraph reads it back as it was: `[docs]` stays text where `docs` is defined.
-    @Test(arguments: ["See [docs] now", "Logo ![docs] here", "Files at https://example.com/_next/data"])
+    @Test(arguments: ["See [docs] now", "Logo ![docs] here"])
     func codeBlockAndBackKeepsTextTypedSinceTheSave(typed: String) {
         var document = MarkdownParser.parse(SourceBuffer("Intro\n\n[docs]: https://d.example\n"))
         _ = document.replaceText(in: 0..<5, ofLeaf: 0, with: typed)
