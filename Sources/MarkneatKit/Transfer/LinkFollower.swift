@@ -408,7 +408,9 @@ public enum LinkFollower {
         }
         var forms: Set<[UInt8]> = []
         for cased in [any, any.lowercased(), any.uppercased(), any.capitalized] {
-            for form in [cased.precomposedStringWithCanonicalMapping, cased.decomposedStringWithCanonicalMapping] {
+            // `cased` as it is: how a file URL spells it, as other apps may write it.
+            let normalized = [cased.precomposedStringWithCanonicalMapping, cased.decomposedStringWithCanonicalMapping]
+            for form in [cased, AssetAwareMover.composed(cased)] + normalized {
                 forms.insert(form.utf8.map(lowered))
                 forms.insert(form.utf8.flatMap { $0 < 0x80 ? [lowered($0)] : Array(String(format: "%%%02x", $0).utf8) })
             }

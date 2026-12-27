@@ -11,6 +11,7 @@ public enum AssetImporter {
     /// An image brought beside a document: the source to write, and the copy made for it, if one was, which
     /// `discard(_:)` takes back when the image doesn't go in after all.
     public struct Imported: Equatable, Sendable {
+        /// Composed (`AssetAwareMover.composed(_:)`).
         public let source: String
         let copy: URL?
         /// Whether the `assets` folder was made for the copy.
@@ -48,7 +49,11 @@ public enum AssetImporter {
             }
         }
         progress?.advance(by: Int64((try? original.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))
-        return Imported(source: "\(folderName)/\(destination.lastPathComponent)", copy: destination, madeFolder: madeFolder)
+        return Imported(source: source(of: destination), copy: destination, madeFolder: madeFolder)
+    }
+
+    private static func source(of copy: URL) -> String {
+        AssetAwareMover.composed("\(folderName)/\(copy.lastPathComponent)")
     }
 
     /// The bytes importing `file` into `documentDirectory` copies (`importFile`): none for a file already under it.
@@ -74,7 +79,7 @@ public enum AssetImporter {
             try CoordinatedFiles.write(try key.map { try sealed(data, with: $0) } ?? data, to: destination, creating: true)
         }
         progress?.advance(by: Int64(data.count))
-        return Imported(source: "\(folderName)/\(destination.lastPathComponent)", copy: destination, madeFolder: madeFolder)
+        return Imported(source: source(of: destination), copy: destination, madeFolder: madeFolder)
     }
 
     /// Whether `file` is one a locked note seals: an image, as a PDF or a video it shows still opens in other apps.
@@ -144,7 +149,7 @@ public enum AssetImporter {
         guard fileComponents.count > directoryComponents.count, Array(fileComponents.prefix(directoryComponents.count)) == directoryComponents else {
             return nil
         }
-        let path = fileComponents.dropFirst(directoryComponents.count).joined(separator: "/")
+        let path = AssetAwareMover.composed(fileComponents.dropFirst(directoryComponents.count).joined(separator: "/"))
         return path.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "#", with: "%23").replacingOccurrences(of: "?", with: "%3F")
     }
 

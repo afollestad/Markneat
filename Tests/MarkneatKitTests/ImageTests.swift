@@ -48,6 +48,15 @@ struct ImageTests {
         try Data([4]).write(to: local)
         #expect(try AssetImporter.importFile(local, into: documents).source == "pics/Local One.png")
 
+        // Composed, whichever way the disk spells it.
+        let accented = documents.appendingPathComponent("pics/\u{DC}ber.png")
+        try Data([6]).write(to: accented)
+        let sources = try [
+            AssetImporter.importFile(accented, into: documents).source,
+            AssetImporter.importData(Data([7]), named: "U\u{308}ber", pathExtension: "png", into: documents).source
+        ]
+        #expect(sources.map { Array($0.utf8) } == ["pics/\u{DC}ber.png", "assets/\u{DC}ber.png"].map { Array($0.utf8) })
+
         #expect(try AssetImporter.importData(Data([5]), named: "", pathExtension: "PNG", into: documents).source == "assets/image.png")
     }
 

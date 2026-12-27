@@ -254,16 +254,17 @@ extension FileTransferTests {
     func aFolderLandingUnderAnotherNameReaimsItsRelativeWikiLinks() throws {
         let workspace = try TemporaryFolder()
         defer { workspace.cleanUp() }
-        try workspace.write("# T\n", to: "Projects/Alpha/Tasks.md")
-        try workspace.write("[[../Alpha/Tasks]]\n", to: "Projects/Alpha/Plan.md")
-        try workspace.write("# Other\n", to: "Archive/Alpha/Tasks.md")
+        try workspace.write("# T\n", to: "Projects/Alpha/T\u{E2}ches.md")
+        try workspace.write("[[../Alpha/T\u{E2}ches]]\n", to: "Projects/Alpha/Plan.md")
+        try workspace.write("# Other\n", to: "Archive/Alpha/T\u{E2}ches.md")
         let alpha = workspace.url.appendingPathComponent("Projects/Alpha")
         let archive = workspace.url.appendingPathComponent("Archive")
 
         let outcome = try AssetAwareMover.transfer(.init(item: alpha, folder: archive, mode: .move, crossesWorkspaces: false, root: workspace.url))
         #expect(outcome.destination.lastPathComponent == "Alpha 2")
         // From the note's own folder, which is where it leads now.
-        #expect(try contents(of: outcome.destination.appendingPathComponent("Plan.md")) == "[[./Tasks]]\n")
+        let plan = try Data(contentsOf: outcome.destination.appendingPathComponent("Plan.md"))
+        #expect(plan == Data("[[./T\u{E2}ches]]\n".utf8))
     }
 
     /// A moved folder's notes each keep their own relative links: the same text leads elsewhere from each one's folder.

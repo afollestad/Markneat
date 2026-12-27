@@ -279,7 +279,7 @@ extension LinkFollower.Move {
         guard let rewritten, rewritten != LinkFollower.ambiguousTarget else {
             return rewritten
         }
-        return leading + rewritten + trailing
+        return leading + AssetAwareMover.composed(rewritten) + trailing
     }
 
     /// Whether `written`, a wiki link's target by name, is one the item took (`WikiIndex.take`), as its destination was

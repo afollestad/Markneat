@@ -36,6 +36,29 @@ struct LinkFollowerTests {
             + "<a href=\"Archive/Trip%20Plan.md\">d</a> [e](Notes/Other.md) [f](https://x.org)\n\n[r]: Archive/Trip%20Plan.md\n")
     }
 
+    /// Compared by bytes: Swift takes the two spellings for one.
+    @Test(arguments: ["\u{DC}bersicht.md", "ガイド.md", "한글.md", "\u{FA19}社.md", "\u{FA1B}田ガイド.md"])
+    func aLinkToARenamedNoteIsWrittenComposed(name: String) throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let old = try workspace.write("# Guide\n", to: "Guide.md")
+        let index = try workspace.write("[g](Guide.md) [[Guide]] [[./Guide.md]]\n", to: "Index.md")
+        let new = workspace.url.appendingPathComponent(name)
+        try FileManager.default.moveItem(at: old, to: new)
+
+        _ = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), rewrites: nil, root: workspace.url)
+
+        #expect(try Data(contentsOf: index) == Data("[g](\(name)) [[\(name.dropLast(3))]] [[./\(name)]]\n".utf8))
+
+        try FileManager.default.moveItem(at: new, to: old)
+        _ = LinkFollower.follow(from: new, to: old, in: notes(in: workspace), rewrites: nil, root: workspace.url)
+        #expect(try String(contentsOf: index, encoding: .utf8) == "[g](Guide.md) [[Guide]] [[./Guide.md]]\n")
+
+        try workspace.write("[g](\(new.lastPathComponent))\n", to: "Index.md")
+        _ = LinkFollower.follow(from: new, to: old, in: notes(in: workspace), rewrites: nil, root: workspace.url)
+        #expect(try String(contentsOf: index, encoding: .utf8) == "[g](Guide.md)\n", "As a file URL spells it")
+    }
+
     /// Links into a moved folder follow it; a renamed folder's own notes, climbing out and back in by the old name, do too.
     @Test
     func linksIntoARenamedFolderFollowIt() throws {

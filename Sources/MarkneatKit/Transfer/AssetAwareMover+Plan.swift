@@ -282,7 +282,7 @@ struct TransferPlan {
             guard document.landingDirectory.appendingPathComponent(named).standardizedFileURL.path != landed.path else {
                 return nil
             }
-            var path = AssetAwareMover.relativePath(of: landed, from: document.landingDirectory)
+            var path = AssetAwareMover.composed(AssetAwareMover.relativePath(of: landed, from: document.landingDirectory))
             if !keepsExtension, path.lowercased().hasSuffix(".md") {
                 path = String(path.dropLast(3))
             }

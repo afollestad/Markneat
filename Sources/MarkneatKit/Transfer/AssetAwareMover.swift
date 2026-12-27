@@ -292,16 +292,38 @@ public enum AssetAwareMover {
 
     /// A path as a destination writes it: anything a destination would read as an escape, a query, a fragment, an end,
     /// or a quote, and any whitespace (a screenshot's name has U+202F), percent-encoded as UTF-8. Other characters,
-    /// letters beyond ASCII among them, stay as they are.
+    /// letters beyond ASCII among them, stay as they are, but composed (`composed(_:)`).
     static func encoded(_ path: String) -> String {
         var result = ""
-        for scalar in path.unicodeScalars {
+        for scalar in composed(path).unicodeScalars {
             let isSyntax = scalar.isASCII && (scalar.value < 0x21 || scalar.value == 0x7F || "%#?()<>\\\"'`[]".unicodeScalars.contains(scalar))
             if isSyntax || scalar.properties.isWhitespace {
                 result += MarkdownReferences.percentEncoded(scalar)
             } else {
                 result.unicodeScalars.append(scalar)
             }
+        }
+        return result
+    }
+
+    /// `path` with its accents composed: a file URL spells `ü` as two characters, which Git and Linux take for another name.
+    /// Not the blocks file URLs leave alone, whose characters composing turns into others for good (U+FA19 into U+795E).
+    static func composed(_ path: String) -> String {
+        var result = ""
+        // A character at a time: composing takes the square of the length, and a note may name a path as long as itself.
+        for character in path {
+            var run = String.UnicodeScalarView()
+            for scalar in character.unicodeScalars {
+                switch scalar.value {
+                case 0x2000...0x2FFF, 0xF900...0xFAFF, 0x2F800...0x2FAFF:
+                    result += String(run).precomposedStringWithCanonicalMapping
+                    result.unicodeScalars.append(scalar)
+                    run = String.UnicodeScalarView()
+                default:
+                    run.append(scalar)
+                }
+            }
+            result += String(run).precomposedStringWithCanonicalMapping
         }
         return result
     }
