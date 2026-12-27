@@ -48,7 +48,7 @@ struct HTMLBlockBuilder {
         /// A style from `start` in the inline text being built; a block ending inside it carries it on to the next.
         case style(InlineStyle, start: Int)
         case table
-        case head
+        case rowGroup
         case row
         case cell
         /// A block inside a table cell, which a cell holds as words: a space separates what follows.
@@ -344,8 +344,8 @@ struct HTMLBlockBuilder {
                 self.table = nil
                 emitTable(table)
             }
-        case .head:
-            table?.inHead = false
+        case .rowGroup:
+            table?.beginRowGroup()
         case .row:
             table?.endRow()
         case .wordBreak:

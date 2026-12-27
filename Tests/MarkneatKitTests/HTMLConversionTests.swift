@@ -174,6 +174,34 @@ struct HTMLConversionTests {
             + String(repeating: "b", count: count) + "`\n")
     }
 
+    @Test(arguments: [
+        (#"<tr><th>a</th><th colspan="2">b</th><th>c</th></tr><tr><td>1</td><td>2</td><td>3</td><td>4</td></tr>"#,
+         "| a | b |  | c |\n| --- | --- | --- | --- |\n| 1 | 2 | 3 | 4 |\n"),
+        (#"<tr><td>a</td><td>b</td></tr><tr><td rowspan="2">1</td><td>2</td></tr><tr><td>3</td></tr><tr><td>4</td><td>5</td></tr>"#,
+         "| a | b |\n| --- | --- |\n| 1 | 2 |\n|  | 3 |\n| 4 | 5 |\n"),
+        (#"<tr><td rowspan="2" colspan="2">a</td><td>b</td></tr><tr><td>1</td></tr>"#,
+         "| a | b |\n| --- | --- |\n|  | 1 |\n"),
+        (#"<tr><td>a</td><td>b</td></tr><tr><td>1</td><td>2</td></tr><tr><td colspan="20">3</td></tr>"#,
+         "| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 |  |\n"),
+        (#"<tr><td colspan="2" align="center">a</td></tr><tr><td>1</td><td>2</td></tr>"#,
+         "| a |  |\n| --- | --- |\n| 1 | 2 |\n"),
+        (#"<tr><td colspan="2">a</td><td colspan="2" align="right">b</td></tr><tr><td colspan="2">1</td><td colspan="2">2</td></tr>"#,
+         "| a | b |\n| --- | --: |\n| 1 | 2 |\n"),
+        (#"<thead><tr><th rowspan="2">a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody>"#,
+         "| a | b |\n| --- | --- |\n| 1 | 2 |\n")
+    ])
+    func importingKeepsCellsAfterMergedOnesInTheirColumns(rows: String, markdown: String) throws {
+        let fragment = try #require(HTMLImporter.fragment(from: "<table>\(rows)</table>"))
+        #expect(String(utf8: fragment.markdown) == markdown)
+    }
+
+    @Test
+    func importingBoundsWhatAMergedCellSpans() throws {
+        let table = #"<table><tr><td colspan="99999999999">a</td></tr><tr><td colspan="9999999">b</td></tr></table>"#
+        let fragment = try #require(HTMLImporter.fragment(from: table))
+        #expect(String(utf8: fragment.markdown) == "| a |\n| --- |\n| b |\n")
+    }
+
     @Test
     func importingMakesATableWithAHeader() throws {
         let fragment = try #require(HTMLImporter.fragment(from: """

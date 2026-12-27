@@ -13,8 +13,11 @@ extension HTMLBlockBuilder {
         }
         switch tag.name {
         case "thead":
-            table?.inHead = true
-            return [.head]
+            table?.beginRowGroup()
+            return [.rowGroup]
+        case "tbody", "tfoot":
+            table?.beginRowGroup()
+            return [.rowGroup] + styleEffects(of: tag, declarations: declarations)
         case "tr":
             table?.beginRow()
             return [.row]
@@ -29,7 +32,7 @@ extension HTMLBlockBuilder {
             case .end: direction == .rightToLeft ? .left : .right
             case .start, .natural, nil: .none
             }
-            table?.beginCell(header: tag.name == "th", alignment: alignment)
+            table?.beginCell(alignment: alignment, columns: Self.span(tag, "colspan"), rows: Self.span(tag, "rowspan"))
             return [.cell]
         case "br", "hr", "table":
             inline.appendCollapsed(" ")
@@ -45,6 +48,10 @@ extension HTMLBlockBuilder {
         }
     }
 
+    private static func span(_ tag: HTMLTag, _ name: String) -> Int {
+        tag.value(of: name).flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 1
+    }
+
     /// The most columns a pasted table keeps.
     static let maximumColumns = 256
 
@@ -53,19 +60,20 @@ extension HTMLBlockBuilder {
     }
 
     /// A table's rows as a GFM table: its first row is the header, as it must be in Markdown, whether or not the HTML
-    /// marked it one, and every row gets as many cells as the widest.
+    /// marked it one, and every row gets as many cells as the widest. A column no cell starts in is left out: a page's
+    /// `colspan` is often more than its table has.
     mutating func emitTable(_ table: TableBuilder) {
         // Every row gets the widest row's cells, so a page's freak row can't multiply the table's size past this.
-        guard let widest = table.rows.map(\.count).max(), widest > 0 else {
+        let columns = table.columnsStarted.sorted().prefix(Self.maximumColumns)
+        guard !columns.isEmpty else {
             return
         }
-        let columns = min(widest, Self.maximumColumns)
-        var alignments = table.alignments
-        alignments += Array(repeating: .none, count: max(columns - alignments.count, 0))
-        let shape = TableShape(id: document.makeIdentifier(), alignments: Array(alignments.prefix(columns)))
+        let alignments = zip(columns, columns.dropFirst() + [.max]).map { column, next in
+            table.alignments[column].flatMap { $0.end <= next ? $0.alignment : nil } ?? .none
+        }
+        let shape = TableShape(id: document.makeIdentifier(), alignments: alignments)
         for (index, row) in table.rows.enumerated() {
-            var cells = Array(row.prefix(columns))
-            cells += Array(repeating: InlineContent.empty, count: columns - cells.count)
+            let cells = columns.map { $0 < row.count ? row[$0] : .empty }
             emit(.tableRow(TableRowInfo(table: shape, role: index == 0 ? .header : .body)), .cells(cells))
             if index == 0 {
                 emit(.tableRow(TableRowInfo(table: shape, role: .delimiter)), .none)
@@ -77,24 +85,43 @@ extension HTMLBlockBuilder {
 /// A table's rows as they're read.
 struct TableBuilder {
     private(set) var rows: [[InlineContent]] = []
-    /// The first row's cell alignments, which a GFM table holds per column.
-    private(set) var alignments: [TableShape.Alignment] = []
-    var inHead = false
+    /// The alignments of the first row's cells, which a GFM table holds per column, by column, and where each cell ends:
+    /// one over several columns, as a title is, says nothing of theirs.
+    private(set) var alignments: [Int: (alignment: TableShape.Alignment, end: Int)] = [:]
+    private(set) var columnsStarted: Set<Int> = []
     private(set) var inCell = false
     private var row: [InlineContent]?
+    /// How many rows a cell covers, this one included, by column.
+    private var covered: [Int: Int] = [:]
+    /// How many columns the cell being read covers.
+    private var columns = 1
+
+    /// What cells cover ends with their `thead`, `tbody` or `tfoot`, as a browser has it, however many rows they say.
+    mutating func beginRowGroup() {
+        endRow()
+        covered = [:]
+    }
 
     mutating func beginRow() {
         endRow()
         row = []
     }
 
-    mutating func beginCell(header: Bool, alignment: TableShape.Alignment) {
-        if row == nil {
-            row = []
+    /// `columns` and `rows`: how many the cell covers, each but its first left empty, as Markdown merges none.
+    mutating func beginCell(alignment: TableShape.Alignment, columns: Int, rows span: Int) {
+        var row = row ?? []
+        while covered[row.count] != nil {
+            row.append(.empty)
+        }
+        self.columns = min(max(columns, 1), max(HTMLBlockBuilder.maximumColumns - row.count, 1))
+        for column in row.count..<(row.count + self.columns) where column < HTMLBlockBuilder.maximumColumns {
+            covered[column] = max(covered[column] ?? 0, span)
         }
         if rows.isEmpty {
-            alignments.append(alignment)
+            alignments[row.count] = (alignment, row.count + self.columns)
         }
+        columnsStarted.insert(row.count)
+        self.row = row
         inCell = true
     }
 
@@ -103,14 +130,19 @@ struct TableBuilder {
             return
         }
         row?.append(content)
+        row?.append(contentsOf: Array(repeating: .empty, count: columns - 1))
         inCell = false
     }
 
     mutating func endRow() {
-        if let row, !row.isEmpty {
+        guard let row else {
+            return
+        }
+        if !row.isEmpty {
             rows.append(row)
         }
-        row = nil
+        covered = covered.compactMapValues { $0 > 1 ? $0 - 1 : nil }
+        self.row = nil
     }
 }
 
