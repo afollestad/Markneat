@@ -399,10 +399,10 @@ public enum LinkFollower {
     /// Byte strings, ASCII letters lowered, one of which every spelling of a link to an item named `name` holds: its
     /// longest run of ASCII letters and digits; where that's shorter than 3 and the name has others, its longest run of
     /// letters and digits in any script, in each case and normalization form, as written and percent-encoded. None, so
-    /// every note is read, for a name with no letters or digits.
+    /// every note is read, for a name with no letters or digits. A letter that `isRespelled` ends a run.
     static func needles(for name: String) -> [[UInt8]] {
         let ascii = longestRun(in: name) { $0.isASCII && ($0.isLetter || $0.isNumber) }.lowercased()
-        let any = longestRun(in: name) { $0.isLetter || $0.isNumber }
+        let any = longestRun(in: name) { ($0.isLetter || $0.isNumber) && !isRespelled($0) }
         guard ascii.count < 3, any.unicodeScalars.contains(where: { !$0.isASCII }) else {
             return ascii.isEmpty ? [] : [Array(ascii.utf8)]
         }
@@ -416,6 +416,22 @@ public enum LinkFollower {
             }
         }
         return Array(forms)
+    }
+
+    /// Whether both normalization forms may respell `letter`, so that no form of a name gives it as typed: one with several
+    /// marks that they reorder or join (Arabic shadda before a vowel, unlike Thai or most Indic ones), or one that
+    /// keyboards type whole and both split: Indic with a nukta (U+09DF), Tibetan (U+0F43, U+0F76), and the Greek numeral
+    /// sign (U+0374).
+    private static func isRespelled(_ letter: Character) -> Bool {
+        let scalars = String(letter).decomposedStringWithCanonicalMapping.unicodeScalars
+        let marks = scalars.count { [.nonspacingMark, .spacingMark].contains($0.properties.generalCategory) }
+        let reorders = zip(scalars, scalars.dropFirst()).contains { pair in
+            pair.0.properties.canonicalCombiningClass != .notReordered && pair.1.properties.canonicalCombiningClass != .notReordered
+        }
+        let joins = !scalars.elementsEqual(String(letter).precomposedStringWithCanonicalMapping.unicodeScalars)
+        return marks > 1 && (reorders || joins) || scalars.contains { scalar in
+            scalar.properties.canonicalCombiningClass == .nukta || ["\u{F80}", "\u{FB5}", "\u{FB7}", "\u{2B9}"].contains(scalar)
+        }
     }
 
     private static func longestRun(in name: String, of kind: (Character) -> Bool) -> String {

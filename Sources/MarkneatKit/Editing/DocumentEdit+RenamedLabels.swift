@@ -144,8 +144,9 @@ private extension InlineContent {
         var image = source.dropFirst(leading.count).dropLast(trailing.count)
         if image.hasSuffix("[]") {
             image = image.dropLast(2)
-        } else if let split = image.range(of: "][", options: .backwards), split.upperBound < image.index(before: image.endIndex) {
-            image = image[..<image.index(after: split.lowerBound)]
+        } else if let split = image.range(of: "][", options: [.backwards, .literal]),
+                  image.unicodeScalars[split.upperBound...].count > 1 {
+            image = image[..<image.unicodeScalars.index(after: split.lowerBound)]
         }
         return leading + image + "[" + label + "]" + trailing
     }

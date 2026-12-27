@@ -443,6 +443,22 @@ extension FileTransferTests {
         #expect(!FileManager.default.fileExists(atPath: trips.appendingPathComponent("assets").path))
     }
 
+    /// A letter with a nukta, typed as one character.
+    @Test
+    func anImageNamedInBanglaStaysForTheOtherNoteShowingIt() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let name = "\u{9B8}\u{9AE}\u{9DF}.png"
+        try Self.image(at: name, in: workspace)
+        let note = try workspace.write("![x](\(name))\n", to: "A.md")
+        try workspace.write("![x](\(name))\n", to: "B.md")
+        let folder = try workspace.folder("Trips")
+
+        _ = try AssetAwareMover.transfer(.init(item: note, folder: folder, mode: .move, crossesWorkspaces: false, root: workspace.url))
+
+        #expect(FileManager.default.fileExists(atPath: workspace.url.appendingPathComponent(name).path))
+    }
+
     @Test
     func aToolsFolderDoesntKeepAnImageShared() throws {
         let workspace = try tripWorkspace()

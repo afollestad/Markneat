@@ -444,7 +444,7 @@ extension InlineContent {
         case .image:
             // At the paragraph's end, the source keeps the blanks the parser trimmed.
             let source = origins.first { $0.displayRange == span.range }?.source.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
-            guard let source, source.hasPrefix("!["), !source.contains("](") else {
+            guard let source, source.utf8.starts(with: "![".utf8), source.range(of: "](", options: .literal) == nil else {
                 return nil
             }
             return InlineBuilder.referenceLabel(in: String(source.dropFirst()))

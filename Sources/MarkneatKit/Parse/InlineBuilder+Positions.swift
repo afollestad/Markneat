@@ -126,10 +126,12 @@ extension InlineBuilder {
     func linkSpec(of node: CMarkNode) -> LinkSpec {
         let source = sourceText(of: node)
         let title = node.title.isEmpty ? nil : node.title
-        if source.hasPrefix("<") || !source.hasPrefix("[") {
+        // By bytes: a mark at either end of the text joins the bracket beside it into one `Character`.
+        if source.utf8.first != UInt8(ascii: "[") {
             return LinkSpec(destination: node.url, title: title, form: .autolink)
         }
-        if source.contains("](") {
+        // Its end tells, not `](`, which an image in its text holds too.
+        if source.utf8.last == UInt8(ascii: ")") {
             return LinkSpec(destination: node.url, title: title, form: .inline)
         }
         return LinkSpec(destination: node.url, title: title, form: .reference(label: Self.referenceLabel(in: source)))
@@ -137,16 +139,13 @@ extension InlineBuilder {
 
     /// The label of a reference link's source: `[text][label]` → `label`; `[text][]` and `[text]` → `text`.
     static func referenceLabel(in source: String) -> String {
-        guard source.hasSuffix("]") else {
+        let bytes = Data(source.utf8)
+        guard bytes.last == UInt8(ascii: "]") else {
             return source
         }
-        if let split = source.range(of: "][", options: .backwards) {
-            let label = String(source[split.upperBound..<source.index(before: source.endIndex)])
-            if !label.isEmpty {
-                return label
-            }
-            return String(source[source.index(after: source.startIndex)..<split.lowerBound])
-        }
-        return String(source.dropFirst().dropLast())
+        let split = bytes.range(of: Data("][".utf8), options: .backwards)
+        let label = split.map { bytes[$0.upperBound...].dropLast() } ?? Data()
+        let text = split.map { bytes[..<$0.lowerBound] } ?? bytes.dropLast()
+        return String(utf8: Array(label.isEmpty ? text.dropFirst() : label))
     }
 }

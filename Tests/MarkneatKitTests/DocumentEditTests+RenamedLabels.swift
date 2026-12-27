@@ -71,6 +71,16 @@ extension DocumentEditTests {
         expectReadsAsSaved(document)
     }
 
+    /// Swift takes each bracket and the mark beside it, at the text's start or its end, as one `Character`.
+    @Test(arguments: ["\u{200C}t", "t\u{6DD}"])
+    func replaceRelabelsLinksAndImagesWhoseTextJoinsItsBrackets(text: String) {
+        var document = MarkdownParser.parse(SourceBuffer("See [\(text)][ref] and ![\(text)][ref].\n\n[ref]: /u.png\n"))
+        #expect(replaceFound("ref", with: "memo", in: &document, only: 1) == [0])
+        let saved = "See [\(text)][memo] and ![\(text)][memo].\n\n[memo]: /u.png\n"
+        #expect(MarkdownSerializer.serialize(document).bytes.elementsEqual(saved.utf8))
+        expectReadsAsSaved(document)
+    }
+
     /// A rename merging into a label already defined, one another definition still defines the old label, or an edit
     /// leaving the definition unlabelled: the markers are left to show as text, as the file reads them.
     @Test(arguments: [

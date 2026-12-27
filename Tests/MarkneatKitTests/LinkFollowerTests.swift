@@ -59,6 +59,49 @@ struct LinkFollowerTests {
         #expect(try String(contentsOf: index, encoding: .utf8) == "[g](Guide.md)\n", "As a file URL spells it")
     }
 
+    /// Letters keyboards type as one character, which a file URL and both normal forms spell otherwise.
+    @Test(arguments: [
+        "\u{9B8}\u{9AE}\u{9DF}", "\u{9AA}\u{9DC}\u{9BE}", "\u{A16}\u{A41}\u{A36}\u{A40}", "\u{B13}\u{B5C}\u{B3F}\u{B06}", "\u{95C}",
+        "\u{F57}\u{F0B}\u{F62}\u{F0B}\u{F4F}", "\u{F43}\u{F0B}\u{F4A}", "\u{391}\u{374}",
+        "\u{645}\u{64F}\u{62F}\u{64E}\u{631}\u{651}\u{650}\u{633}", "\u{645}\u{62D}\u{645}\u{651}\u{64E}\u{62F}",
+        "\u{5E9}\u{5B7}\u{5D1}\u{5BC}\u{5B8}\u{5EA}", "Ti\u{EA}\u{301}ng", "Ph\u{1A1}\u{309}", "H\u{F4}\u{323}i",
+        "\u{D9A}\u{DDC}\u{DCA}\u{DBD}"
+    ])
+    func aLinkTypedWithALetterThatIsSplitFollows(name: String) throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let old = try workspace.write("# Note\n", to: "\(name).md")
+        let index = try workspace.write("[a](\(name).md) [[\(name)]]\n", to: "Index.md")
+        let new = workspace.url.appendingPathComponent("New.md")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        _ = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), rewrites: nil, root: workspace.url)
+
+        #expect(try contents(of: index) == "[a](New.md) [[New]]\n")
+    }
+
+    /// Their marks have one spelling, so notes that don't hold the name are skipped unread.
+    @Test(arguments: ["\u{E17}\u{E35}\u{E48}\u{E19}\u{E35}\u{E48}", "\u{938}\u{94D}\u{924}\u{94D}\u{930}\u{940}"])
+    func aThaiOrHindiNameIsLookedFor(name: String) {
+        #expect(LinkFollower.needles(for: name).contains(Array(name.utf8)))
+    }
+
+    /// U+06DD joins the bracket after it, and U+200C the one before.
+    @Test(arguments: ["t\u{6DD}", "\u{200C}t"])
+    func aLinkWhoseTextJoinsItsBracketFollows(text: String) throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let old = try workspace.write("# Note\n", to: "Old.md")
+        let index = try workspace.write("[\(text)](Old.md) x\n", to: "Index.md")
+        let new = workspace.url.appendingPathComponent("New.md")
+        try FileManager.default.moveItem(at: old, to: new)
+
+        let outcome = LinkFollower.follow(from: old, to: new, in: notes(in: workspace), rewrites: nil, root: workspace.url)
+
+        #expect(try contents(of: index) == "[\(text)](New.md) x\n")
+        #expect(outcome.unrewritten.isEmpty)
+    }
+
     /// Finder shows it as `Q3/Q4`; unescaped, `Q3:` would read as a URL's scheme.
     @Test
     func aLinkFollowsToAndFromANameWithASlash() throws {

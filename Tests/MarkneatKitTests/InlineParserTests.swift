@@ -71,6 +71,16 @@ struct InlineParserTests {
     }
 
     @Test
+    func aBadgeInAReferenceLinkIsntTakenForAnInlineOne() {
+        let document = MarkdownParser.parse(SourceBuffer("[![a](img.png)][ref]\n\n[ref]: https://example.com\n"))
+        guard case .inline(let content) = LeafContentReader.content(of: document.leaves[0], in: document) else {
+            Issue.record("Expected inline content")
+            return
+        }
+        #expect(content.spans.contains { $0.style == .link(LinkSpec(destination: "https://example.com", form: .reference(label: "ref"))) })
+    }
+
+    @Test
     func unmatchedHTMLStaysRawAndHTMLImagesKeepTheirTag() {
         let content = InlineParser.parse(Array("a <span>b <img src=\"x.png\" width=\"40\">".utf8), references: ReferenceTable())
         #expect(content.text == "a <span>b \u{FFFC}")
