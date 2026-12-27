@@ -306,13 +306,11 @@ nonisolated package enum InlineExtractor {
             return spans
         }
         let others = spans.filter { if case .code = $0.style { false } else { true } }
-        func covering(_ offset: Int) -> Set<InlineSpan> {
-            Set(others.filter { $0.range.contains(offset) })
-        }
+        let edges = Set(others.flatMap { [$0.range.lowerBound, $0.range.upperBound] })
         var joined: [InlineSpan] = []
         for span in code {
             let junction = span.range.lowerBound
-            if let last = joined.last, last.range.upperBound == junction, junction > 0, covering(junction - 1) == covering(junction),
+            if let last = joined.last, last.range.upperBound == junction, !edges.contains(junction),
                case .code(let left) = last.style, case .code(let right) = span.style {
                 joined[joined.count - 1] = InlineSpan(last.range.lowerBound..<span.range.upperBound, .code(backticks: max(left, right)))
             } else {

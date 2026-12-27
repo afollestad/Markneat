@@ -152,6 +152,17 @@ struct HTMLConversionTests {
         #expect(String(utf8: tasks.markdown) == "- [x] done\n- two\n")
     }
 
+    /// Each run touches the next, alone and under a style over them all.
+    @Test(.timeLimit(.minutes(1)))
+    func importingTakesALongLineOfTouchingCode() throws {
+        let count = 20_000
+        let line = "<p><b>" + String(repeating: "<code>a</code>", count: count) + "</b>"
+            + String(repeating: "<code>b</code>", count: count) + "</p>"
+        let fragment = try #require(HTMLImporter.fragment(from: line))
+        #expect(String(utf8: fragment.markdown) == "**`" + String(repeating: "a", count: count) + "`**`"
+            + String(repeating: "b", count: count) + "`\n")
+    }
+
     @Test
     func importingMakesATableWithAHeader() throws {
         let fragment = try #require(HTMLImporter.fragment(from: """
