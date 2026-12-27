@@ -174,6 +174,16 @@ struct HTMLConversionTests {
             + String(repeating: "b", count: count) + "`\n")
     }
 
+    /// Persian puts U+200C between a word and its ending, which Swift joins to the `>` before it.
+    @Test(arguments: [
+        ("<p><a href=\"/a\">\u{6A9}</a>\u{200C}\u{647}\u{627} <b>b</b>\u{200C}c</p>", "[\u{6A9}](/a)\u{200C}\u{647}\u{627} **b**\u{200C}c\n"),
+        ("<div>\u{200C} \u{200C}</div><p><b>x</b></p>", "\u{200C} \u{200C}\n\n**x**\n"),
+        ("<p><img src=\"a.png\" alt=\"\u{301}x\">y</p>", "![\u{301}x](a.png)y\n")
+    ])
+    func importingReadsTagsBesideCombiningCharacters(html: String, markdown: String) throws {
+        #expect(String(utf8: try #require(HTMLImporter.fragment(from: html)).markdown) == markdown)
+    }
+
     @Test(arguments: [
         (#"<tr><th>a</th><th colspan="2">b</th><th>c</th></tr><tr><td>1</td><td>2</td><td>3</td><td>4</td></tr>"#,
          "| a | b |  | c |\n| --- | --- | --- | --- |\n| 1 | 2 | 3 | 4 |\n"),

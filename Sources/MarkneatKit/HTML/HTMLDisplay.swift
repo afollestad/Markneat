@@ -45,12 +45,10 @@ public struct HTMLDisplay: Sendable {
 
     /// `html` rendered, or `nil` when it holds anything the rendered view wouldn't show, or nothing at all.
     public init?(html: String) {
-        // Comments, declarations, and processing instructions never show.
-        guard !html.contains("<!"), !html.contains("<?") else {
-            return nil
-        }
+        // Nor do comments, declarations, and processing instructions. Literally, as the tokenizer finds them: a joiner or
+        // mark beside one makes another `Character` of it.
         let lowered = html.lowercased()
-        guard !Self.hiddenOpeners.contains(where: lowered.contains) else {
+        guard !(["<!", "<?"] + Self.hiddenOpeners).contains(where: { lowered.range(of: $0, options: .literal) != nil }) else {
             return nil
         }
         var builder = HTMLBlockBuilder()

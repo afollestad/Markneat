@@ -83,4 +83,12 @@ struct HTMLDisplayTests {
         #expect(content.isLoneImage)
         #expect(content.image(at: 0) == ImageSpec(source: "light.png", alt: "Logo", width: 96, height: 96))
     }
+
+    @Test(arguments: [
+        "<p>Hi</p>\u{600}<SCRIPT>a</SCRIPT>", "<p>Hi</p>\u{600}<!-- a -->", "<p>Hi</p><script\u{200C}>a</script>", "<p>Hi</p><!\u{301} a >",
+        "<p>Hi</p><?\u{200D} a >"
+    ])
+    func hiddenMarkupBesideACombiningCharacterShowsAsSource(html: String) {
+        #expect(HTMLDisplay(html: html) == nil)
+    }
 }

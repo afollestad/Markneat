@@ -76,17 +76,17 @@ public struct HTMLTag: Sendable, Hashable {
 
     /// The tag name as the source spelled it (`IMG` stays `IMG`).
     private var originalName: String {
-        let afterBracket = source.dropFirst(isClosing ? 2 : 1)
-        return String(afterBracket.prefix { !$0.isWhitespace && $0 != ">" && $0 != "/" })
+        let afterBracket = source.unicodeScalars.dropFirst(isClosing ? 2 : 1)
+        return String(afterBracket.prefix { !$0.properties.isWhitespace && $0 != ">" && $0 != "/" })
     }
 }
 
 private struct TagScanner {
-    private let characters: [Character]
+    private let characters: [Unicode.Scalar]
     private var index = 0
 
     init(_ source: String) {
-        characters = Array(source)
+        characters = Array(source.unicodeScalars)
     }
 
     struct Parsed {
@@ -102,8 +102,8 @@ private struct TagScanner {
         }
         index = 1
         let isClosing = consume("/")
-        let name = readWhile { $0.isLetter || $0.isNumber || $0 == "-" }
-        guard let first = name.first, first.isLetter else {
+        let name = readWhile { $0.properties.isAlphabetic || $0.properties.numericType != nil || $0 == "-" }
+        guard name.unicodeScalars.first?.properties.isAlphabetic == true else {
             return nil
         }
         var attributes: [HTMLTag.Attribute] = []
@@ -126,7 +126,7 @@ private struct TagScanner {
     }
 
     private mutating func readAttribute() -> HTMLTag.Attribute? {
-        let name = readWhile { !$0.isWhitespace && $0 != "=" && $0 != ">" && $0 != "/" && $0 != "\"" && $0 != "'" }
+        let name = readWhile { !$0.properties.isWhitespace && $0 != "=" && $0 != ">" && $0 != "/" && $0 != "\"" && $0 != "'" }
         guard !name.isEmpty else {
             return nil
         }
@@ -145,13 +145,13 @@ private struct TagScanner {
             guard consume(quote) else {
                 return nil
             }
-            return HTMLTag.Attribute(name: name, value: value, quote: quote)
+            return HTMLTag.Attribute(name: name, value: value, quote: Character(quote))
         }
-        let value = readWhile { !$0.isWhitespace && $0 != ">" }
+        let value = readWhile { !$0.properties.isWhitespace && $0 != ">" }
         return HTMLTag.Attribute(name: name, value: value, quote: nil)
     }
 
-    private mutating func consume(_ character: Character) -> Bool {
+    private mutating func consume(_ character: Unicode.Scalar) -> Bool {
         guard index < characters.count, characters[index] == character else {
             return false
         }
@@ -160,17 +160,17 @@ private struct TagScanner {
     }
 
     private mutating func skipWhitespace() {
-        while index < characters.count, characters[index].isWhitespace {
+        while index < characters.count, characters[index].properties.isWhitespace {
             index += 1
         }
     }
 
-    private mutating func readWhile(_ predicate: (Character) -> Bool) -> String {
+    private mutating func readWhile(_ predicate: (Unicode.Scalar) -> Bool) -> String {
         let start = index
         // The closing `>` is never part of a name or value.
         while index < characters.count - 1, predicate(characters[index]) {
             index += 1
         }
-        return String(characters[start..<index])
+        return String(String.UnicodeScalarView(characters[start..<index]))
     }
 }

@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Text comes out decoded (`HTMLEntities`). Comments, declarations, and processing instructions are dropped, and so is
 /// everything inside `<script>`, `<style>`, `<title>`, and `<template>`, which never shows. A `<` that starts no tag is
-/// text, as a browser reads it.
+/// text, as a browser reads it. Read by scalar: a mark or joiner after a `>` is one `Character` with it.
 struct HTMLTokenizer {
     enum Token: Equatable {
         case text(String)
@@ -52,35 +52,35 @@ struct HTMLTokenizer {
 
     mutating func next() -> Token? {
         while index < html.endIndex {
-            if html[index] != "<" {
-                let end = html[index...].firstIndex(of: "<") ?? html.endIndex
+            let scalars = html.unicodeScalars
+            if scalars[index] != "<" {
+                let end = scalars[index...].firstIndex(of: "<") ?? html.endIndex
                 let text = html[index..<end]
                 index = end
                 return .text(HTMLEntities.decode(text))
             }
-            let rest = html[index...]
-            if rest.hasPrefix("<!--") {
-                skip(past: "-->", from: html.index(index, offsetBy: 4))
+            if scalars[index...].starts(with: "<!--".unicodeScalars) {
+                skip(past: "-->", from: scalars.index(index, offsetBy: 4))
                 continue
             }
-            let afterBracket = html.index(after: index)
+            let afterBracket = scalars.index(after: index)
             guard afterBracket < html.endIndex else {
                 index = html.endIndex
                 return .text("<")
             }
-            let next = html[afterBracket]
+            let next = scalars[afterBracket]
             if next == "!" || next == "?" {
                 skip(past: ">", from: afterBracket)
                 continue
             }
-            guard next.isLetter || (next == "/" && html.index(after: afterBracket) < html.endIndex
-                && html[html.index(after: afterBracket)].isLetter), let end = tagEnd(from: afterBracket) else {
+            guard next.properties.isAlphabetic || (next == "/" && scalars.index(after: afterBracket) < html.endIndex
+                && scalars[scalars.index(after: afterBracket)].properties.isAlphabetic), let end = tagEnd(from: afterBracket) else {
                 index = afterBracket
                 return .text("<")
             }
-            let source = String(html[index...end])
+            let source = String(scalars[index...end])
             tagStart = index
-            index = html.index(after: end)
+            index = scalars.index(after: end)
             guard let tag = HTMLTag(source) else {
                 return .text(HTMLEntities.decode(Substring(source)))
             }
@@ -95,10 +95,11 @@ struct HTMLTokenizer {
 
     /// The `>` closing the tag that starts before `start`, past any quoted attribute value.
     private func tagEnd(from start: String.Index) -> String.Index? {
-        var quote: Character?
+        let scalars = html.unicodeScalars
+        var quote: Unicode.Scalar?
         var position = start
         while position < html.endIndex {
-            let character = html[position]
+            let character = scalars[position]
             if let open = quote {
                 if character == open {
                     quote = nil
@@ -110,13 +111,13 @@ struct HTMLTokenizer {
             } else if character == "<" {
                 return nil
             }
-            position = html.index(after: position)
+            position = scalars.index(after: position)
         }
         return nil
     }
 
     private mutating func skip(past terminator: String, from start: String.Index) {
-        guard start <= html.endIndex, let found = html[start...].range(of: terminator) else {
+        guard start <= html.endIndex, let found = html[start...].range(of: terminator, options: .literal) else {
             index = html.endIndex
             return
         }
@@ -125,7 +126,7 @@ struct HTMLTokenizer {
 
     /// Past the end tag of a hidden element, or to the end when it's never closed.
     private mutating func skipElement(named name: String) {
-        guard let found = html[index...].range(of: "</" + name, options: .caseInsensitive) else {
+        guard let found = html[index...].range(of: "</" + name, options: [.caseInsensitive, .literal]) else {
             index = html.endIndex
             return
         }
