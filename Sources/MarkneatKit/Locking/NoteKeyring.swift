@@ -2,7 +2,12 @@ import Synchronization
 
 /// The keys unlocked now, in memory only. File reads on any thread ask it.
 public final class NoteKeyring: Sendable {
-    private let keys = Mutex<[NoteKeyParameters: NoteKey]>([:])
+    private struct State {
+        var keys: [NoteKeyParameters: NoteKey] = [:]
+        var isClosing = false
+    }
+
+    private let state = Mutex(State())
 
     public init() {}
 
@@ -12,22 +17,31 @@ public final class NoteKeyring: Sendable {
     }
 
     public func key(for parameters: NoteKeyParameters) -> NoteKey? {
-        keys.withLock { $0[parameters] }
+        state.withLock { $0.keys[parameters] }
     }
 
     public func add(_ key: NoteKey) {
-        keys.withLock { $0[key.parameters] = key }
+        state.withLock { $0.keys[key.parameters] = key }
     }
 
     public var isEmpty: Bool {
-        keys.withLock(\.isEmpty)
+        state.withLock(\.keys.isEmpty)
     }
 
     package var all: [NoteKey] {
-        keys.withLock { Array($0.values) }
+        state.withLock { Array($0.keys.values) }
     }
 
     public func removeAll() {
-        keys.withLock { $0.removeAll() }
+        state.withLock { $0 = State() }
+    }
+
+    /// Whether the keys are about to go, once what a relock waits for ends: what they open still saves, but doesn't show.
+    package var isClosing: Bool {
+        state.withLock(\.isClosing)
+    }
+
+    func beginClosing() {
+        state.withLock { $0.isClosing = !$0.keys.isEmpty }
     }
 }

@@ -36,7 +36,7 @@ final class FileUndoStep {
     var isDropped = false
     /// The step this one, its other way, goes back to instead of running: that one couldn't be done yet.
     var retried: FileUndoStep?
-    /// The notes it can't be done without reading (`WorkspaceWindowModel.checkUnlocked(_:)`).
+    /// The notes it can't be done without reading (`WorkspaceWindowModel.checkUnlocked(_:whileClosing:)`).
     var notes: [URL]
 
     init(_ name: String, notes: [URL] = [], run: ((WorkspaceWindowModel) async throws -> FileUndoStep)? = nil) {
@@ -129,6 +129,8 @@ extension WorkspaceWindowModel {
         registerFileUndo(back)
         // In the chain now, as it's pressed, so it runs in the order the undo manager has it.
         let previous = transferring
+        // A lock under way waits only for what it found in the chain.
+        let isWaitedFor = !services.noteKeys.isClosing
         let task = Task { [self] in
             await previous?.value
             operationsBegun.all += 1
@@ -138,7 +140,7 @@ extension WorkspaceWindowModel {
                 return
             }
             do {
-                try await checkUnlocked(step)
+                try await checkUnlocked(step, whileClosing: isWaitedFor)
                 let done = try await run(self)
                 back.run = done.run
                 back.notes = done.notes

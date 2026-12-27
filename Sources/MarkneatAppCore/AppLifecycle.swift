@@ -29,11 +29,14 @@ package final class AppLifecycle {
         isInBackground = true
         // Watching can stop at once, since it rescans as it starts again; open notes must still hear a move under way.
         services.windows.models.forEach { $0.suspendWatching() }
+        // Asked for before the moves that `finishForBackground()` waits for: on a return meanwhile, locked notes are hidden,
+        // and what would open them waits for the lock.
+        let locking = Task.immediate { [services] in await services.notes.relock() }
         for model in services.windows.models {
             await model.finishForBackground()
         }
         await flush()
-        await services.notes.relock()
+        await locking.value
         // Back already, while that ran: sync's monitor, which this would suspend, stayed presenting.
         guard isInBackground else {
             return

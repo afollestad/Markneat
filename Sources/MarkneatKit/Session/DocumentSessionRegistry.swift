@@ -166,6 +166,12 @@ public final class DocumentSessionRegistry {
         }
     }
 
+    /// Hides what the keys opened, ahead of a `relock()` that has to wait, as for a long move; it still saves.
+    public func gate() {
+        keys?.beginClosing()
+        sessions.forEach { $0.gate() }
+    }
+
     /// Lets go of every key, and of what they opened. Flush first: a locked note with unsaved edits stays open, gated
     /// (`DocumentSession.isGated`), until they save.
     public func relock() {

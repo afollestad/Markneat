@@ -56,6 +56,169 @@ extension NotesLockServiceTests {
         await window.deactivate()
     }
 
+    /// `leaving`: as iOS puts the app in the background, rather than after a while unused.
+    @Test(arguments: [false, true])
+    func aNoteIsHiddenWhileAMoveHoldsUpItsLock(leaving: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = app.services.notes
+        let (window, url) = try await openLocked("Text\n", in: app, sourceMode: false)
+        let session = try #require(window.document?.session)
+        session.edit { $0 = MarkdownParser.parse(SourceBuffer("Mine\n")) }
+        let (move, moved) = AsyncStream.makeStream(of: Void.self)
+        window.transferring = Task { for await _ in move {} }
+        let locking = Task { leaving ? await app.services.lifecycle.enterBackground() : await notes.relock() }
+        try await waitUntil { session.isShut }
+        #expect(notes.holdsKeys)
+        // Its move rewrites a link in it meanwhile.
+        await session.flush()
+        await session.checkDisk()
+        #expect(session.isGated && session.phase == .ready)
+
+        moved.finish()
+        await locking.value
+        #expect(session.phase == .locked)
+        #expect(!notes.holdsKeys)
+        app.services.lifecycle.enterForeground()
+        #expect(try await notes.unlock("one", for: url) == .opened)
+        try await waitUntil { session.phase == .ready }
+        #expect(!session.isShut)
+        #expect(try text(of: url, with: notes.key) == "Mine\n")
+        await window.deactivate()
+    }
+
+    /// Back in front before the move ends.
+    @Test
+    func whatIsAskedForWhileAMoveHoldsUpTheLockWaitsForIt() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (window, url) = try await openLocked("Text\n", in: app, sourceMode: false)
+        let session = try #require(window.document?.session)
+        let (move, moved) = AsyncStream.makeStream(of: Void.self)
+        window.transferring = Task { for await _ in move {} }
+        let leaving = Task { await app.services.lifecycle.enterBackground() }
+        try await waitUntil { session.isShut }
+        app.services.lifecycle.enterForeground()
+
+        let removing = Task { await window.removeLock(of: "Secret.md") }
+        try await waitUntil { window.sheet != nil }
+        #expect(MarkdownFileStore.isLocked(url, to: NoteKeyring()))
+        let unlocking = Task { try await app.services.notes.unlock("one", for: url) }
+        moved.finish()
+        #expect(try await unlocking.value == .opened)
+        await leaving.value
+        try await waitUntil { session.phase == .ready }
+        #expect(!session.isShut)
+        window.sheet = nil
+        window.sheetClosed()
+        await removing.value
+        #expect(try contents(of: url) == "Text\n")
+        await window.deactivate()
+    }
+
+    @Test
+    func anUndoPressedDuringAMoveRunsThoughTheNotesLockMeanwhile() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (window, url) = try await openLocked("Text\n", in: app, sourceMode: false)
+        let trips = url.deletingLastPathComponent().appendingPathComponent("Trips")
+        try FileManager.default.createDirectory(at: trips, withIntermediateDirectories: true)
+        let undo = UndoManager()
+        window.undoManagerOverride = undo
+        await window.transfer("Secret.md", into: "Trips", copying: false)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        let (move, moved) = AsyncStream.makeStream(of: Void.self)
+        window.transferring = Task { for await _ in move {} }
+        undo.undo()
+        let locking = Task { await app.services.notes.relock() }
+        try await waitUntil { window.document?.session?.isShut == true }
+
+        moved.finish()
+        await locking.value
+        await window.lastFileUndo?.value
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(window.error == nil)
+        await window.deactivate()
+    }
+
+    /// The lock doesn't wait for it, so it would lose the keys partway.
+    @Test
+    func anUndoPressedOnceTheNotesAreHiddenWaitsForTheUnlock() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (window, url) = try await openLocked("Text\n", in: app, sourceMode: false)
+        let folder = url.deletingLastPathComponent()
+        let plain = folder.appendingPathComponent("Plain.md")
+        try Data("Text\n".utf8).write(to: plain)
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        let undo = UndoManager()
+        window.undoManagerOverride = undo
+        await window.drop([.here("Secret.md"), .here("Plain.md")], into: "Trips", copying: false)
+        let (move, moved) = AsyncStream.makeStream(of: Void.self)
+        window.transferring = Task { for await _ in move {} }
+        let locking = Task { await app.services.notes.relock() }
+        try await waitUntil { app.services.noteKeys.isClosing }
+
+        undo.undo()
+        moved.finish()
+        await locking.value
+        await window.lastFileUndo?.value
+        #expect(!FileManager.default.fileExists(atPath: plain.path))
+        _ = try await app.services.notes.unlock("one")
+        undo.undo()
+        await window.lastFileUndo?.value
+        #expect(FileManager.default.fileExists(atPath: plain.path) && FileManager.default.fileExists(atPath: url.path))
+        await window.deactivate()
+    }
+
+    @Test
+    func aNewLockedNoteAsksForThePasswordWhileAMoveHoldsUpTheLock() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (window, url) = try await openLocked("Text\n", in: app, sourceMode: false)
+        let session = try #require(window.document?.session)
+        let (move, moved) = AsyncStream.makeStream(of: Void.self)
+        window.transferring = Task { for await _ in move {} }
+        let locking = Task { await app.services.notes.relock() }
+        try await waitUntil { session.isShut }
+        let making = Task { await window.newFile(isLocked: true) }
+        try await waitUntil { window.sheet != nil }
+
+        let unlocking = Task { try await app.services.notes.unlock("one", for: url) }
+        moved.finish()
+        await locking.value
+        #expect(try await unlocking.value == .opened)
+        try await waitUntil { window.sheet == nil }
+        window.sheetClosed()
+        await making.value
+        #expect(window.document?.session?.isShut == false)
+        #expect(window.openFile != "Secret.md")
+        await window.deactivate()
+    }
+
+    @Test(arguments: [false, true])
+    func aNoteUnlockedAsItsLockIsAskedForIsHiddenWhileAMoveHoldsThatUp(leaving: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = app.services.notes
+        let (window, url) = try await openLocked("Text\n", in: app, sourceMode: false)
+        let session = try #require(window.document?.session)
+        await notes.relock()
+        let (move, moved) = AsyncStream.makeStream(of: Void.self)
+        window.transferring = Task { for await _ in move {} }
+        let unlocking = Task.immediate { try await notes.unlock("one", for: url) }
+        let locking = Task.immediate { leaving ? await app.services.lifecycle.enterBackground() : await notes.relock() }
+        _ = try await unlocking.value
+        try await waitUntil { session.isGated }
+        #expect(notes.holdsKeys)
+
+        moved.finish()
+        await locking.value
+        #expect(session.phase == .locked)
+        #expect(!notes.holdsKeys)
+        await window.deactivate()
+    }
+
     /// The account's password doesn't open a note its owner locked over edits made here.
     @Test
     func aNoteLockedElsewhereWaitsForItsOwnPassword() async throws {

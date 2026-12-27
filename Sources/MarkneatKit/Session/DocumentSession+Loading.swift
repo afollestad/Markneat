@@ -78,7 +78,7 @@ extension DocumentSession {
         guard let key, let keys = rewrites?.keys else {
             return false
         }
-        return keys.key(for: key.parameters) != key
+        return keys.isClosing || keys.key(for: key.parameters) != key
     }
 
     func fail(_ failure: DocumentLoadFailure) {
@@ -122,18 +122,23 @@ extension DocumentSession {
     /// The notes' keys were let go of: lets go of a locked note's document too, or, while it holds edits that aren't
     /// saved, only gates it, its key kept to save them.
     func relock() {
+        gate()
+        lockIfSaved()
+    }
+
+    func gate() {
         guard isProtected, phase == .ready || phase == .loading else {
             return
         }
         // A loading one is let go of once it's parsed (`show(_:digest:)`).
         isGated = true
         preview = nil
-        lockIfSaved()
     }
 
     /// Finishes `relock()` once what it waited for is saved. A deleted note's text is all that's left to restore it from.
     func lockIfSaved() {
-        guard isGated, phase == .ready, !hasUnsavedChanges, !isDeleted else {
+        // While the keys are only closing, its key is still to seal the images brought into it.
+        guard isGated, rewrites?.keys?.isClosing != true, phase == .ready, !hasUnsavedChanges, !isDeleted else {
             return
         }
         letGo()

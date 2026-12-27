@@ -16,7 +16,11 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
         await commitTyping()
     }
 
-    package func finishForRelock() async {
+    package func finishForGate() async {
+        // Hidden since the first of a relock's two calls, which said whether it was in sight.
+        guard document?.session?.isGated != true else {
+            return
+        }
         if let session = document?.session, !session.isShut {
             session.lockedInSight = !hidesEditor && !services.notes.isLeft && hostWindow?.isInSight != false
             document?.unlocking = nil
@@ -31,7 +35,9 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
             cancelExport()
             editor.system.endPrint(in: hostWindow)
         }
-        await finishForBackground()
+        if document?.session?.isProtected == true {
+            await document?.commitPendingText()
+        }
     }
 
     /// Ends the canvas open over the window, as its Done does, and waits for what's drawn to go into the note, which takes

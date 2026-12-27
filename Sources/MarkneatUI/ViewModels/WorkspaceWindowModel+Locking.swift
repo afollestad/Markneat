@@ -168,13 +168,15 @@ extension WorkspaceWindowModel {
         notesPrompt.close()
     }
 
-    /// Whether the account's own key is unlocked, asking for its password first, or for a first one; `reason` says why.
+    /// Whether the account's own key is unlocked and stays so, asking for its password first, or for a first one; `reason`
+    /// says why.
     func unlocksOwnNotes(to reason: String) async -> Bool {
-        let notes = services.notes
-        if !notes.isUnlocked {
-            await show(notes.hasPassword ? .unlockNotes(NotesUnlockRequest(note: nil, reason: reason)) : .setNotesPassword) { notes.isUnlocked }
+        let isOpen = { [services] in services.notes.isUnlocked && !services.noteKeys.isClosing }
+        if !isOpen() {
+            let request = NotesUnlockRequest(note: nil, reason: reason)
+            await show(services.notes.hasPassword ? .unlockNotes(request) : .setNotesPassword, until: isOpen)
         }
-        return notes.isUnlocked
+        return isOpen()
     }
 
     /// Whether the note at `note` can be read, asking for its password first; `reason` says why.
@@ -220,8 +222,9 @@ extension WorkspaceWindowModel {
     // MARK: - Undo
 
     /// Refuses `step`, before it changes anything, while a note it reads is locked: a group of steps can't stop partway.
-    func checkUnlocked(_ step: FileUndoStep) async throws {
-        for note in step.notes where await services.isShut(note) {
+    /// `whileClosing`: the keys about to go wait for it.
+    func checkUnlocked(_ step: FileUndoStep, whileClosing: Bool) async throws {
+        for note in step.notes where await whileClosing ? services.isShutToStep(note) : services.isShut(note) {
             throw FileUndoError.locked(note)
         }
     }

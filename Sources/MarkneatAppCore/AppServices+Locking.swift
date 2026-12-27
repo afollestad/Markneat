@@ -26,12 +26,20 @@ extension AppServices {
         }
     }
 
-    /// Whether the note at `note` is locked with a key that isn't unlocked.
+    /// Whether the note at `note` is locked with a key that isn't unlocked, or is about to go.
     package func isShut(_ note: URL) async -> Bool {
+        await isLocked(note, to: noteKeys.isClosing ? NoteKeyring() : noteKeys)
+    }
+
+    /// As `isShut(_:)`, for a step the lock waits for, which the keys about to go still open.
+    package func isShutToStep(_ note: URL) async -> Bool {
+        await isLocked(note, to: noteKeys)
+    }
+
+    private func isLocked(_ note: URL, to keys: NoteKeyring) async -> Bool {
         guard MarkdownFileTypes.isMarkdown(note) else {
             return false
         }
-        let keys = noteKeys
         return await FileWork.onQueue { MarkdownFileStore.isLocked(note, to: keys) }
     }
 }

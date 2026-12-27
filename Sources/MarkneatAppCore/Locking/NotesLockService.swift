@@ -246,15 +246,31 @@ package final class NotesLockService {
 
     // MARK: - Relocking
 
+    /// Hides what the keys opened, waiting for no move and no other operation here.
+    private func gate() async {
+        guard !keys.isEmpty else {
+            return
+        }
+        for model in services.windows.models {
+            await model.finishForGate()
+        }
+        services.sessions.gate()
+    }
+
     /// Lets go of every key and what they opened, saving first. A note whose edits won't save stays open behind its gate
     /// (`DocumentSession.isGated`).
     package func relock() async {
+        // Its turn is taken at once: what's asked for while it hides them waits for it, or would open them again.
+        let hiding = Task.immediate { await gate() }
         await serially { [self] in
+            await hiding.value
             guard !keys.isEmpty else {
                 return
             }
+            // Again, for what an unlock ahead of this one has opened since.
+            await gate()
             for model in services.windows.models {
-                await model.finishForRelock()
+                await model.finishForBackground()
             }
             await services.sessions.flushAll()
             await sealImagesOfOpenNotes()
