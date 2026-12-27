@@ -155,7 +155,7 @@ extension WorkspaceWindowModel {
                     dropAllFileUndo(through: back.registeredAt)
                 }
                 if !(error is FileUndoReported) {
-                    self.error = WorkspaceError("Couldn't \(undoing ? "Undo" : "Redo") \(step.name)", error)
+                    show(WorkspaceError("Couldn't \(undoing ? "Undo" : "Redo") \(step.name)", error))
                 }
             }
         }
@@ -281,7 +281,7 @@ extension WorkspaceWindowModel {
         let files = services.files
         let restored = try await FileWork.offMain { try files.putBack(trashed, to: url) }
         if !restored.isRewritten {
-            error = .imagesRenamed(in: url)
+            report(.imagesRenamed(in: url))
         }
         if let answer {
             services.iCloud.keepAskingToStopSharing(answer)
@@ -423,7 +423,7 @@ extension WorkspaceWindowModel {
         guard !parts.isEmpty else {
             return
         }
-        error = WorkspaceError("Some Links Weren't Put Back", message: parts.joined(separator: " "))
+        report(WorkspaceError("Some Links Weren't Put Back", message: parts.joined(separator: " "), isNotice: true))
     }
 
     // MARK: - Bookkeeping

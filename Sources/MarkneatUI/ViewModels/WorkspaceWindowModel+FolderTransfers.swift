@@ -79,7 +79,7 @@ extension WorkspaceWindowModel {
                 services.router.open(created)
             } catch {
                 try? FileManager.default.removeItem(at: staged)
-                self.error = WorkspaceError("Couldn't Import “\(name)”", error)
+                show(WorkspaceError("Couldn't Import “\(name)”", error))
             }
         }
     }
@@ -99,11 +99,11 @@ extension WorkspaceWindowModel {
             await saveOpenFile()
             // A copy of what's on disk would leave out edits that won't save, without a word.
             if let session = document?.session, session.hasUnsavedChanges {
-                error = WorkspaceError(
+                show(WorkspaceError(
                     "Couldn't Export “\(name)”",
                     message: "Edits to “\(session.url.lastPathComponent)” couldn't be saved, and the export would leave them out. "
                         + "Save them, then export again."
-                )
+                ))
                 return false
             }
             let destination = FileNames.unique(stem: root.lastPathComponent, pathExtension: "", in: parent)
@@ -242,7 +242,7 @@ extension WorkspaceWindowModel {
                 self?.folderTransfer = nil
                 if !(error is CancellationError) {
                     let verb = progress.direction == .importing ? "Import" : "Export"
-                    self?.error = WorkspaceError("Couldn't \(verb) “\(progress.name)”", error)
+                    self?.show(WorkspaceError("Couldn't \(verb) “\(progress.name)”", error))
                 }
                 self?.folderTransferTask = nil
                 return false

@@ -87,7 +87,7 @@ extension WorkspaceWindowModel {
             let isRowShown = rowsOnScreen[path, default: 0] > 0 && selectedPath == selected
             confirmation = .lockNote(path, readableImages: readableImages, fromRow: fromRow && isRowShown)
         } catch {
-            self.error = WorkspaceError("Couldn't Lock “\((path as NSString).lastPathComponent)”", error)
+            show(WorkspaceError("Couldn't Lock “\((path as NSString).lastPathComponent)”", error))
         }
     }
 
@@ -109,7 +109,7 @@ extension WorkspaceWindowModel {
         do {
             try await services.notes.lock(place(of: path), in: root)
         } catch {
-            self.error = WorkspaceError("Couldn't Lock “\((path as NSString).lastPathComponent)”", error)
+            show(WorkspaceError("Couldn't Lock “\((path as NSString).lastPathComponent)”", error))
         }
     }
 
@@ -122,10 +122,10 @@ extension WorkspaceWindowModel {
             }
             let sealed = try await services.notes.removeLock(note, in: root)
             if let locked = WorkspaceError.imagesStillLocked(sealed, in: name) {
-                error = locked
+                show(locked)
             }
         } catch {
-            self.error = WorkspaceError("Couldn't Remove the Lock on “\(name)”", error)
+            show(WorkspaceError("Couldn't Remove the Lock on “\(name)”", error))
         }
     }
 

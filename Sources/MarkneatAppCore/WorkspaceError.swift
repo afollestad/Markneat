@@ -6,15 +6,17 @@ package struct WorkspaceError: Identifiable, Equatable {
     package let id = UUID()
     package let title: String
     package let message: String
+    /// Whether the item it's about arrived, and only links need a look.
+    private let isNotice: Bool
 
     package init(_ title: String, _ error: any Error) {
-        self.title = title
-        message = Self.describe(error)
+        self.init(title, message: Self.describe(error))
     }
 
-    package init(_ title: String, message: String) {
+    package init(_ title: String, message: String, isNotice: Bool = false) {
         self.title = title
         self.message = message
+        self.isNotice = isNotice
     }
 
     package static func == (lhs: WorkspaceError, rhs: WorkspaceError) -> Bool {
@@ -26,7 +28,7 @@ package struct WorkspaceError: Identifiable, Equatable {
     package static func imagesRenamed(in restored: URL) -> WorkspaceError {
         WorkspaceError("Some Links Weren't Updated", message: "Some of “\(restored.lastPathComponent)”'s images came back under new "
             + "names, as other files had taken their places, and Markneat couldn't update its links to them safely, as when a note "
-            + "is locked or too large.")
+            + "is locked or too large.", isNotice: true)
     }
 
     /// For a move or rename of `item` that left links or images in the `moved` notes, and links to it in `linking`, as
@@ -41,7 +43,23 @@ package struct WorkspaceError: Identifiable, Equatable {
             parts.append("Links in \(names(linking)) may not lead where they should now that “\(item)” changed: Markneat "
                 + "couldn't rewrite them safely, as when a note is locked or another file shares the name.")
         }
-        return parts.isEmpty ? nil : WorkspaceError("Some Links Weren't Updated", message: parts.joined(separator: " "))
+        return parts.isEmpty ? nil : WorkspaceError("Some Links Weren't Updated", message: parts.joined(separator: " "), isNotice: true)
+    }
+
+    /// What went wrong with several items, `name` being what was done to them ("Move"), in one alert, those that didn't arrive
+    /// first; `nil` for none. Only the first few, as an alert doesn't scroll, and fewer notices, which run longer.
+    package static func together(_ errors: [WorkspaceError], _ name: String) -> WorkspaceError? {
+        guard errors.count > 1 else {
+            return errors.first
+        }
+        let failures = errors.filter { !$0.isNotice }
+        let shown = failures.prefix(8) + errors.filter(\.isNotice).prefix(3)
+        var lines = shown.map { failures.isEmpty ? $0.message : "\($0.title): \($0.message)" }
+        if shown.count < errors.count {
+            lines.append("And \(errors.count - shown.count) more.")
+        }
+        let title = failures.isEmpty ? errors[0].title : "Couldn't \(name) Everything"
+        return WorkspaceError(title, message: lines.joined(separator: "\n"))
     }
 
     /// `urls`' names, quoted, for an alert.

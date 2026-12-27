@@ -66,7 +66,7 @@ extension WorkspaceWindowModel {
         if tagEditorPath == path {
             tagEditorError = error.message
         } else {
-            self.error = error
+            show(error)
         }
     }
 

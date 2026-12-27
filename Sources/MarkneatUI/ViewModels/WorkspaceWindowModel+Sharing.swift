@@ -104,7 +104,7 @@ extension WorkspaceWindowModel {
     private func chose(_ extra: SharingExtra) {
         switch extra {
         case .unavailable(let reason):
-            error = WorkspaceError("Can't Share with People", message: reason)
+            show(WorkspaceError("Can't Share with People", message: reason))
         case .exportPDF:
             Task { await exportPDF() }
         case .exportHTML:

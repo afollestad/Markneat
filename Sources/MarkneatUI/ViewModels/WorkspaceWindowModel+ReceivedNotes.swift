@@ -75,7 +75,7 @@ extension WorkspaceWindowModel {
         guard let root, let refusal = services.renameRefusal(ofReceived: path, in: workspace, root: root) else {
             return false
         }
-        error = refusal
+        show(refusal)
         return true
     }
 

@@ -38,6 +38,7 @@ package struct WorkspacePresentations: ViewModifier {
             } message: { error in
                 Text(error.message)
             }
+            .onChange(of: model.error == nil, model.alertClosed)
     }
 }
 

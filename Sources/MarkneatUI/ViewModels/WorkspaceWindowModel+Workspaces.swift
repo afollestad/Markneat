@@ -72,7 +72,7 @@ extension WorkspaceWindowModel {
         do {
             try services.workspaces.delete(id)
         } catch {
-            self.error = WorkspaceError("Couldn't Delete the Workspace", error)
+            show(WorkspaceError("Couldn't Delete the Workspace", error))
             return
         }
         if let realPath {

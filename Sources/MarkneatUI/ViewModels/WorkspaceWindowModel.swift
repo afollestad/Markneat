@@ -34,7 +34,9 @@ package final class WorkspaceWindowModel {
     package var sheet: WorkspaceSheet?
     package var confirmation: WorkspaceConfirmation?
     @ObservationIgnored let notesPrompt = NotesPrompt()
+    /// The alert that's up; `show(_:)` sets it.
     package var error: WorkspaceError?
+    @ObservationIgnored let errors = WindowErrors()
     package var columnVisibility = NavigationSplitViewVisibility.all {
         didSet { services.workspaceState.update(workspace) { $0.showsSidebar = columnVisibility != .detailOnly } }
     }

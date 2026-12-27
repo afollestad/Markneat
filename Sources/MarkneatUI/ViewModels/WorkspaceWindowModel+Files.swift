@@ -56,7 +56,7 @@ extension WorkspaceWindowModel {
             keepListed(path)
             await open(path, focusingEditor: true)
         } catch {
-            self.error = WorkspaceError("Couldn't Create a File", error)
+            show(WorkspaceError("Couldn't Create a File", error))
         }
     }
 
@@ -97,7 +97,7 @@ extension WorkspaceWindowModel {
             selectedPath = path
             beginRename(path)
         } catch {
-            self.error = WorkspaceError("Couldn't Create a Folder", error)
+            show(WorkspaceError("Couldn't Create a Folder", error))
         }
     }
 
@@ -144,7 +144,7 @@ extension WorkspaceWindowModel {
                 reportUnrewritten([], linking: follow.unrewritten, to: (path as NSString).lastPathComponent)
                 return renameStep(newPath, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed, followed: follow.followed)
             } catch {
-                self.error = WorkspaceError("Couldn't Rename “\((path as NSString).lastPathComponent)”", error)
+                show(WorkspaceError("Couldn't Rename “\((path as NSString).lastPathComponent)”", error))
                 return nil
             }
         }
@@ -198,7 +198,7 @@ extension WorkspaceWindowModel {
                 }
                 return step
             } catch {
-                self.error = WorkspaceError(PlatformWords.trashFailure((path as NSString).lastPathComponent), error)
+                show(WorkspaceError(PlatformWords.trashFailure((path as NSString).lastPathComponent), error))
                 return nil
             }
         }

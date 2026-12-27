@@ -95,14 +95,15 @@ extension WorkspaceWindowModel {
 
     /// Moves or copies `path` to `destination`, one transfer at a time, each after the one before: a second planned
     /// while the first runs would read paths and images the first is changing.
-    /// `landings` records where it went, and reads where items moved before it in the same drop went.
+    /// `landings` records where it went, or what went wrong, unsaid, and reads where items moved before it in the same drop went.
     package func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool, landings: DropLandings? = nil) async {
         // Outside the order: a relock waits for what's in it, and the prompt waits on the person.
         guard let item = try? place(of: path), await unlocksToTransfer(item, copying: copying) else {
             return
         }
         await undoably(copying ? "Copy" : "Move") { [self] in
-            try? await performTransfer(path, to: destination, copying: copying, landings: landings)
+            let move = { [self] in try? await performTransfer(path, to: destination, copying: copying, landings: landings) }
+            return if let landings { await gathering(into: landings.errors, move) } else { await move() }
         }
     }
 
@@ -215,7 +216,7 @@ extension WorkspaceWindowModel {
                 throw error
             }
             let name = request.item.lastPathComponent
-            self.error = WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", error)
+            report(WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", error))
             return nil
         }
     }
@@ -230,11 +231,11 @@ extension WorkspaceWindowModel {
         landings: DropLandings? = nil
     ) -> FileUndoStep {
         FileUndoStep(copying ? "Copy" : "Move", notes: notes) { model in
-            let shown = model.error?.id
+            let reported = model.errors.count
             let found = leaving.fresh(at: model.operationsBegun.serial)
             guard let step = try await model.performTransfer(path, to: destination, copying: copying, leaving: found, landings: landings) else {
                 // A refusal that said nothing found the item gone; one that did, or asked about unsaved edits, was heard.
-                let said = model.error?.id != shown || model.confirmation != nil
+                let said = model.errors.count != reported || model.confirmation != nil
                 throw said ? FileUndoReported() : FileUndoError.gone(try model.place(of: path))
             }
             return step
@@ -281,14 +282,14 @@ extension WorkspaceWindowModel {
 
     private func reportDestinationGone(for path: String, copying: Bool) -> FileUndoStep? {
         let name = (path as NSString).lastPathComponent
-        error = WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", message: "The workspace it was going to is gone.")
+        report(WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", message: "The workspace it was going to is gone."))
         return nil
     }
 
     /// Says which notes still lead where they did (`WorkspaceError.unrewritten`), after `followLinks`.
     func reportUnrewritten(_ moved: [URL], linking: [URL] = [], to item: String) {
         if let unrewritten = WorkspaceError.unrewritten(moved, linking: linking, to: item) {
-            error = unrewritten
+            report(unrewritten)
         }
     }
 
@@ -319,7 +320,7 @@ extension WorkspaceWindowModel {
             }
         }
         let name = (openFile as NSString).lastPathComponent
-        error = WorkspaceError("Couldn't Save “\(name)”", message: "Its edits must be saved before it can go anywhere. Try again once it saves.")
+        report(WorkspaceError("Couldn't Save “\(name)”", message: "Its edits must be saved before it can go anywhere. Try again once it saves."))
         return false
     }
 

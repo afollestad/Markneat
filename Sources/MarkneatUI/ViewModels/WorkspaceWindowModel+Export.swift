@@ -70,7 +70,7 @@ extension WorkspaceWindowModel {
         guard session.isShut else {
             return true
         }
-        error = WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", message: "The note was locked. Unlock it, then export it again.")
+        show(WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", message: "The note was locked. Unlock it, then export it again."))
         return false
     }
 
@@ -97,7 +97,7 @@ extension WorkspaceWindowModel {
                 try await HTMLExporter.export(exported.document, title: title, css: css, imagesIn: exported.folder, keys: keys, to: url)
                 return true
             } catch {
-                self.error = WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", error)
+                show(WorkspaceError("Couldn't Export “\(url.lastPathComponent)”", error))
                 return false
             }
         }
@@ -174,7 +174,7 @@ extension WorkspaceWindowModel {
         }
         let ran = await layout.run(savingPDFTo: pdf, in: hostWindow)
         if !ran, let pdf {
-            error = WorkspaceError("Couldn't Export “\(pdf.lastPathComponent)”", message: "The PDF couldn't be saved there.")
+            show(WorkspaceError("Couldn't Export “\(pdf.lastPathComponent)”", message: "The PDF couldn't be saved there."))
         }
         return ran
     }

@@ -22,13 +22,13 @@ extension WorkspaceWindowModel {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             let gone = CocoaError(.fileNoSuchFile, userInfo: [NSURLErrorKey: folder, NSFilePathErrorKey: folder.path])
-            error = WorkspaceError("Couldn't Move “\(item.lastPathComponent)”", gone)
+            report(WorkspaceError("Couldn't Move “\(item.lastPathComponent)”", gone))
             return nil
         }
         guard let moved = services.iCloud.sync?.moveSharedNote(at: item, into: folder) else {
-            error = WorkspaceError(
+            report(WorkspaceError(
                 "Couldn't Move “\(item.lastPathComponent)”", message: "It's shared with you, so it stays in the workspaces iCloud syncs."
-            )
+            ))
             return nil
         }
         let landed = moved.landed
@@ -90,12 +90,12 @@ extension WorkspaceWindowModel {
             return false
         }
         let name = note.lastPathComponent
-        error = WorkspaceError(
+        report(WorkspaceError(
             "Couldn't Move “\(item.lastPathComponent)”",
             message: holdsNote
                 ? "“\(name)”, which is shared with you, takes its files with it. Move that note on its own."
                 : AppServices.linksInto(item, from: name)
-        )
+        ))
         return true
     }
 
@@ -104,7 +104,7 @@ extension WorkspaceWindowModel {
         guard let root, let refusal = services.renameRefusal(ofFolder: path, root: root) else {
             return false
         }
-        error = refusal
+        show(refusal)
         return true
     }
 

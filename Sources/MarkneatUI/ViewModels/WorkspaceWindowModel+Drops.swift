@@ -38,6 +38,7 @@ package struct SidebarDropPayload: Equatable {
 @MainActor
 package final class DropLandings {
     private(set) var moved: [URL: URL] = [:]
+    let errors = GatheredErrors()
 
     /// `request`'s item landed at `destination`; nothing changes for a copy, which leaves it where it was.
     func record(_ request: AssetAwareMover.Request, landedAt destination: URL) {
@@ -165,48 +166,59 @@ extension WorkspaceWindowModel {
             return
         }
         let landings = DropLandings()
-        var mine: [DroppedItem] = []
-        var tookTheirs = false
         let ordered = inDropOrder(items)
+        await takeTheirs(ordered, into: folder, of: root, copying: copying, landings: landings)
+        let mine = ordered.filter { item in
+            if case .there = item { false } else { true }
+        }
+        if !mine.isEmpty, await unlocksToDrop(mine, copying: copying) {
+            await take(mine, into: folder, copying: copying, landings: landings)
+        }
+        landings.errors.show(copying ? "Copy" : "Move")
+    }
+
+    /// Drops `mine`, none of them another window's, as one step.
+    private func take(_ mine: [DroppedItem], into folder: String, copying: Bool, landings: DropLandings) async {
+        let name = copying ? "Copy" : "Move"
+        await undoably(name) { [self] in
+            var steps: [FileUndoStep] = []
+            await gathering(into: landings.errors) {
+                for item in mine {
+                    do {
+                        let step: FileUndoStep? = switch item {
+                        case .here(let path): try await performTransfer(path, to: .folder(folder), copying: copying, landings: landings)
+                        case .outside(let url): try await performImport(url, into: folder, copying: copying, landings: landings)
+                        case .there: nil
+                        }
+                        steps.append(contentsOf: step.map { [$0] } ?? [])
+                    } catch {
+                        // Cancel stops the rest; what went already stays, and undoes.
+                        return
+                    }
+                }
+            }
+            return FileUndoStep.together(name, steps)
+        }
+    }
+
+    /// The items of `items` other windows show, each through its own.
+    private func takeTheirs(_ items: [DroppedItem], into folder: String, of root: URL, copying: Bool, landings: DropLandings) async {
         // Their lists take the keyboard first, so Edit ▸ Undo there reaches the steps, as after their own drags.
-        for case .there(let other, _) in ordered {
+        for case .there(let other, _) in items {
             other.wantsListFocus = .always
         }
-        for item in ordered {
-            guard case .there(let other, let path) = item else {
-                mine.append(item)
-                continue
-            }
+        var tookTheirs = false
+        for case .there(let other, let path) in items {
             // A folder here that the other workspace holds too is one of its own: links there follow the move.
             let landing = WorkspacePaths.url(of: folder, in: root)
             let place = other.root.flatMap { WorkspacePaths.relativePath(of: landing, in: $0) }
-            await other.transfer(path, to: place.map { .folder($0) } ?? .workspace(workspace, folder: folder), copying: copying, landings: landings)
+            let target = place.map { .folder($0) } ?? TransferDestination.Place.workspace(workspace, folder: folder)
+            await other.transfer(path, to: target, copying: copying, landings: landings)
             tookTheirs = true
         }
         if tookTheirs {
             // Shown here as this window's own drops are.
             await reveal(folder: folder)
-        }
-        guard !mine.isEmpty, await unlocksToDrop(mine, copying: copying) else {
-            return
-        }
-        let name = copying ? "Copy" : "Move"
-        await undoably(name) { [self] in
-            var steps: [FileUndoStep] = []
-            for item in mine {
-                do {
-                    let step: FileUndoStep? = switch item {
-                    case .here(let path): try await performTransfer(path, to: .folder(folder), copying: copying, landings: landings)
-                    case .outside(let url): try await performImport(url, into: folder, copying: copying, landings: landings)
-                    case .there: nil
-                    }
-                    steps.append(contentsOf: step.map { [$0] } ?? [])
-                } catch {
-                    // Cancel stops the rest; what went already stays, and undoes.
-                    break
-                }
-            }
-            return FileUndoStep.together(name, steps)
         }
     }
 
@@ -276,10 +288,10 @@ extension WorkspaceWindowModel {
         return FileUndoStep(copying ? "Copy" : "Move", notes: undo.readNotes) { model in
             try await model.undoImport(undo)
             return FileUndoStep(copying ? "Copy" : "Move", notes: undo.landedLocked ? [] : [url]) { model in
-                let shown = model.error?.id
+                let reported = model.errors.count
                 guard let step = try await model.performImport(url, into: folder, copying: copying, landings: landings) else {
                     // One refused before it moved anything has said nothing, as a workspace whose folder went.
-                    throw model.error?.id != shown ? FileUndoReported() : FileUndoError.gone(url)
+                    throw model.errors.count != reported ? FileUndoReported() : FileUndoError.gone(url)
                 }
                 return step
             }
@@ -329,13 +341,15 @@ extension FileUndoStep {
             return steps.first
         }
         return FileUndoStep(name, notes: steps.flatMap(\.notes)) { model in
+            let errors = GatheredErrors()
+            defer { errors.show(name) }
             var back: [FileUndoStep] = []
             for step in steps.reversed() {
                 guard let run = step.run else {
                     continue
                 }
                 do {
-                    back.append(try await run(model))
+                    back.append(try await model.gathering(into: errors) { try await run(model) })
                 } catch is CancellationError where !back.isEmpty {
                     break
                 }
