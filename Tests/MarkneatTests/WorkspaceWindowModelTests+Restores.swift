@@ -45,6 +45,32 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// Its folder couldn't be written to the first time.
+    @Test
+    func retryingAFailedRestorePutsTheNoteBack() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let url = try folder.write("# A\n", to: "A.md")
+        let window = await app.window(.folder(FolderLocation(url: folder.url)))
+        await window.open("A.md")
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        try FileManager.default.removeItem(at: url)
+        await document.session?.checkDisk()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.url.path)
+        await window.restoreDeletedFile()
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.url.path)
+        #expect(document.session?.saveFailure != nil)
+
+        await window.retrySaving()
+
+        #expect(document.session?.saveFailure == nil)
+        #expect(try String(contentsOf: url, encoding: .utf8) == "# A\n")
+        await window.deactivate()
+    }
+
     @Test
     func aNoteRestoredOnceItsWorkspaceIsRenamedGoesBackInIt() async throws {
         let app = TestApp()

@@ -422,7 +422,16 @@ extension WorkspaceWindowModel {
         return EditorTheme(editorSettings, accent: accent)
     }
 
-    /// Saves now (⌘S, Retry), with whatever was just typed.
+    /// Saves again after a failure: a deleted file by putting it back, as it can't be saved.
+    package func retrySaving() async {
+        if document?.session?.isDeleted == true {
+            await restoreDeletedFile()
+        } else {
+            await saveOpenFile()
+        }
+    }
+
+    /// Saves now (⌘S), with whatever was just typed.
     package func saveOpenFile() async {
         guard let document, let session = document.session else {
             return

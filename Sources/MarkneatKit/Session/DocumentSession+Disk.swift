@@ -324,6 +324,8 @@ extension DocumentSession {
     private func hold(_ version: DiskVersion) {
         cancelAutosave()
         setIncoming(version)
+        // The conflict is why nothing saves now.
+        saveFailure = nil
         turnReadOnly(version.file.readOnlyReason)
     }
 
@@ -340,6 +342,9 @@ extension DocumentSession {
         }
         if hasUnsavedChanges, incoming == nil {
             scheduleAutosave()
+        } else if !hasUnsavedChanges {
+            // One of a try to put it back.
+            saveFailure = nil
         }
     }
 
@@ -348,6 +353,8 @@ extension DocumentSession {
     /// back what it shows would write that damage.
     private func markDeleted() {
         cancelAutosave()
+        // A lock on it is gone too: trying again would write what it held back as plain text.
+        saveFailure = nil
         isDeleted = true
         state.update { $0.isDeleted = true }
         url = state.snapshot.url

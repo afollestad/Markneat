@@ -32,7 +32,7 @@ package struct DocumentBanners: View {
             }
             if let failure = session.saveFailure {
                 DocumentBanner(systemImage: "exclamationmark.triangle", tint: .red, message: "Couldn't save: \(failure)") {
-                    Button("Retry") { Task { await model.saveOpenFile() } }
+                    Button("Retry") { Task { await model.retrySaving() } }
                 }
             }
             if let reason = session.readOnlyReason {

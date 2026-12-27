@@ -52,6 +52,64 @@ extension DocumentSessionTests {
     }
 
     @Test
+    func aFileThatComesBackClearsAFailedRestore() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let parent = try folder.folder("Trips")
+        let url = try folder.write(Self.original, to: "Trips/Note.md")
+        let session = DocumentSession(url: url, clock: ManualClock())
+        await session.open()
+        try FileManager.default.removeItem(at: url)
+        await session.checkDisk()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: parent.path)
+        await session.recreate()
+        #expect(session.saveFailure != nil && session.isDeleted)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parent.path)
+        try folder.write(Self.original, to: "Trips/Note.md")
+        await session.checkDisk()
+        #expect(session.saveFailure == nil && !session.isDeleted)
+        await session.close()
+    }
+
+    @Test
+    func aConflictTakesTheFailuresPlace() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let parent = try folder.folder("Trips")
+        let url = try folder.write(Self.original, to: "Trips/Note.md")
+        let session = DocumentSession(url: url, clock: ManualClock())
+        await session.open()
+        session.edit { $0.setBody("Mine") }
+        try FileManager.default.removeItem(at: url)
+        await session.checkDisk()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: parent.path)
+        await session.recreate()
+        #expect(session.saveFailure != nil && session.isDeleted)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parent.path)
+        try folder.write("# Theirs\n", to: "Trips/Note.md")
+        await session.checkDisk()
+        #expect(session.saveFailure == nil && session.incoming != nil)
+        await session.close(discardingChanges: true)
+    }
+
+    @Test
+    func aNoteLockedAndThenDeletedNoLongerAsksToBeUnlocked() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let (session, url) = try await open(Self.original, in: folder, clock: ManualClock())
+        session.edit { $0.setBody("Mine") }
+        try LockedNoteEnvelope.seal(Data(Self.original.utf8), with: .unstretched(salt: 1)).write(to: url)
+        await session.save()
+        #expect(session.saveFailure == DocumentFileAgent.lockedMessage)
+        try FileManager.default.removeItem(at: url)
+        await session.checkDisk()
+        #expect(session.saveFailure == nil && session.isDeleted)
+        await session.close(discardingChanges: true)
+    }
+
+    @Test
     func followsARenameOfAFileAnotherWriterBroughtBack() async throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
