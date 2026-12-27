@@ -350,7 +350,7 @@ final class SyncTestSharedTransportTests {
 
         let restarted = SyncTestSharedTransport(server: server, home: recipient, staging: staging)
         restarted.delegate = delegate
-        restarted.start(with: state, account: "recipient")
+        await restarted.start(with: state, account: "recipient")
         owner.restamp(root) { $0.content = .inline(Data("new".utf8)) }
         await restarted.fetchChanges()
 

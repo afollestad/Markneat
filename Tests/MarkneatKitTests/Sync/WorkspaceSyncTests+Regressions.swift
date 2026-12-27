@@ -344,6 +344,25 @@ extension WorkspaceSyncTests {
         #expect(((try? FileManager.default.contentsOfDirectory(atPath: staged.path)) ?? []).isEmpty)
     }
 
+    @Test
+    func aChangeHeldForUnsavedEditsComesAgainAfterACrash() async throws {
+        try macA.write("# Plan\n", "Plan.md")
+        await syncBoth()
+        macB.host.unsaved = [macB.folder().appendingPathComponent("Plan.md").standardizedFileURL.path]
+        try macA.write("# Plan 2\n", "Plan.md")
+        await macA.sync()
+        await macB.sync()
+        #expect(macB.read("Plan.md") == "# Plan\n")
+
+        macB.host.unsaved = []
+        try await macB.crash()
+        await macB.sync()
+        #expect(macB.read("Plan.md") == "# Plan 2\n")
+        let resets = macB.transport.resets
+        await macB.sync()
+        #expect(macB.transport.resets == resets)
+    }
+
     /// A large file held for unsaved edits keeps the copy that arrived, and takes it once they're saved, rather than
     /// fetching everything again for it.
     @Test

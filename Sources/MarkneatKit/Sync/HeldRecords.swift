@@ -4,6 +4,8 @@ import Foundation
 /// removes, so every way one leaves removes it.
 struct HeldRecords {
     private(set) var records: [SyncRecordID: SyncRecord] = [:]
+    /// How many wait in each zone, counted as they change: a full disk can hold thousands, and each asks (`noteHeld`).
+    private(set) var zones: [SyncZone: Int] = [:]
 
     var isEmpty: Bool {
         records.isEmpty
@@ -18,7 +20,9 @@ struct HeldRecords {
         if case .file(let previous)? = records[record.id]?.content, record.content != .file(previous) {
             try? FileManager.default.removeItem(at: previous)
         }
-        records[record.id] = record
+        if records.updateValue(record, forKey: record.id) == nil {
+            zones[record.id.zone, default: 0] += 1
+        }
     }
 
     /// Forgets what waited for `id`, and its downloaded copy unless that's `keeping`.
@@ -26,7 +30,9 @@ struct HeldRecords {
         if case .file(let staged)? = records[id]?.content, keeping != .file(staged) {
             try? FileManager.default.removeItem(at: staged)
         }
-        records[id] = nil
+        if records.removeValue(forKey: id) != nil, let count = zones[id.zone] {
+            zones[id.zone] = count > 1 ? count - 1 : nil
+        }
     }
 
     mutating func drop(in zone: SyncZone) {
@@ -49,6 +55,28 @@ struct HeldRecords {
     func claims(_ path: String, in zone: SyncZone) -> Bool {
         records.values.contains { record in
             record.id.zone == zone && SyncPayloads.decode(SyncPayloads.File.self, from: record.payload)?.path.lowercased() == path
+        }
+    }
+}
+
+extension SyncBaseStore {
+    func noteHeld(_ held: HeldRecords) {
+        let zones = Set(held.zones.keys.map(\.storageKey))
+        if zones != state.holding {
+            update { $0.holding = zones }
+        }
+    }
+
+    /// Asks for everything again where a change was held as Markneat last ended. Their workspaces send nothing that never
+    /// synced until it's applied, which may be the same items (`WorkspaceSync.isClaimedByHeld`).
+    func refetchHeld() {
+        guard !state.holding.isEmpty else {
+            return
+        }
+        update { state in
+            state.needsRefetch = true
+            state.rejoining.formUnion(state.holding.compactMap { SyncZone(storageKey: $0)?.workspace })
+            state.holding = []
         }
     }
 }

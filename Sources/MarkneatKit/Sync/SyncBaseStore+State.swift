@@ -221,6 +221,9 @@ extension SyncBaseStore {
         /// Whether some fetched change couldn't be applied, so everything must be fetched again; cleared only once a whole
         /// fetch is applied.
         var needsRefetch = false
+        /// The zones, by `SyncZone.storageKey`, with a change kept only in memory (`HeldRecords`), which `transportState`
+        /// is already past.
+        var holding: Set<String> = []
         /// How far this Mac's clock runs ahead of the server's, as the latest save measured it.
         var clockSkew: TimeInterval = 0
         /// Whether the copy taken before syncing starts from no bases was made, so a quit midway doesn't retake it from
@@ -292,6 +295,7 @@ extension SyncBaseStore {
             deferredAt = field(.deferredAt, nil)
             transportState = field(.transportState, nil)
             needsRefetch = field(.needsRefetch, false)
+            holding = field(.holding, [])
             clockSkew = field(.clockSkew, 0)
             backedUp = field(.backedUp, false)
             wholeFetchApplied = field(.wholeFetchApplied, false)

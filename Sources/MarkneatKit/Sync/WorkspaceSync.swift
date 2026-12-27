@@ -120,7 +120,9 @@ public final class WorkspaceSync {
     /// How many refetches in a row the network cut short: a second, as on a link that keeps dropping, waits for Sync Now
     /// rather than fetching everything again at each return.
     @ObservationIgnored var refetchesCutShort = 0
-    @ObservationIgnored var held = HeldRecords()
+    @ObservationIgnored var held = HeldRecords() {
+        didSet { store?.noteHeld(held) }
+    }
     /// Set before `start`: a compare without it takes claimed files for this Mac's own, which then never become claimed.
     @ObservationIgnored var claimSource: (any SyncClaimSource)?
     /// Files another Mac sent that went beside a claimed one (`placeBesideClaim`), by where they go once it's let go.
@@ -353,6 +355,8 @@ public final class WorkspaceSync {
             // would go out as deleted. Forgotten, this syncs as a first sync, backing up and merging by content.
             store.reset(keepingChoices: true)
         }
+        // Before anything can hold a change, which notes only this run's (`noteHeld`).
+        store.refetchHeld()
         self.store = store
         opened()
         guard await prepare(store, choosing: choice, attempt: attempt) else {
@@ -457,17 +461,9 @@ public final class WorkspaceSync {
         await reconcileEverything()
     }
 
-    /// Writes what sync keeps on this device, before the app may end: as it quits or goes to the background. Changes
-    /// held for unsaved edits are fetched again next time, since they're kept only in memory, and until then their
-    /// workspaces send nothing that never synced, which may be the same items (`isClaimedByHeld`).
+    /// Writes what sync keeps on this device, before the app may end: as it quits or goes to the background.
     public func flush() {
-        shared?.flush()
-        if !held.isEmpty {
-            store?.update { state in
-                state.needsRefetch = true
-                state.rejoining.formUnion(held.records.keys.compactMap(\.zone.workspace))
-            }
-        }
+        shared?.store?.save()
         store?.save()
     }
 

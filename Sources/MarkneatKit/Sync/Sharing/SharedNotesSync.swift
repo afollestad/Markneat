@@ -17,7 +17,9 @@ final class SharedNotesSync {
     /// Whether the transport runs for `store`'s account.
     var isStarted = false
     /// Records waiting for unsaved edits, a write that failed, their note to be placed, or the note that roots them.
-    var held = HeldRecords()
+    var held = HeldRecords() {
+        didSet { store?.noteHeld(held) }
+    }
     /// Records from a newer Markneat the fetches skipped, each to the note that roots it.
     var newer: [SyncRecordID: SyncRecordID] = [:]
     /// The zones the fetch under way delivered, so a whole one can tell which are gone; cleared only as one ends, since
@@ -72,6 +74,7 @@ final class SharedNotesSync {
                 state.deferredAt = nil
             }
         }
+        store.refetchHeld()
         self.store = store
     }
 
@@ -87,7 +90,7 @@ final class SharedNotesSync {
     }
 
     func close() {
-        flush()
+        store?.save()
         transport.stop()
         transport.delegate = nil
         sync.activity.shared = false
@@ -104,14 +107,6 @@ final class SharedNotesSync {
         unconfirmed = [:]
         _ = imports.take()
         publishReceivedNotes()
-    }
-
-    /// Writes the store. Records held only in memory are fetched again whole next time.
-    func flush() {
-        if !held.isEmpty {
-            store?.update { $0.needsRefetch = true }
-        }
-        store?.save()
     }
 
     /// Fetches the shared database, whole when the store asks, then applies again what was held; `placing` lets a note

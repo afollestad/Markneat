@@ -182,6 +182,44 @@ final class SharedNotesSyncTests {
     }
 
     @Test
+    func theOwnersChangeHeldForUnsavedEditsComesAgainAfterACrash() async throws {
+        try await share()
+        let macP = try world.mac("Mac P")
+        macP.host.unsaved.insert(macP.folder().appendingPathComponent("Plan.md").standardizedFileURL.path)
+        try world.mac("Mac A").write("# Plan 2\n", "Plan.md")
+        #expect(await world.settle())
+        #expect(macP.read("Plan.md") == "# Plan\n")
+
+        macP.host.unsaved = []
+        try await macP.crash()
+        #expect(await world.settle())
+        #expect(macP.read("Plan.md") == "# Plan 2\n")
+        expectNoViolations()
+    }
+
+    @Test
+    func aChangeHeldAtAQuitComesAgainThoughAnotherAppliesAsSyncStarts() async throws {
+        let macA = await world.addMac("Mac A", account: "owner")
+        let macB = await world.addMac("Mac B", account: "owner")
+        try macA.write("# Plan\n", "Plan.md")
+        #expect(await world.settle())
+        macB.host.unsaved.insert(macB.folder().appendingPathComponent("Plan.md").standardizedFileURL.path)
+        try macA.write("# Plan 2\n", "Plan.md")
+        #expect(await world.settle())
+        #expect(macB.read("Plan.md") == "# Plan\n")
+
+        macB.host.unsaved = []
+        try macA.write("other\n", "Other.md")
+        await macA.sync()
+        await macB.restart(configuringShared: { shared in
+            shared.beforeStarting = { await macB.transport.fetchOnItsOwn() }
+        })
+        #expect(await world.settle())
+        #expect(macB.read("Plan.md") == "# Plan 2\n")
+        expectNoViolations()
+    }
+
+    @Test
     func aChangeMadeHereStaysBesideTheOwnersVersion() async throws {
         try await share()
         let macP = try world.mac("Mac P")

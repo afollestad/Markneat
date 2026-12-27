@@ -108,6 +108,17 @@ final class SyncTestMac {
         await sync.start()
     }
 
+    /// Ends Markneat with no chance to write anything, as a crash or iOS ending it does, and opens it again.
+    func crash() async throws {
+        let (directory, fileManager) = (profile.syncDirectory, FileManager.default)
+        let kept = directory.deletingLastPathComponent().appendingPathComponent("Kept")
+        try fileManager.copyItem(at: directory, to: kept)
+        sync.stop()
+        try fileManager.removeItem(at: directory)
+        try fileManager.moveItem(at: kept, to: directory)
+        await restart()
+    }
+
     /// Quits, signs in to `cloud`'s account in place of this one, and opens Markneat again, which waits for a choice.
     func switchAccount(to cloud: SyncTestCloud) async {
         self.cloud = cloud

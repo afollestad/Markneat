@@ -64,8 +64,12 @@ final class SyncTestSharedTransport: SyncTransport {
         return home.account
     }
 
+    /// Runs as the shared database is asked where it is, which can take the network, with the account's own engine at work.
+    var beforeStarting: (() async -> Void)?
+
     /// As `CKSyncEngine` does, starts from the persisted state alone.
-    func start(with state: Data?, account: String) {
+    func start(with state: Data?, account: String) async {
+        await beforeStarting?()
         let decoded = state.flatMap(Self.decode)
         delivered = decoded?.records
         deliveredShares = decoded?.shares ?? [:]
