@@ -18,6 +18,11 @@ extension MarkdownDocument {
             target = rows.upperBound
         }
         insert([(kind: .paragraph, content: .inline(.empty))], at: target, containers: containers)
+        // In an item, first: the paste could join lists that blocks lifted after it then go between. Outside any, that would
+        // lift what the pasted item is to take.
+        if containers.frames.last?.listItem != nil {
+            settleItems(of: ended, joinedInto: target)
+        }
         let end = paste(fragment, at: DocumentPosition(index: target, offset: 0))
         settleItems(of: ended, joinedInto: end.index)
         return end

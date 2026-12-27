@@ -15,8 +15,8 @@ extension MarkdownDocument {
     /// last block its second, with the target's kind winning unless that half is empty. Blocks between keep their
     /// kinds and go inside the target's containers. Pasted into a list item's text, the fragment's outermost items
     /// become items of the target's list (`FrameMapper`); once one follows the target item after the paste wrote in
-    /// it, the second half and the rest of the target item go with the last pasted block, since Markdown can't go back
-    /// into an item after another of its list (pasted before all of the item, the item just starts after them). Table
+    /// it or over all its text, the second half and the rest of the target item go with the last pasted block, since Markdown
+    /// can't go back into an item after another of its list (pasted before all of the item, the item just starts after them). Table
     /// rows, dividers, and empty containers never join text, so a table pasted mid-paragraph lands between its halves;
     /// nor does a footnote the fragment ends with join the second half, which would become part of the note.
     /// Returns the position after the pasted content.
@@ -79,8 +79,10 @@ extension MarkdownDocument {
         var mapper = FrameMapper(target: target.containers, at: position.index, joinsFirst: head.length > 0 && firstJoinsText, in: fragment)
         var pieces = pieces(of: fragment.document, mapping: &mapper)
         // The second half stays where the target is, unless the paste left the target's item after writing in it: then
-        // it goes with the last pasted block. (Pasted before all of the item, the item just starts after them.)
-        let leavesItem = mapper.hasLeftItem && (head.length > 0 || mapper.wroteIntoItem || itemOpens(before: position.index, mapper.item))
+        // it goes with the last pasted block. (Pasted before all of the item, the item just starts after them, but pasted
+        // over all its text, it has none left to start with.)
+        let leavesItem = mapper.hasLeftItem
+            && (head.length > 0 || tail.length == 0 || mapper.wroteIntoItem || itemOpens(before: position.index, mapper.item))
         var end = Self.join(head: head, tail: tail, to: &pieces, as: target, leavingItem: leavesItem)
         // After the joins: an item whose text joins the target's leaves no box behind. A box put before the pasted text's
         // end moves the end along.
