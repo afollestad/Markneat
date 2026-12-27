@@ -11,12 +11,6 @@ import Testing
 /// Markdown, the slash menu, and images; and the keys that keep to a cell (⌥⌫ and ⌥⌦ at its edges, a line break inside raw
 /// HTML).
 extension EditorWindowTests {
-    private static func typeEach(_ text: String, in editing: Editing) {
-        for character in text {
-            editing.type(String(character))
-        }
-    }
-
     /// ⌘K links the text selected in a cell and edits the link at a caret in one, a click on it shows its card, an
     /// address pasted over a cell's text links it, and Markdown typed in a cell takes its style; across cells, there's no
     /// link to make.

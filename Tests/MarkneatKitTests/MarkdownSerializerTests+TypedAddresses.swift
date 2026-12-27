@@ -87,6 +87,27 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == "www.x.example<br>\n")
     }
 
+    /// Saved at each pause, as a second without a key does.
+    @Test(arguments: [
+        [" https://x.example/", "~", "me"], [" https://x.example/a_", "b"], [" www.x.example/~", "a"],
+        [" https://x.example", "/doc.html"], [" https://x.example", "/doc", ".html"]
+    ])
+    func anAddressTypedWithPausesIsOneLink(typed: [String]) {
+        var document = MarkdownParser.parse(SourceBuffer("See\n"))
+        var end = 3
+        for keys in typed {
+            for key in keys.map(String.init) {
+                let content = document.content(at: 0).asInline
+                let keyed = InlineContent(text: content.text + key, spans: content.spans, origins: content.origins)
+                document.replaceContent(at: 0, with: .inline(keyed.followingTyping(typed: end..<(end + 1), replacing: 0, from: content)))
+                end += 1
+            }
+            document = MarkdownSerializer.serialize(document).document
+        }
+        #expect(document.content(at: 0).asInline.spans.map(\.range) == [4..<end])
+        #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == "See" + typed.joined() + "\n")
+    }
+
     @Test
     func anAddressTypedInBracketsLeavesALinkAfterThemAsItWas() {
         var document = MarkdownParser.parse(SourceBuffer("See https://y.example/b now.\n"))

@@ -11,8 +11,8 @@ extension InlineContent {
     /// The edit is told, not worked out from the text before it: text that repeats around an edit would put it
     /// elsewhere, and pair a link with another one.
     public func followingAutolinks(typed: Range<Int>, replacing removed: Int) -> InlineContent {
-        // Reached at most: ending past sentence punctuation alone before the edit. Found first, by offsets alone, so
-        // typing in a 10 MB paragraph reads its text whole only with a link there.
+        // Reached at most: ending past what continues a link (`continuingPunctuation`) alone before the edit. Found first,
+        // by offsets alone, so typing in a 10 MB paragraph reads its text whole only with a link there.
         guard typed.upperBound <= length, case let reach = reach(before: typed.lowerBound), case let reached = spans.indices.filter({ number in
             let range = spans[number].range
             return range.lowerBound <= typed.upperBound && range.upperBound >= reach && spans[number].style.autolink != nil
@@ -26,11 +26,8 @@ extension InlineContent {
             guard var link = span.style.autolink else {
                 continue
             }
-            // Reached: touched, or typed against past sentence punctuation after its end while it's written bare, as only
-            // then does GFM read what follows that punctuation into it.
-            guard typed.lowerBound <= span.range.upperBound
-                || text[span.range.upperBound..<typed.lowerBound].allSatisfy(Self.continuingPunctuation.contains)
-                && isWrittenBare(span, in: text) else {
+            // Reached: touched, or typed against past what continues it.
+            guard typed.lowerBound <= span.range.upperBound || continues(span, with: typed, in: text) else {
                 continue
             }
             // Longest first: with what was typed against it, then its own text where that no longer shows its destination.
@@ -61,8 +58,8 @@ extension InlineContent {
     /// This content, just typed in where `typed` now lies in place of `removed` characters, with its autolinks
     /// following the typing (`followingAutolinks(typed:replacing:)`), less one the typing replaced whole, whose text is
     /// now only what was typed (a key, or an input method's composition, which is `composed`): what's typed is no more
-    /// of it, and an address typed on is plain text, which GFM links once written.
-    public func followingTyping(typed: Range<Int>, replacing removed: Int, composed: Bool = false) -> InlineContent {
+    /// of it, and an address typed on is plain text, which GFM links once written. `old` is the content before the edit.
+    public func followingTyping(typed: Range<Int>, replacing removed: Int, composed: Bool = false, from old: InlineContent) -> InlineContent {
         var content = self
         // One character, a key, or a composition, typed a key at a time: text put in whole otherwise (a transformation)
         // is the link's text, kept as a Replace keeps it.
@@ -70,7 +67,39 @@ extension InlineContent {
            composed || String(decoding: Array(text.utf16)[typed], as: UTF16.self).count == 1 {
             content.spans.removeAll { $0.range == typed && $0.style.autolink != nil }
         }
-        return content.followingAutolinks(typed: typed, replacing: removed)
+        guard typed.upperBound <= length, case let reach = reach(before: typed.lowerBound), case let reached = content.spans.indices.filter({ index in
+            let range = content.spans[index].range
+            return range.lowerBound <= typed.upperBound && range.upperBound >= reach && content.spans[index].style.autolink != nil
+        }), !reached.isEmpty else {
+            return content
+        }
+        let (units, oldUnits) = (Array(text.utf16), Array(old.text.utf16))
+        // A bare link stays so as it's typed in or against, or it wouldn't take in what comes past punctuation next (`/page`,
+        // then `.html`). So does one with no source of its own, as in a run just styled, edited, or cut short.
+        let bare = reached.filter { index in
+            let range = content.spans[index].range
+            let start = range.lowerBound < typed.upperBound ? range.lowerBound : range.lowerBound - typed.count + removed
+            return old.spans.contains { span in
+                span.range.lowerBound == start && span.style.autolink != nil && (old.isWrittenBare(span, in: oldUnits) || !old.hasSource(span))
+            }
+        }
+        var marked = content
+        for index in bare where !content.isWrittenBare(content.spans[index], in: units) {
+            marked.writeBare(content.spans[index].range, of: units)
+        }
+        // Following changes spans in place, so each keeps its index.
+        var followed = marked.followingAutolinks(typed: typed, replacing: removed)
+        followed.origins = content.origins
+        for index in reached {
+            let (before, after) = (content.spans[index].range, followed.spans[index])
+            let rejoined = typed.lowerBound > before.upperBound && after.range.upperBound > before.upperBound
+            // Left as it was, it leaves the source of the run around it, which deleting the key brings back.
+            if after != content.spans[index], bare.contains(index) || rejoined, !followed.isWrittenBare(after, in: units),
+               after.style.autolink?.ownAddressScheme(showing: String(decoding: units[after.range], as: UTF16.self)) != nil {
+                followed.writeBare(after.range, of: units)
+            }
+        }
+        return followed
     }
 
     /// This content, just pasted into where `pasted` lies, its autolinks following the paste as they follow typing
@@ -136,15 +165,32 @@ extension InlineContent {
               let first = units[pasted].firstIndex(where: { !Self.continuingPunctuation.contains($0) }) else {
             return true
         }
-        if first > span.range.upperBound, !isWrittenBare(span, in: units) {
+        if first > span.range.upperBound, !continues(span, with: first..<pasted.upperBound, in: units) {
             return false
         }
         return addressed(units, Candidate(range: span.range.lowerBound..<(first + 1), least: first + 1, joins: true), kindOf: link) != nil
     }
 
-    /// Whether `span`'s run writes its text as it is: bare, not in `<…>`.
+    /// Whether `span`, an autolink, is written bare, not in `<…>`, in the run that holds it: its own, or that of a style
+    /// around it.
     private func isWrittenBare(_ span: InlineSpan, in units: [UInt16]) -> Bool {
-        origins.contains { $0.displayRange == span.range && $0.source == String(decoding: units[span.range], as: UTF16.self) }
+        let shown = String(decoding: units[span.range], as: UTF16.self)
+        return origins.contains { origin in
+            origin.displayRange.lowerBound <= span.range.lowerBound && span.range.upperBound <= origin.displayRange.upperBound
+                && origin.source.contains(shown) && !origin.source.contains("<" + shown)
+        }
+    }
+
+    private func hasSource(_ span: InlineSpan) -> Bool {
+        origins.contains { $0.displayRange.lowerBound <= span.range.lowerBound && span.range.upperBound <= $0.displayRange.upperBound }
+    }
+
+    /// Has the autolink over `range` of `units` written bare, as typing on joins only a link written so (where GFM wouldn't
+    /// end it there, it's written in `<…>`).
+    private mutating func writeBare(_ range: Range<Int>, of units: [UInt16]) {
+        origins.removeAll { $0.displayRange.overlaps(range) }
+        origins.append(InlineOrigin(displayRange: range, source: String(decoding: units[range], as: UTF16.self)))
+        origins.sort { $0.displayRange.lowerBound < $1.displayRange.lowerBound }
     }
 
     /// This content as a save writes it: each autolink cut short, its text the start of the address it showed but no
@@ -168,10 +214,7 @@ extension InlineContent {
             }
             settled[number] = written
             if let span = written {
-                // Bare, as typing on joins only a link written so (where GFM wouldn't end it there, it's written in `<…>`).
-                result.origins.removeAll { $0.displayRange.overlaps(span.range) }
-                result.origins.append(InlineOrigin(displayRange: span.range, source: String(decoding: units[span.range], as: UTF16.self)))
-                result.origins.sort { $0.displayRange.lowerBound < $1.displayRange.lowerBound }
+                result.writeBare(span.range, of: units)
             }
         }
         for (number, span) in settled.sorted(by: { $0.key > $1.key }) {
@@ -186,7 +229,7 @@ extension InlineContent {
 
     /// What a save writes for span `number` of `units` (`settlingStaleAutolinks()`): the link it goes to, or `.some(nil)`
     /// where it goes; `nil` where it's written as it is.
-    private func settledAutolink(_ number: Int, in units: [UInt16]) -> InlineSpan?? {
+    private func settledAutolink(_ number: Int, in units: [UInt16], whateverFollows: Bool = false) -> InlineSpan?? {
         let span = spans[number]
         guard span.range.upperBound <= units.count, !span.range.isEmpty, var link = span.style.autolink,
               case let shown = String(decoding: units[span.range], as: UTF16.self), link.ownAddressScheme(showing: shown) == nil else {
@@ -194,12 +237,12 @@ extension InlineContent {
         }
         let others = spans.indices.filter { $0 != number }.map { spans[$0] }
         let inside = { (edge: Int) in edge > span.range.lowerBound && edge < span.range.upperBound }
-        // Cut short at its end: its text the start of the address it showed (an edit inside it is the person's), text
-        // right after it part of what they see as the address, and text holding a blank a Replace's words, which keep
-        // the link.
+        // Cut short at its end: its text the start of the address it showed, but for punctuation typed over the rest (an
+        // edit inside it is the person's), a word right after it part of what they see as the address, and text holding a
+        // blank a Replace's words, which keep the link.
         let forms = [link.destination, String(link.destination.trimmingPrefix("mailto:")), String(link.destination.trimmingPrefix("http://"))]
-        guard forms.contains(where: { $0.hasPrefix(shown) }),
-              span.range.upperBound == units.count || Self.endsLink(units[span.range.upperBound]),
+        let kept = String(decoding: units[span.range].reversed().drop(while: Self.trailingPunctuation.contains).reversed(), as: UTF16.self)
+        guard forms.contains(where: { $0.hasPrefix(kept) }), whateverFollows || !Self.isInWord(span.range.upperBound, of: units),
               !shown.contains(where: { $0.isWhitespace || $0.isNewline }),
               !others.contains(where: { inside($0.range.lowerBound) || inside($0.range.upperBound) }),
               // Beside another link too (part of it cut and pasted back): the two read as one there.
@@ -270,7 +313,7 @@ extension InlineContent {
         return nil
     }
 
-    /// The text `span`, an autolink, takes in from `typed`: past the sentence punctuation after it, the text typed
+    /// The text `span`, an autolink, takes in from `typed`: past the punctuation that continues it, the text typed
     /// against it, as far as the first blank, `<`, or non-ASCII character (text in a script written without spaces is the
     /// writer's, though GFM would take it in). `nil` where nothing was typed against it, or where another style starts or
     /// ends there, which GFM would end it at.
@@ -297,9 +340,53 @@ extension InlineContent {
     private static let trailingPunctuation = Set("?!.,:;*_~)'\"".utf16)
 
     /// The punctuation already after a link that text typed past it joins it across, as GFM reads it (`.org` after
-    /// `https://example.`): sentence punctuation, not a quote, `)`, or an emphasis delimiter, which more likely stand
-    /// apart from it.
-    private static let continuingPunctuation = Set("?!.,:;".utf16)
+    /// `https://example.`): sentence punctuation, and what addresses hold (`/~me`, `/a_b`), not a quote, `)`, or `*`, which
+    /// more likely stand apart from it.
+    private static let continuingPunctuation = Set("?!.,:;_~".utf16)
+
+    private static let pauses = Set("!,;".utf16)
+
+    /// What a save writes escaped after a link it cuts short there, which then says nothing of what the person meant.
+    private static let cutDelimiters = Set("_~".utf16)
+
+    /// Whether `typed`, past `continuingPunctuation` alone after `span`, an autolink, may be more of it: while it's written
+    /// bare, as only then does GFM read on; or, where no more of a word follows what's typed, cut short, past `cutDelimiters`
+    /// alone, or in `<…>` because what follows allowed nothing else.
+    private func continues(_ span: InlineSpan, with typed: Range<Int>, in units: [UInt16]) -> Bool {
+        let between = units[span.range.upperBound..<typed.lowerBound]
+        // Empty after a deletion, maybe at the text's end.
+        guard !typed.isEmpty, between.allSatisfy(Self.continuingPunctuation.contains) else {
+            return false
+        }
+        return isWrittenBare(span, in: units) || !Self.isInWord(typed.upperBound, of: units) && (between.allSatisfy(Self.cutDelimiters.contains)
+            || needsBrackets(span, before: typed, in: units)
+            || spans.firstIndex(of: span).map { settledAutolink($0, in: units, whateverFollows: true) != nil } ?? false)
+    }
+
+    /// Whether `span`, an autolink, couldn't be written bare before `typed` was typed, for what follows it. Not past a
+    /// comma or the like: Chinese and Japanese have no space after one, so what's typed there is the sentence's.
+    private func needsBrackets(_ span: InlineSpan, before typed: Range<Int>, in units: [UInt16]) -> Bool {
+        let isPort = (0x30...0x39).contains(units[typed.lowerBound])
+        guard units[span.range.upperBound..<typed.lowerBound].allSatisfy({ $0 == 0x3A ? isPort : !Self.pauses.contains($0) }) else {
+            return false
+        }
+        let rest = units[typed.upperBound...].prefix { !Self.endsLink($0) }
+        guard !spans.contains(where: { $0.range.lowerBound == rest.endIndex && $0.style == .hardBreak(.backslash) }) else {
+            return true
+        }
+        let text = Array(units[span.range.lowerBound..<typed.lowerBound] + rest)
+        let linked = 0..<span.range.count
+        let content = InlineContent(text: String(decoding: text, as: UTF16.self), spans: [InlineSpan(linked, span.style)])
+        return !InlineSerializer(content: content, context: .paragraph, safe: false).endsBareLink(linked, in: text)
+    }
+
+    /// Whether a word goes on at `offset`, in ASCII: other scripts may write no space after an address.
+    private static func isInWord(_ offset: Int, of units: [UInt16]) -> Bool {
+        guard offset < units.count, let next = Unicode.Scalar(units[offset]) else {
+            return false
+        }
+        return next.isASCII && (next.properties.isAlphabetic || next.properties.numericType != nil)
+    }
 
     /// Where the run of `continuingPunctuation` ending at `offset` starts.
     func reach(before offset: Int) -> Int {

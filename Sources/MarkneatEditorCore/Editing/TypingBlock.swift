@@ -17,7 +17,7 @@ package protocol TypingBlock: BlockTextHosting {
 /// The edit under way in a `TypingBlock`, and the composition, as its rules follow them.
 package struct TypingState {
     /// What the edit under way inserts, for `settleEdit` to settle its line breaks, and in place of how many characters,
-    /// for bare links to follow (`InlineContent.followingTyping(typed:replacing:composed:)`).
+    /// for bare links to follow (`InlineContent.followingTyping(typed:replacing:composed:from:)`).
     package var pendingInsertion: NSRange?
     package var pendingRemoval = 0
     /// The text a composition's marking, update, or commit puts in (nil for other edits): once committed, typed text

@@ -48,7 +48,7 @@ extension BlockListEngine {
         }
         // A bare link typed into or against goes on showing its own address, as the Markdown typed would; the view
         // shows it so once the edit lands.
-        let content = inserted.map { Self.following(shown, typed: $0, replacing: removed, composed: composed, in: view) } ?? shown
+        let content = inserted.map { following(shown, typed: $0, replacing: removed, composed: composed, in: view) } ?? shown
         let committed = commitEdit(touching: leafIndex, keeping: view) { document in
             if document.leaves[leafIndex].kind == .empty, content.length > 0 {
                 document.changeKind(at: leafIndex, to: .paragraph)
@@ -70,23 +70,28 @@ extension BlockListEngine {
     }
 
     /// `content`, `view`'s, with its bare links following an edit that put text at `typed` of the view
-    /// in place of `removed` characters (`InlineContent.followingTyping(typed:replacing:composed:)`): in a table row, the
-    /// cell's, at its place in that cell.
-    static func following(
+    /// in place of `removed` characters (`InlineContent.followingTyping(typed:replacing:composed:from:)`): in a table row,
+    /// the cell's, at its place in that cell.
+    private func following(
         _ content: LeafContent, typed: NSRange, replacing removed: Int, composed: Bool, in view: any BlockTextHosting
     ) -> LeafContent {
+        guard let document, let item = item(of: view) else {
+            return content
+        }
+        let old = document.content(at: index.leaf(ofItem: item))
         switch content {
         case .inline(let inline):
-            return .inline(inline.followingTyping(typed: typed.location..<NSMaxRange(typed), replacing: removed, composed: composed))
+            let typed = typed.location..<NSMaxRange(typed)
+            return .inline(inline.followingTyping(typed: typed, replacing: removed, composed: composed, from: old.asInline))
         case .cells(var row):
             let cells = view.cellRanges
-            guard row.count == cells.count,
+            guard case .cells(let oldRow) = old, oldRow.count == row.count, row.count == cells.count,
                   let column = cells.firstIndex(where: { $0.location <= typed.location && NSMaxRange(typed) <= NSMaxRange($0) }) else {
                 return content
             }
             let start = cells[column].location
             let inCell = (typed.location - start)..<(NSMaxRange(typed) - start)
-            row[column] = row[column].followingTyping(typed: inCell, replacing: removed, composed: composed)
+            row[column] = row[column].followingTyping(typed: inCell, replacing: removed, composed: composed, from: oldRow[column])
             return .cells(row)
         default:
             return content

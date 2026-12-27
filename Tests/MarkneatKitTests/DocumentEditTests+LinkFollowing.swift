@@ -11,6 +11,8 @@ extension DocumentEditTests {
         ),
         TypingCase("see https://example.com now\n", [(23, "."), (24, "org")], "see <https://example.com.org> now\n", "https://example.com.org"),
         TypingCase("see https://example.com now\n", [(23, ".")], "see https://example.com. now\n", "https://example.com"),
+        TypingCase("see https://example.com/~ now\n", [(25, "me")], "see <https://example.com/~me> now\n", "https://example.com/~me"),
+        TypingCase("see https://example.com/a now\n", [(25, "_"), (26, "b")], "see <https://example.com/a_b> now\n", "https://example.com/a_b"),
         TypingCase("see https://example.com now\n", [(23, "/a b")], "see <https://example.com/a> b now\n", "https://example.com/a"),
         TypingCase("see https://example.com now\n", [(23, "/a_(b)")], "see <https://example.com/a_(b)> now\n", "https://example.com/a_(b)"),
         TypingCase("see https://example.com now\n", [(23, "/a<b")], "see <https://example.com/a>\\<b now\n", "https://example.com/a"),
@@ -42,6 +44,8 @@ extension DocumentEditTests {
     /// Text past punctuation after a link in angle brackets stays apart even once the link's own text is edited.
     @Test(arguments: [
         TypingCase("see <https://example.com>,foo now\n", [], "see <https://exampel.com>,bar now\n", "https://exampel.com"),
+        TypingCase("see <https://example.com/a>\\_foo now\n", [(26, "b")], "see <https://example.com/a>_bfoo now\n", "https://example.com/a"),
+        TypingCase("see <https://example.com>_. now\n", [(25, "b")], "see <https://example.com>\\_.b now\n", "https://example.com"),
         TypingCase("see https://example.com now\n", [(23, "`")], "see <https://example.com>\\` now\n", "https://example.com"),
         TypingCase("see https://example.com now\n", [(23, "]")], "see <https://example.com>] now\n", "https://example.com"),
         TypingCase("see https://example.com now\n", [(23, ">")], "see <https://example.com>> now\n", "https://example.com")
@@ -276,8 +280,8 @@ extension DocumentEditTests {
             "See https://example.com now\n", 20..<23, "", saved: "See https://example. now\n", typed: "org", "See <https://example.org> now\n"
         ),
         StaleLinkSave(
-            "詳細は<https://example.com>を参照\n", 19..<22, "", saved: "詳細は[https://example.](https://example.com)を参照\n", typed: "",
-            "詳細は[https://example.](https://example.com)を参照\n"
+            "詳細は<https://example.com>を参照\n", 19..<22, "", saved: "詳細は<https://example>.を参照\n", typed: "jp",
+            "詳細は<https://example.jp>を参照\n"
         ),
         // Plain, the address typed on is linked by GFM as the file's read, as any typed address is.
         StaleLinkSave("Mail me@example.com now\n", 16..<19, "", saved: "Mail me@example. now\n", typed: "org", "Mail me@example.org now\n"),
@@ -347,11 +351,12 @@ extension DocumentEditTests {
     @Test
     func onlyAKeyTypedOverABareLinkDropsIt() {
         let link = InlineStyle.link(LinkSpec(destination: "http://www.example.com", form: .autolink))
+        let old = InlineContent(text: "See www.example.com now", spans: [InlineSpan(4..<19, link)])
         let key = InlineContent(text: "See W now", spans: [InlineSpan(4..<5, link)])
-        #expect(key.followingTyping(typed: 4..<5, replacing: 15).spans.isEmpty)
+        #expect(key.followingTyping(typed: 4..<5, replacing: 15, from: old).spans.isEmpty)
         let whole = InlineContent(text: "See WWW.EXAMPLE.COM now", spans: [InlineSpan(4..<19, link)])
-        #expect(whole.followingTyping(typed: 4..<19, replacing: 15).spans == [InlineSpan(4..<19, link)])
-        #expect(whole.followingTyping(typed: 4..<19, replacing: 15, composed: true).spans.isEmpty)
+        #expect(whole.followingTyping(typed: 4..<19, replacing: 15, from: old).spans == [InlineSpan(4..<19, link)])
+        #expect(whole.followingTyping(typed: 4..<19, replacing: 15, composed: true, from: old).spans.isEmpty)
     }
 
     /// Pasting the part back puts the address back; only a file writes it as the address its text shows.

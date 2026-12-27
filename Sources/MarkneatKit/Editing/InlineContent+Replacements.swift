@@ -200,7 +200,7 @@ private struct Autolinks {
     }
 
     /// Whether replacing `range` could change an autolink, or have one follow it (`followingAutolinks(typed:replacing:)`):
-    /// one starts by its end and ends at or past `reach`, the start of the sentence punctuation before it.
+    /// one starts by its end and ends at or past `reach`, the start of the punctuation before it (`reach(before:)`).
     func reached(by range: Range<Int>, reach: Int) -> Bool {
         spanned.any(startingBy: range.upperBound, endingFrom: reach)
     }

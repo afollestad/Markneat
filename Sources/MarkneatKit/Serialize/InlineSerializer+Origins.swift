@@ -118,6 +118,15 @@ extension InlineSerializer {
                     return false
                 }
             }
+            // A bare link typed in under a style that covers no more than it (`InlineContent.followingTyping`): nothing would
+            // write the style.
+            if spans.starting(at: origin.displayRange.lowerBound).contains(where: { $0.range == origin.displayRange && $0.style.autolink != nil }),
+               origin.source == String(decoding: units[origin.displayRange], as: UTF16.self),
+               origin.displayRange.contains(where: { offset in
+                   spans.starting(at: offset).contains { !$0.style.isLink && $0.range.upperBound <= origin.displayRange.upperBound }
+               }) {
+                return false
+            }
             guard !writesLess, !endChangesWhatFollows(origin, in: units), !underscoreTouchesAWord(origin, in: units) else {
                 return false
             }

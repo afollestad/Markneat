@@ -12,6 +12,7 @@ extension DocumentEditTests {
         (48, 48, "/edit", "Fixed in <https://jira.example.com/browse/ABC-123/edit> today\n"),
         // Past sentence punctuation, as keys typed after a bare link reach.
         (48, 48, ".x", "Fixed in <https://jira.example.com/browse/ABC-123.x> today\n"),
+        (48, 48, "_x", "Fixed in <https://jira.example.com/browse/ABC-123_x> today\n"),
         // A style at its first blank (a line's break) can't join the link: what comes before it does.
         (45, 48, "456\nmore", "Fixed in <https://jira.example.com/browse/ABC-456>\nmore today\n"),
         // Inside it, both halves are one link again, which follows the whole text.
