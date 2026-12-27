@@ -221,7 +221,7 @@ extension BlockListEngine {
                 emptyBlockStays(leafIndex)
                 return
             }
-            if commitStructural(touching: leafIndex, { $0.delete(leafIndex..<(leafIndex + 1)) }) {
+            if commitStructural(touching: leafIndex, { $0.deleteBlocks(leafIndex..<(leafIndex + 1)) }) {
                 placeCaret(at: target)
             }
             return
@@ -268,7 +268,7 @@ extension BlockListEngine {
            next.kind != .thematicBreak {
             if document.content(at: leafIndex + 1).length == 0 {
                 let caret = caretPosition()
-                if commitStructural(touching: leafIndex + 1, { $0.delete((leafIndex + 1)..<(leafIndex + 2)) }), let caret {
+                if commitStructural(touching: leafIndex + 1, { $0.deleteBlocks((leafIndex + 1)..<(leafIndex + 2)) }), let caret {
                     placeCaret(at: caret)
                 }
             }

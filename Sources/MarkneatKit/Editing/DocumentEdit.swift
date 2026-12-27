@@ -133,8 +133,8 @@ extension MarkdownDocument {
     }
 
     /// Removes the leaves in `range`, leaving the rest of an item whose first block went in it: a paste over them puts
-    /// blocks in its place (`paste(_:overBlocks:)`), and keys remove empty blocks and table rows. Selected blocks deleted
-    /// go through `deleteBlocks(_:)`.
+    /// blocks in its place (`paste(_:overBlocks:)`), and keys remove table rows and blocks nothing is nested under. Other
+    /// blocks deleted go through `deleteBlocks(_:)`.
     public mutating func delete(_ range: Range<Int>) {
         removeLeaves(range)
         joinAdjacentLists(at: range.lowerBound)

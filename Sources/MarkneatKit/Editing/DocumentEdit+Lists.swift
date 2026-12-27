@@ -104,9 +104,9 @@ extension MarkdownDocument {
         }
     }
 
-    /// Deletes selected blocks (Delete, Cut): what's left of an item whose first block went settles as after a join into
+    /// Deletes blocks, as Delete and Cut do: what's left of an item whose first block went settles as after a join into
     /// the block before (`settleItems`), taken by the item that block is in or its nested items lifted into its place,
-    /// rather than staying under a marker with nothing of its own.
+    /// rather than staying under a marker with nothing of its own, unless that block is empty (`settleRest`).
     public mutating func deleteBlocks(_ range: Range<Int>) {
         guard !range.isEmpty else {
             return
@@ -138,16 +138,16 @@ extension MarkdownDocument {
     /// settles as after a join (`settleRest`), innermost first, rather than staying an item with no text of its own.
     mutating func settleItems(of ended: ContainerPath, joinedInto index: Int) {
         let kept = Set(leaves[index].containers.frames.map(\.id))
-        // An emptied paragraph first in the item that would take the rest doesn't: with more after it in its item, it
+        // An empty block first in the item that would take the rest doesn't: with more after it in its item, it
         // would end the item (`1.` alone on its line, then a blank line), and the rest would read as something else.
-        let emptiedFirst = leaves[index].kind == .paragraph && content(at: index).length == 0 && opensInnermostContainer(at: index)
+        let emptyFirst = [.paragraph, .empty].contains(leaves[index].kind) && content(at: index).length == 0 && opensInnermostContainer(at: index)
         var ends: [Int] = []
         for depth in ended.frames.indices.reversed() {
             guard let item = ended.frames[depth].listItem, !kept.contains(item.itemID) else {
                 continue
             }
             let opener = ContainerPath(Array(ended.frames.prefix(depth + 1)))
-            let taking = !(emptiedFirst && leaves[index].containers.depth == opener.depth)
+            let taking = !(emptyFirst && leaves[index].containers.depth == opener.depth)
             ends.append(settleRest(of: item, from: index + 1, into: leaves[index].containers, taking: taking, opener: opener))
         }
         // Lists that now meet join once every item has settled (a join between passes could merge lists an outer pass
@@ -185,9 +185,11 @@ extension MarkdownDocument {
             }
             return start
         }
-        guard !canTake else {
-            return start
-        }
+        return canTake ? start : liftRest(of: item, from: start, depth: depth)
+    }
+
+    /// Takes the blocks of `item`, at `depth`, from `start` on out of it, into what holds it. Returns the index past them.
+    mutating func liftRest(of item: ListItemFrame, from start: Int, depth: Int) -> Int {
         var end = start
         while end < leaves.count, leaves[end].containers.frames.count > depth, leaves[end].containers.frames[depth].id == item.itemID {
             end += 1

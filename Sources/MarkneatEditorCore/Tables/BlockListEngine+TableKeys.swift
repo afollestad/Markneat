@@ -132,7 +132,10 @@ extension BlockListEngine {
             target = document.apply(command, at: range.start)
         }
         if committed, let target {
-            placeCaretOrTakeKeyboard(at: target)
+            placeCaret(nearest: target, backward: true)
+            if !documentHasKeyboard {
+                host.giveKeyboardToCanvas()
+            }
         }
     }
 

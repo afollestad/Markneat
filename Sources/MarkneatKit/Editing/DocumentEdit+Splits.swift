@@ -135,8 +135,10 @@ extension MarkdownDocument {
         case .thematicBreak:
             removeLeaves((index - 1)..<index)
             return DocumentPosition(index: index - 1, offset: 0)
-        case .empty:
-            joinIntoEmptyBlock(at: index)
+        // An item nested in the empty paragraph's would be left under a marker with nothing of its own.
+        case .empty,
+             .paragraph where content(at: index - 1).length == 0 && nestedItemOpened(at: index) != nil:
+            restEnd = joinIntoEmptyBlock(at: index)
             return DocumentPosition(index: index - 1, offset: 0)
         case .paragraph where content(at: index - 1).length == 0:
             // An empty paragraph before (the one Return at a block's start leaves, or the item Return at an item's end
@@ -169,11 +171,33 @@ extension MarkdownDocument {
         }
     }
 
-    private mutating func joinIntoEmptyBlock(at index: Int) {
-        setContainers(at: index, leaves[index - 1].containers)
+    /// The item nested in the one the leaf before `index` opens, when the leaf at `index` is its first block.
+    private func nestedItemOpened(at index: Int) -> ListItemFrame? {
+        let (depth, frames) = (leaves[index - 1].containers.depth, leaves[index].containers.frames)
+        guard let item = itemOpened(at: index - 1), frames.count > depth, frames[depth - 1].id == item.itemID else {
+            return nil
+        }
+        return frames[depth].listItem
+    }
+
+    /// The leaf at `index` takes the place of the empty one before it, with its checkbox (without which text after one,
+    /// `1. milk`, would read as a list) but in a quote, which holds none. An item nested in the empty one's comes along whole;
+    /// the rest of any other it opened settles (`settleRest`). Returns where what moved with it ends.
+    private mutating func joinIntoEmptyBlock(at index: Int) -> Int? {
+        let (opened, opener, target) = (itemOpened(at: index), leaves[index].containers, leaves[index - 1].containers)
+        let nested = nestedItemOpened(at: index)
+        // While the empty block still holds its item: gone, the item would count as new, and its whole list be renumbered.
+        let end = nested.map { liftRest(of: $0, from: index, depth: target.depth) - 1 }
+        if nested == nil {
+            setContainers(at: index, target)
+        }
         removeLeaves((index - 1)..<index)
+        if let task = (nested ?? opened)?.task, itemOpened(at: index - 1) != nil, !isQuoted(at: index - 1) {
+            setTask(task, ofItemAt: leaves[index - 1].containers.depth - 1, around: index - 1)
+        }
         // A table or quote written tight under it would read as more of its text.
         predecessorChanged(at: index)
+        return end ?? opened.map { settleRest(of: $0, from: index, into: leaves[index - 1].containers, opener: opener) }
     }
 
     /// The index of the block the last split pushed down (Return at its start), while nothing has changed since: joining

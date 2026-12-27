@@ -37,4 +37,42 @@ extension DocumentEditTests {
     func itemsPastedOverTwoBlocksTakeWhatTheSecondHolds(source: String, pasted: String, expected: String) {
         check(source, expected) { _ = $0.paste(DocumentFragment(markdown: pasted), overBlocks: 0..<2) }
     }
+
+    /// `emptying`: the item's text is deleted first, which leaves a paragraph rather than an item the file has empty.
+    @Test(arguments: [
+        ("-\n- b\n  - c\n", "- b\n  - c\n", false),
+        ("- a\n-\n- b\n  - c\n- d\n", "- a\n- b\n  - c\n- d\n", false),
+        ("-\n- b\n\n  more\n", "- b\n\n  more\n", false),
+        ("- a\n  - c\n    - d\n  - e\n", "- c\n  - d\n  - e\n", true),
+        ("- a\n  - c\n- d\n", "- c\n- d\n", true),
+        ("1. a\n   - c\n3. b\n", "1. c\n3. b\n", true),
+        ("- a\n  - [x] c\n  - [ ] d\n", "- [x] c\n  - [ ] d\n", true),
+        ("- a\n  - [x] c\n\n    more\n", "- [x] c\n\n  more\n", true),
+        ("- [ ] a\n  - [x] 1. c\n", "- [x] 1. c\n", true),
+        ("> - a\n> -\n\n- [x] c\n- [ ] d\n", "> - a\n> - c\n\n- [ ] d\n", false),
+        ("-\n- [x] c\n", "- [x] c\n", false),
+        ("- a\n\n  more\n", "- more\n", true),
+        ("- a\n  > q\n", "- > q\n", true),
+        ("- a\n  - > q\n\n    more\n", "- > q\n\n  more\n", true)
+    ])
+    func aBlockJoinedIntoAnEmptyItemTakesItsPlace(source: String, expected: String, emptying: Bool) {
+        check(source, expected) { document in
+            if emptying {
+                document.delete(from: DocumentPosition(index: 0, offset: 0), to: DocumentPosition(index: 0, offset: 1))
+            }
+            let index = (1..<document.leaves.count).first { document.content(at: $0 - 1).length == 0 } ?? 1
+            _ = document.mergeWithPrevious(at: index)
+        }
+    }
+
+    @Test(arguments: [
+        ("- | h | i |\n  |---|---|\n  | j | k |\n  - c\n  - d\n- e\n", 0, "- c\n- d\n- e\n"),
+        ("- a\n- | h | i |\n  |---|---|\n  | j | k |\n\n  - c\n- e\n", 1, "- a\n\n  - c\n- e\n"),
+        ("1. a\n2.\n3. | h | i |\n   |---|---|\n   | j | k |\n\n   c\n", 2, "1. a\n2.\n\n3. c\n")
+    ])
+    func deletingATableThatOpensAnItemStrandsNoneUnderIt(source: String, header: Int, expected: String) {
+        check(source, expected) { document in
+            _ = document.apply(.deleteTable, at: DocumentPosition(index: header, offset: 0))
+        }
+    }
 }
