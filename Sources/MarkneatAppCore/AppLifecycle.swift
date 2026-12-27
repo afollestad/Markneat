@@ -74,6 +74,8 @@ package final class AppLifecycle {
         await services.sessions.flushAll()
         await services.summaries.flush()
         await services.widgets?.flush()
+        // Last, as a note can start to open meanwhile: the app still answers.
+        services.windows.models.filter { $0.openFile != nil }.forEach { services.workspaceState.openFileShown(in: $0.workspace) }
     }
 
     /// A window closed over edits that couldn't be saved: asks what to do for as long as they stay unsaved, doing what

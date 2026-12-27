@@ -6,6 +6,9 @@ import Observation
 public struct WorkspaceViewState: Codable, Equatable, Sendable {
     /// The open file.
     public var selectedFile: String?
+    /// Whether `selectedFile` hasn't been in sight for a while yet. One still so as its window opens may have crashed or
+    /// frozen the app, and would at every launch, so it isn't opened again.
+    public var isOpening = false
     public var expandedFolders: Set<String> = []
     /// Files ⌘N created that still take their name from their first line (`AutoNamer`). Renaming one by hand removes
     /// it, ending auto-naming for good.
@@ -32,6 +35,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         selectedFile = try? container.decodeIfPresent(String.self, forKey: .selectedFile)
+        isOpening = (try? container.decodeIfPresent(Bool.self, forKey: .isOpening)) ?? false
         expandedFolders = (try? container.decodeIfPresent(Set<String>.self, forKey: .expandedFolders)) ?? []
         autoNamedFiles = (try? container.decodeIfPresent(Set<String>.self, forKey: .autoNamedFiles)) ?? []
         remoteImageFiles = (try? container.decodeIfPresent(Set<String>.self, forKey: .remoteImageFiles)) ?? []
@@ -49,6 +53,7 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case selectedFile
+        case isOpening
         case expandedFolders
         case autoNamedFiles
         case remoteImageFiles
@@ -106,6 +111,9 @@ public final class WorkspaceStateStore {
         let before = states[key] ?? WorkspaceViewState()
         var state = before
         transform(&state)
+        if state.selectedFile == nil {
+            state.isOpening = false
+        }
         let stored = state.isDefault ? nil : state
         guard stored != states[key] else {
             return
@@ -115,6 +123,11 @@ public final class WorkspaceStateStore {
         if reportingPins, state.pinnedFiles != before.pinnedFiles {
             onPinsChanged?(workspace, state.pinnedFiles)
         }
+    }
+
+    /// Has the next launch open the workspace's file again (`WorkspaceViewState.isOpening`).
+    public func openFileShown(in workspace: WorkspaceRef) {
+        update(workspace) { $0.isOpening = false }
     }
 
     public func isAutoNamed(_ path: String, in workspace: WorkspaceRef) -> Bool {
@@ -188,9 +201,10 @@ public final class WorkspaceStateStore {
     }
 
     /// Selects `path` and puts it first among the workspace's recent files, in one write of the file.
-    public func fileOpened(_ path: String, in workspace: WorkspaceRef) {
+    public func fileOpened(_ path: String, isOpening: Bool = false, in workspace: WorkspaceRef) {
         update(workspace) { state in
             state.selectedFile = path
+            state.isOpening = isOpening
             state.recentFiles.removeAll { $0 == path }
             state.recentFiles.insert(path, at: 0)
             if state.recentFiles.count > WorkspaceViewState.recentFileLimit {

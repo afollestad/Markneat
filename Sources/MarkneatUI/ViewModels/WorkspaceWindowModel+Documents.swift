@@ -184,7 +184,8 @@ extension WorkspaceWindowModel {
             return
         }
         openFile = path
-        services.workspaceState.fileOpened(path, in: workspace)
+        // iOS can end an app it launched in the background, for a push, with nobody having seen the note.
+        services.workspaceState.fileOpened(path, isOpening: !services.lifecycle.isInBackground, in: workspace)
         let url = WorkspacePaths.url(of: path, in: root)
         openFileRealPath = FileTreeLister.realPath(of: url)
         let content: OpenDocument.Content = switch services.sessions.claim(url, by: owner) {
@@ -220,7 +221,7 @@ extension WorkspaceWindowModel {
         followShareLock(of: document)
         followVoiceOver(in: document)
         document.needsText = showsSource
-        document.start()
+        startShowing(document)
         if focusingEditor {
             focusEditor()
         }

@@ -9,6 +9,8 @@ package final class AppServices {
     package let profile: AppStorageProfile
     package let system: any AppSystem
     package let clock: any Clock<Duration>
+    /// How long a note is in sight before the next launch may open it again (`WorkspaceViewState.isOpening`).
+    package var noteShowingDelay = Duration.seconds(5)
     /// The tag indexes' batching and writes (`WorkspaceTagIndex`), apart from `clock`: they sleep while a scan runs,
     /// which a test stepping a window's debounces on `clock` would count.
     package let tagClock: any Clock<Duration>

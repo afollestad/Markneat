@@ -204,8 +204,9 @@ package final class WorkspaceWindowModel {
 
     @ObservationIgnored package let services: AppServices
     @ObservationIgnored package let editor: EditorServices
-    @ObservationIgnored private var monitor: (any WorkspaceChangeMonitor)?
+    @ObservationIgnored var monitor: (any WorkspaceChangeMonitor)?
     @ObservationIgnored var autoNameTimer: Task<Void, Never>?
+    @ObservationIgnored var noteShowing: Task<Void, Never>?
     /// Set while a drag out of the sidebar carries the open note (`SidebarDragController.handOff()`), or locking it waits
     /// for the password: naming it after its first line then would leave them a path that's gone, so `autoName()` waits.
     @ObservationIgnored package var holdsNaming = false
@@ -323,7 +324,7 @@ package final class WorkspaceWindowModel {
         if case .openAlone = request {
             columnVisibility = .detailOnly
         }
-        startShowingRoot(selecting: request == nil ? state.selectedFile : nil)
+        startShowingRoot(selecting: request == nil && !state.isOpening ? state.selectedFile : nil)
         return request.map(carryOut) ?? showing
     }
 
@@ -333,6 +334,7 @@ package final class WorkspaceWindowModel {
             return
         }
         isActive = false
+        openFileShown()
         defer { rootAccess = nil } // Once the open file is saved.
         // The window that undoes its file steps is closing.
         dropAllFileUndo()
@@ -368,14 +370,6 @@ package final class WorkspaceWindowModel {
         await services.letGo(session, by: owner, access: rootAccess)
         // The summaries outlive the window.
         releaseOpenFileTasks()
-    }
-
-    package func suspendWatching() {
-        monitor?.suspend()
-    }
-
-    package func resumeWatching() {
-        monitor?.resume()
     }
 
     /// The workspace's folder moved, as an iCloud workspace's does when renamed: shows it from its new place, where the

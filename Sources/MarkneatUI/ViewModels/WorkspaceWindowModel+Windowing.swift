@@ -2,7 +2,17 @@ import MarkneatAppCore
 import MarkneatKit
 
 extension WorkspaceWindowModel: WorkspaceWindowing {
+    package func suspendWatching() {
+        monitor?.suspend()
+    }
+
+    package func resumeWatching() {
+        monitor?.resume()
+        showAgain()
+    }
+
     package func finishForQuit() async {
+        openFileShown()
         await stopFolderTransfer()
         await stopImageImports()
         // A move under way finishes first: quitting halfway could leave its notes' links unrewritten.
@@ -12,6 +22,7 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
     }
 
     package func finishForBackground() async {
+        openFileShown()
         await transferring?.value
         await commitTyping()
     }
