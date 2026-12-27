@@ -16,31 +16,32 @@ extension MarkdownReferences {
     /// brackets reads once. A table cell's `\|`, its alias's separator there, ends a target as `|` does.
     static func wikiLinks(in text: String, escapes: Bool = true) -> [WikiLink] {
         var found: [WikiLink] = []
+        let scalars = text.unicodeScalars
         var searchStart = text.startIndex
-        while let open = text.range(of: "[[", range: searchStart..<text.endIndex) {
+        while let open = text.range(of: "[[", options: .literal, range: searchStart..<text.endIndex) {
             searchStart = open.upperBound
             // Escaped by an odd run of backslashes before it (an even one escapes itself); `\[[[Note]]` may link at the
             // next bracket.
-            let backslashes = escapes ? text[..<open.lowerBound].reversed().prefix { $0 == "\\" }.count : 0
+            let backslashes = escapes ? scalars[..<open.lowerBound].reversed().prefix { $0 == "\\" }.count : 0
             if !backslashes.isMultiple(of: 2) {
-                searchStart = text.index(after: open.lowerBound)
+                searchStart = scalars.index(after: open.lowerBound)
                 continue
             }
-            guard let stop = text[open.upperBound...].firstIndex(where: { $0 == "[" || $0 == "]" || $0.isNewline }),
-                  text[stop...].hasPrefix("]]") else {
+            guard let stop = scalars[open.upperBound...].firstIndex(where: { $0 == "[" || $0 == "]" || $0.isNewline }),
+                  scalars[stop...].starts(with: "]]".unicodeScalars) else {
                 // `[[[Note]]`: the link may open at the next bracket.
-                searchStart = text.index(after: open.lowerBound)
+                searchStart = scalars.index(after: open.lowerBound)
                 continue
             }
-            let close = stop..<text.index(stop, offsetBy: 2)
-            let inner = text[open.upperBound..<close.lowerBound]
+            let close = stop..<scalars.index(stop, offsetBy: 2)
+            let inner = scalars[open.upperBound..<close.lowerBound]
             var end = inner.firstIndex { $0 == "|" || $0 == "#" } ?? inner.endIndex
-            if end < inner.endIndex, text[end] == "|", end > inner.startIndex, text[text.index(before: end)] == "\\" {
-                end = text.index(before: end)
+            if end < inner.endIndex, scalars[end] == "|", end > inner.startIndex, scalars[scalars.index(before: end)] == "\\" {
+                end = scalars.index(before: end)
             }
             searchStart = close.upperBound
             // A tag inside (`[[<img src="a.png">]]`) is HTML to rewrite, not a target.
-            guard !inner[inner.startIndex..<end].allSatisfy(\.isWhitespace), !inner[inner.startIndex..<end].contains("<") else {
+            guard !inner[inner.startIndex..<end].allSatisfy(\.properties.isWhitespace), !inner[inner.startIndex..<end].contains("<") else {
                 continue
             }
             found.append(WikiLink(target: inner.startIndex..<end, whole: open.lowerBound..<close.upperBound))

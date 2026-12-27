@@ -1,13 +1,14 @@
 import Foundation
 
 /// Finding destinations in Markdown source by syntax (`MarkdownReferences.candidates(in:)`): each scan reads only its
-/// own form, and may find look-alikes in code or raw text, which a rewrite's re-parse check turns away.
+/// own form, and may find look-alikes in code or raw text, which a rewrite's re-parse check turns away. By scalar, as
+/// Markdown is read: a joiner or mark after a `)` (Persian's U+200C) is one `Character` with it.
 extension MarkdownReferences {
     /// Each `](` followed by a destination: an inline link's or image's.
     static func inlineDestinations(in text: String) -> [Candidate] {
         var found: [Candidate] = []
         var searchStart = text.startIndex
-        while let marker = text.range(of: "](", range: searchStart..<text.endIndex) {
+        while let marker = text.range(of: "](", options: .literal, range: searchStart..<text.endIndex) {
             searchStart = marker.upperBound
             if let candidate = destination(in: text, from: marker.upperBound) {
                 found.append(candidate)
@@ -18,64 +19,68 @@ extension MarkdownReferences {
 
     /// Each line opening, past any quote markers, list markers, and indentation, with `[label]:` and a destination.
     static func definitionDestinations(in text: String) -> [Candidate] {
+        let scalars = text.unicodeScalars
         var found: [Candidate] = []
         var lineStart = text.startIndex
         while lineStart < text.endIndex {
-            let lineEnd = text[lineStart...].firstIndex { $0.isNewline } ?? text.endIndex
+            let lineEnd = scalars[lineStart...].firstIndex { $0.isNewline } ?? text.endIndex
             if let candidate = definition(in: text, line: lineStart..<lineEnd) {
                 found.append(candidate)
             }
-            lineStart = lineEnd < text.endIndex ? text.index(after: lineEnd) : text.endIndex
+            lineStart = lineEnd < text.endIndex ? scalars.index(after: lineEnd) : text.endIndex
         }
         return found
     }
 
     static func definition(in text: String, line: Range<String.Index>) -> Candidate? {
+        let scalars = text.unicodeScalars
         // A footnote's `[^label]:` is text, whose own links the inline scan finds.
-        guard let open = labelStart(in: text, line: line), text.index(after: open) < line.upperBound, text[text.index(after: open)] != "^" else {
+        guard let open = labelStart(in: text, line: line), scalars.index(after: open) < line.upperBound,
+              scalars[scalars.index(after: open)] != "^" else {
             return nil
         }
         // The label: up to the first unescaped `]`, which must be followed by `:`.
-        var position = text.index(after: open)
+        var position = scalars.index(after: open)
         while position < line.upperBound {
-            let character = text[position]
+            let character = scalars[position]
             if character == "]" {
                 break
             }
             if character == "[" {
                 return nil
             }
-            position = text.index(after: position)
+            position = scalars.index(after: position)
             if character == "\\", position < line.upperBound {
-                position = text.index(after: position)
+                position = scalars.index(after: position)
             }
         }
-        guard position < line.upperBound, text.index(after: open) != position else {
+        guard position < line.upperBound, scalars.index(after: open) != position else {
             return nil
         }
-        let colon = text.index(after: position)
-        guard colon < line.upperBound, text[colon] == ":" else {
+        let colon = scalars.index(after: position)
+        guard colon < line.upperBound, scalars[colon] == ":" else {
             return nil
         }
-        return destination(in: text, from: text.index(after: colon))
+        return destination(in: text, from: scalars.index(after: colon))
     }
 
     /// The `[` opening a line, past its indentation and any container markers: `>`, `-`/`+`/`*`, and `1.`/`1)`.
     static func labelStart(in text: String, line: Range<String.Index>) -> String.Index? {
+        let scalars = text.unicodeScalars
         var index = line.lowerBound
         while index < line.upperBound {
-            let character = text[index]
-            let next = text.index(after: index)
+            let character = scalars[index]
+            let next = scalars.index(after: index)
             if character == " " || character == "\t" || character == ">" {
                 index = next
-            } else if "-+*".contains(character), next < line.upperBound, text[next] == " " {
+            } else if "-+*".unicodeScalars.contains(character), next < line.upperBound, scalars[next] == " " {
                 index = next
-            } else if character.isASCII, character.isNumber {
-                let digitsEnd = text[index..<line.upperBound].firstIndex { !($0.isASCII && $0.isNumber) } ?? line.upperBound
-                guard digitsEnd < line.upperBound, text[digitsEnd] == "." || text[digitsEnd] == ")" else {
+            } else if ("0"..."9").contains(character) {
+                let digitsEnd = scalars[index..<line.upperBound].firstIndex { !("0"..."9").contains($0) } ?? line.upperBound
+                guard digitsEnd < line.upperBound, scalars[digitsEnd] == "." || scalars[digitsEnd] == ")" else {
                     return nil
                 }
-                index = text.index(after: digitsEnd)
+                index = scalars.index(after: digitsEnd)
             } else {
                 return character == "[" ? index : nil
             }
@@ -87,39 +92,45 @@ extension MarkdownReferences {
     /// with the next line's indentation and quote markers): `<…>` or a run of non-space characters with balanced
     /// parentheses, on one line.
     static func destination(in text: String, from start: String.Index) -> Candidate? {
+        let scalars = text.unicodeScalars
         var first = start
-        func skip(_ characters: Set<Character>) {
-            while first < text.endIndex, characters.contains(text[first]) {
-                first = text.index(after: first)
+        func skip(_ characters: Set<Unicode.Scalar>) {
+            while first < text.endIndex, characters.contains(scalars[first]) {
+                first = scalars.index(after: first)
             }
         }
         skip([" ", "\t"])
-        if first < text.endIndex, text[first].isNewline {
-            first = text.index(after: first)
+        if first < text.endIndex, scalars[first].isNewline {
+            let isReturn = scalars[first] == "\r"
+            first = scalars.index(after: first)
+            if isReturn, first < text.endIndex, scalars[first] == "\n" {
+                first = scalars.index(after: first)
+            }
             skip([" ", "\t", ">"])
         }
-        guard first < text.endIndex, !text[first].isNewline else {
+        guard first < text.endIndex, !scalars[first].isNewline else {
             return nil
         }
-        let end = text[first...].firstIndex(where: \.isNewline) ?? text.endIndex
-        return text[first] == "<" ? angledDestination(in: text, from: first, within: end) : bareDestination(in: text, from: first, within: end)
+        let end = scalars[first...].firstIndex(where: \.isNewline) ?? text.endIndex
+        return scalars[first] == "<" ? angledDestination(in: text, from: first, within: end) : bareDestination(in: text, from: first, within: end)
     }
 
     /// `<…>`, with no line break or unescaped `<` inside.
     static func angledDestination(in text: String, from first: String.Index, within end: String.Index) -> Candidate? {
-        var index = text.index(after: first)
+        let scalars = text.unicodeScalars
+        var index = scalars.index(after: first)
         while index < end {
-            let character = text[index]
+            let character = scalars[index]
             if character == ">" {
-                let raw = text[text.index(after: first)..<index]
-                return Candidate(range: first..<text.index(after: index), destination: decoded(raw), syntax: .markdown(angled: true))
+                let raw = text[scalars.index(after: first)..<index]
+                return Candidate(range: first..<scalars.index(after: index), destination: decoded(raw), syntax: .markdown(angled: true))
             }
             if character == "<" || character.isNewline {
                 return nil
             }
-            index = text.index(after: index)
+            index = scalars.index(after: index)
             if character == "\\", index < end {
-                index = text.index(after: index)
+                index = scalars.index(after: index)
             }
         }
         return nil
@@ -128,16 +139,17 @@ extension MarkdownReferences {
     /// A run up to an ASCII space or control character, as cmark reads one (other whitespace belongs to it), or a `)`
     /// that closes no `(` in it.
     static func bareDestination(in text: String, from first: String.Index, within end: String.Index) -> Candidate? {
+        let scalars = text.unicodeScalars
         var index = first
         var depth = 0
         while index < end {
-            let character = text[index]
-            if character.unicodeScalars.contains(where: { $0.value <= 0x20 || $0.value == 0x7F }) {
+            let character = scalars[index]
+            if character.value <= 0x20 || character.value == 0x7F {
                 break
             }
-            let next = text.index(after: index)
-            if character == "\\", next < end, text[next].isASCIIPunctuation {
-                index = text.index(after: next)
+            let next = scalars.index(after: index)
+            if character == "\\", next < end, scalars[next].isASCIIPunctuation {
+                index = scalars.index(after: next)
                 continue
             }
             if character == ")" {
@@ -162,14 +174,15 @@ extension MarkdownReferences {
     /// comment, `<style>`, `<script>`), so a `<style>` merely mentioned in a code span would hide every tag after it. One
     /// that's only a look-alike, inside a comment or code, the re-parse check turns away.
     static func htmlDestinations(in text: String) -> [Candidate] {
+        let scalars = text.unicodeScalars
         var found: [Candidate] = []
         var searchStart = text.startIndex
-        while let open = text[searchStart...].firstIndex(of: "<") {
-            searchStart = text.index(after: open)
-            guard let end = tagEnd(in: text, after: open), let tag = HTMLTag(String(text[open...end])), !tag.isClosing else {
+        while let open = scalars[searchStart...].firstIndex(of: "<") {
+            searchStart = scalars.index(after: open)
+            guard let end = tagEnd(in: text, after: open), let tag = HTMLTag(String(scalars[open...end])), !tag.isClosing else {
                 continue
             }
-            searchStart = text.index(after: end)
+            searchStart = scalars.index(after: end)
             let links = linkAttributes(of: tag)
             guard !links.isEmpty else {
                 continue
@@ -200,43 +213,44 @@ extension MarkdownReferences {
 
     /// Each attribute of the tag `tag` that has a value.
     static func attributeValues(in tag: Substring) -> [AttributeValue] {
+        let scalars = tag.unicodeScalars
         var values: [AttributeValue] = []
-        var index = tag.index(after: tag.startIndex)
-        func skip(while predicate: (Character) -> Bool) {
-            while index < tag.endIndex, predicate(tag[index]) {
-                index = tag.index(after: index)
+        var index = scalars.index(after: tag.startIndex)
+        func skip(while predicate: (Unicode.Scalar) -> Bool) {
+            while index < tag.endIndex, predicate(scalars[index]) {
+                index = scalars.index(after: index)
             }
         }
         // The tag's name, then its attributes in turn.
-        skip { !$0.isWhitespace && $0 != ">" && $0 != "/" }
+        skip { !$0.properties.isWhitespace && $0 != ">" && $0 != "/" }
         while index < tag.endIndex {
-            skip { $0.isWhitespace || $0 == "/" }
+            skip { $0.properties.isWhitespace || $0 == "/" }
             let nameStart = index
-            skip { !$0.isWhitespace && $0 != "=" && $0 != ">" && $0 != "/" }
+            skip { !$0.properties.isWhitespace && $0 != "=" && $0 != ">" && $0 != "/" }
             guard index > nameStart else {
                 break
             }
             let name = tag[nameStart..<index]
-            skip { $0.isWhitespace }
-            guard index < tag.endIndex, tag[index] == "=" else {
+            skip { $0.properties.isWhitespace }
+            guard index < tag.endIndex, scalars[index] == "=" else {
                 continue
             }
-            index = tag.index(after: index)
-            skip { $0.isWhitespace }
+            index = scalars.index(after: index)
+            skip { $0.properties.isWhitespace }
             guard index < tag.endIndex else {
                 break
             }
-            if tag[index] == "\"" || tag[index] == "'" {
-                let quote = tag[index]
-                let start = tag.index(after: index)
-                guard let end = tag[start...].firstIndex(of: quote) else {
+            if scalars[index] == "\"" || scalars[index] == "'" {
+                let quote = scalars[index]
+                let start = scalars.index(after: index)
+                guard let end = scalars[start...].firstIndex(of: quote) else {
                     break
                 }
-                values.append(AttributeValue(name: name, range: start..<end, quote: quote))
-                index = tag.index(after: end)
+                values.append(AttributeValue(name: name, range: start..<end, quote: Character(quote)))
+                index = scalars.index(after: end)
             } else {
                 let start = index
-                skip { !$0.isWhitespace && $0 != ">" }
+                skip { !$0.properties.isWhitespace && $0 != ">" }
                 values.append(AttributeValue(name: name, range: start..<index, quote: nil))
             }
         }
@@ -246,25 +260,26 @@ extension MarkdownReferences {
     /// Where each URL in the `srcset` written at `value` in `text` is, as a browser splits one: runs of non-space
     /// characters, apart from the commas between them and each one's descriptors (`2x`, `640w`).
     static func srcsetURLs(in text: String, _ value: Range<String.Index>) -> [Range<String.Index>] {
+        let scalars = text.unicodeScalars
         var urls: [Range<String.Index>] = []
         var index = value.lowerBound
-        func skip(while predicate: (Character) -> Bool) {
-            while index < value.upperBound, predicate(text[index]) {
-                index = text.index(after: index)
+        func skip(while predicate: (Unicode.Scalar) -> Bool) {
+            while index < value.upperBound, predicate(scalars[index]) {
+                index = scalars.index(after: index)
             }
         }
         while index < value.upperBound {
-            skip { $0.isWhitespace || $0 == "," }
+            skip { $0.properties.isWhitespace || $0 == "," }
             guard index < value.upperBound else {
                 break
             }
             let start = index
-            skip { !$0.isWhitespace }
+            skip { !$0.properties.isWhitespace }
             var end = index
             // Commas ending a URL separate it from the next, with no descriptors between.
-            if text[text.index(before: end)] == "," {
-                while end > start, text[text.index(before: end)] == "," {
-                    end = text.index(before: end)
+            if scalars[scalars.index(before: end)] == "," {
+                while end > start, scalars[scalars.index(before: end)] == "," {
+                    end = scalars.index(before: end)
                 }
                 urls.append(start..<end)
                 continue
@@ -273,7 +288,7 @@ extension MarkdownReferences {
             // Its descriptors, up to a comma outside parentheses.
             var depth = 0
             while index < value.upperBound {
-                let character = text[index]
+                let character = scalars[index]
                 if character == ",", depth == 0 {
                     break
                 }
@@ -282,7 +297,7 @@ extension MarkdownReferences {
                 } else if character == ")" {
                     depth = max(depth - 1, 0)
                 }
-                index = text.index(after: index)
+                index = scalars.index(after: index)
             }
         }
         return urls
@@ -290,10 +305,11 @@ extension MarkdownReferences {
 
     /// The `>` closing a tag that opens at `open`, past any quoted attribute value; `nil` if another `<` comes first.
     private static func tagEnd(in text: String, after open: String.Index) -> String.Index? {
-        var quote: Character?
-        var position = text.index(after: open)
+        let scalars = text.unicodeScalars
+        var quote: Unicode.Scalar?
+        var position = scalars.index(after: open)
         while position < text.endIndex {
-            let character = text[position]
+            let character = scalars[position]
             if let current = quote {
                 if character == current {
                     quote = nil
@@ -305,7 +321,7 @@ extension MarkdownReferences {
             } else if character == "<" {
                 return nil
             }
-            position = text.index(after: position)
+            position = scalars.index(after: position)
         }
         return nil
     }
@@ -316,25 +332,31 @@ extension MarkdownReferences {
     }
 
     static func unescaped(_ raw: some StringProtocol) -> String {
-        var unescaped = ""
+        let scalars = raw.unicodeScalars
+        var unescaped = String.UnicodeScalarView()
         var index = raw.startIndex
         while index < raw.endIndex {
-            let character = raw[index]
-            let next = raw.index(after: index)
-            if character == "\\", next < raw.endIndex, raw[next].isASCIIPunctuation {
-                unescaped.append(raw[next])
-                index = raw.index(after: next)
+            let character = scalars[index]
+            let next = scalars.index(after: index)
+            if character == "\\", next < raw.endIndex, scalars[next].isASCIIPunctuation {
+                unescaped.append(scalars[next])
+                index = scalars.index(after: next)
             } else {
                 unescaped.append(character)
                 index = next
             }
         }
-        return unescaped
+        return String(unescaped)
     }
 }
 
-private extension Character {
+extension Unicode.Scalar {
     var isASCIIPunctuation: Bool {
-        isASCII && (isPunctuation || isSymbol)
+        [0x21...0x2F, 0x3A...0x40, 0x5B...0x60, 0x7B...0x7E].contains { $0.contains(value) }
+    }
+
+    /// As `Character.isNewline`.
+    var isNewline: Bool {
+        Character(self).isNewline
     }
 }
