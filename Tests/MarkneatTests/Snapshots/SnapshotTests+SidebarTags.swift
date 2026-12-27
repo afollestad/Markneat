@@ -136,7 +136,8 @@ extension SnapshotTests {
         defer { hosted.close() }
         let table = try #require(hosted.host.contentView.flatMap { HostedWorkspace.find(NSTableView.self, in: $0) })
         #expect(hosted.host.makeFirstResponder(table))
-        #expect(await hosted.settle { hosted.window.tagIndex?.isComplete == true })
+        _ = await hosted.window.fileIndexSettled()
+        await hosted.window.tagIndex?.settled()
 
         hosted.window.setFiltering(true, by: "travel")
         _ = await hosted.settle { false }
@@ -161,6 +162,8 @@ extension SnapshotTests {
         let table = try #require(hosted.host.contentView.flatMap { HostedWorkspace.find(NSTableView.self, in: $0) })
         let scrollView = try #require(table.enclosingScrollView)
         let top = { -scrollView.contentInsets.top }
+        _ = await hosted.window.fileIndexSettled()
+        await hosted.window.tagIndex?.settled()
         #expect(await hosted.settle { table.numberOfRows > 100 && hosted.window.tagIndex?.isComplete == true })
         table.scrollRowToVisible(table.numberOfRows - 1)
         #expect(scrollView.contentView.bounds.minY > top() + 100)

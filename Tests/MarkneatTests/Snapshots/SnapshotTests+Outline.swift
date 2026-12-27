@@ -18,7 +18,7 @@ extension SnapshotTests {
         defer { hosted.close() }
         hosted.window.toggleOutline()
         let first = try #require(hosted.window.document)
-        #expect(await hosted.settle { first.headings.map(\.title) == ["Alpha"] })
+        try await waitUntil { first.headings.map(\.title) == ["Alpha"] }
         let claim = hosted.app.services.sessions.claim(hosted.notes.appendingPathComponent("B.md"), by: hosted.window.owner)
         guard case .session(let other) = claim else {
             Issue.record("B.md is open elsewhere")
@@ -30,7 +30,7 @@ extension SnapshotTests {
         await hosted.window.open("B.md")
         let second = try #require(hosted.window.document)
         #expect(second.session === other)
-        #expect(await hosted.settle { second.headings.map(\.title) == ["Beta"] })
+        try await waitUntil { second.headings.map(\.title) == ["Beta"] }
         await hosted.window.deactivate()
     }
 
@@ -47,11 +47,11 @@ extension SnapshotTests {
         #expect(document.headings.isEmpty)
 
         hosted.window.showsOutline = true
-        #expect(await hosted.settle { document.headings.map(\.title) == ["One", "Two"] })
+        try await waitUntil { document.headings.map(\.title) == ["One", "Two"] }
 
         await hosted.window.open("Plain.md")
         let plain = try #require(hosted.window.document)
-        #expect(await hosted.settle { plain.hasReadHeadings })
+        try await waitUntil { plain.hasReadHeadings }
         #expect(plain.headings.isEmpty)
         await hosted.window.deactivate()
     }
@@ -66,7 +66,7 @@ extension SnapshotTests {
         let document = try #require(hosted.window.document)
         let session = try #require(document.session)
         hosted.window.showsOutline = true
-        #expect(await hosted.settle { document.headings.map(\.title) == ["One"] })
+        try await waitUntil { document.headings.map(\.title) == ["One"] }
 
         try coordinatedWrite("# One\n\n## Two\n", to: session.url)
         await session.checkDisk()
@@ -80,7 +80,7 @@ extension SnapshotTests {
                 break
             }
         }
-        #expect(document.headings.map(\.title) == ["One", "Two"])
+        try await waitUntil { document.headings.map(\.title) == ["One", "Two"] }
         await hosted.window.deactivate()
     }
 
@@ -94,14 +94,14 @@ extension SnapshotTests {
         let document = try #require(hosted.window.document)
         let session = try #require(document.session)
         hosted.window.showsOutline = true
-        #expect(await hosted.settle { document.headings.map(\.title) == ["One"] })
+        try await waitUntil { document.headings.map(\.title) == ["One"] }
 
         hosted.window.showsOutline = false
         try coordinatedWrite("# Two\n", to: session.url)
         await session.checkDisk()
         #expect(await hosted.settle { session.document.map { PlainTextProjection.text(of: $0.content(at: 0)) } == "Two" })
         hosted.window.showsOutline = true
-        #expect(await hosted.settle { document.headings.map(\.title) == ["Two"] })
+        try await waitUntil { document.headings.map(\.title) == ["Two"] }
         await hosted.window.deactivate()
     }
 

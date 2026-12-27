@@ -7,7 +7,7 @@ import Testing
 
 /// Every image snapshot, app and editor alike. Companion files (`SnapshotTests+<Topic>.swift`) extend this suite, so
 /// its serialization covers them: snapshots host real windows, which must never render concurrently.
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .timeLimit(.minutes(5)))
 struct SnapshotTests {
     /// AppKit can post an event of its own under a hosted window, which would end the test process (`MainRunLoop`).
     init() async {

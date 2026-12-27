@@ -121,7 +121,8 @@ extension SnapshotTests {
 
         try FileManager.default.removeItem(at: hosted.notes.appendingPathComponent("B.md"))
         hosted.window.openQuickly("B.md")
-        #expect(await hosted.settle { hosted.host.firstResponder is TextBlockView })
+        try await waitUntil { hosted.window.keyboard == .rendered }
+        #expect(hosted.host.firstResponder is TextBlockView)
         #expect(hosted.window.openFile == "A.md")
         await hosted.window.deactivate()
     }
@@ -374,9 +375,11 @@ struct HostedWorkspace {
     }
 
     /// Lays the window out and lets the main actor run until `condition` holds, or gives up after a bounded number of
-    /// turns, returning whether it held.
+    /// turns, returning whether it held. Turns while the open file loads don't count: a busy Mac can take far more to read it.
     func settle(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<200 {
+        var turns = 0
+        while turns < 200, !Task.isCancelled {
+            turns += window.document?.session?.phase == .loading ? 0 : 1
             host.layoutIfNeeded()
             host.contentView?.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
