@@ -4,8 +4,9 @@ import MarkneatKit
 
 /// Setting and changing the account's notes password.
 extension NotesLockService {
-    /// Kept in the profile's preferences while a changed password's notes are sealed again, for the next unlock to finish
-    /// should the app end.
+    /// The salt of the password this device set, in the profile's preferences while that's the account's: each unlock goes on
+    /// with the notes left under an earlier one, as those a device that hadn't heard of the change sends later. Once another
+    /// device sets one, that device seals the notes, and both doing it would conflict.
     private static let resealingKey = "resealsLockedNotes"
 
     /// Makes `password` the account's, its first or in place of a forgotten one, whose notes it opens too only if they're
@@ -50,8 +51,8 @@ extension NotesLockService {
     }
 
     /// Replaces `password` with `new`, and seals this account's notes and images again under it. `nil` when `password` is
-    /// wrong, else how many files couldn't be, which the new password opens all the same.
-    package func changePassword(from password: String, to new: String, hint: String?) async throws -> Int? {
+    /// wrong, else what was left, which the new password opens all the same.
+    package func changePassword(from password: String, to new: String, hint: String?) async throws -> LockedFiles.Left? {
         let isChanged = try await serially { [self] in
             guard let current = services.notesLock.lock else {
                 return false
@@ -63,14 +64,14 @@ extension NotesLockService {
             let key = try await NoteKey.derive(from: new, parameters: .random())
             let changed = try current.changed(to: key, hint: hint, openedBy: old)
             let preferences = services.profile.preferences
-            let wasResealing = preferences.bool(forKey: Self.resealingKey)
+            let earlier = preferences.data(forKey: Self.resealingKey)
             // First, so none is missed should the app end between them.
-            preferences.set(true, forKey: Self.resealingKey)
+            preferences.set(key.parameters.salt, forKey: Self.resealingKey)
             do {
                 try services.notesLock.set(changed, replacing: current)
             } catch {
                 // Another device's change came first, and that one seals the notes again.
-                preferences.set(wasResealing, forKey: Self.resealingKey)
+                preferences.set(earlier, forKey: Self.resealingKey)
                 throw error
             }
             let opened = services.notesLock.unlock(with: keys.all + [key])
@@ -88,22 +89,38 @@ extension NotesLockService {
         return await finishResealing()
     }
 
-    /// Seals what a changed password left under an earlier one; how many files it couldn't.
+    /// Seals what a changed password left under an earlier one; what it left of that.
     @discardableResult
-    func finishResealing() async -> Int {
-        guard services.profile.preferences.bool(forKey: Self.resealingKey), let lock = services.notesLock.lock, let key else {
-            return 0
+    func finishResealing() async -> LockedFiles.Left {
+        let preferences = services.profile.preferences
+        guard let lock = services.notesLock.lock, let key else {
+            return .init()
         }
         let earlier = lock.passwords.subtracting([key.parameters])
-        let folders = workspaceFolders(includingRecents: true)
         let own = NoteKeyring(keys.all)
-        let failed = await FileWork.onQueue {
-            folders.flatMap { LockedFiles.reseal(in: $0.root, from: earlier, with: key, keys: own) }
+        let deleted = services.profile.recentlyDeleted.directory
+        // Whichever device changed the password, as no other holds these, and first: one put back meanwhile is done.
+        let leftDeleted = await FileWork.onQueue {
+            guard !earlier.isEmpty, FileManager.default.fileExists(atPath: deleted.path) else {
+                return LockedFiles.Left()
+            }
+            return LockedFiles.reseal(in: deleted, from: earlier, with: key, keys: own)
+        }
+        guard let salt = preferences.data(forKey: Self.resealingKey), services.notesLock.lock == lock else {
+            return leftDeleted
+        }
+        guard salt == lock.parameters.salt else {
+            preferences.set(nil, forKey: Self.resealingKey)
+            return leftDeleted
+        }
+        let folders = workspaceFolders(includingRecents: true)
+        var left = await FileWork.onQueue {
+            LockedFiles.Left([leftDeleted] + folders.map { LockedFiles.reseal(in: $0.root, from: earlier, with: key, keys: own) })
         }
         withExtendedLifetime(folders) {}
-        if services.notesLock.lock == lock {
-            services.profile.preferences.set(nil, forKey: Self.resealingKey)
-        }
-        return failed.count
+        // As on a drive that isn't connected.
+        let reached = Set(folders.map(\.workspace))
+        left.folders += services.recents.folders.filter { !reached.contains(.folder($0)) }.map(\.url)
+        return left
     }
 }

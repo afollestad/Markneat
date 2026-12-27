@@ -197,7 +197,7 @@ struct NotesLockServiceTests {
         let notes = app.services.notes
         let (window, url) = try await openLocked("# Plans\n", in: app, sourceMode: false)
         #expect(try await notes.changePassword(from: "wrong", to: "two", hint: nil) == nil)
-        #expect(try await notes.changePassword(from: "one", to: "two", hint: "2") == 0)
+        #expect(try await notes.changePassword(from: "one", to: "two", hint: "2") == .init())
         #expect(notes.hint == "2")
         #expect(try text(of: url, with: notes.key) == "# Plans\n")
 
@@ -221,15 +221,40 @@ struct NotesLockServiceTests {
         let (window, url) = try await openLocked("# Plans\n", in: app)
         await window.deactivate()
         let sealedBefore = try Data(contentsOf: url)
-        #expect(try await notes.changePassword(from: "one", to: "two", hint: nil) == 0)
-        // As it was left when the app ended.
+        #expect(try await notes.changePassword(from: "one", to: "two", hint: nil) == .init())
+        // As it was left when the app ended, or as another device that hadn't heard of the change sends it later.
         try sealedBefore.write(to: url)
-        app.profile.preferences.set(true, forKey: "resealsLockedNotes")
         await notes.relock()
         #expect(try await notes.unlock("two", for: url) == .opened)
         await notes.catchingUp?.value
         #expect(try text(of: url, with: notes.key) == "# Plans\n")
-        #expect(!app.profile.preferences.bool(forKey: "resealsLockedNotes"))
+        await notes.relock()
+
+        try sealedBefore.write(to: url)
+        #expect(try await notes.unlock("two", for: url) == .opened)
+        await notes.catchingUp?.value
+        #expect(try text(of: url, with: notes.key) == "# Plans\n")
+    }
+
+    /// The note is locked in Finder as the password changes.
+    @Test
+    func aNoteLeftUnderAnOldPasswordIsSealedAtALaterUnlock() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = app.services.notes
+        let (window, url) = try await openLocked("# Plans\n", in: app)
+        await window.deactivate()
+        #expect(chflags(url.path, UInt32(UF_IMMUTABLE)) == 0)
+        defer { chflags(url.path, 0) }
+        let left = try #require(try await notes.changePassword(from: "one", to: "two", hint: nil))
+        #expect(left.failed.map(\.lastPathComponent) == ["Secret.md"])
+        #expect(NotesPasswordModel.notice(of: left)?.hasPrefix("One file couldn't be locked again") == true)
+        await notes.relock()
+
+        #expect(chflags(url.path, 0) == 0)
+        #expect(try await notes.unlock("two", for: url) == .opened)
+        await notes.catchingUp?.value
+        #expect(try text(of: url, with: notes.key) == "# Plans\n")
     }
 
     /// As a note someone else shares, under their password.

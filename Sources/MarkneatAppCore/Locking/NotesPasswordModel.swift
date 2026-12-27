@@ -113,6 +113,29 @@ package final class NotesPasswordModel: Identifiable {
         }
     }
 
+    /// What to say of the files a changed password left as they were.
+    static func notice(of left: LockedFiles.Left) -> String? {
+        var said: [String] = []
+        if !left.failed.isEmpty {
+            let isOne = left.failed.count == 1
+            said.append("\(isOne ? "One file" : "\(left.failed.count) files") couldn't be locked again under the new password, which opens "
+                + "\(isOne ? "it" : "them") all the same. So does the password \(isOne ? "it was" : "they were") locked with. "
+                + "Markneat tries again the next time you unlock your notes on this device.")
+        }
+        if !left.evicted.isEmpty {
+            let isOne = left.evicted.count == 1
+            said.append("\(isOne ? "One file" : "\(left.evicted.count) files") couldn't be checked, not being downloaded here. An earlier "
+                + "password still opens \(isOne ? "it if it's" : "any that are") locked, until \(isOne ? "it's" : "they're") downloaded and you "
+                + "unlock your notes on this device again.")
+        }
+        if !left.folders.isEmpty {
+            let names = left.folders.map { "“\($0.lastPathComponent)”" }.formatted(.list(type: .and))
+            said.append("Not every file in \(names) could be read. An earlier password still opens any left locked there, until Markneat can "
+                + "read them all and you unlock your notes on this device again.")
+        }
+        return said.isEmpty ? nil : said.joined(separator: " ")
+    }
+
     private func save(hint: String?, reason: String) async throws -> Bool {
         switch purpose {
         case .set:
@@ -135,9 +158,8 @@ package final class NotesPasswordModel: Identifiable {
                 failedField = .current
                 return false
             }
-            if left > 0 {
-                notice = "\(left == 1 ? "One file" : "\(left) files") couldn't be locked again under the new password. "
-                    + "It opens them all the same, but so does the old one."
+            notice = Self.notice(of: left)
+            guard notice == nil else {
                 return false
             }
         }

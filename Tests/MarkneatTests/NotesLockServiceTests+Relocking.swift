@@ -347,7 +347,7 @@ extension NotesLockServiceTests {
 
         await #expect(throws: NoteLockError.passwordChanged) { try await change.value }
         #expect(app.services.notesLock.lock == remote)
-        #expect(!app.profile.preferences.bool(forKey: "resealsLockedNotes"))
+        #expect(app.profile.preferences.data(forKey: "resealsLockedNotes") == nil)
     }
 
     @Test
