@@ -238,9 +238,28 @@ struct InternalWorkspaceRegistryTests {
 
         try FileManager.default.removeItem(at: profile.workspaceRegistryURL)
         let reloaded = InternalWorkspaceRegistry(profile: profile)
-        #expect(reloaded.remadeFolders.contains(work.id), "The folder's marker says so")
+        #expect(reloaded.remadeFolders.contains(work.id))
         reloaded.mergedRemadeFolder(work.id)
         #expect(!InternalWorkspaceRegistry(profile: profile).remadeFolders.contains(work.id))
+    }
+
+    /// As a backup is, or a Finder copy made earlier.
+    @Test(arguments: [false, true])
+    func aCopyInPlaceOfAWorkspacesFolderWaitsToMerge(ownIsNearby: Bool) throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let registry = InternalWorkspaceRegistry(profile: profile)
+        let work = try registry.create(named: "Work")
+        let folder = profile.workspacesDirectory.appendingPathComponent("Work")
+        let own = (ownIsNearby ? profile.workspacesDirectory : profile.applicationSupportDirectory).appendingPathComponent("Old Work")
+        try FileManager.default.moveItem(at: folder, to: own)
+        try FileManager.default.copyItem(at: own, to: folder)
+        #expect(registry.intactDirectory(for: work.id) == nil)
+
+        let reloaded = InternalWorkspaceRegistry(profile: profile)
+        #expect(reloaded.workspace(work.id)?.folderName == (ownIsNearby ? "Old Work" : "Work"))
+        #expect(reloaded.remadeFolders.contains(work.id) == !ownIsNearby)
+        #expect(reloaded.intactDirectory(for: work.id) != nil)
     }
 
     @Test
@@ -275,24 +294,6 @@ struct InternalWorkspaceRegistryTests {
         #expect(reloaded.workspace(work.id)?.folderName != "Work")
         #expect(reloaded.remadeFolders.contains(work.id), "It merges with its zone")
         #expect(reloaded.workspace(other.id) == InternalWorkspace(id: other.id, name: "Old", folderName: "Work"))
-    }
-
-    @Test
-    func aMarkedFolderWhoseMarkerFailsOnceStillTellsItsOwnFromAnother() throws {
-        let profile = AppStorageProfile.test()
-        defer { profile.cleanUp() }
-        let work = try InternalWorkspaceRegistry(profile: profile).create(named: "Work")
-        let folder = profile.workspacesDirectory.appendingPathComponent("Work")
-        let moved = profile.workspacesDirectory.appendingPathComponent("Stuff")
-        // A stale name, so launch rewrites the marker, which fails.
-        WorkspaceFolderMarker(id: work.id, name: "Old").write(to: folder)
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: moved.path) }
-
-        let reloaded = InternalWorkspaceRegistry(profile: profile)
-        try FileManager.default.moveItem(at: folder, to: moved)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        #expect(reloaded.intactDirectory(for: work.id) == nil)
     }
 
     @Test

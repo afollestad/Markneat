@@ -239,13 +239,13 @@ Markneat keeps its own data in `~/Library/Application Support/<bundle ID>/`, so 
 | Path | Holds |
 |---|---|
 | `Workspaces/<folder>/` | Each iCloud workspace's files, starting with "Notes", in a folder named after the workspace (made safe for the file system and unique) that records the workspace's ID and name in an extended attribute |
-| `workspaces.json` | The iCloud workspaces' IDs and names, and which was used last; rebuilt from the folders if lost |
+| `workspaces.json` | The iCloud workspaces' IDs, names, and folders' file numbers, which was used last, and the file number of the folder that holds all of this; rebuilt from the folders if lost |
 | `workspace-state.json` | Each workspace window's open file, expanded folders, pinned notes, files still named after their first line, whether the outline shows, and the files opened lately |
 | `notes-lock.json` | What checks the account's notes password and opens the keys of earlier ones, with its hint; never the password or a key in the clear |
 | `restore.json`, `recent-workspaces.json` | The windows to reopen at launch, and File ▸ Open Recent |
 | `summaries.json` | The sidebar's summaries from the on-device model, by a digest of each file's path, so it names no file; excluded from backups |
 | `Updates/` | A downloaded update waiting to install (`Staged/`, `staged-update.json`), and the install helper's scripts and logs |
-| `Sync/` | Per iCloud account, in a folder named by a digest of it: what each item last synced as, a file per zone (`Zones/`), text files' agreed contents for merging (`Bases/`), and the copy of the workspaces taken before its first sync (`Backup/`); which account synced last (`account`); and files on their way in or out (`Staging/`) |
+| `Sync/` | Per iCloud account, in a folder named by a digest of it: what each item last synced as, a file per zone (`Zones/`), text files' agreed contents for merging (`Bases/`), and the copy of the workspaces taken before its first sync (`Backup/`); which account synced last (`account`); the file number of the folder `Sync/` is in (`home`); and files on their way in or out (`Staging/`) |
 
 The Mac app writes the widgets' `widgets.json`, each workspace's recent and pinned notes with their summaries, into its App Group's container instead: `~/Library/Group Containers/<team>.<bundle ID>/Library/Application Support/`. The iOS app keeps all of these files, `widgets.json` too, in its App Group's container (`group.com.afollestad.markneat`, or `.debug` for the debug build), under `Library/Application Support/`, with deleted items waiting in `Recently Deleted/` and no `Updates/`. The watch app does the same in its own container of that group, on the watch.
 

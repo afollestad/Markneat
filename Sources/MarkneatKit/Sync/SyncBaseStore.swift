@@ -311,6 +311,12 @@ final class SyncBaseStore {
 
     // MARK: - Saving
 
+    /// `Sync/`, which other people's notes have a folder of their own in.
+    private var syncDirectory: URL {
+        let parent = directory.deletingLastPathComponent()
+        return parent.lastPathComponent == SharedNotesSync.folderName ? parent.deletingLastPathComponent() : parent
+    }
+
     /// Writes what changed, readable by this user only: each changed zone's records to a new file, then `state.json`
     /// naming them, then the files they replace go. A write that fails is retried with the next one; what's lost meanwhile
     /// is redone by the next reconcile against the bases still on disk.
@@ -320,6 +326,8 @@ final class SyncBaseStore {
         }
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            // First: should an older copy of the storage be in its place, records from here must not pass for the copy's.
+            try StorageHome.save(in: syncDirectory)
             let choices = state.choices
             if choices != savedChoices {
                 try write(JSONEncoder().encode(choices), to: directory.appendingPathComponent("choices.json"))

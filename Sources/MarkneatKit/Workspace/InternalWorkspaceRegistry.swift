@@ -16,22 +16,23 @@ public final class InternalWorkspaceRegistry {
     /// The workspace launch and the Dock icon open; always one of `workspaces`.
     public private(set) var lastUsedID: WorkspaceID = .notes
     @ObservationIgnored let directory: URL
+    @ObservationIgnored private let syncDirectory: URL
     @ObservationIgnored private let file: StoredJSON<RegistryFile>
     @ObservationIgnored private let trash: any FileTrashing
-    /// Listed workspaces whose folders were gone at launch and made again, empty, as for one moved out of `Workspaces/`, or
-    /// recorded nothing, as one made in Finder or put back from a backup without its attributes: sync merges each with its
-    /// zone instead of taking every file it lacks for deleted (`WorkspaceSync.reconcile`). Each folder's marker says so until
-    /// then, however many launches that takes, as while workspaces don't sync. A first launch's Notes is one.
+    /// The file number of the folder each listed workspace has here, saved once that folder merged (`remadeFolders`).
+    @ObservationIgnored private var folders: [WorkspaceID: UInt64] = [:]
+    /// Listed workspaces with another folder at launch than the one the list has for them: one made again, empty, for one
+    /// moved out of `Workspaces/`, or any put in its place, as one made in Finder, a backup's, or one it had before. Sync
+    /// merges each with its zone instead of taking every file it lacks for deleted (`WorkspaceSync.reconcile`), however many
+    /// launches that takes, as while workspaces don't sync. A first launch's Notes is one, as is each after a lost list.
     @ObservationIgnored private(set) var remadeFolders: Set<WorkspaceID> = []
-    /// Listed workspaces whose folders couldn't be marked, as on a volume that keeps no extended attributes: each counts
-    /// a folder recording nothing at its path as its own, so sync doesn't stop for good.
-    @ObservationIgnored private var unmarkable: Set<WorkspaceID> = []
     /// Told of each workspace the person creates, renames, or deletes here, for sync to send (`WorkspaceSync`); never of
     /// a change sync applies through its own entry points (`InternalWorkspaceRegistry+Sync.swift`).
     @ObservationIgnored var onLocalChange: ((WorkspaceRegistryChange) -> Void)?
 
     public init(profile: AppStorageProfile) {
         directory = profile.workspacesDirectory
+        syncDirectory = profile.syncDirectory
         file = StoredJSON(url: profile.workspaceRegistryURL)
         trash = profile.trash
         let stored = file.load()
@@ -40,6 +41,12 @@ public final class InternalWorkspaceRegistry {
             UndecodableFileBackup.preserve(profile.workspaceRegistryURL)
         }
         workspaces = stored?.workspaces ?? []
+        folders = stored?.folderNumbers ?? [:]
+        if let home = stored?.home, home != StorageHome.number(of: self.home), home == StorageHome.saved(in: syncDirectory) {
+            takeCopiedFolders()
+        }
+        // Before the list says so too: sync may be off, and a list put back from the place before must not match.
+        try? StorageHome.save(in: syncDirectory)
         removeAbandonedImports()
         followMovedFolders()
         adoptUnlistedFolders()
@@ -47,13 +54,10 @@ public final class InternalWorkspaceRegistry {
             createDefaultWorkspace()
         }
         for workspace in workspaces {
-            let folder = folder(of: workspace)
-            let marker = WorkspaceFolderMarker.read(from: folder)
-            if marker == nil || marker?.id == workspace.id && marker?.remade == true {
+            if !holdsItsFolder(workspace) {
                 remadeFolders.insert(workspace.id)
             }
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            // Folders that recorded nothing, ones just made again (`remade`), and names changed above record what the list says.
+            try? FileManager.default.createDirectory(at: folder(of: workspace), withIntermediateDirectories: true)
             mark(workspace)
         }
         workspaces.sort(by: Self.isOrderedBefore)
@@ -178,7 +182,7 @@ public final class InternalWorkspaceRegistry {
     }
 
     /// Moves the workspace's folder to the Trash, wherever in `Workspaces/` it went outside Markneat, and forgets it,
-    /// telling no one. A folder at its path that isn't its own stays; one it moved to would bring it back at the next
+    /// telling no one. A folder at its path that doesn't record it stays; one it moved to would bring it back at the next
     /// launch (`adoptUnlistedFolders`).
     func remove(_ id: WorkspaceID) throws {
         guard let workspace = workspace(id) else {
@@ -192,7 +196,7 @@ public final class InternalWorkspaceRegistry {
         }
         workspaces.removeAll { $0.id == id }
         remadeFolders.remove(id)
-        unmarkable.remove(id)
+        folders[id] = nil
         if lastUsedID == id {
             lastUsedID = workspaces[0].id
         }
@@ -207,25 +211,23 @@ public final class InternalWorkspaceRegistry {
         persist()
     }
 
+    /// Holds the list, the workspaces' folders and what sync keeps of them.
+    private var home: URL {
+        directory.deletingLastPathComponent()
+    }
+
     func folder(of workspace: InternalWorkspace) -> URL {
         directory.appendingPathComponent(workspace.folderName, isDirectory: true)
     }
 
-    /// Records `workspace`'s ID and name on its folder, and whether it waits to merge (`remadeFolders`), unless it already
-    /// holds them. Whatever makes or moves a workspace's folder calls it: sync leaves a folder that doesn't record its
-    /// workspace be (`intactDirectory`).
+    /// Takes the folder at `workspace`'s path as its own, and records its ID and name there. Whatever makes or moves a
+    /// workspace's folder calls it: sync leaves any other folder there be (`intactDirectory`).
     func mark(_ workspace: InternalWorkspace) {
-        let marker = WorkspaceFolderMarker(id: workspace.id, name: workspace.name, remade: remadeFolders.contains(workspace.id) ? true : nil)
         let folder = folder(of: workspace)
-        let current = WorkspaceFolderMarker.read(from: folder)
-        guard current != marker else {
-            return
-        }
-        if marker.write(to: folder) {
-            unmarkable.remove(workspace.id)
-        } else if current == nil {
-            // One that keeps a marker, failing once, still tells its own folder from another.
-            unmarkable.insert(workspace.id)
+        folders[workspace.id] = StorageHome.number(of: folder)
+        let marker = WorkspaceFolderMarker(id: workspace.id, name: workspace.name)
+        if WorkspaceFolderMarker.read(from: folder) != marker {
+            marker.write(to: folder)
         }
     }
 
@@ -288,26 +290,20 @@ public final class InternalWorkspaceRegistry {
         }
     }
 
-    /// Points each listed workspace whose folder is gone or doesn't record it at the folder that does record it,
-    /// named as that folder records: after a rename whose list never saved, or folders renamed in Finder, in a chain or a
-    /// swap. Otherwise another's folder would be marked as its own, and sync would take every file it had for deleted, on
-    /// every Mac. One whose path holds another's folder, its own recorded nowhere, gets a new folder, which merges with
-    /// its zone (`remadeFolders`); the other's is adopted as the workspace it records, unless another here has that ID.
+    /// Points each listed workspace whose folder is elsewhere in `Workspaces/` at it (`recordedFolder`), named as it records:
+    /// after a rename whose list never saved, or folders renamed in Finder, in a chain or a swap. Otherwise another's folder
+    /// would be marked as its own. One whose path holds another's folder, its own recorded nowhere, gets a new folder, which
+    /// merges with its zone (`remadeFolders`); the other's is adopted as the workspace it records, unless another here has
+    /// that ID.
     private func followMovedFolders() {
-        var recorded: [WorkspaceID: (folderName: String, name: String)] = [:]
-        for folderName in folderNames() {
-            if let marker = WorkspaceFolderMarker.read(from: directory.appendingPathComponent(folderName, isDirectory: true)),
-               recorded[marker.id] == nil {
-                recorded[marker.id] = (folderName, marker.name)
-            }
-        }
         for index in workspaces.indices {
             let workspace = workspaces[index]
-            guard let moved = recorded[workspace.id], !holdsItsFolder(workspace) else {
+            guard let moved = recordedFolder(of: workspace), moved.lastPathComponent != workspace.folderName else {
                 continue
             }
-            let name = moved.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? workspace.name : moved.name
-            workspaces[index].folderName = moved.folderName
+            let recorded = WorkspaceFolderMarker.read(from: moved)?.name ?? ""
+            let name = recorded.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? workspace.name : recorded
+            workspaces[index].folderName = moved.lastPathComponent
             workspaces[index].name = availableName(name, excluding: workspace.id)
         }
         // Its path holds another's folder, its own recorded nowhere: a new one is made, which merges (`remadeFolders`).
@@ -318,29 +314,28 @@ public final class InternalWorkspaceRegistry {
         }
     }
 
-    /// Whether `workspace`'s folder is there and records it, or records nothing where no marker could be written
-    /// (`unmarkable`). Every other listed folder is marked from launch on (`mark`), so one recording nothing was made
-    /// since, as in place of one renamed in Finder; at launch, one that records the workspace takes over from it
-    /// (`followMovedFolders`), or it stays and merges (`remadeFolders`).
-    private func holdsItsFolder(_ workspace: InternalWorkspace) -> Bool {
-        let folder = folder(of: workspace)
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            return false
+    /// Takes each folder as its workspace's own though its file number is another, as after a device's restore or a move to a
+    /// new Mac: merged, notes deleted or moved on other devices since would come back. Only when what sync keeps came along
+    /// (`StorageHome`), as newer records would take every note made since for deleted.
+    private func takeCopiedFolders() {
+        for workspace in workspaces where folders[workspace.id] != nil {
+            let folder = folder(of: workspace)
+            folders[workspace.id] = WorkspaceFolderMarker.read(from: folder)?.id == workspace.id ? StorageHome.number(of: folder) : nil
         }
-        guard let marker = WorkspaceFolderMarker.read(from: folder) else {
-            return unmarkable.contains(workspace.id)
-        }
-        return marker.id == workspace.id
     }
 
-    /// `workspace`'s folder, or the first in `Workspaces/` that records it while that one doesn't.
+    /// Whether the folder at `workspace`'s path is the one it has (`folders`), not one put there since, though that may record
+    /// it too. At launch, its own takes over from that one if it's still in `Workspaces/` (`followMovedFolders`); otherwise
+    /// that one stays, and merges (`remadeFolders`).
+    private func holdsItsFolder(_ workspace: InternalWorkspace) -> Bool {
+        folders[workspace.id].map { $0 == StorageHome.number(of: folder(of: workspace)) } ?? false
+    }
+
+    /// `workspace`'s own folder, wherever in `Workspaces/` it is, or else one that records it, the one at its path first.
     private func recordedFolder(of workspace: InternalWorkspace) -> URL? {
-        if holdsItsFolder(workspace) {
-            return folder(of: workspace)
-        }
-        return folderNames().lazy.map { self.directory.appendingPathComponent($0, isDirectory: true) }
-            .first { WorkspaceFolderMarker.read(from: $0)?.id == workspace.id }
+        let all = ([workspace.folderName] + folderNames()).map { directory.appendingPathComponent($0, isDirectory: true) }
+        let own = folders[workspace.id].flatMap { number in all.first { StorageHome.number(of: $0) == number } }
+        return own ?? all.first { WorkspaceFolderMarker.read(from: $0)?.id == workspace.id }
     }
 
     /// The folders in `Workspaces/`, by name, sorted, but hidden ones (an import's, a case-only rename's).
@@ -416,60 +411,18 @@ public final class InternalWorkspaceRegistry {
     }
 
     private var registryFile: RegistryFile {
-        RegistryFile(workspaces: workspaces, lastUsed: lastUsedID)
+        let merged = folders.filter { !remadeFolders.contains($0.key) }
+        return RegistryFile(workspaces: workspaces, lastUsed: lastUsedID, folders: merged, home: StorageHome.number(of: home))
     }
 
     /// Sync merged a remade folder with its zone, or found nothing to merge (`remadeFolders`).
     func mergedRemadeFolder(_ id: WorkspaceID) {
-        if remadeFolders.remove(id) != nil, let workspace = workspace(id) {
-            mark(workspace)
+        if remadeFolders.remove(id) != nil {
+            persist()
         }
     }
 
     static func isOrderedBefore(_ lhs: InternalWorkspace, _ rhs: InternalWorkspace) -> Bool {
         lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-    }
-}
-
-private struct RegistryFile: Codable, Equatable {
-    var workspaces: [InternalWorkspace]
-    var lastUsed: WorkspaceID?
-    /// Whether decoding dropped an entry it couldn't read. Never stored.
-    var skippedEntries = false
-
-    init(workspaces: [InternalWorkspace], lastUsed: WorkspaceID?) {
-        self.workspaces = workspaces
-        self.lastUsed = lastUsed
-    }
-
-    /// A malformed entry is dropped alone, so the others keep their IDs (which windows and view state refer to); its
-    /// folder is adopted again as the workspace it records.
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        var entries = try container.nestedUnkeyedContainer(forKey: .workspaces)
-        workspaces = []
-        while !entries.isAtEnd {
-            if let workspace = try? entries.decode(InternalWorkspace.self) {
-                workspaces.append(workspace)
-            } else {
-                _ = try entries.decode(Skipped.self)
-                skippedEntries = true
-            }
-        }
-        lastUsed = try? container.decodeIfPresent(WorkspaceID.self, forKey: .lastUsed)
-    }
-
-    static func == (lhs: RegistryFile, rhs: RegistryFile) -> Bool {
-        lhs.workspaces == rhs.workspaces && lhs.lastUsed == rhs.lastUsed
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case workspaces
-        case lastUsed
-    }
-
-    /// Decodes anything, to step past an entry that isn't a workspace.
-    private struct Skipped: Decodable {
-        init(from decoder: any Decoder) {}
     }
 }

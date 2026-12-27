@@ -24,6 +24,16 @@ struct SyncBaseStoreTests {
         return ((try? FileManager.default.contentsOfDirectory(atPath: zones.path)) ?? []).sorted()
     }
 
+    /// Other people's notes have a folder of their own in `Sync/`.
+    @Test(arguments: ["Sync", "Sync/\(SharedNotesSync.folderName)"])
+    func aSaveSaysWhereTheStorageIs(path: String) {
+        defer { folder.cleanUp() }
+        let store = SyncBaseStore(directory: folder.url.appendingPathComponent(path), account: "account")
+        store.update { $0.backedUp = true }
+        store.save()
+        #expect(StorageHome.saved(in: folder.url.appendingPathComponent("Sync")) == StorageHome.number(of: folder.url))
+    }
+
     @Test
     func whatsSavedComesBackByZone() {
         defer { folder.cleanUp() }

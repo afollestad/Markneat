@@ -53,8 +53,11 @@ final class SharedNotesSync {
         self.transport = transport
     }
 
+    /// The folder in sync's that holds what the shared database's stores keep.
+    nonisolated static let folderName = "Shared"
+
     var directory: URL {
-        sync.directory.appendingPathComponent("Shared", isDirectory: true)
+        sync.directory.appendingPathComponent(Self.folderName, isDirectory: true)
     }
 
     /// Opens `account`'s store. What a newer Markneat wrote, or records a damaged file lost, are fetched again whole.
