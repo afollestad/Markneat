@@ -86,6 +86,8 @@ final class StubUpdateInstaller: AppUpdateInstalling {
     private let launchCount = Mutex(0)
     let failure = Mutex<AppUpdateFailure?>(nil)
     let launchFailure = Mutex<AppUpdateFailure?>(nil)
+    /// Runs before an install returns, as a quit a sheet blocks can.
+    let whileInstalling = Mutex<(@Sendable () async -> Void)?>(nil)
 
     init(helper: PendingUpdateHelper? = nil) {
         self.helper = helper
@@ -110,6 +112,7 @@ final class StubUpdateInstaller: AppUpdateInstalling {
             }
             launchCount.withLock { $0 += 1 }
         }
+        await whileInstalling.withLock { $0 }?()
     }
 }
 

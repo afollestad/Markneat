@@ -15,6 +15,8 @@ final class UpdatesModel {
     /// From Install & Relaunch until the install fails or its quit is refused, so a second press can't start a second
     /// install.
     @ObservationIgnored private var isInstalling = false
+    /// Whether the prompt started the install: a failure shows only in Settings, which may not be open then.
+    @ObservationIgnored private var isFromPrompt = false
 
     init(manager: AppUpdateManager, helper: PendingUpdateHelper, mac: MacServices) {
         self.manager = manager
@@ -87,13 +89,31 @@ final class UpdatesModel {
     /// Checks the update and the app it replaces, then quits: the quit saves every edit and asks about any that won't
     /// save, as any quit does, and the install helper starts only once it goes ahead (`quitDecided`).
     func install() async {
+        await install(isFromPrompt: false)
+    }
+
+    private func install(isFromPrompt: Bool) async {
         guard !isInstalling, manager.stagedUpdate != nil else {
             return
         }
         isInstalling = true
+        self.isFromPrompt = isFromPrompt
         await manager.installDownloadedUpdate()
-        if case .failed = manager.downloadState {
+        // Unless its quit came back first, which said so.
+        if isInstalling, case .failed(let failure) = manager.downloadState {
             isInstalling = false
+            tell(failure)
+        }
+    }
+
+    private func stop(_ failure: AppUpdateFailure) {
+        manager.installStopped(failure: failure)
+        tell(failure)
+    }
+
+    private func tell(_ failure: AppUpdateFailure) {
+        if isFromPrompt {
+            mac.system.showNotice("Markneat couldn't install the update.", detail: failure.message)
         }
     }
 
@@ -113,9 +133,19 @@ final class UpdatesModel {
             try launch()
             return true
         } catch {
-            manager.installStopped(failure: AppUpdateFailure(message: "The installer couldn't start. \(error.localizedDescription)"))
+            stop(AppUpdateFailure(message: "The installer couldn't start. \(error.localizedDescription)"))
             return false
         }
+    }
+
+    /// After the quit an install asked for came back. One never decided was turned down by AppKit itself, as it does with a
+    /// sheet open, so the install stops, saying why.
+    func quitReturned() {
+        guard helper.take() != nil else {
+            return
+        }
+        isInstalling = false
+        stop(AppUpdateFailure(message: "Markneat can't quit while a dialog is open. Close it, then try again from Settings ▸ Updates."))
     }
 
     /// Asks whether to install an update that just finished downloading, or that a launch found ready; Later waits
@@ -126,7 +156,7 @@ final class UpdatesModel {
         }
         manager.dismissRestartPrompt()
         if await mac.system.askToRestartForUpdate(version: staged.release.version.description) {
-            await install()
+            await install(isFromPrompt: true)
         }
     }
 }
@@ -157,7 +187,16 @@ extension AppUpdateManager {
                 launchHelper: { script, arguments in
                     helper.hold { try DefaultAppUpdateInstaller.launchWithZsh(script, arguments) }
                 },
-                terminate: { Task { @MainActor in NSApplication.shared.terminate(nil) } }
+                // Never in a task: the quit waits for one that saves (`applicationShouldTerminate`), which couldn't start until
+                // this one ended.
+                terminate: {
+                    RunLoop.main.perform {
+                        MainActor.assumeIsolated {
+                            NSApplication.shared.terminate(nil)
+                            MacServices.shared.updates.quitReturned()
+                        }
+                    }
+                }
             ),
             installLocationProblem: { target.installLocationProblem() }
         )

@@ -192,6 +192,52 @@ struct UpdatesModelTests {
         await window.deactivate()
     }
 
+    @Test
+    func anInstallWhoseQuitASheetBlocksStopsAndCanStartAgain() async throws {
+        let helper = PendingUpdateHelper()
+        let installer = StubUpdateInstaller(helper: helper)
+        let manager = AppUpdateStubs.manager(AppUpdateStubs.newer, installer: installer)
+        let app = TestApp(updates: manager, updateHelper: helper)
+        defer { app.cleanUp() }
+        await app.mac.updates.download()
+
+        await app.mac.updates.install()
+        app.mac.updates.quitReturned()
+
+        guard case .failed = manager.downloadState else {
+            Issue.record("Expected a failure, got \(manager.downloadState)")
+            return
+        }
+        #expect(await app.mac.prepareToQuit())
+        #expect(installer.helperLaunches == 0)
+
+        await app.mac.updates.install()
+        #expect(await app.mac.prepareToQuit())
+        #expect(installer.helperLaunches == 1)
+        #expect(app.system.notices.isEmpty)
+    }
+
+    /// Settings, which shows failures, may be closed then.
+    @Test(arguments: [false, true])
+    func anInstallFromThePromptSaysWhyItStopped(beforeItReturns: Bool) async throws {
+        let helper = PendingUpdateHelper()
+        let installer = StubUpdateInstaller(helper: helper)
+        let app = TestApp(updates: AppUpdateStubs.manager(AppUpdateStubs.newer, installer: installer), updateHelper: helper)
+        defer { app.cleanUp() }
+        app.system.answersRestartToUpdate = true
+        let updates = app.mac.updates
+        if beforeItReturns {
+            installer.whileInstalling.withLock { $0 = { await updates.quitReturned() } }
+        }
+
+        await updates.download()
+        if !beforeItReturns {
+            updates.quitReturned()
+        }
+
+        #expect(app.system.notices.count == 1)
+    }
+
     /// A helper that won't start keeps Markneat running, and says so.
     @Test
     func aHelperThatWontStartKeepsMarkneatRunning() async throws {
