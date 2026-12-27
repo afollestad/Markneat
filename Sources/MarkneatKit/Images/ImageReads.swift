@@ -9,12 +9,15 @@ public enum ImageReads {
     /// The longest side an image may claim, in points: anything larger is a broken or hostile file, and sizes derived
     /// from it would overflow.
     public static let maxSide: CGFloat = 100_000
+    /// The shortest side an image may claim, in points: a PDF page may be 1e-20 tall, and sizes derived from that would
+    /// overflow. An SVG of a small part, drawn in metres, may be a few thousandths.
+    public static let minSide: CGFloat = 0.000_001
     /// The largest file an image is read from: past this it isn't one worth showing.
     public static let maxFileBytes = 256 * 1_024 * 1_024
 
     /// `size`, when an image can sensibly have it.
     public static func sane(_ size: CGSize) -> CGSize? {
-        let fits = { (side: CGFloat) in side.isFinite && side > 0 && side <= maxSide }
+        let fits = { (side: CGFloat) in side.isFinite && side >= minSide && side <= maxSide }
         return fits(size.width) && fits(size.height) ? size : nil
     }
 
