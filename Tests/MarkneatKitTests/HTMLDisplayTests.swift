@@ -91,4 +91,12 @@ struct HTMLDisplayTests {
     func hiddenMarkupBesideACombiningCharacterShowsAsSource(html: String) {
         #expect(HTMLDisplay(html: html) == nil)
     }
+
+    @Test
+    func imagesAreRewrittenInAStringFromFoundation() {
+        let html = "<p>" + String(repeating: "é–“”", count: 40) + "<img src=\"a.png\"> x</p>"
+        let units = Array(html.utf16)
+        let bridged = NSString(characters: units, length: units.count) as String
+        #expect(HTMLRenderer.rewritingImages(in: bridged) { "assets/" + $0 } == html.replacing("a.png", with: "assets/a.png"))
+    }
 }

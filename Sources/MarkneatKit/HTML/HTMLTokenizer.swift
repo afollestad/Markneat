@@ -42,6 +42,10 @@ struct HTMLTokenizer {
     }
 
     static func tokens(_ html: String) -> [Token] {
+        // One from macOS is copied anew at each comment, of which Word writes one per list item. Not for `tags(_:)`, whose
+        // ranges are its caller's string's.
+        var html = html
+        html.makeContiguousUTF8()
         var tokenizer = HTMLTokenizer(html)
         var tokens: [Token] = []
         while let token = tokenizer.next() {
