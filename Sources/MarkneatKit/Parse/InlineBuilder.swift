@@ -287,10 +287,17 @@ extension InlineBuilder {
 
     // MARK: HTML
 
-    /// Matches HTML open and close tags among siblings, innermost first: open index → close index.
+    /// How many pairs of HTML tags nest among a paragraph's own nodes, with the Markdown styles around them counted in. Each
+    /// run of text carries every style over it, so thousands of pairs around thousands of runs would hang.
+    private static let maximumPairDepth = 8
+
+    /// Matches HTML open and close tags among siblings, innermost first: open index → close index. Pairs nested past
+    /// `maximumPairDepth` are left out, so their tags show as written.
     static func htmlPairs(_ nodes: [CMarkNode]) -> [Int: Int] {
         var pairs: [Int: Int] = [:]
         var stack: [(index: Int, name: String)] = []
+        // How many of each name `stack` holds: a search of it for each of thousands of close tags with none open hangs.
+        var open: [String: Int] = [:]
         for (index, node) in nodes.enumerated() where node.type == CMARK_NODE_HTML_INLINE {
             guard let tag = HTMLTag(node.literal.trimmingCharacters(in: .whitespacesAndNewlines)),
                   HTMLInlinePairer.pairedStyle(of: tag) != nil, !tag.isSelfClosing else {
@@ -298,12 +305,40 @@ extension InlineBuilder {
             }
             if !tag.isClosing {
                 stack.append((index, tag.name))
-            } else if let match = stack.lastIndex(where: { $0.name == tag.name }) {
-                pairs[stack[match].index] = index
-                stack.removeSubrange(match...)
+                open[tag.name, default: 0] += 1
+            } else if open[tag.name, default: 0] > 0 {
+                while let last = stack.popLast() {
+                    open[last.name, default: 0] -= 1
+                    if last.name == tag.name {
+                        pairs[last.index] = index
+                        break
+                    }
+                }
             }
         }
-        return pairs
+        return pairs.isEmpty ? pairs : outermost(pairs, of: nodes)
+    }
+
+    private static func outermost(_ pairs: [Int: Int], of nodes: [CMarkNode]) -> [Int: Int] {
+        var limit = maximumPairDepth
+        var parent = nodes.first?.parent
+        while let node = parent, node.type == CMARK_NODE_EMPH || node.type == CMARK_NODE_STRONG || node.type == CMARK_NODE_LINK
+            || node.typeName == "strikethrough" {
+            limit -= 1
+            parent = node.parent
+        }
+        var kept: [Int: Int] = [:]
+        var closes: [Int] = []
+        for (open, close) in pairs.sorted(by: { $0.key < $1.key }) {
+            while let last = closes.last, last < open {
+                closes.removeLast()
+            }
+            if closes.count < limit {
+                closes.append(close)
+                kept[open] = close
+            }
+        }
+        return kept
     }
 
     static func style(forOpenTag tag: HTMLTag) -> InlineStyle? {

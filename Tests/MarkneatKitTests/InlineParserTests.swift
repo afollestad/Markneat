@@ -85,6 +85,47 @@ struct InlineParserTests {
         #expect(image?.htmlTag == "<img src=\"x.png\" width=\"40\">")
     }
 
+    /// Hangs where each close tag looks through every open one.
+    @Test(.timeLimit(.minutes(1)))
+    func readsThousandsOfTagsThatNeverMatch() {
+        let count = 40_000
+        let markdown = String(repeating: "<b>", count: count) + "a" + String(repeating: "</i>", count: count)
+        let content = InlineParser.parse(Array(markdown.utf8), references: ReferenceTable())
+        #expect(content.text == markdown)
+        #expect(content.spans.allSatisfy { $0.style == .raw })
+    }
+
+    @Test
+    func pairsATagWithTheNearestOfItsNamePastOthersLeftOpen() {
+        let content = InlineParser.parse(Array("<b>a<i>b<u>c</b>d</i>e</u>f<b>g</b>".utf8), references: ReferenceTable())
+        #expect(content.text == "a<i>b<u>cd</i>e</u>fg")
+        #expect(content.spans.filter { $0.style == .strong(.html(tag: "b")) }.count == 2)
+    }
+
+    /// Every run of text carries each style over it, so ones nested without end hang the app as a note opens.
+    @Test
+    func pairsOnlySoManyTagsNestedInOneAnother() {
+        let nested = { (count: Int) in String(repeating: "<b>a", count: count) + String(repeating: "</b>", count: count) }
+        let deepest = { (markdown: String) -> Int in
+            let spans = InlineParser.parse(Array(markdown.utf8), references: ReferenceTable()).spans.filter { $0.style != .raw }
+            return spans.map { span in spans.count { $0.range.contains(span.range.lowerBound) } }.max() ?? 0
+        }
+        #expect(deepest(nested(6)) == 6)
+        #expect(deepest(nested(500)) == 8)
+        // Each level of Markdown takes one off for the tags in it: 7, 6, and so on to none.
+        let tags = (open: String(repeating: "<b>", count: 10), close: String(repeating: "</b>", count: 10))
+        let inMarkdown = (0..<10).reduce("a") { inner, level in
+            let mark = level.isMultiple(of: 2) ? "*" : "**"
+            return "\(mark)x \(tags.open)\(inner)\(tags.close) x\(mark)"
+        }
+        #expect(deepest(inMarkdown) == 10 + 28)
+    }
+
+    @Test(arguments: ["***[<u><code>x</code></u>](v)***", "*<a href=\"v\"><b><i><u><code>x</code></u></i></b></a>*"])
+    func pairsTagsAmongMarkdownStyles(_ markdown: String) {
+        #expect(InlineParser.parse(Array(markdown.utf8), references: ReferenceTable()).text == "x")
+    }
+
     @Test
     func splitsTableCellsLikeGFM() {
         let cells = InlineParser.parseCells(Array("| a | `b|c` | `d \\| e` | f |".utf8), columns: 5, references: ReferenceTable())
