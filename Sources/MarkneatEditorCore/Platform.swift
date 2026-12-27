@@ -31,7 +31,18 @@ extension PlatformImage {
 
     /// Draws the image right side up in `rect` of a flipped view.
     func drawUpright(in rect: CGRect) {
-        draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        // `NSImage` keeps a bitmap of all of a vector image it draws, however little shows: over 1 GB for an SVG that a note
+        // makes tall, though quicker for an ordinary one. Its representation (one with no pixels) draws only what shows.
+        guard rect.width * rect.height > 1_000_000, let vector = representations.first, vector.pixelsWide == 0,
+              let context = NSGraphicsContext.current, context.isFlipped else {
+            return draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        if context.cgContext.boundingBoxOfClipPath.intersects(rect) {
+            let turned = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: rect.minY + rect.maxY) // Its own inverse.
+            context.cgContext.concatenate(turned)
+            vector.draw(in: rect)
+            context.cgContext.concatenate(turned)
+        }
     }
 }
 
@@ -173,12 +184,7 @@ nonisolated package class AttachmentCell: NSObject, NSTextAttachmentCellProtocol
     }
 
     @MainActor
-    package final func wantsToTrackMouse(
-        for theEvent: NSEvent,
-        in cellFrame: CGRect,
-        of controlView: NSView?,
-        atCharacterIndex charIndex: Int
-    ) -> Bool {
+    package final func wantsToTrackMouse(for event: NSEvent, in cellFrame: CGRect, of controlView: NSView?, atCharacterIndex charIndex: Int) -> Bool {
         false
     }
 
@@ -435,6 +441,8 @@ private nonisolated final class CellAttachment: NSTextAttachment, @unchecked Sen
         // UIKit's text views draw on the main thread.
         return MainActor.assumeIsolated {
             let format = UIGraphicsImageRendererFormat.preferred()
+            // Drawn whole, however little of it shows: a tall one takes over 1 GB at full scale, which iOS ends the app for.
+            format.scale = min(format.scale, (16_000_000 / max(imageBounds.width * imageBounds.height, 1)).squareRoot())
             return UIGraphicsImageRenderer(size: imageBounds.size, format: format).image { _ in
                 cell.draw(in: CGRect(origin: .zero, size: imageBounds.size), scale: format.scale)
             }
