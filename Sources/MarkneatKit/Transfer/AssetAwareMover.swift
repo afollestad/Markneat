@@ -239,9 +239,10 @@ public enum AssetAwareMover {
 
     // MARK: - Paths
 
-    /// A destination as a path, apart from its `?query` or `#fragment`, which name no part of the file.
+    /// A destination as a path, apart from its `?query` or `#fragment`, which name no part of the file. By scalar: an
+    /// anchor may start with an emoji's leftover U+FE0F, which joins the `#`.
     static func splitPath(_ destination: String) -> (path: String, suffix: String) {
-        guard let end = destination.firstIndex(where: { $0 == "?" || $0 == "#" }) else {
+        guard let end = destination.unicodeScalars.firstIndex(where: { $0 == "?" || $0 == "#" }) else {
             return (destination, "")
         }
         return (String(destination[..<end]), String(destination[end...]))

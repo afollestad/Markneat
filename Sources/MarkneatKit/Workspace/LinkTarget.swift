@@ -25,7 +25,7 @@ public enum LinkTarget: Equatable, Sendable {
     /// against its folder; with no document they go nowhere).
     public init(destination: String, document: URL?) {
         let trimmed = destination.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else {
+        guard !trimmed.isEmpty, trimmed.unicodeScalars.first != "#" else {
             self = .none
             return
         }
@@ -34,7 +34,7 @@ public enum LinkTarget: Equatable, Sendable {
             return
         }
         // A path, percent-encoded as Markdown writes one or not; its query and anchor say nothing of the file.
-        let path = String(trimmed.prefix { $0 != "#" && $0 != "?" })
+        let path = AssetAwareMover.splitPath(trimmed).path
         guard let document, !path.isEmpty else {
             self = .none
             return

@@ -86,7 +86,7 @@ public enum ImageReference: Hashable, Sendable {
 
     /// A relative path's `?query` or `#fragment` names no part of the file on disk.
     private static func withoutQueryOrFragment(_ path: String) -> String {
-        guard let end = path.firstIndex(where: { $0 == "?" || $0 == "#" }) else {
+        guard let end = path.unicodeScalars.firstIndex(where: { $0 == "?" || $0 == "#" }) else {
             return path
         }
         return String(path[..<end])

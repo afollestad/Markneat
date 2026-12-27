@@ -20,4 +20,16 @@ struct CombiningCharacterTests {
     func aWikiLinksTargetIsFoundBesideOne(text: String) {
         #expect(MarkdownReferences.wikiCandidates(in: text).map(\.destination) == ["ketab"])
     }
+
+    @Test
+    func aHeadingsAnchorThatStartsWithOneIsntAPath() {
+        let destination = "Other.md#\u{FE0F}-setup"
+        #expect(Array(AssetAwareMover.splitPath(destination).path.utf8) == Array("Other.md".utf8))
+        #expect(Array(AssetAwareMover.splitPath(destination).suffix.utf8) == Array("#\u{FE0F}-setup".utf8))
+        let note = URL(fileURLWithPath: "/notes/Plan.md")
+        #expect(LinkTarget(destination: "#\u{FE0F}-setup", document: note) == LinkTarget(destination: "#setup", document: note))
+        #expect(LinkTarget(destination: destination, document: note) == LinkTarget(destination: "Other.md", document: note))
+        #expect(ImageReference(source: "a.png#\u{FE0F}", relativeTo: note.deletingLastPathComponent())
+            == ImageReference(source: "a.png", relativeTo: note.deletingLastPathComponent()))
+    }
 }

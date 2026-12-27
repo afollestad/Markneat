@@ -150,7 +150,10 @@ public enum AssetImporter {
             return nil
         }
         let path = AssetAwareMover.composed(fileComponents.dropFirst(directoryComponents.count).joined(separator: "/"))
-        return path.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "#", with: "%23").replacingOccurrences(of: "?", with: "%3F")
+        // Literally: the `#` of an emoji such as `#️⃣` is one `Character` with its marks.
+        return [("%", "%25"), ("#", "%23"), ("?", "%3F")].reduce(path) { path, escape in
+            path.replacingOccurrences(of: escape.0, with: escape.1, options: .literal)
+        }
     }
 
     /// A name in the document's `assets` folder nothing has, and whether the folder had to be made for it.

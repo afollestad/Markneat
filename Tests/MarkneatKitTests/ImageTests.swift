@@ -287,13 +287,13 @@ struct ImageTests {
     }
 
     /// A file beside the document whose name holds `#` or `?` is pointed at with them encoded, and resolves back to it.
-    @Test
-    func specialCharactersInALocalNameSurvive() throws {
+    @Test(arguments: [("shot #1?.png", "shot %231%3F.png"), ("#\u{FE0F}\u{20E3} notes.png", "%23\u{FE0F}\u{20E3} notes.png")])
+    func specialCharactersInALocalNameSurvive(name: String, written: String) throws {
         let root = try TemporaryFolder()
         defer { root.cleanUp() }
-        let file = try root.write("x", to: "pics/shot #1?.png")
+        let file = try root.write("x", to: "pics/" + name)
         let source = try AssetImporter.importFile(file, into: root.url).source
-        #expect(source == "pics/shot %231%3F.png")
+        #expect(Array(source.utf8) == Array(("pics/" + written).utf8))
         #expect(ImageReference(source: source, relativeTo: root.url) == .file(file.standardizedFileURL))
     }
 
