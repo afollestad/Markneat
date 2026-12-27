@@ -237,6 +237,24 @@ extension NotesLockServiceTests {
     }
 
     @Test
+    func aResetOnADeviceHoldingNoKeysChecksWhoAsks() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = app.services.notes
+        await notes.setOpensWithDevice(false)
+        try await notes.setPassword("one", hint: nil)
+        await notes.relock()
+        let old = app.services.notesLock.lock
+        let keychain = try #require(notes.keychain as? MemoryNoteKeychain)
+        keychain.refuses = true
+        await #expect(throws: (any Error).self) { try await notes.resetPassword("two", hint: nil, reason: "Replace") }
+        #expect(app.services.notesLock.lock == old)
+        keychain.refuses = false
+        try await notes.resetPassword("two", hint: nil, reason: "Replace")
+        #expect(app.services.notesLock.lock != old)
+    }
+
+    @Test
     func aResetLeftDuringItsCheckKeepsTheNotesLockedUnderTheOldPassword() async throws {
         let app = TestApp()
         defer { app.cleanUp() }
