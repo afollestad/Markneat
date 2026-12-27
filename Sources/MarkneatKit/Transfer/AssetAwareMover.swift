@@ -229,7 +229,7 @@ public enum AssetAwareMover {
         var files: [String] = []
         for case let url as URL in enumerator {
             if unwalkedFolders.contains(url.lastPathComponent) {
-                enumerator.skipDescendants()
+                enumerator.skipInsides(of: url)
             } else if MarkdownFileTypes.isMarkdown(url), (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
                 files.append(relativePath(of: URL(fileURLWithPath: url.canonicalFilePath), from: base))
             }
@@ -412,5 +412,15 @@ struct TravellingDocument {
 
     var landingDirectory: URL {
         landing.deletingLastPathComponent()
+    }
+}
+
+extension FileManager.DirectoryEnumerator {
+    /// Passes over what's in `url`, just listed. For a file, as the `.git` one of a submodule, `skipDescendants()` passes over
+    /// what's in the folder listed next.
+    func skipInsides(of url: URL) {
+        if (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+            skipDescendants()
+        }
     }
 }

@@ -6,6 +6,26 @@ import MarkneatTestSupport
 
 /// Rewriting a note's destinations in its source (`MarkdownReferences`), apart from any move.
 extension FileTransferTests {
+    /// A `.git` file, as a Git submodule's folder holds, listed anywhere among the folders.
+    @Test
+    func everyNoteInAMovedSubmoduleKeepsItsLinks() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try workspace.write("# Top\n", to: "Top.md")
+        try workspace.write("gitdir: ../.git/modules/Trip\n", to: "Trip/.git")
+        let notes = (0..<20).map { "Day \($0)/Note.md" }
+        for note in notes {
+            try workspace.write("[t](../../Top.md)\n", to: "Trip/" + note)
+        }
+        let archive = try workspace.folder("Archive")
+
+        let outcome = try AssetAwareMover.transfer(
+            .init(item: workspace.url.appendingPathComponent("Trip"), folder: archive, mode: .move, crossesWorkspaces: false)
+        )
+
+        #expect(try notes.filter { try contents(of: outcome.destination.appendingPathComponent($0)) != "[t](../../../Top.md)\n" } == [])
+    }
+
     @Test
     func rewritesEveryKindOfDestinationAndNothingElse() {
         let markdown = """
