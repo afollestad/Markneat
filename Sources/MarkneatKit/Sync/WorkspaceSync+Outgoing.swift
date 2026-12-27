@@ -199,7 +199,7 @@ extension WorkspaceSync {
             if store.state.rejoining.contains(id), !store.state.needsRefetch {
                 requestRefetch()
             }
-            // Made again, empty, at a launch (`remadeFolders`): what its zone holds comes back rather than going as deleted.
+            // Made again (`remadeFolders`): what its zone holds comes back rather than going as deleted.
             if registry.remadeFolders.contains(id) {
                 if store.hasBases(in: zone) {
                     forgetToMerge(id, refetching: true)

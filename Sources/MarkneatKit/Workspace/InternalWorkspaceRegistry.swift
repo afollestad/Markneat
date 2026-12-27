@@ -18,12 +18,13 @@ public final class InternalWorkspaceRegistry {
     @ObservationIgnored let directory: URL
     @ObservationIgnored private let file: StoredJSON<RegistryFile>
     @ObservationIgnored private let trash: any FileTrashing
-    /// Listed workspaces whose folders were gone at launch and made again, empty, as for one moved out of `Workspaces/`:
-    /// sync merges each with its zone instead of taking every file it had for deleted (`WorkspaceSync.reconcile`). Each
-    /// folder's marker says so until then, however many launches that takes, as while workspaces don't sync.
+    /// Listed workspaces whose folders were gone at launch and made again, empty, as for one moved out of `Workspaces/`, or
+    /// recorded nothing, as one made in Finder or put back from a backup without its attributes: sync merges each with its
+    /// zone instead of taking every file it lacks for deleted (`WorkspaceSync.reconcile`). Each folder's marker says so until
+    /// then, however many launches that takes, as while workspaces don't sync. A first launch's Notes is one.
     @ObservationIgnored private(set) var remadeFolders: Set<WorkspaceID> = []
     /// Listed workspaces whose folders couldn't be marked, as on a volume that keeps no extended attributes: each counts
-    /// a folder recording nothing at its path as its own, as before markers, so sync doesn't stop for good.
+    /// a folder recording nothing at its path as its own, so sync doesn't stop for good.
     @ObservationIgnored private var unmarkable: Set<WorkspaceID> = []
     /// Told of each workspace the person creates, renames, or deletes here, for sync to send (`WorkspaceSync`); never of
     /// a change sync applies through its own entry points (`InternalWorkspaceRegistry+Sync.swift`).
@@ -48,12 +49,11 @@ public final class InternalWorkspaceRegistry {
         for workspace in workspaces {
             let folder = folder(of: workspace)
             let marker = WorkspaceFolderMarker.read(from: folder)
-            if !FileManager.default.fileExists(atPath: folder.path) || (marker?.id == workspace.id && marker?.remade == true) {
+            if marker == nil || marker?.id == workspace.id && marker?.remade == true {
                 remadeFolders.insert(workspace.id)
             }
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            // Folders from before markers or made since, ones just made again (`remade`), and names changed above record
-            // what the list says.
+            // Folders that recorded nothing, ones just made again (`remade`), and names changed above record what the list says.
             mark(workspace)
         }
         workspaces.sort(by: Self.isOrderedBefore)
@@ -319,9 +319,9 @@ public final class InternalWorkspaceRegistry {
     }
 
     /// Whether `workspace`'s folder is there and records it, or records nothing where no marker could be written
-    /// (`unmarkable`), as before markers. Every other listed folder is marked from launch on (`mark`), so one recording
-    /// nothing was made since, as in place of one renamed in Finder; at launch, only a folder that does record the
-    /// workspace takes over from it (`followMovedFolders`), so a folder from before markers stays.
+    /// (`unmarkable`). Every other listed folder is marked from launch on (`mark`), so one recording nothing was made
+    /// since, as in place of one renamed in Finder; at launch, one that records the workspace takes over from it
+    /// (`followMovedFolders`), or it stays and merges (`remadeFolders`).
     private func holdsItsFolder(_ workspace: InternalWorkspace) -> Bool {
         let folder = folder(of: workspace)
         var isDirectory: ObjCBool = false

@@ -35,7 +35,7 @@ extension WorkspaceSync {
     /// holding an item again, or one already where it went. One onto a place an entry still claims, as an
     /// item gone since that no compare has seen, is left to the next compare, as is one onto a hidden name, which a
     /// listing skips, as the first half of a case-only rename is (`CoordinatedFiles.temporaryPrefix`), and any in a
-    /// workspace made again empty at a launch (`InternalWorkspaceRegistry.remadeFolders`), whose entries hold what it had
+    /// workspace whose folder was made again (`InternalWorkspaceRegistry.remadeFolders`), whose entries hold what it had
     /// before until its compare merges with its zone. Moves heard in a row follow in turn, each from where the last left
     /// the entry, though the item went on since.
     ///

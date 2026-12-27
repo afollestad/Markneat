@@ -261,4 +261,28 @@ extension WorkspaceSyncTests {
         #expect(cloud.records.keys.filter { $0.zone == .workspace(work) && $0.name != SyncRecordID.workspaceName }.count == 1)
         #expect(macC.files(in: work) == ["X.md": "x\n"])
     }
+
+    @Test
+    func anUntouchedWelcomeTakesAnEditMadeWhereNotesSyncedAgain() async throws {
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        await macC.start()
+        _ = try macA.registry.create(named: "Work")
+        for mac in [macA, macB, macC, macA, macB, macC] {
+            await mac.sync()
+        }
+        try macA.registry.delete(.notes)
+        await macA.sync()
+        await macA.sync()
+        await macB.sync()
+        await macB.sync.confirmDeletion(of: .notes, false)
+        let edited = WelcomeTemplate.markdown + "mine\n"
+        try macB.write(edited, "Welcome.md")
+        await macB.sync.syncAgain(.notes)
+        for mac in [macB, macB, macC, macC] {
+            await mac.sync()
+        }
+
+        #expect(macC.files() == ["Welcome.md": edited])
+    }
 }

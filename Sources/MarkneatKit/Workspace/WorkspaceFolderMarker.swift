@@ -11,8 +11,8 @@ import Foundation
 struct WorkspaceFolderMarker: Codable, Equatable {
     let id: WorkspaceID
     let name: String
-    /// Whether the folder was made again, empty, and waits to merge with its zone (`InternalWorkspaceRegistry.remadeFolders`);
-    /// kept here, so a lost `workspaces.json` keeps it too.
+    /// Whether the folder waits to merge with its zone (`InternalWorkspaceRegistry.remadeFolders`); kept here, so a lost
+    /// `workspaces.json` keeps it too.
     var remade: Bool?
 
     init(id: WorkspaceID, name: String, remade: Bool? = nil) {

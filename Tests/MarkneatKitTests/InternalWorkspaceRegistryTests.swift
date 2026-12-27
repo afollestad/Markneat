@@ -119,7 +119,7 @@ struct InternalWorkspaceRegistryTests {
         try registry.rename(work.id, to: "Work/Play")
         try registry.rename(.notes, to: "Personal")
         let before = registry.workspaces
-        // As a release before markers left it: a folder that records nothing, named as Notes' first was.
+        // A folder that records nothing, named as Notes' first was.
         try FileManager.default.createDirectory(at: profile.workspacesDirectory.appendingPathComponent("Notes"), withIntermediateDirectories: true)
         try FileManager.default.removeItem(at: profile.workspaceRegistryURL)
 
@@ -234,13 +234,13 @@ struct InternalWorkspaceRegistryTests {
         defer { profile.cleanUp() }
         let work = try InternalWorkspaceRegistry(profile: profile).create(named: "Work")
         try FileManager.default.removeItem(at: profile.workspacesDirectory.appendingPathComponent("Work"))
-        #expect(InternalWorkspaceRegistry(profile: profile).remadeFolders == [work.id])
+        #expect(InternalWorkspaceRegistry(profile: profile).remadeFolders.contains(work.id))
 
         try FileManager.default.removeItem(at: profile.workspaceRegistryURL)
         let reloaded = InternalWorkspaceRegistry(profile: profile)
-        #expect(reloaded.remadeFolders == [work.id], "The folder's marker says so")
+        #expect(reloaded.remadeFolders.contains(work.id), "The folder's marker says so")
         reloaded.mergedRemadeFolder(work.id)
-        #expect(InternalWorkspaceRegistry(profile: profile).remadeFolders.isEmpty)
+        #expect(!InternalWorkspaceRegistry(profile: profile).remadeFolders.contains(work.id))
     }
 
     @Test
@@ -273,7 +273,7 @@ struct InternalWorkspaceRegistryTests {
 
         let reloaded = InternalWorkspaceRegistry(profile: profile)
         #expect(reloaded.workspace(work.id)?.folderName != "Work")
-        #expect(reloaded.remadeFolders == [work.id], "It merges with its zone")
+        #expect(reloaded.remadeFolders.contains(work.id), "It merges with its zone")
         #expect(reloaded.workspace(other.id) == InternalWorkspace(id: other.id, name: "Old", folderName: "Work"))
     }
 

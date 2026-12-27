@@ -13,7 +13,7 @@ extension WorkspaceSync {
     /// files', and a folder made since with what moved into it.
     ///
     /// The folder is listed now, since a fetch applies as it arrives; new files and what's gone here wait for that compare
-    /// (`reconcile`), so a folder made again empty (`InternalWorkspaceRegistry.remadeFolders`) loses nothing. A file another
+    /// (`reconcile`), so a folder made again (`InternalWorkspaceRegistry.remadeFolders`) loses nothing. A file another
     /// app saved by replacing it, then moved without coordinating, within one compare's delay, matches nothing and applies as
     /// before; coordinated moves, as all of Markneat's are, are followed as they're made (`itemMoved`). Each check costs a
     /// look at what the fetch touches, and every entry only when that leaves it open. `true` when it listed the folder,

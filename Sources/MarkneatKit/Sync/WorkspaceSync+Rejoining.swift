@@ -60,8 +60,14 @@ extension WorkspaceSync {
         // What waited for unsaved edits names the forgotten records; the whole fetch brings the zone's own versions again.
         held.drop(in: .workspace(id))
         // A file deleted since says nothing of one made at its path later, which would claim to follow it.
-        let prior = store.priorDigests(in: .workspace(id))
+        var prior = store.priorDigests(in: .workspace(id))
         if !prior.isEmpty, let root = registry.intactDirectory(for: id), let present = Self.lowercasedPaths(under: root) {
+            // The template Notes was made again with isn't an edit of the note written there before.
+            let name = WelcomeTemplate.fileName
+            if id == .notes, registry.remadeFolders.contains(id), let welcome = try? Data(contentsOf: root.appendingPathComponent(name)),
+               isUntouchedWelcome(welcome), prior[name.lowercased()] != SyncDigest.of(welcome) {
+                prior[name.lowercased()] = nil
+            }
             store.setPriorDigests(prior.filter { present.contains($0.key) }, in: .workspace(id))
         }
         store.update { $0.rejoining.insert(id) }
