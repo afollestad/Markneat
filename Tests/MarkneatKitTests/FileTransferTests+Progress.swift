@@ -238,6 +238,39 @@ extension FileTransferTests {
         #expect(!FileManager.default.fileExists(atPath: copy.path))
     }
 
+    /// Its notes would be missing from the copy without a word; a tool's folder is left out anyway.
+    @Test(arguments: [("Trips/Closed", false), (".git", true)])
+    func aFolderOfNotesHoldingOneThatCantBeReadIsntCopied(closed: String, copies: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try folder.write("# A\n", to: "A.md")
+        try folder.write("# B\n", to: closed + "/B.md")
+        let path = folder.url.appendingPathComponent(closed).path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+
+        do {
+            let inventory = try await FolderCopier.inventory(of: folder.url)
+            #expect(copies && inventory.files.map(\.path) == ["A.md"])
+        } catch {
+            #expect(!copies && error.localizedDescription.contains("Closed"))
+        }
+    }
+
+    @Test
+    func aListingCancelledBeforeAFolderItCantReadSaysItWasCancelled() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try folder.write("# B\n", to: "Closed/B.md")
+        let path = folder.url.appendingPathComponent("Closed").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+
+        #expect(throws: CancellationError.self) {
+            try FolderCopier.scan(folder.url, contents: .notes) { true }
+        }
+    }
+
     /// Committed, a progress no longer cancels; cancelled first, it won't commit.
     @Test
     func aProgressCommitsOnlyUncancelled() {

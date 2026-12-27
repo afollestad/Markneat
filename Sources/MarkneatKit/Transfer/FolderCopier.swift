@@ -32,8 +32,8 @@ public enum FolderCopier {
     }
 
     /// Lists what copying `folder` takes, synchronously, as `FileManager`'s enumerator must; stops, throwing
-    /// `CancellationError`, once `isCancelled` says so. Listing `everything`, a folder inside it can't read fails it, as
-    /// `FileManager.copyItem` would, rather than leaving that folder's files out of the copy without a word.
+    /// `CancellationError`, once `isCancelled` says so. A folder inside it can't read fails it, as `FileManager.copyItem`
+    /// would, rather than leaving that folder's files out of the copy without a word.
     static func scan(_ folder: URL, contents: Contents, isCancelled: () -> Bool = { false }) throws -> FolderInventory {
         guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else {
             throw CocoaError(.fileReadNoSuchFile, userInfo: [NSURLErrorKey: folder])
@@ -46,7 +46,7 @@ public enum FolderCopier {
             at: folder,
             includingPropertiesForKeys: FolderInventory.keys,
             options: everything ? [] : [.skipsPackageDescendants],
-            errorHandler: everything ? unread.stop : nil
+            errorHandler: unread.stop
         ) else {
             throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: folder])
         }
@@ -63,12 +63,12 @@ public enum FolderCopier {
             }
         }
         if let error = unread.error {
-            throw error
+            throw isCancelled() ? CancellationError() : error
         }
         return inventory
     }
 
-    /// The first error a listing of everything met, which ends it (`scan`).
+    /// The first error a listing met, which ends it (`scan`).
     private final class UnreadFolder {
         private(set) var error: (any Error)?
 
