@@ -4,7 +4,7 @@
 
 - Expand possibly empty arrays as `${array[@]+"${array[@]}"}`; macOS's bash 3.2 treats a bare empty expansion as unbound under `set -u`.
 - Launch demo scenes only through `scripts/lib/demo.sh` on the Mac, `install_ios_demo_app` (`scripts/lib/ios.sh`) on iOS, and `install_watch_demo_app` (`scripts/lib/watch.sh`) on the watch, whose app copies keep a demo's state out of the dev build's.
-- Keep honoring `CI=true` (setup skips the hooks, and `desktop/test.sh` writes and checks test event streams); the workflows in `.github/workflows/` run `setup.sh`, `lint.sh`, and the build and test scripts unchanged.
+- Keep honoring `CI=true` (setup skips the hooks, and `desktop/test.sh` writes and checks test event streams); `.github/workflows/ci.yml` runs `setup.sh`, `lint.sh`, and the build and test scripts unchanged.
 
 ### Desktop
 

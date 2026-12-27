@@ -23,9 +23,9 @@ To release, bump both, commit as `Release Markneat vX.Y.Z`, and push to `main`. 
 
 - With publishing enabled, a push publishes the current version whenever its tag is missing, which covers the first release and retrying a failed one.
 - The tag is pushed only after signing, verification, notarization, stapling, packaging, and release-note generation succeed.
-- Release notes are written by Copilot CLI from the commits since the previous release (or the whole history for the first one), condensed to one imperative bullet per user-facing feature or improvement.
+- Release notes are written by Copilot CLI from the commits since the previous release (or the whole history for the first one), condensed to one imperative bullet per user-facing feature or improvement. They're written before the build, in a job of their own that has none of the signing secrets. The workflow pins the CLI's version; raise it by hand, to one that has been out a few weeks.
 - A newer canary cancels an unfinished one. Release and dry run builds are never cancelled.
-- The release-only steps (previous tag, release notes, tag, GitHub Release) first run at the first publish; a dry run stops before them.
+- The release-only steps (release notes, tag, GitHub Release) first run at the first publish; a dry run skips them.
 
 ### Publish gate
 

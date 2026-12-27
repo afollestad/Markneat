@@ -7,8 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  copilot-requests: write
+  contents: read
 
 jobs:
   # Detection is its own job so the build job's concurrency group can read its mode; workflow-level
@@ -16,8 +15,6 @@ jobs:
   detect:
     name: Detect release mode
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     outputs:
       mode: ${{ steps.version.outputs.mode }}
       version: ${{ steps.version.outputs.version }}
@@ -40,11 +37,72 @@ jobs:
           RELEASES_ENABLED: ${{ vars.RELEASES_ENABLED }}
         run: scripts/ci/detect-release-version.py
 
+  # Apart from the build: Copilot CLI is npm code, and any step can read every secret its job names.
+  notes:
+    name: Write release notes
+    needs: detect
+    if: needs.detect.outputs.mode == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      copilot-requests: write
+    # Otherwise it could save a cache that a job with secrets restores.
+    cache-mode: none
+    env:
+      RELEASE_NOTES_PATH: ${{ github.workspace }}/.release-notes.md
+      TAG_NAME: ${{ needs.detect.outputs.tag }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Ensure tag does not already exist
+        run: scripts/ci/ensure-release-tag-available.sh
+
+      - name: Resolve previous release tag
+        id: previous_tag
+        run: scripts/ci/resolve-previous-release.py
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # The platform's own package: `@github/copilot` starts it through a dependency whose version it leaves open.
+      - name: Install Copilot CLI
+        run: npm install --global --ignore-scripts @github/copilot-linux-x64@1.0.121
+
+      - name: Build release notes with Copilot
+        env:
+          COPILOT_EXECUTABLE: copilot-linux-x64
+          COPILOT_AUTO_UPDATE: false
+          GITHUB_TOKEN: ${{ github.token }}
+          PREVIOUS_TAG: ${{ steps.previous_tag.outputs.tag }}
+          RELEASE_NOTES_BASE: ${{ steps.previous_tag.outputs.notes_base }}
+        run: scripts/ci/generate-release-notes.sh
+
+      - name: Upload release notes
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: ${{ env.RELEASE_NOTES_PATH }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
   build:
     name: Build and package
-    needs: detect
+    needs: [detect, notes]
+    # Only releases have notes, and a skipped job would skip this one too.
+    if: ${{ !cancelled() && needs.detect.result == 'success' && (needs.notes.result == 'success' || needs.notes.result == 'skipped') }}
     runs-on: xcode-27
     timeout-minutes: 60
+    permissions:
+      contents: write
+    # Any job on `main` can save what a prefix match restores.
+    cache-mode: none
     # Canaries share one group so a newer push supersedes an unfinished build; releases and dry runs
     # key on the run id, so they neither cancel nor queue behind anything.
     concurrency:
@@ -84,29 +142,21 @@ jobs:
           xcodebuild -version
           xcrun swift --version
 
-      - name: Cache Swift packages
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.swiftpm/cache
-            ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-release-swiftpm-${{ hashFiles('Package.resolved') }}
-          restore-keys: |
-            ${{ runner.os }}-release-swiftpm-
-
-      # Resolves the pinned packages, and installs the xcsift that condenses build.sh's output, as in ci.yml.
-      - name: Setup
-        run: ./scripts/setup.sh
+      # Not `scripts/setup.sh`, whose Homebrew tools aren't pinned.
+      - name: Resolve Swift packages
+        # Refuses versions `Package.resolved` doesn't hold, which it would otherwise pick by itself.
+        run: swift package resolve --force-resolved-versions
 
       - name: Configure release paths
         run: |
           {
             echo "EXPORT_PATH=$RUNNER_TEMP/export"
             echo "RELEASE_PATH=$RUNNER_TEMP/release"
-            echo "RELEASE_NOTES_PATH=$GITHUB_WORKSPACE/.release-notes.md"
+            echo "RELEASE_NOTES_PATH=$RUNNER_TEMP/release-notes/.release-notes.md"
             echo "KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db"
           } >> "$GITHUB_ENV"
 
+      # Again, as a rerun of this job alone has the notes from before: ahead of signing and notarizing for nothing.
       - name: Ensure tag does not already exist
         if: needs.detect.outputs.mode == 'release'
         env:
@@ -188,31 +238,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Resolve previous release tag
+      - name: Download release notes
         if: needs.detect.outputs.mode == 'release'
-        id: previous_tag
-        env:
-          TAG_NAME: ${{ needs.detect.outputs.tag }}
-        run: scripts/ci/resolve-previous-release.py
-
-      - name: Set up Node.js
-        if: needs.detect.outputs.mode == 'release'
-        uses: actions/setup-node@v7
+        uses: actions/download-artifact@v8
         with:
-          node-version: 24
-
-      - name: Install Copilot CLI
-        if: needs.detect.outputs.mode == 'release'
-        run: npm install --global @github/copilot
-
-      - name: Build release notes with Copilot
-        if: needs.detect.outputs.mode == 'release'
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PREVIOUS_TAG: ${{ steps.previous_tag.outputs.tag }}
-          RELEASE_NOTES_BASE: ${{ steps.previous_tag.outputs.notes_base }}
-          TAG_NAME: ${{ needs.detect.outputs.tag }}
-        run: scripts/ci/generate-release-notes.sh
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes
 
       - name: Create and push tag
         if: needs.detect.outputs.mode == 'release'

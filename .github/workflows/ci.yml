@@ -69,8 +69,7 @@ jobs:
         timeout-minutes: 5
         run: scripts/ci/show-unfinished-tests.py --logs .build/logs --sample
 
-      # The release workflow's notes step refuses a dirty checkout, so a file the toolchain rewrites (Package.resolved,
-      # say) would otherwise fail only the first publish.
+      # A `Package.resolved` the toolchain rewrites would otherwise go unnoticed until the release workflow refuses it.
       - name: Check checkout is clean
         run: |
           git status --porcelain --untracked-files=all

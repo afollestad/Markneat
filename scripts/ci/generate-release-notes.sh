@@ -89,7 +89,7 @@ if [[ "$actual_final_line" != "$expected_full_changelog" ||
       "$unlinked_bullet_count" -ne 0 ||
       ( "$candidate_commit_count" -gt 0 && "$bullet_count" -eq 0 ) ||
       ( "$candidate_commit_count" -eq 0 && "$bullet_count" -ne 0 ) ]]; then
-  # Notes are generated after signing and notarization, so say exactly what was rejected.
+  # A rerun writes other notes, so say exactly what was rejected.
   echo "error: Copilot generated release notes outside the required Markdown format" >&2
   echo "candidate commits: ${candidate_commit_count}, bullets: ${bullet_count}," \
     "footers: ${footer_line_count}, invalid lines: ${invalid_body_line_count}," \
