@@ -7,6 +7,23 @@ import MarkneatTestSupport
 /// Files a workspace's folder holds for another sync (`SyncClaimSource`), as a shared note placed here, which this one
 /// never sends.
 extension WorkspaceSyncTests {
+    /// Another device's disk may tell `Paßwords.md` from `Passwords.md`, which APFS doesn't.
+    @Test
+    func aFileNamedMuchLikeASyncedOneGoesBesideIt() async throws {
+        try macA.write("mine\n", "Passwords.md")
+        await syncBoth()
+        let theirs = SyncPayloads.File(path: "Paßwords.md", digest: SyncDigest.of(Data("theirs\n".utf8)), size: 7)
+        cloud.plant(SyncRecord(
+            id: .make(.file, in: .workspace(.notes)), type: .file, payload: SyncPayloads.encode(theirs), content: .inline(Data("theirs\n".utf8))
+        ))
+        await settle()
+
+        for mac in [macA, macB] {
+            #expect(Set(mac.files().values).isSuperset(of: ["mine\n", "theirs\n"]))
+            #expect(!mac.files().keys.contains { $0.contains("Conflict") })
+        }
+    }
+
     @Test
     func claimedFilesNeverGoUpNorFoldersHoldingOnlyThem() async throws {
         let claims = TestClaimSource(macA)
@@ -61,6 +78,20 @@ extension WorkspaceSyncTests {
         #expect(cloudFiles.isEmpty)
         #expect(macB.files().filter { $0.key != WelcomeTemplate.fileName }.isEmpty)
         #expect(claims.claims[.notes]?[id]?.path == "Plan.md")
+    }
+
+    /// APFS opens it as the claimed file.
+    @Test
+    func aFileNamedMuchLikeAClaimedOneGoesBesideIt() async throws {
+        let claims = TestClaimSource(macA)
+        let id = try claims.claim("Passwords.md", "shared")
+        await macA.sync()
+        try macB.write("mine", "Paßwords.md")
+        await syncBoth()
+
+        #expect(macA.read("Passwords.md") == "shared")
+        #expect(claims.claims[.notes]?[id]?.path == "Passwords.md")
+        #expect(macA.files().filter { $0.value == "mine" }.keys.sorted() == ["Paßwords 2.md"])
     }
 
     @Test

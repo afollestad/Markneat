@@ -191,7 +191,8 @@ extension SharedNotesSync {
             let unsaved = { (url: URL) in self.sync.host?.hasUnsavedEdits(at: url) == true }
             var trashed: [String] = []
             for id in [root] + members(of: root).filter({ $0 != root }) {
-                guard let entry = store.entry(id), let base = store.base(id) else {
+                // Past a link, what's there is the person's own.
+                guard let entry = store.entry(id), let base = store.base(id), !SyncFileWriter.isPastLink(entry.path, in: folder) else {
                     continue
                 }
                 let url = folder.appendingPathComponent(entry.path)

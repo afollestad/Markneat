@@ -168,8 +168,8 @@ extension SharedNotesSync {
                   sync.isSyncable(target.workspace), let folder = sync.registry.intactDirectory(for: target.workspace) else {
                 return nil
             }
-            // As `follow` puts it; a file no sync holds is taken for its own, as when this Mac lost its records (`placeNew`).
-            let placement = freePlacement(for: root, notePath: notePath, paths: paths, at: target, folder: folder, adopting: true)
+            // As `follow` puts it.
+            let placement = freePlacement(for: root, notePath: notePath, paths: paths, at: target, folder: folder, adopting: adoptsFiles)
             setPlaced(placement, of: root)
             return (placement, folder)
         }
@@ -201,7 +201,7 @@ extension SharedNotesSync {
         let arriving = records.filter { store.entry($0.id) == nil || Self.path(of: $0) != store.base($0.id)?.path }
         let paths = arriving.compactMap { Self.path(of: $0).flatMap { Self.relative($0, to: noteFolder) } }
         let here = SharePlacement(workspace: workspace, folder: (entry.path as NSString).deletingLastPathComponent)
-        let placement = freePlacement(for: root, notePath: notePath, paths: paths, at: here, folder: folder, adopting: true)
+        let placement = freePlacement(for: root, notePath: notePath, paths: paths, at: here, folder: folder, adopting: adoptsFiles)
         guard placement != here else {
             return []
         }
@@ -220,19 +220,27 @@ extension SharedNotesSync {
     func freePlacement(
         for root: SyncRecordID, notePath: String, paths: [String]? = nil, at placement: SharePlacement, folder: URL, adopting: Bool = false
     ) -> SharePlacement {
-        let inside = { (path: String) in placement.folder.isEmpty ? path : placement.folder + "/" + path }
-        let paths = paths ?? relativePaths(of: root).values.sorted()
-        let lands = { (path: String) in
+        var (placement, paths) = (placement, paths ?? relativePaths(of: root).values.sorted())
+        // Out of a folder that's a link here, in which sync lists nothing, with every file of the note's.
+        while SyncFileWriter.isPastLink((placement.folder as NSString).appendingPathComponent("note"), in: folder) {
+            placement = SharePlacement(workspace: placement.workspace, folder: (placement.folder as NSString).deletingLastPathComponent)
+            paths += relativePaths(of: root).values
+        }
+        let inside = { [placement] (path: String) in placement.folder.isEmpty ? path : placement.folder + "/" + path }
+        let lands = { [placement] (path: String) in
             self.lands(inside(path), in: folder, workspace: placement.workspace, except: root, adopting: adopting)
         }
         guard paths.contains(where: lands) else {
             return placement
         }
         let stem = ((notePath as NSString).lastPathComponent as NSString).deletingPathExtension
-        // The folder made for it there already, which its files hold.
+        // The folder made for it there already, which its files hold, unless the person put something in it where one goes.
         if let placed = placed(root), placed.workspace == placement.workspace, !placed.folder.isEmpty,
            (placed.folder as NSString).deletingLastPathComponent == placement.folder,
-           FileNames.isVariant((placed.folder as NSString).lastPathComponent, of: stem) {
+           FileNames.isVariant((placed.folder as NSString).lastPathComponent, of: stem),
+           !(paths + relativePaths(of: root).values).contains(where: {
+               self.lands(placed.folder + "/" + $0, in: folder, workspace: placed.workspace, except: root, adopting: adopting)
+           }) {
             return placed
         }
         let parent = placement.folder.isEmpty ? folder : folder.appendingPathComponent(placement.folder, isDirectory: true)
@@ -248,17 +256,28 @@ extension SharedNotesSync {
         let own = Set(entries.filter { self.root(of: $0.key) == root }.values.map { $0.path.lowercased() })
         let claimed = Set(entries.values.map { $0.path.lowercased() }).subtracting(own)
         let parts = path.split(separator: "/").map(String.init)
-        return parts.indices.contains { index in
-            let prefix = parts[...index].joined(separator: "/")
-            var isFolder: ObjCBool = false
-            let exists = FileManager.default.fileExists(atPath: folder.appendingPathComponent(prefix).path, isDirectory: &isFolder)
-                && !own.contains(prefix.lowercased())
-            guard index == parts.count - 1 else {
-                return exists && !isFolder.boolValue
+        for index in parts.indices {
+            guard let prefix = SyncFileWriter.onDisk(parts[...index].joined(separator: "/"), in: folder) else {
+                return true
             }
-            let adopted = adopting && !isFolder.boolValue && !sync.holdsItem(at: prefix, in: workspace)
-            return exists && !adopted || claimed.contains(prefix.lowercased())
+            let url = folder.appendingPathComponent(prefix)
+            // A link leading nowhere holds its name too.
+            guard FileNames.exists(url) else {
+                // Nothing's under what isn't there; asked of each part of a deep path, that would take seconds.
+                return claimed.contains(([prefix] + parts[(index + 1)...]).joined(separator: "/").lowercased())
+            }
+            var isFolder: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder)
+            let exists = !own.contains(prefix.lowercased())
+            if index == parts.count - 1 {
+                let adopted = adopting && !isFolder.boolValue && !sync.holdsItem(at: prefix, in: workspace)
+                return exists && !adopted || claimed.contains(prefix.lowercased())
+            }
+            if exists, !isFolder.boolValue {
+                return true
+            }
         }
+        return false
     }
 
     /// Writes one record's file at `landing`, or where it is here when only it moved here; whether what's claimed changed.
@@ -287,7 +306,8 @@ extension SharedNotesSync {
             id: id, incoming: incoming, digest: digest, ours: !sent.isEmpty, sentName: sent.last { $0.path == ownerPath }?.name, path: path,
             agreedPath: landing.agreed, workspace: workspace, files: files
         )
-        let local = entry.flatMap { files.currentDigest(of: $0, id: id) }
+        // Past a link, as a folder the person replaced with one, the file there is their own.
+        let local = entry.flatMap { SyncFileWriter.isPastLink($0.path, in: files.root) ? nil : files.currentDigest(of: $0, id: id) }
         let written = if let entry, let local {
             applyOverLocal(arrival, entry: entry, local: local, moves: ownerPath != store.base(id)?.path)
         } else {
@@ -422,28 +442,28 @@ extension SharedNotesSync {
         return Data(merged.utf8)
     }
 
-    /// Nothing here holds the record's file. An item at `path` that a sync holds, or a folder, keeps its place, and the
-    /// file goes beside it; a file none holds, as this note's own once this Mac lost its records, is taken for it, kept
-    /// beside when it differs.
+    /// Whether a file no sync holds may be a shared one this Mac wrote, its records since lost. Any other is the person's
+    /// own, which would go to the people of the share once taken for theirs.
+    private var adoptsFiles: Bool {
+        store?.state.recordsLost == true
+    }
+
+    /// Nothing here holds the record's file. An item at `path` keeps its place, and the file goes beside it, unless it may
+    /// be this file (`adoptsFiles`) and holds the same: one that differs may be the person's own.
     private func placeNew(_ arrival: Arrival) -> Bool {
         let (id, path, files) = (arrival.id, arrival.path, arrival.files)
         let url = files.root.appendingPathComponent(path)
-        guard let occupant = WorkspaceScanner.item(at: url, path: path) else {
+        guard FileNames.exists(url) else {
             return files.write(arrival.incoming, at: path, id: id)
         }
-        let isClaimed = entries(in: arrival.workspace).contains { $0.key != id && $0.value.path.lowercased() == path.lowercased() }
-        if occupant.isFolder || isClaimed || sync.holdsItem(at: path, in: arrival.workspace) {
+        let held = files.onDisk(path)
+        let isClaimed = entries(in: arrival.workspace).contains { $0.key != id && $0.value.path.lowercased() == held.lowercased() }
+        guard adoptsFiles, WorkspaceScanner.item(at: url, path: path)?.isFolder == false, !isClaimed,
+              !sync.holdsItem(at: held, in: arrival.workspace), SyncDigest.ofFile(url) == arrival.digest else {
             return files.write(arrival.incoming, at: files.freePath(beside: path), id: id)
         }
-        guard let local = SyncDigest.ofFile(url) else {
-            return false
-        }
-        guard local != arrival.digest else {
-            files.setEntry(id, path: path, digest: arrival.digest)
-            return true
-        }
-        return keepBeside(path, files: files, label: SyncFileWriter.conflictLabel(from: sync.deviceName))
-            && files.write(arrival.incoming, at: path, id: id)
+        files.setEntry(id, path: path, digest: arrival.digest)
+        return true
     }
 
     /// Keeps the file at `path` beside it as "Name (label)", unless one an attempt whose write then failed kept is there

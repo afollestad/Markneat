@@ -28,7 +28,7 @@ extension WorkspaceSync {
         scheduleLocalSync()
     }
 
-    /// Whether this sync holds an item at `path` in `workspace`, ignoring case as the volume does.
+    /// Whether this sync holds an item at `path` in `workspace`, as the disk spells it (`SyncFileWriter.onDisk`) but for case.
     func holdsItem(at path: String, in workspace: WorkspaceID) -> Bool {
         let path = path.lowercased()
         return store?.entries(in: .workspace(workspace)).values.contains { $0.path.lowercased() == path } ?? false
@@ -42,7 +42,7 @@ extension WorkspaceSync {
         return claimSource.claims(in: id)
     }
 
-    /// Whether a claimed file is at `path`, ignoring case as the volume does; `nil` while claims can't be known.
+    /// Whether a claimed file is at `path`, as the disk spells it but for case; `nil` while claims can't be known.
     func isClaimed(_ path: String, in zone: SyncZone) -> Bool? {
         let path = path.lowercased()
         return claims(in: zone).map { $0.values.contains { $0.path.lowercased() == path } }
@@ -51,7 +51,7 @@ extension WorkspaceSync {
     /// Another Mac's file arriving where a file no record holds is: beside it when it's claimed, and held (`false`) while
     /// claims can't be known, since one never synced merges with it once they are; `nil` when it isn't claimed.
     func placeBesideClaim(_ place: FilePlacement) -> Bool? {
-        guard let claimed = isClaimed(place.target, in: place.id.zone) else {
+        guard let claimed = isClaimed(place.files.onDisk(place.target), in: place.id.zone) else {
             return false
         }
         guard claimed else {

@@ -142,18 +142,32 @@ extension WorkspaceSync {
         let new = byDepth.filter { store.entry($0.0.id) == nil }
         let payloads = Dictionary(folders.map { ($0.0.id, $0.1) }) { first, _ in first }
         let arriving = Set(folders.map { $0.1.path.lowercased() })
-        for record in movingAwayFirst(byDepth.map(\.0).filter { store.entry($0.id) != nil }) {
-            let changed = applyFolder(record, payloads[record.id] ?? .init(path: ""), root: root, folders: places, arriving: arriving)
-            if changed, needsPlaces() {
-                places = folderPlaces(in: zone)
-            }
-        }
-        for (record, payload) in new {
+        func applyNew(_ record: SyncRecord, _ payload: SyncPayloads.Folder) {
             applyFolder(record, payload, root: root, folders: places, arriving: arriving)
             // Named apart from the version, as beside a file holding its name, it takes what arrives in it.
             if let entry = store.entry(record.id), (entry.path as NSString).lastPathComponent != (payload.path as NSString).lastPathComponent {
                 places = folderPlaces(in: zone)
             }
+        }
+        // But one whose name a link holds here goes beside the link before any folder moves into it; unless the link leaves
+        // with a folder over it.
+        let leaving = byDepth.compactMap { record, payload in
+            store.entry(record.id).flatMap { $0.path.lowercased() == payload.path.lowercased() ? nil : $0.path.lowercased() + "/" }
+        }
+        let atLinks = Set(new.filter { _, payload in
+            SyncFileWriter.isLink(payload.path, in: root) && !leaving.contains(where: payload.path.lowercased().hasPrefix)
+        }.map(\.0.id))
+        for (record, payload) in new where atLinks.contains(record.id) {
+            applyNew(record, payload)
+        }
+        for record in movingAwayFirst(byDepth.map(\.0).filter({ store.entry($0.id) != nil && !atLinks.contains($0.id) })) {
+            let changed = applyFolder(record, payloads[record.id] ?? .init(path: ""), root: root, folders: places, arriving: arriving)
+            if changed, needsPlaces() {
+                places = folderPlaces(in: zone)
+            }
+        }
+        for (record, payload) in new where !atLinks.contains(record.id) {
+            applyNew(record, payload)
         }
     }
 
@@ -433,8 +447,9 @@ extension WorkspaceSync {
 
     /// Moves a synced file out of the way of the record moving to `path` (`yields`). `false` when the move failed.
     private func makeRoom(at path: String, for id: SyncRecordID, agreed: SyncBaseStore.Base, files: SyncFileWriter) -> Bool {
+        let taken = files.onDisk(path).lowercased()
         guard let occupant = files.store.entries(in: id.zone)
-                  .first(where: { $0.key != id && !$0.value.isFolder && $0.value.path.lowercased() == path.lowercased() })?.key,
+                  .first(where: { $0.key != id && !$0.value.isFolder && $0.value.path.lowercased() == taken })?.key,
               let held = files.store.base(occupant), Self.yields(occupant, held, to: id, agreed) else {
             return true
         }

@@ -68,7 +68,8 @@ extension SharedNotesSync {
         removeStaged(for: id)
         sent[id] = nil
         guard owes(id, retrying: true), let store, var entry = store.entry(id), let base = store.base(id),
-              let workspace = root(of: id).flatMap(placed)?.workspace, let folder = sync.registry.intactDirectory(for: workspace) else {
+              let workspace = root(of: id).flatMap(placed)?.workspace, let folder = sync.registry.intactDirectory(for: workspace),
+              !SyncFileWriter.isPastLink(entry.path, in: folder) else {
             return nil
         }
         let url = folder.appendingPathComponent(entry.path)

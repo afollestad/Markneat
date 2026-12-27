@@ -103,8 +103,8 @@ extension WorkspaceSync {
             }
             return asNamed
         }
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: root.appendingPathComponent(old).path, isDirectory: &isDirectory), isDirectory.boolValue,
+        // Not a link to one, which this folder went beside (`besideAFile`).
+        if WorkspaceScanner.item(at: root.appendingPathComponent(old), path: old)?.isFolder == true,
            folders.agreed.contains(old.lowercased()) || arriving.contains(old.lowercased()) {
             return asNamed
         }
@@ -208,7 +208,11 @@ extension WorkspaceSync {
         guard let store, records.count > 1 else {
             return records
         }
-        let moves = records.map { (from: store.entry($0.id)?.path.lowercased(), to: Self.path(of: $0)?.lowercased()) }
+        // A path that can't be used, however long someone's client made it, goes nowhere.
+        let moves = records.map { record in
+            let path = Self.path(of: record).flatMap { SyncFileWriter.isValidPath($0) ? $0 : nil }
+            return (from: store.entry(record.id)?.path.lowercased(), to: path?.lowercased())
+        }
         var remaining = Array(records.indices)
         var ordered: [SyncRecord] = []
         while !remaining.isEmpty {

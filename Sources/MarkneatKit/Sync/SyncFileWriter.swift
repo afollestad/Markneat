@@ -27,10 +27,11 @@ struct SyncFileWriter {
         return digest
     }
 
-    /// `false` when `data` couldn't be written, as for a locked file or a full disk.
+    /// `false` when `data` couldn't be written, as for a locked file or a full disk, or past a link out of the folder.
     func write(_ data: Data, at path: String, id: SyncRecordID) -> Bool {
         let url = root.appendingPathComponent(path)
         do {
+            try checkInside(path)
             try CoordinatedFiles.makeFolder(url.deletingLastPathComponent())
             try CoordinatedFiles.write(data, to: url)
         } catch {
@@ -39,6 +40,17 @@ struct SyncFileWriter {
         }
         setEntry(id, path: path, digest: SyncDigest.of(data))
         return true
+    }
+
+    /// `path` as the disk spells what's there (`onDisk(_:in:)`), for telling which record holds it.
+    func onDisk(_ path: String) -> String {
+        Self.onDisk(path, in: root) ?? path
+    }
+
+    private func checkInside(_ path: String) throws {
+        guard Self.onDisk(path, in: root) != nil else {
+            throw CocoaError(.fileWriteNoPermission)
+        }
     }
 
     /// Saves `data`, `editor`'s version of the file at `path`, beside it as "Name (Conflict from <editor>)", returning the copy's
@@ -80,8 +92,9 @@ struct SyncFileWriter {
 
     /// "Conflict from <editor>", the name shortened; a device's or person's name can hold `/` or `:`, which a file name can't.
     static func conflictLabel(from editor: String?) -> String {
-        var name = (editor ?? "").replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // By scalar: a `/` that a combining mark follows isn't found otherwise.
+        let scalars = (editor ?? "").unicodeScalars.map { ["/", ":", "\0"].contains($0) ? "-" : $0 }
+        var name = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty {
             name = "another device"
         }
@@ -111,6 +124,7 @@ struct SyncFileWriter {
         let destination = isTaken ? freePath(beside: new, excluding: source) : new
         let target = root.appendingPathComponent(destination)
         do {
+            try checkInside(destination)
             try CoordinatedFiles.makeFolder(target.deletingLastPathComponent())
             try CoordinatedFiles.move(source, to: target)
             return destination
@@ -146,8 +160,12 @@ struct SyncFileWriter {
     }
 
     /// Another device's deletion of `id`'s file, which `entry` holds here: it goes to the Trash, and its entry with it,
-    /// unless it's open with unsaved edits or changed since `agreed`, which wins over the deletion. `false` when it stays.
+    /// unless it's open with unsaved edits or changed since `agreed`, which wins over the deletion, or it's past a link and
+    /// so the person's own. `false` when it stays.
     func trashUnchanged(_ id: SyncRecordID, entry: SyncBaseStore.Entry, agreed: SyncBaseStore.Base?, hasUnsavedEdits: (URL) -> Bool) -> Bool {
+        guard !Self.isPastLink(entry.path, in: root) else {
+            return false
+        }
         guard let local = currentDigest(of: entry, id: id) else {
             store.setEntry(id, nil)
             return true
@@ -161,13 +179,54 @@ struct SyncFileWriter {
     }
 
     /// Whether a path from another device stays inside its folder and names something sync would list: relative, with
-    /// no empty, `.`, `..`, or hidden component.
+    /// no empty, `.`, `..`, or hidden component. Read by bytes, as the disk does: in a `Character`, a mark such as U+0600 or
+    /// U+0301 hides the `/` or `.` beside it, and what splits the path so would then see fewer components.
     nonisolated static func isValidPath(_ path: String) -> Bool {
-        guard !path.isEmpty, path.utf8.count <= 1_024, !path.hasPrefix("/"), !path.contains("\0") else {
+        let slash = UInt8(ascii: "/")
+        guard path.utf8.count <= 1_024, !path.utf8.contains(0) else {
             return false
         }
-        return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { component in
-            !component.isEmpty && !component.hasPrefix(".") && component.utf8.count <= 255
+        let components = path.utf8.split(separator: slash, omittingEmptySubsequences: false)
+        return components.count == path.split(separator: "/", omittingEmptySubsequences: false).count
+            && components.allSatisfy { !$0.isEmpty && $0.first != UInt8(ascii: ".") && $0.count <= 255 }
+    }
+
+    /// Whether a symbolic link is at `path`, wherever that leads, as a drive that isn't there.
+    nonisolated static func isLink(_ path: String, in root: URL) -> Bool {
+        (try? root.appendingPathComponent(path).resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+    }
+
+    /// Whether `path` goes through a symbolic link.
+    nonisolated static func isPastLink(_ path: String, in root: URL) -> Bool {
+        var parent = (path as NSString).deletingLastPathComponent
+        // A record's path may be absolute, whose parents end at `/`.
+        while !parent.isEmpty, parent != "/" {
+            if isLink(parent, in: root) {
+                return true
+            }
+            parent = (parent as NSString).deletingLastPathComponent
         }
+        return false
+    }
+
+    /// `path` as the disk spells what it opens under `root`, as far as that's there: APFS takes `Paßwords.md` for
+    /// `Passwords.md`, which no comparison of strings tells reliably. `nil` when a symbolic link leads it out of `root`.
+    nonisolated static func onDisk(_ path: String, in root: URL) -> String? {
+        let canonical = { (url: URL) in try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.canonicalPathKey]).canonicalPath }
+        guard let top = canonical(root.resolvingSymlinksInPath()).map({ $0 + "/" }) else {
+            return path
+        }
+        var (found, missing) = (path, "")
+        while !found.isEmpty {
+            let item = root.appendingPathComponent(found)
+            // A link is an item of its own, but what's missing would go where it leads.
+            if let real = canonical(missing.isEmpty ? item : item.resolvingSymlinksInPath()) {
+                let inside = real.utf8.starts(with: top.utf8) ? String(bytes: real.utf8.dropFirst(top.utf8.count), encoding: .utf8) : nil
+                return inside.map { $0 + missing }
+            }
+            missing = "/" + (found as NSString).lastPathComponent + missing
+            found = (found as NSString).deletingLastPathComponent
+        }
+        return path
     }
 }

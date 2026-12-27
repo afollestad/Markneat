@@ -20,6 +20,23 @@ extension WorkspaceSyncTests {
         )
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aPathAnotherPersonMakesHugeHoldsNothingUp() async throws {
+        try macA.write("![](map.png)\n", "Plan.md")
+        try macA.write("map", "map.png")
+        await syncBoth()
+        let root = try await shareFromMacA("Plan.md")
+        let map = try #require(cloud.fileID("map.png").flatMap(cloud.record))
+
+        let file = SyncPayloads.File(path: String(repeating: "a/", count: 12_000) + "map.png", digest: SyncDigest.of(Data("map".utf8)), size: 3)
+        participantSaves(SyncRecord(id: map.id, type: .file, payload: SyncPayloads.encode(file), content: map.content), under: root)
+        try participantWrites("![](map.png) theirs\n", "Plan.md")
+        await settle()
+
+        #expect(macA.read("Plan.md") == "![](map.png) theirs\n")
+        #expect(macA.read("map.png") == "map")
+    }
+
     @Test
     func aWorkspaceRecordAnotherPersonSavesRenamesNothing() async throws {
         try macA.write("# Plan\n", "Plan.md")

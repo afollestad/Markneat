@@ -182,7 +182,9 @@ extension SharedNotesSync {
             }
             let url = destination.appendingPathComponent(target)
             try? CoordinatedFiles.makeFolder(url.deletingLastPathComponent())
-            if (try? CoordinatedFiles.move(source.appendingPathComponent(entry.path), to: url)) != nil {
+            // Past a link, what's there is the person's own.
+            if !SyncFileWriter.isPastLink(entry.path, in: source),
+               (try? CoordinatedFiles.move(source.appendingPathComponent(entry.path), to: url)) != nil {
                 vacated.append(inFolder(from.folder, path))
             }
             // One that didn't move is missed there, and fetched again (`claimsFound`).

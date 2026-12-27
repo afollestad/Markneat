@@ -44,7 +44,7 @@ extension WorkspaceSync {
         let id = record.id
         var moved = false
         let placement = placement(of: payload.path, for: id, folders: folders, root: root, arriving: arriving)
-        let path = besideAFile(placement.target, root: root, arriving: arriving)
+        let path = besideAFile(placement.target, for: id, root: root, arriving: arriving)
         let agreed = SyncBaseStore.Base(path: placement.agreed, movedFrom: placement.movedFrom).agreeing(with: record)
         let target = root.appendingPathComponent(path, isDirectory: true)
         if let entry = store.entry(id), entry.path != path {
@@ -60,9 +60,7 @@ extension WorkspaceSync {
             // A rename that changes only case finds its own folder at the target, which isn't taken; a file now where the
             // folder was isn't it.
             if Self.isFolder(current), !FileNames.isTaken(target, excluding: current) {
-                try? CoordinatedFiles.makeFolder(target.deletingLastPathComponent())
-                guard (try? CoordinatedFiles.move(current, to: target)) != nil else {
-                    report("Markneat couldn't move “\(current.lastPathComponent)” as another device did. It tries again with the next sync.")
+                guard files(store, in: root).move(entry.path, to: path) == path else {
                     refetchAfterFailure()
                     return false
                 }
@@ -73,10 +71,10 @@ extension WorkspaceSync {
                 moved = true
             }
         }
-        guard claimFolder(path, for: id, agreed: agreed) else {
+        guard claimFolder(path, for: id, root: root, agreed: agreed) else {
             return moved
         }
-        guard (try? CoordinatedFiles.makeFolder(target)) != nil else {
+        guard SyncFileWriter.onDisk(path, in: root) != nil, (try? CoordinatedFiles.makeFolder(target)) != nil else {
             report("Markneat couldn't make the folder “\(target.lastPathComponent)” from another device. It tries again with the next sync.")
             refetchAfterFailure()
             return moved
@@ -91,23 +89,28 @@ extension WorkspaceSync {
 
     /// Where a folder goes that's to be at `path`: beside a file holding its name there, as an extensionless `Archive` made
     /// while the workspace was kept apart, as a file goes beside a folder (`placeNew`), since making it there fails every
-    /// fetch; at a name no folder arriving (lowercased) takes either. Its new name goes out (`queueIfDiffering`), and its
-    /// old one stays known once that's agreed (`noteMove`), for what's still to come there.
-    private func besideAFile(_ path: String, root: URL, arriving: Set<String>) -> String {
-        guard let store, let occupant = WorkspaceScanner.item(at: root.appendingPathComponent(path), path: path), !occupant.isFolder else {
+    /// fetch, or a link, as what's put where one leads counts as deleted; at a name no folder arriving (lowercased) takes
+    /// either. Its new name goes out (`queueIfDiffering`), and its old one stays known once that's agreed (`noteMove`), for
+    /// what's still to come there.
+    private func besideAFile(_ path: String, for id: SyncRecordID, root: URL, arriving: Set<String>) -> String {
+        let url = root.appendingPathComponent(path)
+        guard let store, FileNames.exists(url), WorkspaceScanner.item(at: url, path: path)?.isFolder != true else {
             return path
         }
-        return files(store, in: root).freePath(beside: path, avoiding: arriving)
+        // One beside it already stays there.
+        let current = store.entry(id).map { root.appendingPathComponent($0.path) }
+        return files(store, in: root).freePath(beside: path, excluding: current, avoiding: arriving)
     }
 
     /// Settles which record holds the folder at `path` when another here claims it too, as when two Macs each made it
     /// before syncing: one never synced becomes this record's; of two synced, the lesser ID keeps it, as every Mac decides
     /// alike, and the other record goes (`applyDeletion` then leaves the folder to the one that kept it). `false` when
     /// this record is the one that goes.
-    private func claimFolder(_ path: String, for id: SyncRecordID, agreed: SyncBaseStore.Base) -> Bool {
+    private func claimFolder(_ path: String, for id: SyncRecordID, root: URL, agreed: SyncBaseStore.Base) -> Bool {
         guard let store else {
             return false
         }
+        let path = files(store, in: root).onDisk(path)
         let claimant = store.entries(in: id.zone).first { $0.key != id && $0.value.isFolder && $0.value.path.lowercased() == path.lowercased() }
         guard let other = claimant?.key else {
             return true
@@ -134,7 +137,7 @@ extension WorkspaceSync {
     /// that another Mac's version moved there before the folder's own move arrived (a conflict's, in `handleSent`); a
     /// compare since records it as new, which `claimFolder` lets go.
     private func isUnrecordedFolder(at path: String, for id: SyncRecordID, root: URL) -> Bool {
-        guard let store, Self.isFolder(root.appendingPathComponent(path)) else {
+        guard let store, Self.isFolder(root.appendingPathComponent(path)), let path = SyncFileWriter.onDisk(path, in: root) else {
             return false
         }
         return !store.entries(in: id.zone).contains { other, entry in

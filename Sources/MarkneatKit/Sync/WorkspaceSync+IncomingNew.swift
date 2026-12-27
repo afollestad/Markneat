@@ -11,11 +11,13 @@ extension WorkspaceSync {
         let files = place.files
         let store = files.store
         let path = place.target
-        guard let occupant = WorkspaceScanner.item(at: files.root.appendingPathComponent(path), path: path) else {
-            return files.write(place.incoming, at: path, id: place.id)
+        let url = files.root.appendingPathComponent(path)
+        guard let occupant = WorkspaceScanner.item(at: url, path: path) else {
+            // A link the person made, which sync lists nothing of, keeps its name.
+            return files.write(place.incoming, at: FileNames.exists(url) ? files.freePath(beside: path) : path, id: place.id)
         }
-        let occupantID = store.entries(in: place.id.zone)
-            .first { $0.key != place.id && $0.value.path.lowercased() == path.lowercased() }?.key
+        let held = files.onDisk(path).lowercased()
+        let occupantID = store.entries(in: place.id.zone).first { $0.key != place.id && $0.value.path.lowercased() == held }?.key
         guard !occupant.isFolder else {
             return files.write(place.incoming, at: files.freePath(beside: path), id: place.id)
         }
@@ -72,11 +74,12 @@ extension WorkspaceSync {
     /// failed.
     private func moveAside(_ path: String, entered: SyncRecordID?, for place: FilePlacement) -> Bool {
         let (files, zone) = (place.files, place.id.zone)
+        let spelled = files.onDisk(path)
         guard let moved = files.move(path, to: nameAside(path, entered: entered, files: files)) else {
             return false
         }
         if let workspace = zone.workspace {
-            pinsMoved(from: path, to: moved, in: workspace)
+            pinsMoved(from: spelled, to: moved, in: workspace)
         }
         sendNewFile(at: moved, files: files, zone: zone)
         if let entered {

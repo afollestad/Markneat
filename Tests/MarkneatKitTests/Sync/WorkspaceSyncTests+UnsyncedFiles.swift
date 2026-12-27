@@ -156,6 +156,21 @@ extension WorkspaceSyncTests {
     }
 
     @Test
+    func aNoteSetAsideForOneInOtherCapitalsKeepsItsPin() async throws {
+        try macB.write("mine\n", "meeting.md")
+        macB.host.pins[.notes] = ["meeting.md"]
+        macB.sync.setPinnedPaths(["meeting.md"], in: .notes)
+        try macA.write("theirs\n", "Meeting.md")
+        await macA.sync()
+        await macB.sync.syncNow()
+        await settle()
+
+        #expect(macB.read("Meeting.md") == "theirs\n")
+        let copy = try #require(macB.files().first { $0.value == "mine\n" }?.key)
+        #expect([macA, macB].map { $0.host.pins[.notes] } == [[copy], [copy]])
+    }
+
+    @Test
     func aWindowHearingItsNoteWasSetAsideTakesNothingOfTheOnesNowThere() async throws {
         for mac in [macA, macB] {
             try mac.write(mac === macA ? "for you\n" : "mine\n", "Meeting.md")
