@@ -58,6 +58,7 @@ final class AppSyncHost: WorkspaceSyncHost {
         }
         let (left, now) = (FileTreeLister.realPath(of: from) + "/" + old, FileTreeLister.realPath(of: root) + "/" + new)
         services.summaries.fileMoved(from: left, to: now)
+        services.sessions.itemMoved(from: URL(fileURLWithPath: left), to: URL(fileURLWithPath: now))
         if source != destination {
             // Its tags stay behind, where no lock of it would be told.
             forget([], in: source)

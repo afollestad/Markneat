@@ -189,12 +189,17 @@ public struct AppStorageProfile: @unchecked Sendable {
     /// profile's own for ephemeral profiles, whose deletions would otherwise fill the developer's Trash.
     public var trash: any FileTrashing {
         if isEphemeral {
-            DirectoryTrash(directory: applicationSupportDirectory.appendingPathComponent("Trash", isDirectory: true))
+            DirectoryTrash(directory: trashDirectory)
         } else if !keepsRecentlyDeleted, let systemTrash {
             systemTrash
         } else {
             recentlyDeleted
         }
+    }
+
+    /// Where `trash` keeps what's deleted, but for the system's.
+    public var trashDirectory: URL {
+        applicationSupportDirectory.appendingPathComponent(isEphemeral ? "Trash" : "Recently Deleted", isDirectory: true)
     }
 
     /// Recently Deleted, for a profile that keeps one; outside `workspacesDirectory`, so sync never lists it.

@@ -48,6 +48,170 @@ struct AppSyncHostTests {
         #expect(await host.releaseWorkspace(.make()), "A workspace no window shows has nothing to let go")
     }
 
+    /// In the background, where nothing presents it: moved aside for another note of its name, and changed too.
+    @Test(arguments: [["Mine 2.md"], ["Mine 2.md", "Trip/Mine.md"]])
+    func anOpenNoteMovedAndChangedInTheBackgroundStaysOpen(names: [String]) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = AppSyncHost(services: app.services)
+        let root = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("Trip"), withIntermediateDirectories: true)
+        try Data("Mine\n".utf8).write(to: root.appendingPathComponent("Mine.md"))
+        app.services.workspaceState.update(.internal(.notes)) { $0.selectedFile = "Mine.md" }
+        let window = await app.window(.internal(.notes))
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready }
+
+        app.services.sessions.suspendPresenting()
+        var path = "Mine.md"
+        for name in names {
+            try FileManager.default.moveItem(at: root.appendingPathComponent(path), to: root.appendingPathComponent(name))
+            host.fileMoved(from: path, in: .notes, to: name, in: .notes)
+            path = name
+        }
+        try Data("Theirs\n".utf8).write(to: root.appendingPathComponent("Mine.md"))
+        try Data("Mine, changed\n".utf8).write(to: root.appendingPathComponent(path), options: .atomic)
+        app.services.sessions.resumePresenting()
+
+        try await waitUntil { window.openFile == path }
+        await session.checkDisk()
+        #expect(session.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) } == "Mine, changed\n")
+        await window.deactivate()
+    }
+
+    /// Each writes the file anew, so only where sync says it went finds it.
+    @Test(arguments: [false, true])
+    func anOpenNoteChangedInTheBackgroundAsItsWorkspaceIsRenamedStaysOpen(renamedFirst: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = AppSyncHost(services: app.services)
+        var root = try #require(app.services.workspaces.directory(for: .notes))
+        try Data("Mine\n".utf8).write(to: root.appendingPathComponent("Mine.md"))
+        app.services.workspaceState.update(.internal(.notes)) { $0.selectedFile = "Mine.md" }
+        let window = await app.window(.internal(.notes))
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready }
+
+        app.services.sessions.suspendPresenting()
+        for renamesWorkspace in [renamedFirst, !renamedFirst] {
+            if renamesWorkspace {
+                let old = root
+                try app.services.workspaces.applySyncedName(.notes, "Journal")
+                root = try #require(app.services.workspaces.directory(for: .notes))
+                host.workspaceRenamed(.notes, from: old)
+            } else {
+                try FileManager.default.moveItem(at: root.appendingPathComponent("Mine.md"), to: root.appendingPathComponent("Old.md"))
+                host.fileMoved(from: "Mine.md", in: .notes, to: "Old.md", in: .notes)
+            }
+        }
+        try Data("Mine, changed\n".utf8).write(to: root.appendingPathComponent("Old.md"), options: .atomic)
+        app.services.sessions.resumePresenting()
+
+        try await waitUntil { window.openFile == "Old.md" }
+        await session.checkDisk()
+        #expect(session.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) } == "Mine, changed\n")
+        await window.deactivate()
+    }
+
+    /// Another device's changes, each fetched in the background: deleted and put back, or moved to another workspace as another
+    /// note takes its name.
+    @Test(arguments: [false, true])
+    func aPinnedNoteWrittenAnewInTheBackgroundKeepsItsPin(isPutBack: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let root = try #require(app.services.workspaces.directory(for: .notes))
+        let note = root.appendingPathComponent("Mine.md")
+        try Data("Mine\n".utf8).write(to: note)
+        app.services.workspaceState.update(.internal(.notes)) { $0.selectedFile = "Mine.md" }
+        let window = await app.window(.internal(.notes))
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready }
+        window.setPinned(true, "Mine.md")
+        app.services.workspaceState.allowRemoteImages("Mine.md", in: .internal(.notes))
+
+        app.services.sessions.suspendPresenting()
+        if isPutBack {
+            _ = try app.services.profile.trash.trash(note)
+        } else {
+            let other = try app.services.workspaces.create(named: "Work")
+            let folder = try #require(app.services.workspaces.directory(for: other.id))
+            try FileManager.default.moveItem(at: note, to: folder.appendingPathComponent("Mine.md"))
+        }
+        try Data("Back\n".utf8).write(to: note)
+        app.services.sessions.resumePresenting()
+
+        if isPutBack {
+            await session.checkDisk()
+            #expect(session.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) } == "Back\n")
+            #expect(window.openFile == "Mine.md")
+        } else {
+            try await waitUntil { window.openFile == nil }
+        }
+        let state = app.services.workspaceState.state(for: .internal(.notes))
+        #expect(state.pinnedFiles == ["Mine.md"])
+        #expect(state.remoteImageFiles == (isPutBack ? ["Mine.md"] : []))
+        await window.deactivate()
+    }
+
+    /// Moved in the background as another device's note took its name, then deleted there, and perhaps put back.
+    @Test(arguments: [false, true])
+    func anOpenNoteMovedAsideThenDeletedShowsNoOtherNote(isPutBack: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let host = AppSyncHost(services: app.services)
+        let root = try #require(app.services.workspaces.directory(for: .notes))
+        let (note, aside) = (root.appendingPathComponent("Mine.md"), root.appendingPathComponent("Mine 2.md"))
+        try Data("Mine\n".utf8).write(to: note)
+        app.services.workspaceState.update(.internal(.notes)) { $0.selectedFile = "Mine.md" }
+        let window = await app.window(.internal(.notes))
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready }
+
+        app.services.sessions.suspendPresenting()
+        try FileManager.default.moveItem(at: note, to: aside)
+        host.fileMoved(from: "Mine.md", in: .notes, to: "Mine 2.md", in: .notes)
+        try Data("Theirs\n".utf8).write(to: note)
+        _ = try app.services.profile.trash.trash(aside)
+        if isPutBack {
+            try Data("Back\n".utf8).write(to: aside)
+        }
+        app.services.sessions.resumePresenting()
+
+        try await waitUntil { window.openFile == (isPutBack ? "Mine 2.md" : nil) }
+        if isPutBack {
+            await session.checkDisk()
+            #expect(session.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) } == "Back\n")
+        }
+        // Or the other note's row would be selected with nothing open.
+        await window.loadTree()
+        #expect(window.selectedNote == window.openFile)
+        #expect(app.services.workspaceState.state(for: .internal(.notes)).selectedFile == window.openFile)
+        await window.deactivate()
+    }
+
+    /// Its name is another note's only later, once nothing is open.
+    @Test
+    func anOpenNoteDeletedInTheBackgroundSelectsNoLaterNoteOfItsName() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let root = try #require(app.services.workspaces.directory(for: .notes))
+        let note = root.appendingPathComponent("Mine.md")
+        try Data("Mine\n".utf8).write(to: note)
+        app.services.workspaceState.update(.internal(.notes)) { $0.selectedFile = "Mine.md" }
+        let window = await app.window(.internal(.notes))
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready }
+
+        app.services.sessions.suspendPresenting()
+        _ = try app.services.profile.trash.trash(note)
+        app.services.sessions.resumePresenting()
+        try await waitUntil { window.openFile == nil }
+        try Data("Theirs\n".utf8).write(to: note)
+        await window.loadTree()
+        #expect(window.selectedNote == nil)
+        await window.deactivate()
+    }
+
     @Test
     func aWindowFollowsItsWorkspaceRenamedByAnotherMac() async throws {
         let app = TestApp()

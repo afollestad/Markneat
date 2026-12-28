@@ -34,20 +34,24 @@ public final class DocumentSessionRegistry {
     public var keys: NoteKeyring? {
         rewrites.keys
     }
+    @ObservationIgnored private let trashDirectory: URL?
     /// Cleared by `suspendPresenting()` until `resumePresenting()`: a session claimed meanwhile presents nothing.
     @ObservationIgnored private var presentsFiles = true
     /// Run on each new session before it opens, so a test can stand in for its parsing (a large file's start shown first).
     @ObservationIgnored var preparingSession: (DocumentSession) -> Void = { _ in }
 
-    /// `keys` opens the locked notes `rewrites` are made in, as `storage`'s does those opened.
+    /// `keys` opens the locked notes `rewrites` are made in, as `storage`'s does those opened; `trashDirectory` is where notes
+    /// deleted wait.
     public init(
         storage: any DocumentStorage = FileSystemDocumentStorage(),
         clock: any Clock<Duration> = ContinuousClock(),
-        keys: NoteKeyring? = nil
+        keys: NoteKeyring? = nil,
+        trashDirectory: URL? = nil
     ) {
         rewrites = RewriteExpectations(keys: keys)
         self.storage = storage
         self.clock = clock
+        self.trashDirectory = trashDirectory
     }
 
     /// The session for `url`, opening one when there's none, unless another owner has it.
@@ -81,7 +85,11 @@ public final class DocumentSessionRegistry {
 
     public func resumePresenting() {
         presentsFiles = true
-        sessions.forEach { $0.resumePresenting() }
+        sessions.forEach { $0.resumePresenting(trashDirectory: trashDirectory) }
+    }
+
+    public func itemMoved(from source: URL, to destination: URL) {
+        sessions.forEach { $0.itemMoved(from: source, to: destination) }
     }
 
     public func session(for url: URL) -> DocumentSession? {

@@ -32,6 +32,7 @@ extension AppServices {
     func workspaceMoved(_ id: WorkspaceID, from old: String) {
         if let new = workspaces.directory(for: id).map(FileTreeLister.realPath(of:)) {
             summaries.workspaceMoved(from: old, to: new)
+            sessions.itemMoved(from: URL(fileURLWithPath: old), to: URL(fileURLWithPath: new))
         }
         windows.model(for: .internal(id))?.rootMoved()
     }

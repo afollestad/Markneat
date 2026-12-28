@@ -391,3 +391,49 @@ extension WorkspaceWindowModel {
         await load(WorkspacePaths.parent(of: path))
     }
 }
+
+extension WorkspaceWindowModel {
+    /// The session followed its file to `url`. A move within the workspace keeps it open under its new path; one out of
+    /// the workspace closes it here. A new name someone gave it outside Markneat ends auto-naming, as renaming it in
+    /// the sidebar does.
+    func openFileMoved(to url: URL) {
+        guard root != nil, let old = openFile else {
+            return
+        }
+        guard let path = itemPath(of: url), !path.isEmpty else {
+            if openFileURL.map({ FileManager.default.fileExists(atPath: $0.path) }) == true {
+                // Another note took its name while the app was in the background, and any pin there is that one's.
+                services.workspaceState.forgetMarks(of: [old], in: workspace)
+                services.workspaceState.update(workspace) { state in
+                    state.selectedFile = state.selectedFile == old ? nil : state.selectedFile
+                    state.recentFiles.removeAll { $0 == old }
+                }
+            } else {
+                services.workspaceState.itemRemoved(old, in: workspace)
+            }
+            // Or a note there later would be the selected one, with nothing open.
+            selectedPath = selectedPath == old ? nil : selectedPath
+            Task { await closeOpenFile() }
+            return
+        }
+        moveOpenFile(to: path)
+        if selectedPath == old {
+            selectedPath = path
+        }
+        let oldRealPath = openFileRealPath
+        openFileRealPath = FileTreeLister.realPath(of: url)
+        services.workspaceState.itemMoved(from: old, to: path, in: workspace)
+        if services.workspaceState.isPinned(path, in: workspace) {
+            // The monitor's listing may have landed before the pin moved, leaving the copy on the old path.
+            Task { await loadMovedOpenFile(from: old, to: path) }
+        }
+        services.iCloud.itemMoved(from: old, to: path, in: workspace, made: false)
+        // Moved by another app too: its editor's tags and task count follow it.
+        tagIndex?.itemMoved(from: old, to: path)
+        openFileSummaryMoved(from: oldRealPath)
+        let isOwnRename = ([old] + WorkspacePaths.ancestors(of: old)).contains(where: renamingFrom.contains)
+        if !isOwnRename, (old as NSString).lastPathComponent != url.lastPathComponent {
+            services.workspaceState.setAutoNamed(false, path, in: workspace)
+        }
+    }
+}

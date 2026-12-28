@@ -111,7 +111,9 @@ package final class AppServices {
         recents = RecentWorkspacesStore(fileURL: profile.recentWorkspacesURL)
         settings = SettingsStore(preferences: profile.preferences)
         notesLock = NotesLockStore(fileURL: profile.notesLockURL)
-        sessions = DocumentSessionRegistry(storage: storage ?? FileSystemDocumentStorage(keys: noteKeys), clock: clock, keys: noteKeys)
+        sessions = DocumentSessionRegistry(
+            storage: storage ?? FileSystemDocumentStorage(keys: noteKeys), clock: clock, keys: noteKeys, trashDirectory: profile.trashDirectory
+        )
         files = FileOperations(trash: profile.trash, keys: noteKeys)
         summaries = DocumentSummaries(clock: clock, summarizer: summarizer, storeURL: profile.summariesURL)
         sketchDrafts = SketchDrafts(profile)

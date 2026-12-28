@@ -118,8 +118,7 @@ public final class DocumentSession {
     @ObservationIgnored let agent: DocumentFileAgent
     @ObservationIgnored let presenter: DocumentFilePresenter
     @ObservationIgnored var isPresentingSuspended = false
-    /// The file as it was withdrawn, to find it again should it move meanwhile, unheard.
-    @ObservationIgnored var suspendedBookmark: Data?
+    @ObservationIgnored var suspendedFile: SuspendedFile?
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored let events: AsyncStream<SessionEvent>
     @ObservationIgnored private let continuation: AsyncStream<SessionEvent>.Continuation

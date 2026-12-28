@@ -19,28 +19,52 @@ extension DocumentSession {
             return
         }
         isPresentingSuspended = true
-        suspendedBookmark = try? url.bookmarkData()
+        suspendedFile = SuspendedFile(url)
         NSFileCoordinator.removeFilePresenter(presenter)
     }
 
-    /// Presents the file again, following it to where it moved meanwhile, and checks it for what changed unheard.
-    public func resumePresenting() {
+    /// Sync moved the file at `source`, or the folder it's in, which only a presenter hears of itself.
+    func itemMoved(from source: URL, to destination: URL) {
+        guard isPresentingSuspended else {
+            return
+        }
+        let (path, from) = ((suspendedFile?.movedTo ?? url).canonicalFilePath, source.canonicalFilePath)
+        if path == from {
+            suspendedFile?.moved(to: destination)
+        } else if path.hasPrefix(from + "/") {
+            suspendedFile?.moved(to: destination.appendingPathComponent(String(path.dropFirst(from.count + 1))))
+        }
+    }
+
+    /// Presents the file again, following it to where it moved meanwhile, and checks it for what changed unheard. Not into
+    /// `trashDirectory` where a file is back where sync last had it: put back on another device, a note is written there anew.
+    public func resumePresenting(trashDirectory: URL? = nil) {
         guard isPresentingSuspended else {
             return
         }
         isPresentingSuspended = false
-        let bookmark = suspendedBookmark
-        suspendedBookmark = nil
+        var moved = suspendedFile?.current
+        let home = suspendedFile?.movedTo ?? url
+        suspendedFile = nil
         guard phase != .closed else {
             return
         }
-        var isStale = false
-        if let bookmark, let moved = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI], bookmarkDataIsStale: &isStale),
-           moved.canonicalFilePath != url.canonicalFilePath, FileManager.default.fileExists(atPath: moved.path) {
+        if let found = moved {
+            let isTrashed = trashDirectory.flatMap { WorkspacePaths.relativePath(of: found, in: $0) } != nil
+            // Put by as an earlier version, as a sync app may (`.stversions`), it's not the note even with none in its place.
+            if isTrashed && FileManager.default.fileExists(atPath: home.path) || Self.hiddenFolders(of: found) > Self.hiddenFolders(of: home) {
+                moved = home
+            }
+        }
+        if let moved, moved.canonicalFilePath != url.canonicalFilePath, FileManager.default.fileExists(atPath: moved.path) {
             presenter.presentedItemDidMove(to: moved)
         }
         NSFileCoordinator.addFilePresenter(presenter)
         requestDiskCheck()
+    }
+
+    private static func hiddenFolders(of file: URL) -> Int {
+        file.deletingLastPathComponent().pathComponents.count { $0.hasPrefix(".") }
     }
 
     /// Discards the change on disk and saves the open document over it. Over a file that was deleted meanwhile, it

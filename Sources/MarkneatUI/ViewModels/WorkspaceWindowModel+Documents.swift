@@ -372,41 +372,6 @@ extension WorkspaceWindowModel {
         await open(path)
     }
 
-    // MARK: - Moves
-
-    /// The session followed its file to `url`. A move within the workspace keeps it open under its new path; one out of
-    /// the workspace closes it here. A new name someone gave it outside Markneat ends auto-naming, as renaming it in
-    /// the sidebar does.
-    func openFileMoved(to url: URL) {
-        guard root != nil, let old = openFile else {
-            return
-        }
-        guard let path = itemPath(of: url), !path.isEmpty else {
-            services.workspaceState.itemRemoved(old, in: workspace)
-            Task { await closeOpenFile() }
-            return
-        }
-        moveOpenFile(to: path)
-        if selectedPath == old {
-            selectedPath = path
-        }
-        let oldRealPath = openFileRealPath
-        openFileRealPath = FileTreeLister.realPath(of: url)
-        services.workspaceState.itemMoved(from: old, to: path, in: workspace)
-        if services.workspaceState.isPinned(path, in: workspace) {
-            // The monitor's listing may have landed before the pin moved, leaving the copy on the old path.
-            Task { await loadMovedOpenFile(from: old, to: path) }
-        }
-        services.iCloud.itemMoved(from: old, to: path, in: workspace, made: false)
-        // Moved by another app too: its editor's tags and task count follow it.
-        tagIndex?.itemMoved(from: old, to: path)
-        openFileSummaryMoved(from: oldRealPath)
-        let isOwnRename = ([old] + WorkspacePaths.ancestors(of: old)).contains(where: renamingFrom.contains)
-        if !isOwnRename, (old as NSString).lastPathComponent != url.lastPathComponent {
-            services.workspaceState.setAutoNamed(false, path, in: workspace)
-        }
-    }
-
     // MARK: - Acting on the file
 
     /// What the editor shows text with.
