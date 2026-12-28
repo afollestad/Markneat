@@ -210,6 +210,21 @@ extension SnapshotTests {
 
     @Test
     @MainActor
+    func fileThatCantBeRead() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: notes.appendingPathComponent("Welcome.md").path)
+        let window = await app.window(.internal(.notes))
+        await window.open("Welcome.md")
+        try await waitUntil { window.document?.session?.phase != .loading }
+
+        assertBothAppearances(DocumentPane(model: window), size: CGSize(width: 480, height: 280))
+        await window.deactivate()
+    }
+
+    @Test
+    @MainActor
     func newICloudWorkspaceSheet() async {
         let app = TestApp()
         defer { app.cleanUp() }

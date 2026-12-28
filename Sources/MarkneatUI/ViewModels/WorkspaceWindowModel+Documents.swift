@@ -174,7 +174,7 @@ extension WorkspaceWindowModel {
     }
 
     private func performSwitch(to path: String?, focusingEditor: Bool, trashing: String?) async {
-        if let path, path == openFile {
+        if let path, path == openFile, !couldNotRead {
             if focusingEditor {
                 focusEditor()
             }
@@ -222,6 +222,11 @@ extension WorkspaceWindowModel {
         if focusingEditor {
             focusEditor()
         }
+    }
+
+    /// Whether the open file couldn't be read, which its session never tries again: opening it anew does.
+    var couldNotRead: Bool {
+        if case .failed(.unreadable) = document?.session?.phase { true } else { false }
     }
 
     /// Puts the caret at the start of the open file, in whichever mode shows it.
@@ -386,6 +391,12 @@ extension WorkspaceWindowModel {
         _ = services.installedFonts.generation
         editorThemeBuilds += 1
         return EditorTheme(editorSettings, accent: accent)
+    }
+
+    package func retryOpening() async {
+        if let openFile {
+            await open(openFile)
+        }
     }
 
     /// Saves again after a failure: a deleted file by putting it back, as it can't be saved.

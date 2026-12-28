@@ -365,8 +365,7 @@ extension WorkspaceWindowModel {
     }
 
     /// A file opened at its old path once the move had left it there (picked mid-move, while a big folder's notes were
-    /// still being rewritten) has a session that failed, or never followed: it opens again where it is now, or its
-    /// row there would do nothing, being the open file already.
+    /// still being rewritten) has a session that failed, or never followed: it opens again where it is now.
     private func reopenIfLeftBehind() async {
         guard let root, let openFile, let session = document?.session,
               session.url.canonicalFilePath != WorkspacePaths.url(of: openFile, in: root).canonicalFilePath else {

@@ -194,11 +194,12 @@ extension WorkspaceWindowModel {
 
     /// Opens `path` with the caret at its start, once it's loaded, if nothing else has taken the keyboard by then: a
     /// file slow to load mustn't take typing meant for whatever the person moved on to. The file already open just keeps
-    /// its place, unless a switch away from it is under way, which the pick then takes back. A pick that opens nothing
-    /// (its file went, the file open wouldn't save) gives the keyboard back; discarding the edits that wouldn't save goes
-    /// on to the pick (`discardUnsavedEdits(then:)`), whose file takes it then.
+    /// its place, unless it couldn't be read, or a switch away from it is under way, which the pick then takes back. A pick
+    /// that opens nothing (its file went, the file open wouldn't save) gives the keyboard back; discarding the edits that
+    /// wouldn't save goes on to the pick (`discardUnsavedEdits(then:)`), whose file takes it then.
     package func openQuickly(_ path: String) {
-        guard path != openFile || switchesUnderway > 0 else {
+        let opensAnew = path != openFile || couldNotRead
+        guard opensAnew || switchesUnderway > 0 else {
             // A collapsed split shows the editor only for a selected note: the open one is no longer selected once the
             // person went back to the list.
             if selectedNote == nil {
@@ -209,7 +210,7 @@ extension WorkspaceWindowModel {
         }
         // The file being left gets the keyboard back at once, as on Escape: the switch back to it goes ahead, and typing
         // meanwhile lands in the file the person is headed for.
-        quickOpenHandsOnKeyboard = path != openFile
+        quickOpenHandsOnKeyboard = opensAnew
         showsQuickOpen = false
         quickOpenPick = path
         let leaving = document

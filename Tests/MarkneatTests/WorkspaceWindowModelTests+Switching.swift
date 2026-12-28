@@ -180,6 +180,63 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// Another window that wants the note goes on waiting.
+    @Test(arguments: OpeningAgain.allCases)
+    func anUnreadableNoteOpensOnATryOnceItCanBeRead(way: OpeningAgain) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        let welcome = notes.appendingPathComponent("Welcome.md").path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: welcome)
+        let window = await app.window(.internal(.notes))
+        window.select("Welcome.md")
+        try await waitUntil { window.document != nil }
+        let failed = try #require(window.document?.session)
+        try await waitUntil { failed.phase != .loading }
+        guard case .failed(.unreadable) = failed.phase else {
+            Issue.record("Expected the note to be unreadable, not \(failed.phase)")
+            return
+        }
+        let other = await app.window(.folder(at: notes))
+        await other.open("Welcome.md")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: welcome)
+        switch way {
+        case .row: Self.drag(window).click("Welcome.md")
+        case .tryAgain: await window.retryOpening()
+        case .quickOpen:
+            window.openQuickly("Welcome.md")
+            #expect(window.quickOpenHandsOnKeyboard)
+        }
+        try await waitUntil { window.document?.session?.phase == .ready }
+        #expect(window.openFile == "Welcome.md" && window.selectedPath == "Welcome.md")
+        #expect(app.services.sessions.sessions.count == 1)
+        guard case .elsewhere = other.document?.content else {
+            Issue.record("Expected the note to stay with the window that tried again")
+            return
+        }
+        await other.deactivate()
+        await window.deactivate()
+    }
+
+    /// Trying again couldn't help a file that isn't text, and would lose an open note's undo history.
+    @Test(arguments: ["Picture.md", "Welcome.md"])
+    func openingANoteThatOpenedOrIsBinaryAgainKeepsItsSession(name: String) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let notes = try #require(app.services.workspaces.directory(for: .notes))
+        try Data([0x89, 0x50, 0x4E, 0x47, 0, 0, 0, 1]).write(to: notes.appendingPathComponent("Picture.md"))
+        let window = await app.window(.internal(.notes))
+        await window.open(name)
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase != .loading }
+        #expect(session.phase == (name == "Picture.md" ? .failed(.binary) : .ready))
+
+        await window.open(name)
+        #expect(window.document?.session === session)
+        await window.deactivate()
+    }
+
     @Test
     func aFileOpenElsewhereOpensHereOnceLetGo() async throws {
         let app = TestApp()
@@ -400,4 +457,11 @@ extension WorkspaceWindowModelTests {
         #expect(app.services.workspaceState.state(for: .internal(.notes)).selectedFile == nil)
         await window.deactivate()
     }
+}
+
+/// How a person tries to open a failed note again.
+enum OpeningAgain: CaseIterable {
+    case row
+    case tryAgain
+    case quickOpen
 }

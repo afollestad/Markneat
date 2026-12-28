@@ -57,7 +57,14 @@ private struct SessionPane<Source: View, Rendered: View>: View {
     var body: some View {
         if case .failed(let failure) = session.phase {
             PlaceholderPane {
-                EmptyState(systemImage: "exclamationmark.triangle", title: "Can't Open This File", message: message(for: failure), size: .pane)
+                switch failure {
+                case .binary:
+                    EmptyState(systemImage: Self.failedImage, title: Self.failedTitle, message: "It holds binary data, not text.", size: .pane)
+                case .unreadable(let reason):
+                    EmptyState(systemImage: Self.failedImage, title: Self.failedTitle, message: reason, size: .pane) {
+                        Button("Try Again") { Task { await model.retryOpening() } }
+                    }
+                }
             }
         } else if session.phase == .locked, session.isDeleted {
             PlaceholderPane {
@@ -108,14 +115,8 @@ private struct SessionPane<Source: View, Rendered: View>: View {
         }
     }
 
-    private func message(for failure: DocumentLoadFailure) -> String {
-        switch failure {
-        case .binary:
-            "It holds binary data, not text."
-        case .unreadable(let reason):
-            reason
-        }
-    }
+    private static var failedImage: String { "exclamationmark.triangle" }
+    private static var failedTitle: String { "Can't Open This File" }
 }
 
 /// What stands in for a file's contents, over an empty bottom bar: the sidebar footer's divider carries on across the
