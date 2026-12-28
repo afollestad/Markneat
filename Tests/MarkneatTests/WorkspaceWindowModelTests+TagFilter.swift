@@ -311,8 +311,6 @@ extension WorkspaceWindowModelTests {
         // A note ⌘N made is listed, so searched too.
         await window.newFile(in: "")
         let made = try #require(window.openFile)
-        // Naming it after its line would sleep on the clock the search's pause does.
-        app.services.workspaceState.setAutoNamed(false, made, in: window.workspace)
         let notes = try #require(app.services.workspaces.directory(for: .notes))
         try Data("# Ramen\n".utf8).write(to: notes.appendingPathComponent(made))
         window.searchQuery = "# "
@@ -354,7 +352,8 @@ extension WorkspaceWindowModelTests {
     }
 
     private func settleSearch(_ window: WorkspaceWindowModel, app: TestApp) async throws {
-        await app.clock.waitForSleepers(1)
+        // Told by its deadline: an open note that changes sleeps on this clock too.
+        await app.clock.waitForSleep(until: app.clock.now.advanced(by: WorkspaceWindowModel.searchDelay))
         app.clock.advance(by: WorkspaceWindowModel.searchDelay)
         try await waitUntil { !window.isSearching }
     }
