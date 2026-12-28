@@ -175,6 +175,11 @@ package final class WorkspaceRouter {
         show(.internal(services.workspaces.lastUsedID))
     }
 
+    /// Asks for a new iCloud workspace's name in the last-used one's window.
+    package func newICloudWorkspace() {
+        show(.internal(services.workspaces.lastUsedID), then: .newICloudWorkspace)
+    }
+
     package func open(_ workspace: InternalWorkspace) {
         show(.internal(workspace.id))
     }
@@ -213,4 +218,6 @@ package enum WindowRequest: Equatable {
     case openAlone(String)
     /// A new note at the workspace's root, as ⌘N makes.
     case newNote
+    /// The sheet that names a new iCloud workspace, over what the window would show anyway.
+    case newICloudWorkspace
 }

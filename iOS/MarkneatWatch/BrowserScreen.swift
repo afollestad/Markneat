@@ -66,7 +66,7 @@ struct BrowserScreen: View {
             case .newNote:
                 places = []
                 action = .newNote("")
-            case nil:
+            case .newICloudWorkspace, nil:
                 break
             }
         }

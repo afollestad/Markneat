@@ -324,7 +324,8 @@ package final class WorkspaceWindowModel {
         if case .openAlone = request {
             columnVisibility = .detailOnly
         }
-        startShowingRoot(selecting: request == nil && !state.isOpening ? state.selectedFile : nil)
+        let opensLastNote = request == nil || request == .newICloudWorkspace
+        startShowingRoot(selecting: opensLastNote && !state.isOpening ? state.selectedFile : nil)
         return request.map(carryOut) ?? showing
     }
 

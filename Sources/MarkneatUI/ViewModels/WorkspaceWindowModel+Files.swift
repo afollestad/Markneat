@@ -75,6 +75,9 @@ extension WorkspaceWindowModel {
                 await reveal(file).value
             case .newNote:
                 await newFile(in: "")
+            case .newICloudWorkspace:
+                // One already up may hold something typed, or a command waiting on it.
+                sheet = sheet ?? .newICloudWorkspace
             }
         }
         showing = task

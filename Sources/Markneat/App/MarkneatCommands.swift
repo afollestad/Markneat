@@ -125,12 +125,11 @@ private struct FileCreationCommands: View {
         }
     }
 
-    /// Asks for the name in the front window, opening the last-used workspace first when none is open.
     private func newICloudWorkspace() {
         if let window {
             window.sheet = .newICloudWorkspace
         } else {
-            services.router.openLastICloudWorkspace()
+            services.router.newICloudWorkspace()
         }
     }
 }

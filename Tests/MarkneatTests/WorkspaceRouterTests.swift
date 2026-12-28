@@ -251,6 +251,40 @@ struct WorkspaceRouterTests {
         await window.deactivate()
     }
 
+    /// The note the window last showed opens behind the sheet, so Cancel doesn't leave the window empty.
+    @Test
+    func aNewICloudWorkspaceIsNamedInTheLastUsedOnesWindow() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        try notesWithPlanInTrips(app)
+
+        app.services.router.newICloudWorkspace()
+        #expect(app.opened.workspaces == [.internal(.notes)])
+        let window = await app.window(.internal(.notes))
+        #expect(window.sheet == .newICloudWorkspace)
+        #expect(window.openFile == "Trips/Plan.md")
+        await window.deactivate()
+    }
+
+    @Test(arguments: [nil, WorkspaceSheet.setNotesPassword])
+    func aNewICloudWorkspaceIsNamedInTheLastUsedOnesOpenWindowUnlessASheetIsUp(shown: WorkspaceSheet?) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let work = try app.services.workspaces.create(named: "Work")
+        let notes = await app.window(.internal(.notes))
+        let window = await app.window(.internal(work.id))
+        app.opened.workspaces = []
+        window.sheet = shown
+
+        app.services.router.newICloudWorkspace()
+        await window.showing?.value
+        #expect(window.sheet == shown ?? .newICloudWorkspace)
+        #expect(notes.sheet == nil)
+        #expect(app.opened.workspaces.isEmpty)
+        await notes.deactivate()
+        await window.deactivate()
+    }
+
     @Test
     func widgetLinksReachOnlyKnownWorkspacesAndTheirNotes() throws {
         let app = TestApp()
