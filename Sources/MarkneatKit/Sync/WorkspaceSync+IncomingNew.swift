@@ -24,10 +24,10 @@ extension WorkspaceSync {
         if occupantID == nil, let placed = placeBesideClaim(place) {
             return placed
         }
-        guard let occupantID, let agreed = store.base(occupantID) else {
+        guard let occupantID, let agreed = store.occupying(occupantID) else {
             return takeUnsynced(&place, entered: occupantID)
         }
-        guard Self.yields(occupantID, agreed, to: place.id, place.agreed) else {
+        guard Self.yields(occupantID, agreed, to: place.id, place.agreed, claims: store.claims) else {
             return files.write(place.incoming, at: files.freePath(beside: path), id: place.id)
         }
         guard let moved = files.move(path, to: files.freePath(beside: path)) else {

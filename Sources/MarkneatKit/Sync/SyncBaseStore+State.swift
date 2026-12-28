@@ -28,8 +28,8 @@ extension SyncBaseStore {
         /// `SyncRecord.parent` and `shareName` as the server's version holds them.
         var parent: String?
         var shareName: String?
-        /// When a shared file took its path: its version's `SyncPayloads.File.placedAt`, else that version's own time, so
-        /// every Mac reads it alike (`WorkspaceSync.yields`).
+        /// When a shared file took its path: its version's `SyncPayloads.File.placedAt`, else that version's own time, but for
+        /// another account's version that took it, when the server saved that (`placed(_:by:)`).
         var placedAt: Date?
         /// When the file last gone from here was created, which tells it, put back (`WorkspaceSync.heldDeletions`), from
         /// another given its name.

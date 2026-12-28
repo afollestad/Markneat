@@ -26,6 +26,7 @@ extension WorkspaceSync {
             return
         }
         let records = fetched.changed.filter { $0.belongs(in: fetched.zone) }
+        store.startsApplying(records)
         if records.contains(where: { $0.schemaVersion > SyncBaseStore.version }) {
             store.update { state in
                 state.deferred.insert(id)
@@ -310,9 +311,9 @@ extension WorkspaceSync {
             refetchAfterFailure()
             return
         }
-        let agreed = SyncBaseStore.Base(
+        let agreed = store.placed(SyncBaseStore.Base(
             path: placement.agreed, digest: SyncDigest.of(incoming), origin: payload.origin, movedFrom: placement.movedFrom
-        ).agreeing(with: record)
+        ).agreeing(with: record), by: record)
         var place = FilePlacement(
             id: id, files: files(store, in: root), target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
             editedOn: Self.conflictName(of: record, editedOn: payload.editedOn), basedOn: payload.basedOn, isOthers: !record.isOwn
@@ -450,7 +451,7 @@ extension WorkspaceSync {
         let taken = files.onDisk(path).lowercased()
         guard let occupant = files.store.entries(in: id.zone)
                   .first(where: { $0.key != id && !$0.value.isFolder && $0.value.path.lowercased() == taken })?.key,
-              let held = files.store.base(occupant), Self.yields(occupant, held, to: id, agreed) else {
+              let held = files.store.occupying(occupant), Self.yields(occupant, held, to: id, agreed, claims: files.store.claims) else {
             return true
         }
         guard let moved = files.move(path, to: files.freePath(beside: path)) else {
@@ -465,13 +466,20 @@ extension WorkspaceSync {
     /// Whether the synced file `occupant` makes way for `id` moving onto its path, as every Mac decides alike: otherwise
     /// two Macs that each moved a different file there keep moving the other's aside. A shared file yields to one outside
     /// its share, which a participant who renamed it there never saw: of two shares' files the one placed later, so one
-    /// there before stays; else the greater ID.
+    /// there before stays; else the greater ID. Each is placed when the server saw it, but where a Mac hears of both only now,
+    /// from other people, when they say (`claims`): the server tells only when each was last saved.
     static func yields(
-        _ occupant: SyncRecordID, _ held: SyncBaseStore.Base, to id: SyncRecordID, _ agreed: SyncBaseStore.Base
+        _ occupant: SyncRecordID, _ held: SyncBaseStore.Base, to id: SyncRecordID, _ agreed: SyncBaseStore.Base,
+        claims: [SyncRecordID: Date]
     ) -> Bool {
-        let shareRoot = { (name: String, base: SyncBaseStore.Base) in base.shareName != nil ? name : base.parent }
-        let (moving, staying) = (shareRoot(id.name, agreed), shareRoot(occupant.name, held))
-        let later = (held.placedAt ?? .distantPast, occupant.name) > (agreed.placedAt ?? .distantPast, id.name)
+        // Put there by someone else, one in no share is still theirs.
+        let shareRoot = { (id: SyncRecordID, base: SyncBaseStore.Base) in
+            base.shareName != nil ? id.name : base.parent ?? (claims[id] == nil ? nil : id.name)
+        }
+        let (moving, staying) = (shareRoot(id, agreed), shareRoot(occupant, held))
+        let told = claims[occupant].flatMap { held in claims[id].map { (held, $0) } }
+        let (first, second) = told ?? (held.placedAt ?? .distantPast, agreed.placedAt ?? .distantPast)
+        let later = (first, occupant.name) > (second, id.name)
         return moving == staying ? id < occupant : moving == nil || staying == nil ? staying != nil : later
     }
 }

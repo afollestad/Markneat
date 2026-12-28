@@ -25,6 +25,8 @@ final class SyncBaseStore {
     private(set) var zones: [SyncZone: Records] = [:]
     /// Whether `state` changed since it was saved.
     private var isDirty = false
+    /// When the files of the fetch being applied took their paths.
+    var fetched = FetchedPlaces()
     /// The zones whose records changed since they were saved.
     private var dirtyZones: Set<SyncZone> = []
     /// Each zone's folders by where they're agreed to be, lowercased: worked out when first asked for and kept up to date,
