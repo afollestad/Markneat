@@ -147,11 +147,9 @@ extension WorkspaceSync {
             if sends {
                 await reconcile(workspace)
                 await syncAndWait()
-                // Rewritten since it was read, and locked meanwhile, it would bring its media in only once it opens.
-                _ = await readLinks(of: note(found.root).map { [$0] } ?? [], in: found.root.zone, root: root, keys: keys ?? self.keys)
             }
             sends = true
-            guard let note = shareableNote(found.root) else {
+            guard await releaseUnshown(by: found.root, in: root, keys: keys ?? self.keys), let note = shareableNote(found.root) else {
                 throw CloudKitShareError.notSynced
             }
             do {
@@ -181,6 +179,34 @@ extension WorkspaceSync {
             return shareableNote(begun.id)
         }
         return shareableNote(at: begun.path, in: workspace).flatMap { $0.digest == begun.digest ? $0 : nil }
+    }
+
+    /// Has the files an earlier share of the note `id` held, and it no longer shows, name it as `parent` no more: a share
+    /// holds whatever does. Whether iCloud has them so. Reads the note first: rewritten since it was read, and locked
+    /// meanwhile, it would bring its media in only once it opens.
+    private func releaseUnshown(by id: SyncRecordID, in root: URL, keys: NoteKeyring?, again: Bool = true) async -> Bool {
+        guard let store, let workspace = id.zone.workspace, let note = note(id),
+              await readLinks(of: [note], in: id.zone, root: root, keys: keys),
+              let media = sharedMedia[id], media.read == note else {
+            return false
+        }
+        let links = media.links
+        let shown = Set(links.filter { $0.isShown && $0.isInReach }.compactMap(\.path).map(SharedMedia.key))
+        let unshown = store.baseIDs(in: id.zone).filter { file in
+            store.base(file)?.parent == id.name && store.entry(file).map { !shown.contains(SharedMedia.key($0.path)) } ?? true
+        }
+        guard !unshown.isEmpty else {
+            return true
+        }
+        unshown.forEach { releasing[$0] = id.name }
+        defer { unshown.forEach { releasing[$0] = nil } }
+        await reconcile(workspace)
+        await syncAndWait()
+        guard unshown.allSatisfy({ store.base($0)?.parent != id.name }) else {
+            return false
+        }
+        // Another device's version may have come with that, showing less.
+        return again && self.note(id) != note ? await releaseUnshown(by: id, in: root, keys: keys, again: false) : true
     }
 
     /// Notes the links of `id`, a note about to be shared, as this person's, but for what it returns

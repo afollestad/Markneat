@@ -342,7 +342,22 @@ extension WorkspaceSync {
 
     /// Has `record`'s version, just applied, be the one agreed here.
     private func agree(on record: SyncRecord, as agreed: SyncBaseStore.Base, holding incoming: Data) {
-        sharedNoteArrived(record, from: store?.base(record.id), as: agreed)
+        let before = store?.base(record.id)
+        sharedNoteArrived(record, from: before, as: agreed)
+        if before?.parent != agreed.parent, let chosen = shareParents[record.id.zone]?[record.id.name] {
+            // Let go for a new share (`releaseUnshown`), or in another note's: the next compare says which shows it by then.
+            shareParents[record.id.zone]?[record.id.name] = nil
+            if chosen != agreed.parent, let workspace = record.id.zone.workspace {
+                dirtyWorkspaces.insert(workspace)
+                scheduleLocalSync()
+            }
+        }
+        if before?.shareName != nil, before?.shareName != agreed.shareName {
+            // Those chosen for the share that ended, and never sent, too.
+            shareParents[record.id.zone] = shareParents[record.id.zone]?.filter { name, parent in
+                parent != record.id.name || store?.base(SyncRecordID(zone: record.id.zone, name: name))?.parent == parent
+            }
+        }
         store?.setBase(record.id, agreed)
         store?.setBaseContent(SyncFileReader.mergeableText(incoming), for: record.id)
         queueIfDiffering(record.id)

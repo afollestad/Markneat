@@ -38,6 +38,9 @@ extension WorkspaceSync {
     /// The note whose share `id` goes out in: the one `queueShareMembership` chose, or else the one agreed, while that
     /// note is still here and not leaving; a gone one would fail the save (`CKError.referenceViolation`).
     func shareParent(of id: SyncRecordID) -> String? {
+        guard !isReleasing(id) else {
+            return nil
+        }
         let parent = shareParents[id.zone]?[id.name] ?? store?.liveParent(of: id)
         return parent.flatMap { name in
             let note = SyncRecordID(zone: id.zone, name: name)
@@ -56,9 +59,9 @@ extension WorkspaceSync {
 
     /// Whether `id`'s deletion waits for what names it as `parent` to go out without it (`leavesShare`), as CloudKit won't
     /// delete a record that children name (`CKError.referenceViolation`); or a folder's, for such a deletion of a note it
-    /// held, as for one that waits for the person (`queueDifferences`).
+    /// held, or a file moved out of it that waits to join a share, as for one that waits for the person (`queueDifferences`).
     func waitsForChildren(_ id: SyncRecordID) -> Bool {
-        guard let parents = store?.parentNames(in: id.zone), !parents.isEmpty, let store else {
+        guard let store, case let parents = store.parentNames(in: id.zone), !parents.isEmpty || shareParents[id.zone] != nil else {
             return false
         }
         guard id.name.hasPrefix(SyncRecordID.folderPrefix) else {
@@ -67,9 +70,9 @@ extension WorkspaceSync {
         guard let folder = store.base(id)?.path?.lowercased() else {
             return false
         }
-        return store.pendingIDs(in: id.zone).contains { note in
-            parents.contains(note.name) && store.pending(note)?.isDeletion == true
-                && store.base(note)?.path?.lowercased().hasPrefix(folder + "/") == true
+        return store.pendingIDs(in: id.zone).contains { item in
+            (store.pending(item)?.isDeletion == true ? parents.contains(item.name) : joinWaits(.save(item)) || takesPlaceOfOneToJoin(item))
+                && store.base(item)?.path?.lowercased().hasPrefix(folder + "/") == true
         }
     }
 
@@ -78,9 +81,15 @@ extension WorkspaceSync {
         joinsShare(id) || leavesShare(id)
     }
 
-    /// Whether `id` names as `parent` a note that's leaving (`isLeaving`), which it goes out without.
+    /// Whether `id` names as `parent` a note that's leaving (`isLeaving`) or lets it go (`releaseUnshown`), and goes out
+    /// without it.
     func leavesShare(_ id: SyncRecordID) -> Bool {
-        store?.base(id)?.parent.map { isLeaving(SyncRecordID(zone: id.zone, name: $0)) } == true
+        store?.base(id)?.parent.map { isReleasing(id) || isLeaving(SyncRecordID(zone: id.zone, name: $0)) } == true
+    }
+
+    /// Whether `id` is let go of by the note it's agreed to be in the share of, not by one it has left for another's since.
+    private func isReleasing(_ id: SyncRecordID) -> Bool {
+        releasing[id].map { $0 == store?.base(id)?.parent } == true
     }
 
     /// Whether `id` goes out in a share, as its note or one of its media: written at `SyncPayloads.sharedSchemaVersion`,
@@ -145,6 +154,52 @@ extension WorkspaceSync {
             return false
         }
         return chosen != store?.base(id)?.parent
+    }
+
+    /// Whether `change` would join a share that may have ended since: another Mac's version of its note waits here
+    /// (`held`), or the network cut something since a fetch last reached iCloud (`lastCutOff`), and the engine retries
+    /// its sends perhaps before it fetches. The note may no longer show the file, which would go to the next people.
+    func joinWaits(_ change: SyncPendingChange) -> Bool {
+        guard case .save(let id) = change, joinsShare(id), let parent = shareParents[id.zone]?[id.name] else {
+            return false
+        }
+        return held[SyncRecordID(zone: id.zone, name: parent)] != nil || lastCutOff >= lastFetchReached
+    }
+
+    /// Whether `id`, new there, is where the server still has a file whose save waits to join a share (`joinWaits`): sent
+    /// ahead of that one's move, one of the two would be renamed on other Macs.
+    func takesPlaceOfOneToJoin(_ id: SyncRecordID) -> Bool {
+        guard let store, let path = store.entry(id)?.path.lowercased(), store.base(id)?.path?.lowercased() != path else {
+            return false
+        }
+        return shareParents[id.zone]?.keys.contains { name in
+            let other = SyncRecordID(zone: id.zone, name: name)
+            return store.base(other)?.path?.lowercased() == path && store.pending(other) != nil && joinWaits(.save(other))
+        } == true
+    }
+
+    /// Syncs if a save waits for a fetch to join a share: after a send the network cut, the engine may retry only that.
+    /// `again`: even right after a sync under way.
+    func syncToJoin(again: Bool = false) {
+        if again, isSyncing {
+            syncAsked.asked = true
+            return
+        }
+        Task {
+            if !isSyncing, waitsForTheNetwork {
+                await syncNow()
+            }
+        }
+    }
+
+    /// Whether a save waits to join a share (`joinWaits`).
+    var joinsWaitToGo: Bool {
+        shareParents.contains { zone, parents in
+            parents.keys.contains { name in
+                let id = SyncRecordID(zone: zone, name: name)
+                return store?.pending(id) != nil && joinWaits(.save(id))
+            }
+        }
     }
 
     /// What a folder's or file's pending save holds (`SyncBaseStore.Pending.fingerprint`).

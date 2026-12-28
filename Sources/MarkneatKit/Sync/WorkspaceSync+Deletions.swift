@@ -7,6 +7,7 @@ extension WorkspaceSync {
     /// sync, a workspace's zone save only while it has none agreed and isn't merging (`rejoining`), nothing of a
     /// workspace's items while a move heard there waits for its compare (`Records.followedMoves`), Notes' Welcome once
     /// agreed only after a fetch the network didn't cut has begun since its edit and the last cut (`lastFetchReached`),
+    /// a save that joins a share only while that share is known to go on (`joinWaits`),
     /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), never while
     /// another Mac's version of the file waits here (`held`), one that would stop sharing only once the person lets
     /// it (`waitsToStopSharing`, `State.sharingDeletions`), and one of a note, or of a folder holding it, only once
@@ -38,7 +39,7 @@ extension WorkspaceSync {
             guard case .workspace(let id) = recordID.zone, isSyncable(id), besideClaims[recordID] == nil, !waitsForNewer(change, recordID) else {
                 return false
             }
-            guard !welcomeWaitsForAFetch(recordID, in: store) else {
+            guard !welcomeWaitsForAFetch(recordID, in: store), !joinWaits(change), !takesPlaceOfOneToJoin(recordID) else {
                 return false
             }
             // Built from entries that followed the move, a folder's move would go ahead of the fetch, unlike at its compare.
@@ -376,7 +377,13 @@ extension WorkspaceSync: SyncTransportDelegate {
     }
 
     func shouldSend(_ change: SyncPendingChange) -> Bool {
-        mayGoOut(change)
+        guard !mayGoOut(change) else {
+            return true
+        }
+        if joinWaits(change) {
+            syncToJoin()
+        }
+        return false
     }
 
     func agreedChangeTag(for id: SyncRecordID) -> String? {
@@ -474,9 +481,9 @@ extension WorkspaceSync: SyncTransportDelegate {
     }
 
     /// Whether something waits for a fetch that reaches iCloud: a refetch held for the network, or, since the network
-    /// cut a fetch or a send (`lastCutOff`), Welcome's save, which the engine would otherwise have sent once it was back.
+    /// cut a fetch or a send (`lastCutOff`), a save the engine would otherwise have sent once it was back.
     var waitsForTheNetwork: Bool {
-        refetchHeldOffline || lastCutOff > lastFetchReached && welcomeWaitsToGo
+        refetchHeldOffline || lastCutOff > lastFetchReached && (welcomeWaitsToGo || joinsWaitToGo)
     }
 
     func transportAccountDidChange() {

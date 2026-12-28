@@ -101,9 +101,9 @@ public final class WorkspaceSync {
     /// The failure a fetch showed this sync (`transportFetchFailed`), which a refetch after it clears, unlike one sending
     /// showed.
     @ObservationIgnored var fetchFailureShown: String?
-    /// When the network last failed a fetch, or a save or deletion of Notes' Welcome, a whole send, or a zone's deletion:
-    /// Welcome's agreed save waits for a fetch the network didn't cut begun since (`lastFetchReached`, `mayGoOut`), as
-    /// the engine would otherwise retry it before fetching once the network is back.
+    /// When the network last failed a fetch, or a save or deletion of Notes' Welcome, a save that joins a share, a whole
+    /// send, or a zone's deletion: those saves wait for a fetch the network didn't cut begun since (`lastFetchReached`,
+    /// `mayGoOut`), as the engine would otherwise retry them before fetching once the network is back.
     @ObservationIgnored var lastCutOff: Date = .distantPast
     /// When the latest fetch pass of this connection that the network didn't cut began: one that reached iCloud, though
     /// another failure may have cut it short. Welcome's agreed save waits for one begun since its edit and `lastCutOff`.
@@ -129,10 +129,11 @@ public final class WorkspaceSync {
     @ObservationIgnored var besideClaims: [SyncRecordID: BesideClaim] = [:]
     /// The notes other people share with this account, synced through their own transport.
     @ObservationIgnored var shared: SharedNotesSync?
-    /// What each shared note showed when last read, and the share each medium it shows joins, by zone and record name
-    /// (`WorkspaceSync+Sharing.swift`).
+    /// What each shared note showed when last read, by zone the share each medium joins, and those let go, each with
+    /// the note it's let go by (`releaseUnshown`).
     @ObservationIgnored var sharedMedia: [SyncRecordID: SharedMedia] = [:]
     @ObservationIgnored var shareParents: [SyncZone: [String: String]] = [:]
+    @ObservationIgnored var releasing: [SyncRecordID: String] = [:]
     /// What the person let stop sharing as they moved it to the Trash here (`letTrashStopSharing`), by `StopSharingAnswer.id`.
     @ObservationIgnored var trashAnswers: [Int: TrashAnswer] = [:]
     @ObservationIgnored var lastTrashAnswer = 0

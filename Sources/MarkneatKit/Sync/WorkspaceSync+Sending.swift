@@ -99,16 +99,22 @@ extension WorkspaceSync {
                 return
             }
             store.forgetServerVersion(of: id)
+            if joinsShare(id) {
+                // Deleted elsewhere, maybe with its share, which only a fetch tells.
+                lastCutOff = now()
+            }
             transport.enqueue([.save(id)])
+            // Its fetch came before the deletion.
+            syncToJoin(again: joinsShare(id))
         case .tooLarge:
             break
         case .permissionDenied:
             // Never delivered: only the shared database's results carry it (`CloudKitSendResults.permissionDenied`).
             break
         case .failed(let id, let message, let offline):
-            // The engine retries it once the network is back, perhaps before fetching, so Welcome waits for a fetch first
-            // (`mayGoOut`).
-            if offline, id == nil || id == .notesWelcome {
+            // The engine retries it once the network is back, perhaps before fetching, so Welcome, and what joins a
+            // share, wait for a fetch first (`mayGoOut`).
+            if offline, id.map({ $0 == .notesWelcome || joinsShare($0) }) ?? true {
                 lastCutOff = now()
             }
             reportFailure(message)

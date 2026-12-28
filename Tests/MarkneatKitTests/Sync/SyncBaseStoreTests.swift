@@ -130,7 +130,7 @@ struct SyncBaseStoreTests {
         #expect(reopened.base(notes)?.parent == "file-root")
         #expect(reopened.base(notes)?.shareName == "Share-1")
         reopened.forgetServerVersion(of: notes)
-        #expect(reopened.base(notes)?.parent == "file-root", "Sent again in its share")
+        #expect(reopened.base(notes)?.parent == nil, "Joins its share anew")
         #expect(reopened.base(notes)?.shareName == nil, "Gone with the server's record")
     }
 
