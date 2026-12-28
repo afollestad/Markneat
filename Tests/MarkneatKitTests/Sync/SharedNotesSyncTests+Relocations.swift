@@ -218,4 +218,184 @@ extension SharedNotesSyncTests {
         #expect(macQ.read("Plan.md") == nil)
         expectNoViolations()
     }
+
+    /// The owner moved the note alone. `held`: the person has a picture of that name there already.
+    @Test(arguments: [false, true])
+    func aPictureOutsideItsNotesFolderFollowsItToAnotherWorkspace(held: Bool) async throws {
+        let (macP, work) = try await receiveANoteMovedAlone()
+        let macA = try world.mac("Mac A")
+        if held {
+            try macP.write("my map", "map.png", in: work)
+            #expect(await world.settle())
+        }
+        try moveNote(on: macP, from: macP.folder(), into: macP.folder(work))
+        if !held {
+            try macP.write("my map", "Mine/map.png", in: work)
+        }
+        #expect(await world.settle())
+
+        let folder = held ? "Plan/" : ""
+        #expect(macP.read(folder + "map.png", in: work) == "their map")
+        #expect(macP.read("map.png") == nil && macP.cloud.fileID("map.png")?.zone != .workspace(.notes))
+        try macP.write("their map, marked up", folder + "map.png", in: work)
+        try macA.move("map.png", to: "Trip/map.png")
+        #expect(await world.settle())
+        #expect(macA.read("Trip/map.png") == "their map, marked up")
+        #expect(macP.sync.leaveSharedNote(at: macP.folder(work).appendingPathComponent(folder + "Plan.md")))
+        #expect(await world.settle())
+        #expect(macP.files(in: work) == [held ? "map.png" : "Mine/map.png": "my map"])
+        #expect(!owner.records.values.contains { $0.content?.data() == Data("my map".utf8) })
+    }
+
+    /// At once, or after another sync.
+    @Test(arguments: [false, true])
+    func aPictureOutsideItsNotesFolderComesBackAsTheMoveIsUndone(synced: Bool) async throws {
+        let (macP, work) = try await receiveANoteMovedAlone()
+        try moveNote(on: macP, from: macP.folder(), into: macP.folder(work))
+        if synced {
+            #expect(await world.settle())
+        }
+        try moveNote(on: macP, from: macP.folder(work), into: macP.folder())
+        #expect(await world.settle())
+        #expect(macP.claimedPaths() == ["Plan.md", "map.png"])
+        #expect(macP.read("map.png") == "their map" && macP.files(in: work).isEmpty)
+    }
+
+    /// Within a workspace it stays where it is, on every Mac of theirs, as a file of the person's own may be beside the note.
+    @Test
+    func aPictureOutsideItsNotesFolderStaysAsTheNoteMovesInFinder() async throws {
+        let macQ = await world.addMac("Mac Q", account: "participant")
+        let (macP, _) = try await receiveANoteMovedAlone()
+        try FileManager.default.createDirectory(at: macP.folder().appendingPathComponent("Sub"), withIntermediateDirectories: true)
+        try macP.move("Plan.md", to: "Sub/Plan.md")
+        #expect(await world.settle())
+        try macP.write("my map", "Sub/map.png")
+        #expect(await world.settle())
+        for mac in [macP, macQ] {
+            #expect(mac.read("Sub/map.png") == "my map")
+            #expect(mac.read("map.png") == "their map")
+        }
+    }
+
+    @Test
+    func aNoteMovedToItsPictureFindsItThere() async throws {
+        let (macP, _) = try await receiveANoteMovedAlone()
+        try FileManager.default.createDirectory(at: macP.folder().appendingPathComponent("Pics"), withIntermediateDirectories: true)
+        try macP.move("map.png", to: "Pics/map.png")
+        #expect(await world.settle())
+        try moveNote(on: macP, from: macP.folder(), into: macP.folder().appendingPathComponent("Pics"))
+        #expect(await world.settle())
+        #expect(macP.claimedPaths() == ["Pics/Plan.md", "Pics/map.png"])
+    }
+
+    @Test
+    func aPictureGoneAsItsNoteChangesWorkspaceLeavesNoPlaceToTake() async throws {
+        let (macP, work) = try await receiveANoteMovedAlone()
+        try FileManager.default.removeItem(at: macP.folder().appendingPathComponent("map.png"))
+        #expect(await world.settle())
+        try moveNote(on: macP, from: macP.folder(), into: macP.folder(work))
+        #expect(await world.settle())
+        try macP.write("my map", "map.png", in: work)
+        #expect(await world.settle())
+        #expect(owner.files(in: .notes)["map.png"] == "their map")
+        #expect(macP.read("map.png", in: work) == "my map")
+    }
+
+    /// `dragged`: into the other workspace, in Finder. Otherwise it's deleted, and the person has one of that name there.
+    @Test(arguments: [false, true])
+    func aPictureGoneAsItsNoteChangesWorkspaceNeedsNoFolder(dragged: Bool) async throws {
+        let (macP, work) = try await receiveANoteMovedAlone()
+        let map = macP.folder().appendingPathComponent("map.png")
+        if dragged {
+            try FileManager.default.moveItem(at: map, to: macP.folder(work).appendingPathComponent("map.png"))
+        } else {
+            try FileManager.default.removeItem(at: map)
+            try macP.write("my map", "map.png", in: work)
+        }
+        #expect(await world.settle())
+        try moveNote(on: macP, from: macP.folder(), into: macP.folder(work))
+        #expect(await world.settle())
+        #expect(macP.claimedPaths(in: work) == ["Plan.md"])
+    }
+
+    /// `isBeside`: the picture is in the note's folder, and the person offline, or it would come back beside theirs.
+    @Test(arguments: [false, true])
+    func aPictureOfThePersonsOwnInTheSharedOnesPlaceStays(isBeside: Bool) async throws {
+        let (macP, work) = try await receiveANoteMovedAlone()
+        try macP.write("my map", "Mine/map.png")
+        if isBeside {
+            try world.mac("Mac A").move("Trip/Plan.md", to: "Plan.md")
+        }
+        #expect(await world.settle())
+        macP.transport.failsFetch = isBeside
+        macP.sharedTransport?.failsFetch = isBeside
+        try FileManager.default.removeItem(at: macP.folder().appendingPathComponent("map.png"))
+        try macP.move("Mine/map.png", to: "map.png")
+        await macP.sync()
+        try moveNote(on: macP, from: macP.folder(), into: macP.folder(work))
+        await macP.sync()
+        macP.transport.failsFetch = false
+        macP.sharedTransport?.failsFetch = false
+        #expect(await world.settle())
+        #expect(!owner.records.values.contains { $0.content?.data() == Data("my map".utf8) })
+        #expect(macP.read("map.png") == "my map")
+    }
+
+    /// By an app that writes a new file, right before the move.
+    @Test
+    func aPictureJustSavedAnewOutsideItsNotesFolderGoesAlong() async throws {
+        let (macP, work) = try await receiveANoteMovedAlone()
+        try macP.write("my map", "map.png", in: work)
+        #expect(await world.settle())
+        let map = macP.folder().appendingPathComponent("map.png")
+        try FileManager.default.removeItem(at: map)
+        try macP.write("their map, marked up", "map.png")
+        try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: map.path)
+        try moveNote(on: macP, from: macP.folder(), into: macP.folder(work))
+        #expect(await world.settle())
+        #expect(macP.files(in: work) == ["map.png": "my map", "Plan/Plan.md": "![Map](map.png)\n", "Plan/map.png": "their map, marked up"])
+        #expect(owner.files(in: .notes)["map.png"] == "their map, marked up")
+    }
+
+    /// Offline, as it would come back beside theirs otherwise.
+    @Test
+    func aNoteOfThePersonsOwnInTheSharedOnesPlaceMovesAsTheirs() async throws {
+        let (macP, work) = try await receiveANoteMovedAlone()
+        try macP.write("My own plan\n", "Mine/Plan.md")
+        #expect(await world.settle())
+        macP.transport.failsFetch = true
+        macP.sharedTransport?.failsFetch = true
+        try FileManager.default.removeItem(at: macP.folder().appendingPathComponent("Plan.md"))
+        try macP.move("Mine/Plan.md", to: "Plan.md")
+        await macP.sync()
+        #expect(macP.sync.moveSharedNote(at: macP.folder().appendingPathComponent("Plan.md"), into: macP.folder(work)) == nil)
+        try FileManager.default.moveItem(
+            at: macP.folder().appendingPathComponent("Plan.md"), to: macP.folder(work).appendingPathComponent("Plan.md")
+        )
+        await macP.sync()
+        macP.transport.failsFetch = false
+        macP.sharedTransport?.failsFetch = false
+        #expect(await world.settle())
+        #expect(macP.read("Plan.md", in: work) == "My own plan\n")
+        #expect(!owner.records.values.contains { $0.content?.data() == Data("My own plan\n".utf8) })
+    }
+
+    /// A participant's Mac, with a workspace of its own beside Notes, that holds a note whose owner moved it to `Trip` without
+    /// its picture.
+    private func receiveANoteMovedAlone() async throws -> (SyncTestMac, WorkspaceID) {
+        let macP = await world.addMac("Mac P", account: "participant")
+        let work = try macP.registry.create(named: "Work")
+        #expect(await world.settle())
+        try await share(["Plan.md": "![Map](map.png)\n", "map.png": "their map"], permission: .readWrite)
+        let macA = try world.mac("Mac A")
+        try FileManager.default.createDirectory(at: macA.folder().appendingPathComponent("Trip"), withIntermediateDirectories: true)
+        try macA.move("Plan.md", to: "Trip/Plan.md")
+        #expect(await world.settle())
+        return (macP, work.id)
+    }
+
+    private func moveNote(on mac: SyncTestMac, from source: URL, into folder: URL) throws {
+        let moved = try #require(mac.sync.moveSharedNote(at: source.appendingPathComponent("Plan.md"), into: folder))
+        mac.sync.removeFoldersEmptied(by: moved)
+    }
 }

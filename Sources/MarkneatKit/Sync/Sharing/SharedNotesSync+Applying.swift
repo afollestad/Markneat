@@ -221,11 +221,11 @@ extension SharedNotesSync {
     func freePlacement(
         for root: SyncRecordID, notePath: String, paths: [String]? = nil, at placement: SharePlacement, folder: URL, adopting: Bool = false
     ) -> SharePlacement {
-        var (placement, paths) = (placement, paths ?? relativePaths(of: root).values.sorted())
+        var (placement, paths) = (placement, paths ?? relativePaths(of: root, into: placement.workspace).values.sorted())
         // Out of a folder that's a link here, in which sync lists nothing, with every file of the note's.
         while SyncFileWriter.isPastLink((placement.folder as NSString).appendingPathComponent("note"), in: folder) {
             placement = SharePlacement(workspace: placement.workspace, folder: (placement.folder as NSString).deletingLastPathComponent)
-            paths += relativePaths(of: root).values
+            paths += relativePaths(of: root, into: placement.workspace).values
         }
         let inside = { [placement] (path: String) in placement.folder.isEmpty ? path : placement.folder + "/" + path }
         let lands = { [placement] (path: String) in

@@ -77,6 +77,7 @@ extension SharedNotesSync {
             let before = files(of: note.root)
             var vacated: VacatedFiles?
             if target.workspace != note.workspace || target.folder != here {
+                followReplaced(of: note.root)
                 let placement = freePlacement(for: note.root, notePath: notePath, at: target, folder: top)
                 let (touched, left) = relocateLeavingFolders(note.root, to: placement)
                 vacated = left
@@ -157,6 +158,7 @@ extension SharedNotesSync {
               let folder = sync.registry.intactDirectory(for: agreed.workspace), let notePath = store?.base(root)?.path else {
             return
         }
+        followReplaced(of: root)
         // Beside what they'd land on, here alone: the account's placement stays the one the person chose.
         claimsChanged(in: relocate(root, to: freePlacement(for: root, notePath: notePath, at: agreed, folder: folder), following: true))
     }
@@ -171,8 +173,7 @@ extension SharedNotesSync {
 
     /// `relocate`, leaving the folders its files left, which may be empty now.
     private func relocateLeavingFolders(_ root: SyncRecordID, to placement: SharePlacement) -> (Set<WorkspaceID>, VacatedFiles?) {
-        // Another file is left where it is either way.
-        _ = followReplaced(Array(members(of: root)), of: root)
+        followReplaced(of: root)
         guard let store, let from = placed(root), let source = sync.registry.intactDirectory(for: from.workspace),
               let destination = sync.registry.intactDirectory(for: placement.workspace) else {
             return ([], nil)
@@ -180,7 +181,8 @@ extension SharedNotesSync {
         let inFolder = { (folder: String, path: String) in folder.isEmpty ? path : folder + "/" + path }
         // Where each moved file was placed, not where it was: the folders the person moved one into are theirs.
         var vacated: [String] = []
-        for (id, path) in relativePaths(of: root).sorted(by: { $0.key < $1.key }) {
+        let (paths, inside) = (relativePaths(of: root, into: placement.workspace), relativePaths(of: root))
+        for (id, path) in paths.sorted(by: { $0.key < $1.key }) {
             guard var entry = store.entry(id) else {
                 continue
             }
@@ -194,10 +196,18 @@ extension SharedNotesSync {
             if !SyncFileWriter.isPastLink(entry.path, in: source), !sync.isReplaced(entry, of: id, in: from.workspace),
                (try? CoordinatedFiles.move(source.appendingPathComponent(entry.path), to: url)) != nil {
                 vacated.append(inFolder(from.folder, path))
+            } else if inside[id] == nil {
+                // No fetch would bring it here (`applyShare`), so its place would be left to name a file of the person's own.
+                store.setEntry(id, nil)
+                continue
             }
             // One that didn't move is missed there, and fetched again (`claimsFound`).
             entry.path = target
             store.setEntry(id, entry)
+        }
+        if placement.workspace != from.workspace {
+            // Left where it was, its place would name a file of the person's own there.
+            members(of: root).filter { paths[$0] == nil }.forEach { store.setEntry($0, nil) }
         }
         setPlaced(placement, of: root)
         // At once: moved files that a crash left recorded where they were would go up as the person's own.
@@ -235,19 +245,35 @@ extension SharedNotesSync {
         return sync.listAgain(.workspace(workspace), root: folder)
     }
 
+    /// The same for all of `root`'s files, before they move: another file is left where it is even when it can't look, but one
+    /// of theirs that was only saved anew would be too.
+    func followReplaced(of root: SyncRecordID) {
+        _ = followReplaced(Array(members(of: root)), of: root)
+    }
+
     /// Each of `root`'s files' path relative to its note's folder, as `ownerPath` names it, so a rename made here and
-    /// not yet sent survives a move.
-    func relativePaths(of root: SyncRecordID) -> [SyncRecordID: String] {
+    /// not yet sent survives a move. Into another workspace, one the owner has outside that folder, as when they moved the
+    /// note alone, goes along by where it is beside the note here, if it's still there.
+    func relativePaths(of root: SyncRecordID, into workspace: WorkspaceID? = nil) -> [SyncRecordID: String] {
         guard let store, let notePath = store.base(root)?.path else {
             return [:]
         }
         let noteFolder = (notePath as NSString).deletingLastPathComponent
         var paths: [SyncRecordID: String] = [:]
+        var outside: [SyncRecordID: String] = [:]
+        let from = placed(root)?.workspace
+        let source = workspace == nil || workspace == from ? nil : from.flatMap { sync.registry.intactDirectory(for: $0) }
+        let here = store.entry(root).map { ($0.path as NSString).deletingLastPathComponent }
         for id in members(of: root) {
-            let base = store.base(id)
-            let path = store.entry(id).flatMap { entry in base.flatMap { ownerPath(of: entry, base: $0) } } ?? base?.path
+            let (base, entry) = (store.base(id), store.entry(id))
+            let path = entry.flatMap { entry in base.flatMap { ownerPath(of: entry, base: $0) } } ?? base?.path
             paths[id] = path.flatMap { Self.relative($0, to: noteFolder) }
+            if paths[id] == nil, let entry, let here, let from, let source, FileNames.exists(source.appendingPathComponent(entry.path)),
+               !sync.isReplaced(entry, of: id, in: from) {
+                outside[id] = Self.relative(entry.path, to: here)
+            }
         }
-        return paths
+        let taken = Set(paths.values.map { $0.lowercased() })
+        return paths.merging(outside.filter { !taken.contains($0.value.lowercased()) }) { own, _ in own }
     }
 }
