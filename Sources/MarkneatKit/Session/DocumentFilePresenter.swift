@@ -34,6 +34,11 @@ final class SessionState: Sendable {
         var presentsReplacedFile = false
         var isClosed = false
 
+        /// Neither closed nor locked; one locked over unsaved edits counts until they save.
+        var showsNote: Bool {
+            document != nil && !isClosed
+        }
+
         /// Whether a save for `mode` may write now. Recreating a deleted file is the one save a deletion allows; the
         /// session stays deleted until it succeeds.
         func canSave(_ mode: SaveMode) -> Bool {
@@ -70,6 +75,7 @@ enum SessionEvent: Sendable {
     /// Renamed or moved; the presented URL already follows it.
     case moved(URL)
     case changed
+    case gainedVersion
     case deleted
     case found(AgentFinding)
 }
@@ -122,6 +128,13 @@ final class DocumentFilePresenter: NSObject, NSFilePresenter, Sendable {
         // it is a rename to follow.
         state.update { $0.deletionAnnounced = false }
         events.yield(.changed)
+    }
+
+    func presentedItemDidGain(_ version: NSFileVersion) {
+        // The Mac also tells of versions it keeps of local saves.
+        if version.isConflict {
+            events.yield(.gainedVersion)
+        }
     }
 
     func accommodatePresentedItemDeletion(completionHandler: @escaping @Sendable ((any Error)?) -> Void) {

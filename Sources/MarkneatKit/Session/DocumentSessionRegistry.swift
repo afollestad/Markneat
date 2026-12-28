@@ -26,6 +26,7 @@ public final class DocumentSessionRegistry {
     /// Bumped by every claim, so a release that waited on a save can tell its session was claimed again meanwhile.
     @ObservationIgnored private var claims: [ObjectIdentifier: Int] = [:]
     @ObservationIgnored private let storage: any DocumentStorage
+    @ObservationIgnored private let versions: any ConflictVersionSource
     @ObservationIgnored private let clock: any Clock<Duration>
     /// Rewrites of notes' links Markneat is making as what they point at moves, which open sessions merge into unsaved
     /// edits; every writer of such a rewrite expects it here first.
@@ -44,12 +45,14 @@ public final class DocumentSessionRegistry {
     /// deleted wait.
     public init(
         storage: any DocumentStorage = FileSystemDocumentStorage(),
+        versions: any ConflictVersionSource = SystemConflictVersions(),
         clock: any Clock<Duration> = ContinuousClock(),
         keys: NoteKeyring? = nil,
         trashDirectory: URL? = nil
     ) {
         rewrites = RewriteExpectations(keys: keys)
         self.storage = storage
+        self.versions = versions
         self.clock = clock
         self.trashDirectory = trashDirectory
     }
@@ -65,7 +68,7 @@ public final class DocumentSessionRegistry {
             claims[key, default: 0] += 1
             return .session(existing)
         }
-        let session = DocumentSession(url: url, storage: storage, clock: clock, rewrites: rewrites)
+        let session = DocumentSession(url: url, storage: storage, versions: versions, clock: clock, rewrites: rewrites)
         let key = ObjectIdentifier(session)
         sessions.append(session)
         owners[key] = owner

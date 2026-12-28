@@ -35,13 +35,13 @@ extension SnapshotTests {
         defer { gate.close() }
         let titles = ["One", "Two", "Three"]
         titles.forEach { gate.window.show(WorkspaceError($0, message: "")) }
-        try await gate.poll { gate.host.attachedSheet != nil }
+        try await poll { gate.host.attachedSheet != nil }
         gate.notes.isLeft = true
         await gate.notes.relock()
         gate.notes.isLeft = false
         try await gate.shows()
         for title in titles {
-            try await gate.poll { gate.host.attachedSheet != nil && gate.window.error?.title == title }
+            try await poll { gate.host.attachedSheet != nil && gate.window.error?.title == title }
             await gate.settle()
             #expect(gate.asks == 0)
             let alert = try #require(gate.host.attachedSheet?.contentView)
@@ -134,15 +134,6 @@ private struct GatedPane {
         alert.beginSheetModal(for: host) { _ in }
         active.state = .inactive
         return alert
-    }
-
-    /// For what's not observable, as `waitUntil` needs: a window's sheet.
-    func poll(_ met: () -> Bool) async throws {
-        let start = ContinuousClock.now
-        while !met() {
-            try #require(ContinuousClock.now - start < .seconds(30))
-            try await Task.sleep(for: .milliseconds(10))
-        }
     }
 
     /// The window has the keyboard back before its sheet has ended, as in the app.

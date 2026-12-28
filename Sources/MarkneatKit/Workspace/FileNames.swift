@@ -76,7 +76,7 @@ public enum FileNames {
         return first.isEqual(second)
     }
 
-    private static func url(stem: String, pathExtension: String, in directory: URL) -> URL {
+    static func url(stem: String, pathExtension: String, in directory: URL) -> URL {
         let name = pathExtension.isEmpty ? stem : "\(stem).\(pathExtension)"
         return directory.appendingPathComponent(name, isDirectory: pathExtension.isEmpty)
     }

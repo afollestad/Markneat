@@ -157,17 +157,24 @@ struct SyncFileWriter {
 
     /// Whether a copy labeled `label` holding `digest` is beside `path` already (`writeCopy`).
     func hasCopy(of digest: String, beside path: String, labeled label: String) -> Bool {
-        let url = root.appendingPathComponent(path)
-        let stem = Self.copyStem(url.deletingPathExtension().lastPathComponent, labeled: label, pathExtension: url.pathExtension)
-        let siblings = (try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)) ?? []
-        return siblings.contains { sibling in
+        Self.copy(of: digest, beside: root.appendingPathComponent(path), labeled: label) != nil
+    }
+
+    /// The copy of the file at `url` labeled `label` that holds `digest`, beside it.
+    nonisolated static func copy(of digest: String, beside url: URL, labeled label: String) -> URL? {
+        let stem = copyStem(url.deletingPathExtension().lastPathComponent, labeled: label, pathExtension: url.pathExtension)
+        let folder = url.deletingLastPathComponent()
+        let siblings = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let copy = siblings.first { sibling in
             sibling.pathExtension == url.pathExtension && FileNames.isVariant(sibling.deletingPathExtension().lastPathComponent, of: stem)
                 && SyncDigest.ofFile(sibling) == digest
         }
+        // The listing can spell the folder's path another way, and `==` would then call one file two.
+        return copy.map { FileNames.url(stem: $0.deletingPathExtension().lastPathComponent, pathExtension: $0.pathExtension, in: folder) }
     }
 
     /// "Conflict from <editor>", the name shortened; a device's or person's name can hold `/` or `:`, which a file name can't.
-    static func conflictLabel(from editor: String?) -> String {
+    nonisolated static func conflictLabel(from editor: String?) -> String {
         // By scalar: a `/` that a combining mark follows isn't found otherwise.
         let scalars = (editor ?? "").unicodeScalars.map { ["/", ":", "\0"].contains($0) ? "-" : $0 }
         var name = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -182,7 +189,7 @@ struct SyncFileWriter {
 
     /// "Stem (label)", shortened to leave a name any file system takes (255 bytes) with its extension and a " N" to make
     /// it unique.
-    static func copyStem(_ stem: String, labeled label: String, pathExtension: String) -> String {
+    nonisolated static func copyStem(_ stem: String, labeled label: String, pathExtension: String) -> String {
         let suffix = " (\(label))"
         let room = 255 - (pathExtension.isEmpty ? 0 : pathExtension.utf8.count + 1) - 4 - suffix.utf8.count
         var shortened = stem

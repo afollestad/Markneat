@@ -59,6 +59,28 @@ extension SnapshotTests {
         await model.deactivate()
     }
 
+    @Test func bannersShowTheirWholeMessageAndSeparateButtons() throws {
+        try assertMobileSnapshot(
+            VStack(spacing: 0) {
+                DocumentBanner(systemImage: "doc.on.doc", tint: .orange, message: DocumentBanners.message(forCopies: 1)) {
+                    Button("Show Copy") {}
+                    Button("Dismiss") {}
+                }
+                DocumentBanner(
+                    systemImage: "arrow.triangle.2.circlepath",
+                    tint: .orange,
+                    message: "This file changed on disk while you were editing it."
+                ) {
+                    Button("Keep My Version") {}
+                    Button("Use Version on Disk") {}
+                }
+                DocumentBanner(systemImage: "lock", tint: .secondary, message: "Read-only: you don't have permission to change this file.") {
+                    EmptyView()
+                }
+            }
+        )
+    }
+
     @Test func theBottomBarsDividerReachesTheScreensSides() throws {
         try expectDividerToReachTheSides(of: BottomBar {})
     }

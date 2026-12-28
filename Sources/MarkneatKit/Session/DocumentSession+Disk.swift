@@ -146,6 +146,8 @@ extension DocumentSession {
             }
         case .changed:
             requestDiskCheck()
+        case .gainedVersion:
+            keepOtherVersions()
         case .deleted:
             markDeleted()
             // The check's coordinated read waits for the deleter to finish; a delete that failed leaves the file there,
@@ -155,6 +157,8 @@ extension DocumentSession {
             switch finding.result {
             case .checked(let check):
                 await receive(check, duringSave: false)
+                // One gained before the file changed may have been the note's own text until now.
+                keepOtherVersions()
             case .saved(let outcome):
                 await apply(outcome)
             }

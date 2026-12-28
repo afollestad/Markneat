@@ -289,15 +289,6 @@ extension NotesLockServiceTests {
         summaries.keptChanged()
     }
 
-    /// Files aren't observable, as `waitUntil` needs.
-    private func poll(_ met: () -> Bool) async throws {
-        let start = ContinuousClock.now
-        while !met() {
-            try #require(ContinuousClock.now - start < .seconds(30))
-            try await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     /// As a window that was open left them.
     private func keepTags(of names: [String], in app: TestApp) throws -> TagIndexStore {
         let root = try folder(of: app)

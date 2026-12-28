@@ -32,7 +32,22 @@ package struct DocumentBanners: View {
             }
             if let failure = session.saveFailure {
                 DocumentBanner(systemImage: "exclamationmark.triangle", tint: .red, message: "Couldn't save: \(failure)") {
-                    Button("Retry") { Task { await model.retrySaving() } }
+                    Button("Try Again") { Task { await model.retrySaving() } }
+                }
+            }
+            if let failure = session.versionFailure {
+                DocumentBanner(
+                    systemImage: "exclamationmark.triangle",
+                    tint: .red,
+                    message: Self.message(forUnsavedVersion: failure)
+                ) {
+                    Button("Try Again") { model.retryKeepingOtherVersions() }
+                }
+            }
+            if !session.keptCopies.isEmpty {
+                DocumentBanner(systemImage: "doc.on.doc", tint: .orange, message: Self.message(forCopies: session.keptCopies.count)) {
+                    Button("Show Copy") { model.showKeptCopy() }
+                    Button("Dismiss") { model.dismissKeptCopies() }
                 }
             }
             if let reason = session.readOnlyReason {
@@ -57,6 +72,15 @@ package struct DocumentBanners: View {
         }
     }
 
+    /// Not "another device's": the version set aside can be this one's.
+    package static func message(forCopies count: Int) -> String {
+        count == 1 ? "Another version of this note was saved beside it." : "Other versions of this note were saved beside it."
+    }
+
+    package static func message(forUnsavedVersion failure: String) -> String {
+        "Couldn't save another version of this note: \(failure)"
+    }
+
     private func message(for reason: ReadOnlyReason) -> String {
         switch reason {
         case .notWritable:
@@ -67,7 +91,7 @@ package struct DocumentBanners: View {
     }
 }
 
-/// One line about the open file, across the top of the editor.
+/// A message about the open file, across the top of the editor.
 struct DocumentBanner<Actions: View>: View {
     let systemImage: String
     let tint: Color
@@ -89,14 +113,19 @@ struct DocumentBanner<Actions: View>: View {
                     // One width for every glyph, so every banner's message starts in the same place.
                     .frame(width: 18)
                     .accessibilityHidden(true)
-                Text(message)
-                    .font(.callout)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 6) {
-                    actions
+                // An iPhone rarely has room for both on one line.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        text.lineLimit(1)
+                        buttons
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        text.lineLimit(4)
+                        if Actions.self != EmptyView.self {
+                            buttons
+                        }
+                    }
                 }
-                .controlSize(.small)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -106,5 +135,20 @@ struct DocumentBanner<Actions: View>: View {
         }
         .background(.bar)
         .accessibilityElement(children: .contain)
+    }
+
+    private var text: some View {
+        Text(message)
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 6) {
+            actions
+        }
+        // iOS draws a plain button as bare text, so two of them read as one.
+        .buttonStyle(.bordered)
+        .controlSize(.small)
     }
 }

@@ -281,7 +281,8 @@ struct TestApp {
         summarizer: any DocumentSummarizer = UnavailableSummarizer(),
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = { _, _ in nil },
         companionApp: CompanionApp? = nil,
-        storage: (any DocumentStorage)? = nil
+        storage: (any DocumentStorage)? = nil,
+        conflictVersions: any ConflictVersionSource = SystemConflictVersions()
     ) {
         mac = MacServices(
             profile: profile,
@@ -289,6 +290,7 @@ struct TestApp {
             clock: clock,
             tagClock: tagClock,
             storage: storage,
+            conflictVersions: conflictVersions,
             monitorFactory: monitorFactory,
             updates: updates,
             updateHelper: updateHelper,

@@ -105,6 +105,10 @@ public final class DocumentSession {
     private(set) var incoming: DiskVersion?
     /// The file was deleted, or moved to the Trash, while open.
     public internal(set) var isDeleted = false
+    /// Where other versions of the note, from edits on two devices at once, were saved beside it, until dismissed.
+    public internal(set) var keptCopies: [URL] = []
+    /// Why one couldn't be saved; iCloud Drive still has it.
+    public internal(set) var versionFailure: String?
     /// Counts reloads from disk. Each replaces the document wholesale, so the editor drops its undo history then.
     public internal(set) var reloadCount = 0
 
@@ -117,6 +121,9 @@ public final class DocumentSession {
     @ObservationIgnored let state: SessionState
     @ObservationIgnored let agent: DocumentFileAgent
     @ObservationIgnored let presenter: DocumentFilePresenter
+    @ObservationIgnored let versions: ConflictVersionKeeper
+    @ObservationIgnored var isKeepingVersions = false
+    @ObservationIgnored var keepsVersionsAgain = false
     @ObservationIgnored var isPresentingSuspended = false
     @ObservationIgnored var suspendedFile: SuspendedFile?
     @ObservationIgnored private let clock: any Clock<Duration>
@@ -154,12 +161,14 @@ public final class DocumentSession {
     public init(
         url: URL,
         storage: any DocumentStorage = FileSystemDocumentStorage(),
+        versions: any ConflictVersionSource = SystemConflictVersions(),
         clock: any Clock<Duration> = ContinuousClock(),
         rewrites: RewriteExpectations? = nil
     ) {
         self.url = url
         self.clock = clock
         self.rewrites = rewrites
+        self.versions = ConflictVersionKeeper(source: versions)
         state = SessionState(url: url)
         let (events, continuation) = AsyncStream.makeStream(of: SessionEvent.self)
         self.events = events

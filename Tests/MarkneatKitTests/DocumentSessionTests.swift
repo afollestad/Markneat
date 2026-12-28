@@ -444,10 +444,11 @@ struct DocumentSessionTests {
         _ text: String,
         in folder: TemporaryFolder,
         clock: ManualClock,
-        storage: any DocumentStorage = FileSystemDocumentStorage()
+        storage: any DocumentStorage = FileSystemDocumentStorage(),
+        versions: any ConflictVersionSource = SystemConflictVersions()
     ) async throws -> (DocumentSession, URL) {
         let url = try folder.write(text, to: "Note.md")
-        let session = DocumentSession(url: url, storage: storage, clock: clock)
+        let session = DocumentSession(url: url, storage: storage, versions: versions, clock: clock)
         await session.open()
         return (session, url)
     }

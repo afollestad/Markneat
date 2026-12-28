@@ -45,6 +45,7 @@ extension DocumentSession {
                 await self?.handle(event)
             }
         }
+        keepOtherVersions()
     }
 
     /// Parses `file` and opens it, a large one's start first; `digest` as `adopt(_:from:digest:)` takes it.

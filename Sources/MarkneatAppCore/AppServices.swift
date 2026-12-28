@@ -93,6 +93,7 @@ package final class AppServices {
         clock: any Clock<Duration> = ContinuousClock(),
         tagClock: any Clock<Duration> = ContinuousClock(),
         storage: (any DocumentStorage)? = nil,
+        conflictVersions: any ConflictVersionSource = SystemConflictVersions(),
         summarizer: any DocumentSummarizer
     ) {
         self.profile = profile
@@ -112,7 +113,11 @@ package final class AppServices {
         settings = SettingsStore(preferences: profile.preferences)
         notesLock = NotesLockStore(fileURL: profile.notesLockURL)
         sessions = DocumentSessionRegistry(
-            storage: storage ?? FileSystemDocumentStorage(keys: noteKeys), clock: clock, keys: noteKeys, trashDirectory: profile.trashDirectory
+            storage: storage ?? FileSystemDocumentStorage(keys: noteKeys),
+            versions: conflictVersions,
+            clock: clock,
+            keys: noteKeys,
+            trashDirectory: profile.trashDirectory
         )
         files = FileOperations(trash: profile.trash, keys: noteKeys)
         summaries = DocumentSummaries(clock: clock, summarizer: summarizer, storeURL: profile.summariesURL)

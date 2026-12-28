@@ -59,6 +59,17 @@ public func waitUntil(timeout: Duration = .seconds(30), _ condition: @escaping @
     }
 }
 
+/// `waitUntil` for a condition that isn't observable: what's in a file, a window's sheet.
+public func poll(_ condition: () -> Bool) async throws {
+    let start = ContinuousClock.now
+    while !condition() {
+        guard ContinuousClock.now - start < .seconds(30) else {
+            throw WaitTimedOut()
+        }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
 /// Reads a file as UTF-8 text.
 public func contents(of url: URL) throws -> String {
     try String(contentsOf: url, encoding: .utf8)

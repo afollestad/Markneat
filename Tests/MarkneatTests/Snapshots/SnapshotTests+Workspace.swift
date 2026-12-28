@@ -171,13 +171,24 @@ extension SnapshotTests {
                     Button("Close") {}
                 }
                 DocumentBanner(systemImage: "exclamationmark.triangle", tint: .red, message: "Couldn't save: The disk is full.") {
-                    Button("Retry") {}
+                    Button("Try Again") {}
+                }
+                DocumentBanner(
+                    systemImage: "exclamationmark.triangle",
+                    tint: .red,
+                    message: DocumentBanners.message(forUnsavedVersion: "The disk is full.")
+                ) {
+                    Button("Try Again") {}
+                }
+                DocumentBanner(systemImage: "doc.on.doc", tint: .orange, message: DocumentBanners.message(forCopies: 1)) {
+                    Button("Show Copy") {}
+                    Button("Dismiss") {}
                 }
                 DocumentBanner(systemImage: "lock", tint: .secondary, message: "Read-only: you don't have permission to change this file.") {
                     EmptyView()
                 }
             },
-            size: CGSize(width: 720, height: 180)
+            size: CGSize(width: 720, height: 270)
         )
     }
 
