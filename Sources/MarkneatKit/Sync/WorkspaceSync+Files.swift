@@ -59,13 +59,20 @@ extension WorkspaceSync {
         }
     }
 
-    /// What applies another Mac's files under `root`, a workspace's folder, for `store`.
-    func files(_ store: SyncBaseStore, in root: URL) -> SyncFileWriter {
-        SyncFileWriter(store: store, root: root, trash: trash, report: report) { [weak self] url in
+    /// What applies another device's files under `root`, a workspace's folder, for `store`; `record`'s, when given.
+    func files(_ store: SyncBaseStore, in root: URL, of record: SyncRecord? = nil) -> SyncFileWriter {
+        SyncFileWriter(
+            store: store, root: root, trash: trash, marksDownload: marksDownload, isOthersFile: record?.isOthersFile == true, report: report
+        ) { [weak self] url in
             if let (workspace, path) = self?.workspaceItem(at: url) {
                 self?.host?.noteLocked(at: path, in: workspace)
             }
         }
+    }
+
+    /// `SyncBaseStore.State.clockSkew`.
+    var clockSkew: TimeInterval {
+        store?.state.clockSkew ?? 0
     }
 
     /// Whom a conflict copy of `record` is named for: no one for this account's other Macs' shared versions, which carry
@@ -76,12 +83,14 @@ extension WorkspaceSync {
 
     /// Saves `editor`'s version of the file of `place` beside `path` (`SyncFileWriter.writeConflictCopy`) as a file of the
     /// workspace's own, which goes out with the next compare; `false` when it couldn't be written.
-    func writeConflictCopy(_ data: Data, beside path: String, from editor: String?, of place: FilePlacement) -> Bool {
+    func writeConflictCopy(
+        _ data: Data, beside path: String, from editor: String?, isTheirs: Bool = false, of place: FilePlacement
+    ) -> Bool {
         let (files, zone) = (place.files, place.id.zone)
         if place.isOthers || files.store.links(of: place.id) != nil && !files.store.isOffered(place.id) {
             noteCopy(data, of: path, in: zone, original: place.id)
         }
-        guard let copyPath = files.writeConflictCopy(data, beside: path, from: editor) else {
+        guard let copyPath = files.writeConflictCopy(data, beside: path, from: editor, isTheirs: isTheirs) else {
             return false
         }
         sendNewFile(at: copyPath, files: files, zone: zone)

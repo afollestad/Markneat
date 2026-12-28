@@ -199,6 +199,9 @@ extension SharedNotesSync {
                (try? CoordinatedFiles.move(source.appendingPathComponent(entry.path), to: url)) != nil {
                 vacated.append(inFolder(from.folder, path))
                 sync.host?.fileMoved(from: entry.path, in: from.workspace, to: target, in: placement.workspace)
+                if let marksDownload = sync.marksDownload, SyncFileWriter.isMarkedDownload(url) {
+                    SyncFileWriter.packages(around: url, in: destination).forEach(marksDownload)
+                }
             } else if inside[id] == nil {
                 // No fetch would bring it here (`applyShare`), so its place would be left to name a file of the person's own.
                 store.setEntry(id, nil)

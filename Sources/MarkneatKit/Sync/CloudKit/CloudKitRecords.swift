@@ -147,6 +147,7 @@ enum CloudKitRecords {
             shareName: shareName,
             modifiedBy: ckRecord.lastModifiedUserRecordID.map { editor($0.recordName) }
         )
+        record.createdBy = ckRecord.creatorUserRecordID.map { editor($0.recordName) }
         record.isUnknownType = type == nil
         return record
     }

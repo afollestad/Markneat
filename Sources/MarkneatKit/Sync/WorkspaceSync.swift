@@ -46,6 +46,8 @@ public final class WorkspaceSync {
     @ObservationIgnored let deviceName: String
     @ObservationIgnored let personName: String?
     @ObservationIgnored let monitorFactory: WorkspaceChangeMonitorFactory?
+    /// `SyncMachine.marksDownload`.
+    @ObservationIgnored var marksDownload: ((URL) -> Void)?
     @ObservationIgnored let now: () -> Date
     @ObservationIgnored let sleep: @Sendable (Duration) async throws -> Void
     /// `WelcomeTemplate.versions`, or the templates a test stands in for releases.
@@ -222,11 +224,6 @@ public final class WorkspaceSync {
     /// What opens a locked note for the media it shows (`SharedMedia.read`).
     var keys: NoteKeyring? {
         rewrites?.keys
-    }
-
-    /// `SyncBaseStore.State.clockSkew`.
-    var clockSkew: TimeInterval {
-        store?.state.clockSkew ?? 0
     }
 
     // MARK: - Starting and stopping

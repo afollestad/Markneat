@@ -315,7 +315,7 @@ extension WorkspaceSync {
             path: placement.agreed, digest: SyncDigest.of(incoming), origin: payload.origin, movedFrom: placement.movedFrom
         ).agreeing(with: record), by: record)
         var place = FilePlacement(
-            id: id, files: files(store, in: root), target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
+            id: id, files: files(store, in: root, of: record), target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
             editedOn: Self.conflictName(of: record, editedOn: payload.editedOn), basedOn: payload.basedOn, isOthers: !record.isOwn
         )
         linksArrived(in: place, from: record)
@@ -416,7 +416,7 @@ extension WorkspaceSync {
         case .setAside:
             return setAside(place, at: path, localDigest: localDigest)
         case .keepTheirsBeside:
-            let kept = writeConflictCopy(place.incoming, beside: path, from: place.editedOn, of: place)
+            let kept = writeConflictCopy(place.incoming, beside: path, from: place.editedOn, isTheirs: true, of: place)
             if kept {
                 SyncLog.logger.notice("Kept another Mac's version of a file as a conflict copy")
             }

@@ -16,7 +16,7 @@ extension WorkspaceSync {
             return nil
         }
         let staging = profile.syncDirectory.appendingPathComponent("Staging", isDirectory: true)
-        return WorkspaceSync(
+        let sync = WorkspaceSync(
             registry: stores.workspaces,
             settings: stores.settings,
             notesLock: stores.notesLock,
@@ -30,6 +30,8 @@ extension WorkspaceSync {
             sharedTransport: CloudKitSyncTransport(stagingDirectory: staging.appendingPathComponent("Shared", isDirectory: true), scope: .shared),
             rewrites: rewrites
         )
+        sync.marksDownload = machine.marksDownload
+        return sync
     }
 
     /// Whether everything sync compares with the account reads: before that, what's missing here would go out as deleted

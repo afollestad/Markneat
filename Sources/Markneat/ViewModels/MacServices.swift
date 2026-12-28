@@ -64,7 +64,8 @@ final class MacServices {
             // The computer name Sharing shows, read locally: `Host.current()` can wait on DNS.
             deviceName: { (SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Another Mac") + deviceNameSuffix },
             personName: NSFullUserName().isEmpty ? nil : NSFullUserName(),
-            monitorFactory: monitorFactory
+            monitorFactory: monitorFactory,
+            marksDownload: DownloadMark.add
         )
         services = AppServices(
             profile: profile,

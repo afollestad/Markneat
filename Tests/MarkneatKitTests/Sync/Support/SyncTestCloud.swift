@@ -84,6 +84,7 @@ final class SyncTestCloud {
         stored.serverModifiedAt = now()
         stored.serverCreatedAt = records[record.id]?.serverCreatedAt ?? stored.serverModifiedAt
         stored.modifiedBy = record.modifiedBy ?? .account(ownerName)
+        stored.createdBy = records[record.id]?.createdBy ?? stored.modifiedBy
         records[record.id] = stored
         recordLog.append((sequence, record.id))
     }
@@ -152,6 +153,7 @@ final class SyncTestCloud {
         saved.serverModifiedAt = now()
         saved.serverCreatedAt = records[record.id]?.serverCreatedAt ?? saved.serverModifiedAt
         saved.modifiedBy = .account(account.map(Self.userRecordName) ?? ownerName)
+        saved.createdBy = records[record.id]?.createdBy ?? saved.modifiedBy
         records[record.id] = saved
         recordLog.append((sequence, record.id))
         var answer = saved

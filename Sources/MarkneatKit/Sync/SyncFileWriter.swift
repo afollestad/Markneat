@@ -7,6 +7,10 @@ struct SyncFileWriter {
     let store: SyncBaseStore
     let root: URL
     let trash: any FileTrashing
+    /// `SyncMachine.marksDownload`.
+    var marksDownload: ((URL) -> Void)?
+    /// Whether what it saves is someone else's file (`SyncRecord.isOthersFile`).
+    var isOthersFile = false
     /// Says what went wrong, for Settings.
     let report: (String) -> Void
     /// Told of a locked note written where none was.
@@ -33,6 +37,7 @@ struct SyncFileWriter {
     func write(_ data: Data, at path: String, id: SyncRecordID) -> Bool {
         let url = root.appendingPathComponent(path)
         let locks = LockedNoteEnvelope.isLocked(data) && !MarkdownFileStore.isLocked(url)
+        let mark = Self.downloadMark(of: url)
         do {
             try check(path)
             try CoordinatedFiles.makeFolder(url.deletingLastPathComponent())
@@ -41,11 +46,61 @@ struct SyncFileWriter {
             report("Markneat couldn't save “\(url.lastPathComponent)” from another device. It tries again with the next sync.")
             return false
         }
+        if isOthersFile {
+            markDownload(url)
+        } else if let mark {
+            // Replacing the file drops it, though what someone else wrote may still be there.
+            mark.withUnsafeBytes { _ = setxattr(url.path, Self.downloadMarkName, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }
+        }
         setEntry(id, path: path, digest: SyncDigest.of(data))
         if locks {
             locked(url)
         }
         return true
+    }
+
+    /// Not a note: it opens here, and people send theirs on.
+    private func markDownload(_ url: URL) {
+        if let marksDownload, !MarkdownFileTypes.isMarkdown(url) {
+            marksDownload(url)
+            markPackages(around: url)
+        }
+    }
+
+    private func markPackages(around url: URL, besides known: [URL] = []) {
+        if let marksDownload {
+            Self.packages(around: url, in: root).filter { !known.contains($0) }.forEach(marksDownload)
+        }
+    }
+
+    /// The packages (`.workflow`) in `root` that `url` is in, each of which opens as a file does.
+    static func packages(around url: URL, in root: URL) -> [URL] {
+        var found: [URL] = []
+        var folder = url.deletingLastPathComponent()
+        while folder.pathComponents.count > root.pathComponents.count {
+            if (try? folder.resourceValues(forKeys: [.isPackageKey]))?.isPackage == true {
+                found.append(folder)
+            }
+            folder.deleteLastPathComponent()
+        }
+        return found
+    }
+
+    /// Whether the file at `url` has macOS's mark (`SyncMachine.marksDownload`).
+    static func isMarkedDownload(_ url: URL) -> Bool {
+        getxattr(url.path, downloadMarkName, nil, 0, 0, XATTR_NOFOLLOW) >= 0
+    }
+
+    private static let downloadMarkName = "com.apple.quarantine"
+
+    private static func downloadMark(of url: URL) -> Data? {
+        let count = getxattr(url.path, downloadMarkName, nil, 0, 0, XATTR_NOFOLLOW)
+        guard count > 0 else {
+            return nil
+        }
+        var mark = Data(count: count)
+        let read = mark.withUnsafeMutableBytes { getxattr(url.path, downloadMarkName, $0.baseAddress, count, 0, XATTR_NOFOLLOW) }
+        return read == count ? mark : nil
     }
 
     /// `path` as the disk spells what's there (`onDisk(_:in:)`), for telling which record holds it.
@@ -66,13 +121,17 @@ struct SyncFileWriter {
     }
 
     /// Saves `data`, `editor`'s version of the file at `path`, beside it as "Name (Conflict from <editor>)", returning the copy's
-    /// path, which has no record yet; `nil` when it couldn't be written.
-    func writeConflictCopy(_ data: Data, beside path: String, from editor: String?) -> String? {
-        writeCopy(data, beside: path, labeled: Self.conflictLabel(from: editor))
+    /// path, which has no record yet; `nil` when it couldn't be written. `isTheirs` when it's the version that arrived.
+    func writeConflictCopy(_ data: Data, beside path: String, from editor: String?, isTheirs: Bool = false) -> String? {
+        let copy = writeCopy(data, beside: path, labeled: Self.conflictLabel(from: editor))
+        if isTheirs, isOthersFile, let copy {
+            markDownload(root.appendingPathComponent(copy))
+        }
+        return copy
     }
 
     /// Saves `data` beside the file at `path` as "Name (label)", returning the copy's path; `nil` when it couldn't be
-    /// written.
+    /// written. Where that file is marked as a download, so is a copy of what someone else saved.
     func writeCopy(_ data: Data, beside path: String, labeled label: String) -> String? {
         let url = root.appendingPathComponent(path)
         let stem = Self.copyStem(url.deletingPathExtension().lastPathComponent, labeled: label, pathExtension: url.pathExtension)
@@ -84,6 +143,9 @@ struct SyncFileWriter {
         } catch {
             report("Markneat couldn't save a copy of “\(url.lastPathComponent)”. It tries again with the next sync.")
             return nil
+        }
+        if Self.isMarkedDownload(url) {
+            markDownload(copy)
         }
         return copyPath
     }
@@ -139,8 +201,16 @@ struct SyncFileWriter {
         let target = root.appendingPathComponent(destination)
         do {
             try check(destination)
+            let packages = Self.packages(around: source, in: root)
             try CoordinatedFiles.makeFolder(target.deletingLastPathComponent())
             try CoordinatedFiles.move(source, to: target)
+            if isOthersFile, source.pathExtension.lowercased() != target.pathExtension.lowercased() {
+                // Leave to open it was for what it was.
+                markDownload(target)
+            } else if Self.isMarkedDownload(target) {
+                // Marked afresh, it would lose the person's leave to open it, as would a package it was in.
+                markPackages(around: target, besides: packages)
+            }
             return destination
         } catch {
             report("Markneat couldn't move “\(source.lastPathComponent)” as another device did. It tries again with the next sync.")

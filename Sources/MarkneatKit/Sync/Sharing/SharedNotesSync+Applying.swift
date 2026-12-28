@@ -135,7 +135,6 @@ extension SharedNotesSync {
         let local = { (path: String, folder: String) in
             Self.relative(path, to: folder).map { here.isEmpty ? $0 : here + "/" + $0 }
         }
-        let files = sync.files(store, in: folder)
         for record in records.sorted(by: { ($0.id == root ? 0 : 1, $0.id) < ($1.id == root ? 0 : 1, $1.id) }) {
             guard let path = Self.path(of: record), let target = local(path, noteFolder) else {
                 continue
@@ -145,6 +144,7 @@ extension SharedNotesSync {
                 touched.formUnion(removeMedium(record.id))
             }
             let landing = Landing(path: target, agreed: store.base(record.id)?.path.flatMap { path in agreedFolder.flatMap { local(path, $0) } })
+            let files = sync.files(store, in: folder, of: record)
             if applyFile(record, ownerPath: path, at: landing, in: placement.workspace, files: files) {
                 touched.insert(placement.workspace)
             }

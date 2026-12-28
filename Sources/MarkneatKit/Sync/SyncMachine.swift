@@ -9,16 +9,20 @@ public struct SyncMachine {
     /// The login account's name, for shared edits iCloud leaves unnamed (`WorkspaceSync.sharingName`).
     public var personName: String?
     public var monitorFactory: WorkspaceChangeMonitorFactory?
+    /// Marks a file someone else saved as downloaded, where the system checks one before it opens it.
+    public var marksDownload: ((URL) -> Void)?
 
     public init(
         isEntitled: Bool,
         deviceName: @escaping () -> String,
         personName: String?,
-        monitorFactory: WorkspaceChangeMonitorFactory?
+        monitorFactory: WorkspaceChangeMonitorFactory?,
+        marksDownload: ((URL) -> Void)? = nil
     ) {
         self.isEntitled = isEntitled
         self.deviceName = deviceName
         self.personName = personName
         self.monitorFactory = monitorFactory
+        self.marksDownload = marksDownload
     }
 }

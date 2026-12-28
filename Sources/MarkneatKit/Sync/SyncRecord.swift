@@ -228,6 +228,8 @@ struct SyncRecord: Equatable, Sendable {
     var shareName: String?
     /// Who saved this version, as the server says (`CKRecord.lastModifiedUserRecordID`).
     var modifiedBy: SyncEditor?
+    /// Who saved the first one (`CKRecord.creatorUserRecordID`): this account's devices save others' files again, as to move one.
+    var createdBy: SyncEditor?
     /// Whether this version doesn't know its type, for which `type` only stands in.
     var isUnknownType = false
 
@@ -269,6 +271,11 @@ struct SyncRecord: Equatable, Sendable {
     /// Whether this account saved it, or the server doesn't say who did.
     var isOwn: Bool {
         (modifiedBy ?? .thisAccount) == .thisAccount
+    }
+
+    /// Whether someone else made the file or saved it last.
+    var isOthersFile: Bool {
+        !isOwn || (createdBy ?? .thisAccount) != .thisAccount
     }
 
     /// Whether the record counts in `zone`: anyone who can edit a shared note can save one of any type under it, so a

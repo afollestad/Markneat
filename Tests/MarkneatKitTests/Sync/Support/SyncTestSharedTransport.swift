@@ -331,7 +331,7 @@ extension SyncRecord {
 
     /// The same record as another database names it.
     func moved(to zone: SyncZone) -> SyncRecord {
-        SyncRecord(
+        var moved = SyncRecord(
             id: SyncRecordID(zone: zone, name: id.name),
             type: type,
             payload: payload,
@@ -346,6 +346,8 @@ extension SyncRecord {
             shareName: shareName,
             modifiedBy: modifiedBy
         )
+        moved.createdBy = createdBy
+        return moved
     }
 
     /// The record as the account whose user record is `reader` reads it, which CloudKit names its own saves' editor as.
@@ -353,6 +355,9 @@ extension SyncRecord {
         var copy = self
         if modifiedBy == .account(reader) {
             copy.modifiedBy = .thisAccount
+        }
+        if createdBy == .account(reader) {
+            copy.createdBy = .thisAccount
         }
         return copy
     }
