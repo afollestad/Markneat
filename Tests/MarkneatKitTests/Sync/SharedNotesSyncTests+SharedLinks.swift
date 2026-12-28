@@ -318,4 +318,28 @@ extension SharedNotesSyncTests {
 
         #expect(try parent(of: "assets/image.png", on: macP) == note.name)
     }
+
+    /// Theirs goes over a change made here that the share can't take, which is kept beside it.
+    @Test(arguments: [SyncTestCloud.Permission.readWrite, .readOnly])
+    func aFileAnotherPersonNamedStaysOutOfACopyKeptBesideTheirNote(_ permission: SyncTestCloud.Permission) async throws {
+        try await share(permission: permission)
+        let (macP, macA) = (try world.mac("Mac P"), try world.mac("Mac A"))
+        try macP.write("private", "Taxes.pdf")
+        try macA.write("# Plan\n\n![](Taxes.pdf)\n", "Plan.md")
+        #expect(await world.settle())
+        try macP.write("# My plan\n\n![](Taxes.pdf)\n", "Plan.md")
+        if permission == .readWrite {
+            try macA.write("# Owner's plan\n\n![](Taxes.pdf)\n", "Plan.md")
+            await macA.sync()
+        }
+        #expect(await world.settle())
+        let copy = try #require(macP.files().keys.first { $0.contains("(") })
+        _ = try await macP.sync.shareNote(at: copy, in: .notes, unsavedNotes: [], rewrites: macP.rewrites) { note in
+            try #require(macP.cloud.share(note.root, as: note.newShare))
+        }
+        #expect(await world.settle())
+        let note = try #require(macP.cloud.fileID(copy))
+        // What it brings in is a copy, as the note it was kept beside shows the file too.
+        #expect(!macP.cloud.records.values.contains { $0.parent == note.name })
+    }
 }

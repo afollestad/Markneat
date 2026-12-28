@@ -42,7 +42,7 @@ extension SyncBaseStore {
         changeRecords(in: zone) { records in
             (records.priorDigests, records.priorNames) = ([:], [:])
             records.keptOut = [:]
-            records.unreadNotes = []
+            (records.unreadNotes, records.copies) = ([], [:])
         }
     }
 

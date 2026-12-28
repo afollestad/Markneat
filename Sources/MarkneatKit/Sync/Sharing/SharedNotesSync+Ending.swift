@@ -323,18 +323,35 @@ extension SharedNotesSync {
             return
         }
         let folder = sync.registry.intactDirectory(for: workspace) ?? store.directory
-        // By file, not path: on a volume that tells case apart, as an iPhone's does, this person's can differ by that alone.
-        let node = { (path: String) in AssetAwareMover.FileNode(of: folder.appendingPathComponent(path)) }
-        let shared = Set(members(of: root).compactMap { store.entry($0).flatMap { node($0.path) } })
         for (id, entry) in notes {
-            let links = store.baseContent(id).flatMap { SharedMedia.links(in: $0, at: entry.path, in: folder, keys: nil)?.links }
-            let others = links?.filter { $0.path.flatMap(node).map(shared.contains) != true }
+            let others = linksOutsideShare(of: id, at: entry.path, in: folder, root: root)
             if others?.isEmpty != true {
                 entry.digest.map { sync.store?.leaveLinksUnread(holding: $0, in: .workspace(workspace)) }
                 sync.keepOut(others ?? [], in: .workspace(workspace), root: folder)
             }
         }
         sync.store?.save()
+    }
+
+    /// `WorkspaceSync.noteCopy(_:of:in:original:)` for the note `id`, unless as last agreed it names only files in its share.
+    func noteCopy(_ data: Data, of id: SyncRecordID, at path: String, in workspace: WorkspaceID, folder: URL) {
+        let others = root(of: id).flatMap { linksOutsideShare(of: id, at: path, in: folder, root: $0) }
+        if others?.isEmpty != true {
+            sync.noteCopy(data, of: path, in: .workspace(workspace))
+        }
+    }
+
+    /// The links in the note `id` as last agreed, at `path` in `folder`, that lead to no file of `root`'s share; `nil` when
+    /// it can't be read.
+    private func linksOutsideShare(of id: SyncRecordID, at path: String, in folder: URL, root: SyncRecordID) -> Set<SharedMedia.Link>? {
+        guard let store else {
+            return nil
+        }
+        // By file, not path: on a volume that tells case apart, as an iPhone's does, this person's can differ by that alone.
+        let node = { (path: String) in AssetAwareMover.FileNode(of: folder.appendingPathComponent(path)) }
+        let shared = Set(members(of: root).compactMap { store.entry($0).flatMap { node($0.path) } })
+        let links = store.baseContent(id).flatMap { SharedMedia.links(in: $0, at: path, in: folder, keys: nil)?.links }
+        return links?.filter { $0.path.flatMap(node).map(shared.contains) != true }
     }
 
     /// Lets go of `root`'s share here, its files left as they are.

@@ -387,7 +387,7 @@ extension SharedNotesSync {
             written = true
         } else if refused.contains(arrival.id) {
             let name = (path as NSString).lastPathComponent
-            let kept = keepBeside(path, files: files, label: "Your Changes") { copy in
+            let kept = keepBeside(path, of: arrival, label: "Your Changes") { copy in
                 "You can only view “\(name)” now, so your changes to it were saved as “\((copy as NSString).lastPathComponent)”."
             }
             written = kept && files.write(arrival.incoming, at: path, id: arrival.id)
@@ -399,7 +399,7 @@ extension SharedNotesSync {
         } else if let merged = merged(arrival, at: path) {
             written = files.write(merged, at: path, id: arrival.id)
         } else {
-            written = keepBeside(path, files: files, label: SyncFileWriter.conflictLabel(from: sync.deviceName))
+            written = keepBeside(path, of: arrival, label: SyncFileWriter.conflictLabel(from: sync.deviceName))
                 && files.write(arrival.incoming, at: path, id: arrival.id)
         }
         if written {
@@ -470,19 +470,18 @@ extension SharedNotesSync {
 
     /// Keeps the file at `path` beside it as "Name (label)", unless one an attempt whose write then failed kept is there
     /// already; a copy made tells the person its `notice`.
-    private func keepBeside(_ path: String, files: SyncFileWriter, label: String, notice: ((String) -> String)? = nil) -> Bool {
-        guard let data = try? Data(contentsOf: files.root.appendingPathComponent(path)) else {
+    private func keepBeside(_ path: String, of arrival: Arrival, label: String, notice: ((String) -> String)? = nil) -> Bool {
+        guard let data = try? Data(contentsOf: arrival.files.root.appendingPathComponent(path)) else {
             return false
         }
-        if files.hasCopy(of: SyncDigest.of(data), beside: path, labeled: label) {
+        if arrival.files.hasCopy(of: SyncDigest.of(data), beside: path, labeled: label) {
             return true
         }
-        guard let copy = files.writeCopy(data, beside: path, labeled: label) else {
+        noteCopy(data, of: arrival.id, at: path, in: arrival.workspace, folder: arrival.files.root)
+        guard let copy = arrival.files.writeCopy(data, beside: path, labeled: label) else {
             return false
         }
-        if let notice {
-            sync.report(notice(copy))
-        }
+        notice.map { sync.report($0(copy)) }
         return true
     }
 

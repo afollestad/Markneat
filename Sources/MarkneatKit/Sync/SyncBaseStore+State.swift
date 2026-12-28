@@ -163,6 +163,8 @@ extension SyncBaseStore {
         /// What notes that went with links not read yet held, or ones other people shared, by digest, so those links count as
         /// arrived once one is back, or stays.
         var unreadNotes: Set<String> = []
+        /// The note each conflict copy among those was kept beside, whose links tell its own apart, by the same digest.
+        var copies: [String: String] = [:]
         /// The media sync put in the place of another file, by record name, with the notes whose links were followed since:
         /// a link first seen in any other may be for the file that was there.
         var swapped: [String: Set<String>] = [:]
@@ -195,6 +197,7 @@ extension SyncBaseStore {
             links = try container.decodeIfPresent([String: KeptLinks].self, forKey: .links) ?? [:]
             keptOut = try container.decodeIfPresent([String: SharedLinks.File].self, forKey: .keptOut) ?? [:]
             unreadNotes = try container.decodeIfPresent(Set<String>.self, forKey: .unreadNotes) ?? []
+            copies = try container.decodeIfPresent([String: String].self, forKey: .copies) ?? [:]
             swapped = try container.decodeIfPresent([String: Set<String>].self, forKey: .swapped) ?? [:]
             offered = try container.decodeIfPresent(Set<String>.self, forKey: .offered) ?? []
             newShares = try container.decodeIfPresent([String: String].self, forKey: .newShares) ?? [:]
@@ -204,7 +207,8 @@ extension SyncBaseStore {
         var isEmpty: Bool {
             bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
                 && !followedMoves && shares.isEmpty && edits.isEmpty && names.isEmpty && links.isEmpty && keptOut.isEmpty
-                && unreadNotes.isEmpty && swapped.isEmpty && offered.isEmpty && newShares.isEmpty && newer.isEmpty
+                && unreadNotes.isEmpty && copies.isEmpty && swapped.isEmpty && offered.isEmpty
+                && newShares.isEmpty && newer.isEmpty
         }
     }
 

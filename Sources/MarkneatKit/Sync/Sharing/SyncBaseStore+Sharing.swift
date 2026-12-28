@@ -33,8 +33,10 @@ extension SyncBaseStore {
     /// The share `id`, a note with a record of its own only now, was in as another's: a copy of a shared one. Nothing says
     /// which.
     func earlierShare(of id: SyncRecordID) -> String? {
-        links(of: id) != nil && !isOffered(id) ? "Share-earlier" : nil
+        links(of: id) != nil && !isOffered(id) ? Self.earlierShareName : nil
     }
+
+    static let earlierShareName = "Share-earlier"
 
     /// The notes in `zone` whose links are kept.
     func linkIDs(in zone: SyncZone) -> [SyncRecordID] {
@@ -109,9 +111,13 @@ extension SyncBaseStore {
         changeRecords(in: id.zone) { $0.links[id.name, default: KeptLinks()].isUnread = true }
     }
 
-    /// The same for a note once it's back holding `digest`, under another record in `zone`.
-    func leaveLinksUnread(holding digest: String, in zone: SyncZone) {
-        changeRecords(in: zone) { $0.unreadNotes.insert(digest) }
+    /// The same for a note once it's back holding `digest`, under another record in `zone`; but for the links kept of
+    /// `original`, the note a copy holding it is kept beside.
+    func leaveLinksUnread(holding digest: String, in zone: SyncZone, copyOf original: SyncRecordID? = nil) {
+        changeRecords(in: zone) { records in
+            records.unreadNotes.insert(digest)
+            records.copies[digest] = original?.name
+        }
     }
 
     /// Adds `files` to `Records.keptOut` of `zone`.
@@ -288,7 +294,9 @@ extension SyncBaseStore.Records {
     mutating func linksFollow(_ name: String, to entry: SyncBaseStore.Entry?) {
         if let entry {
             if entries[name] == nil, links[name] == nil, let digest = entry.digest, unreadNotes.contains(digest) {
-                links[name] = .init()
+                // The original may no longer know theirs: any it doesn't count as arrived.
+                links[name] = copies[digest].flatMap { links[$0] } ?? .init()
+                links[name]?.isUnread = true
             }
             let folders = [entries[name], entry].compactMap { ($0?.path as NSString?)?.deletingLastPathComponent }
             if folders.count == 2, folders[0] != folders[1] {
@@ -308,6 +316,10 @@ extension SyncBaseStore.Records {
         newShares[name] = nil
         let digest = entries[name]?.digest ?? bases[name]?.digest
         guard let kept = links.removeValue(forKey: name), !wasOffered else {
+            return
+        }
+        // One whose links count as arrived anyway, should it be back, needs no other note to go without its files.
+        guard digest.map(unreadNotes.contains) != true else {
             return
         }
         keptOut.merge(kept.files.filter { !$0.value.joins }) { _, now in now }

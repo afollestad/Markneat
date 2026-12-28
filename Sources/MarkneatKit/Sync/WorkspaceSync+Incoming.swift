@@ -416,7 +416,7 @@ extension WorkspaceSync {
         case .setAside:
             return setAside(place, at: path, localDigest: localDigest)
         case .keepTheirsBeside:
-            let kept = writeConflictCopy(place.incoming, beside: path, from: place.editedOn, files: place.files, zone: place.id.zone)
+            let kept = writeConflictCopy(place.incoming, beside: path, from: place.editedOn, of: place)
             if kept {
                 SyncLog.logger.notice("Kept another Mac's version of a file as a conflict copy")
             }
@@ -453,7 +453,7 @@ extension WorkspaceSync {
     private func setAside(_ place: FilePlacement, at path: String, localDigest: String) -> Bool {
         if !place.files.hasConflictCopy(of: localDigest, beside: path, from: deviceName) {
             guard let ours = try? Data(contentsOf: place.files.root.appendingPathComponent(path)),
-                  writeConflictCopy(ours, beside: path, from: deviceName, files: place.files, zone: place.id.zone) else {
+                  writeConflictCopy(ours, beside: path, from: deviceName, of: place) else {
                 return false
             }
             SyncLog.logger.notice("Kept this Mac's version of a file beside another Mac's")

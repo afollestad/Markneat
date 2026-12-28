@@ -11,6 +11,9 @@ extension WorkspaceSync {
         if record.modifiedBy != .thisAccount, before.map({ $0.path != place.agreed.path }) == true {
             store.noteFreed([id])
         }
+        if before == nil, place.agreed.lastShare == SyncBaseStore.earlierShareName, let digest = place.agreed.digest {
+            store.leaveLinksUnread(holding: digest, in: id.zone)
+        }
         let isShareNew = place.agreed.share(after: before).map { $0 != before?.lastShare } == true
         let isSharedAnew = shareArrived(in: place, after: before, store: store)
         if LockedNoteEnvelope.isLocked(place.incoming) {

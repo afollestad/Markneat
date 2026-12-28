@@ -74,14 +74,37 @@ extension WorkspaceSync {
         record.modifiedBy == .thisAccount && record.schemaVersion >= SyncPayloads.sharedSchemaVersion ? nil : editedOn
     }
 
-    /// Saves `editor`'s version beside `path` (`SyncFileWriter.writeConflictCopy`) as a file of the workspace's own, which
-    /// goes out with the next compare; `false` when it couldn't be written.
-    func writeConflictCopy(_ data: Data, beside path: String, from editor: String?, files: SyncFileWriter, zone: SyncZone) -> Bool {
+    /// Saves `editor`'s version of the file of `place` beside `path` (`SyncFileWriter.writeConflictCopy`) as a file of the
+    /// workspace's own, which goes out with the next compare; `false` when it couldn't be written.
+    func writeConflictCopy(_ data: Data, beside path: String, from editor: String?, of place: FilePlacement) -> Bool {
+        let (files, zone) = (place.files, place.id.zone)
+        if place.isOthers || files.store.links(of: place.id) != nil && !files.store.isOffered(place.id) {
+            noteCopy(data, of: path, in: zone, original: place.id)
+        }
         guard let copyPath = files.writeConflictCopy(data, beside: path, from: editor) else {
             return false
         }
         sendNewFile(at: copyPath, files: files, zone: zone)
         return true
+    }
+
+    /// Has the links of `data`, about to be kept beside the note at `path` as one of `zone`'s own, count as other people's
+    /// should the person share it, as someone they shared that note with may have written them; but for those kept of
+    /// `original`, that note's record.
+    func noteCopy(_ data: Data, of path: String, in zone: SyncZone, original: SyncRecordID? = nil) {
+        guard let store, MarkdownFileTypes.isMarkdown(URL(fileURLWithPath: path)) else {
+            return
+        }
+        let root = zone.workspace.flatMap(registry.intactDirectory) ?? store.directory
+        // An empty one's digest is every new note's too.
+        guard SharedMedia.links(in: data, at: path, in: root, keys: nil)?.links.isEmpty != true else {
+            return
+        }
+        // A locked copy keeps nothing in the clear.
+        let isKept = original.flatMap(store.links).map { !LockedNoteEnvelope.isLocked(data) || $0.data.isEmpty || $0.isSealed } == true
+        store.leaveLinksUnread(holding: SyncDigest.of(data), in: zone, copyOf: isKept ? original : nil)
+        // Now, or a crash once the copy is there has its links read as added here.
+        store.save()
     }
 
     /// Has the next compare send the file at `path`, which sync just put there as one of the workspace's own.
