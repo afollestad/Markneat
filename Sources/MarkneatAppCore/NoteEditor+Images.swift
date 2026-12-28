@@ -67,7 +67,7 @@ extension NoteEditor {
         case .remote(let url):
             switch await ImageReads.remoteData(url, limit: ImageReads.maxRemoteBytes) {
             case .body(let body):
-                return loaded(body, width: width)
+                return await ImageReads.onReads { loaded(body, width: width) }
             case .refused:
                 return .unreadable
             case .unreachable:

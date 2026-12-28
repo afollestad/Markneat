@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import Synchronization
+import UniformTypeIdentifiers
 
 /// Reading a note's images, as every app's decoder does.
 public enum ImageReads {
@@ -14,6 +15,17 @@ public enum ImageReads {
     public static let minSide: CGFloat = 0.000_001
     /// The largest file an image is read from: past this it isn't one worth showing.
     public static let maxFileBytes = 256 * 1_024 * 1_024
+
+    /// The most bytes a bitmap may decode to: many are decoded whole for any size they're shown at, and a PNG of 32,000
+    /// pixels a side, 121 KB when blank, takes gigabytes.
+    public static let maxDecodedBytes = decodedLimit(memory: ProcessInfo.processInfo.physicalMemory)
+    /// Held while decoding a large bitmap: a note may show many at once.
+    private static let largeDecode = Mutex(())
+
+    /// `maxDecodedBytes` for a device with `memory` bytes. An A3 page scanned at 1,200 dpi takes 1.1 GB.
+    static func decodedLimit(memory: UInt64) -> Double {
+        min(Double(memory / 4), 1_536 * 1_024 * 1_024)
+    }
 
     /// `size`, when an image can sensibly have it.
     public static func sane(_ size: CGSize) -> CGSize? {
@@ -85,17 +97,56 @@ public enum ImageReads {
         return (source, size)
     }
 
-    /// The first image's pixel size, turned as its orientation says, from `source`'s properties.
+    /// Whether `source` holds a bitmap, one too large to read (`pixelSize(_:)`) included, or one behind an image that can't be
+    /// read, as in an icon: `NSImage` goes on to that. A PDF's images are its pages, slow to go through when there are many.
+    public static func isBitmap(_ source: CGImageSource) -> Bool {
+        !isType(.pdf, source) && (0..<CGImageSourceGetCount(source)).contains { claim(of: source, at: $0) != nil }
+    }
+
+    /// The first image's pixel size, turned as its orientation says, from `source`'s properties, when it can sensibly
+    /// have it.
     public static func pixelSize(_ source: CGImageSource) -> CGSize? {
-        guard CGImageSourceGetCount(source) > 0,
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+        claim(of: source).flatMap { $0.bytes <= maxDecodedBytes ? sane($0.size) : nil }
+    }
+
+    /// The pixel size of the image at `index`, as `pixelSize(_:)` gives the first's, and about what it takes decoded whole.
+    private static func claim(of source: CGImageSource, at index: Int = 0) -> (size: CGSize, bytes: Double)? {
+        guard CGImageSourceGetCount(source) > index,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int,
               width > 0, height > 0 else {
             return nil
         }
         // Orientations 5 through 8 turn the image a quarter, swapping its sides.
         let turned = (5...8).contains(properties[kCGImagePropertyOrientation] as? Int ?? 1)
-        return sane(turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height))
+        let size = turned ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+        let depth = max(properties[kCGImagePropertyDepth] as? Int ?? 8, 8)
+        // Large scans of drawings are gray; one with alpha takes two channels.
+        let channels = properties[kCGImagePropertyColorModel] as? String == kCGImagePropertyColorModelGray as String ? 2.0 : 4
+        let bytes = copies(of: source, properties: properties) * Double(width) * Double(height) * channels * Double(depth) / 8
+        return (size, bytes)
+    }
+
+    /// How many times over ImageIO holds an image of `source` as it decodes it, measured.
+    private static func copies(of source: CGImageSource, properties: [CFString: Any]) -> Double {
+        let isAnimated = CGImageSourceGetCount(source) > 1
+        if isType(.webP, source) {
+            return isAnimated ? 4 : 2
+        }
+        if CGImageSourceGetType(source) as String? == "public.jpeg-xl" {
+            // A progressive one: nothing tells it from a plain one, which takes two.
+            return 8
+        }
+        if CGImageSourceGetType(source) as String? == "public.radiance" {
+            return 4
+        }
+        // One animated with a single frame counts one image, as a plain one does.
+        let hasDelay = (properties[kCGImagePropertyPNGDictionary] as? [CFString: Any])?[kCGImagePropertyAPNGDelayTime] != nil
+        return isType(.gif, source) || isType(.png, source) && (isAnimated || hasDelay) ? 2 : 1
+    }
+
+    private static func isType(_ type: UTType, _ source: CGImageSource) -> Bool {
+        CGImageSourceGetType(source) as String? == type.identifier
     }
 
     /// `source`'s first image decoded with no side longer than `side` pixels, turned as its EXIF orientation says.
@@ -106,7 +157,15 @@ public enum ImageReads {
             kCGImageSourceThumbnailMaxPixelSize: side,
             kCGImageSourceShouldCacheImmediately: true
         ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        let decode = { CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) }
+        // Photos are scaled as they're read, but for a rare kind of JPEG, so a note of many needn't wait. A camera's raw one
+        // is developed whole, in up to 11 times what it claims: none is refused for it, but they take turns.
+        let isPhoto = isType(.jpeg, source) || isType(.heic, source)
+        let isRaw = CGImageSourceGetType(source).flatMap { UTType($0 as String) }?.conforms(to: .rawImage) == true
+        guard let claim = claim(of: source), isRaw || claim.bytes > maxDecodedBytes / (isPhoto ? 4 : 16) else {
+            return decode()
+        }
+        return largeDecode.withLock { _ in decode() }
     }
 
     /// What a web read came to.

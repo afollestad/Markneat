@@ -48,7 +48,7 @@ nonisolated package enum ImageDecoder {
         case .remote(let url):
             switch await ImageReads.remoteData(url, limit: ImageReads.maxRemoteBytes) {
             case .body(let body):
-                return Decode(image: decode(body, side: side, fit: fit))
+                return await ImageReads.onReads { Decode(image: decode(body, side: side, fit: fit)) }
             case .refused:
                 return Decode()
             case .unreachable:
@@ -76,6 +76,10 @@ nonisolated package enum ImageDecoder {
     package static func decode(_ data: Data, side: Int = maxPixelSize, fit: ImageFit? = nil) -> DecodedImage? {
         if let bitmap = decodeBitmap(data, side: side, fit: fit) {
             return bitmap
+        }
+        // One too large to read, which `PlatformImage` would decode whole.
+        guard CGImageSourceCreateWithData(data as CFData, nil).map(ImageReads.isBitmap) != true else {
+            return nil
         }
         guard let image = PlatformImage(data: data), let size = ImageReads.sane(image.size) else {
             return decodePDF(data, side: side, fit: fit)
@@ -105,7 +109,7 @@ nonisolated package enum ImageDecoder {
                 return Probe()
             }
             source = CGImageSourceCreateWithURL(file.url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary)
-            let isVector = source.flatMap(ImageReads.pixelSize) == nil
+            let isVector = source.map(ImageReads.isBitmap) != true
             if isVector, LockedImageEnvelope.isLocked(file.url) {
                 let (size, isDeferred) = probeLocked(file, vectorLimit: vectorLimit, keys: keys)
                 return Probe(size: size, isDeferred: isDeferred, isSealed: true)
@@ -133,7 +137,7 @@ nonisolated package enum ImageDecoder {
 
     private static func probe(_ data: Data, vectorLimit: Int) -> (size: CGSize?, isDeferred: Bool) {
         let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary)
-        guard source.flatMap(ImageReads.pixelSize) == nil, data.count <= maxProbedVectorBytes else {
+        guard source.map(ImageReads.isBitmap) != true, data.count <= maxProbedVectorBytes else {
             return (source.flatMap(ImageReads.pixelSize), false)
         }
         guard data.count <= vectorLimit else {
