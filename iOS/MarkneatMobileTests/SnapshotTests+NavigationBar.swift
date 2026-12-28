@@ -60,4 +60,32 @@ extension SnapshotTests {
 
         await model.deactivate()
     }
+
+    /// Several launches, as SwiftUI lost the selection in about one of six.
+    @Test func aNoteReopenedAtLaunchCountsAsShown() async throws {
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            return
+        }
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let root = try #require(mobile.services.workspaces.directory(for: .notes))
+        try Data("Text\n".utf8).write(to: root.appendingPathComponent("Welcome.md"))
+        mobile.services.workspaceState.update(.internal(.notes)) { $0.selectedFile = "Welcome.md" }
+
+        for launch in 1...15 {
+            let model = WorkspaceWindowModel(workspace: .internal(.notes), services: mobile.services, editor: mobile.editor)
+            let window = try shownWindow()
+            window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+            try await poll {
+                let navigation = window.first(UINavigationBar.self)?.delegate as? UINavigationController
+                return navigation?.viewControllers.count == 2 && navigation?.transitionCoordinator == nil
+                    && model.document?.session?.phase == .ready
+            }
+            #expect(!model.hidesEditor, "Launch \(launch)")
+            window.isHidden = true
+            window.rootViewController = nil
+            await model.deactivate()
+        }
+    }
 }

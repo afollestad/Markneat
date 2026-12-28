@@ -40,7 +40,11 @@ struct WorkspaceScreen: View {
                 isSearchFocused: $isSearchFocused
             )
         } detail: {
-            DocumentDetail(model: model)
+            DocumentDetail(model: model) { note in
+                if note != nil {
+                    openEditor()
+                }
+            }
         }
         .modifier(WorkspacePresentations(model: model))
         .sheet(isPresented: $settings.isShown) {
@@ -48,6 +52,8 @@ struct WorkspaceScreen: View {
         }
         .modifier(QuickOpenOverlay(model: model, top: 8))
         .onChange(of: model.wantsSearchFocus, initial: true) { showSearch() }
+        // Not alone: a list that pushes the editor first, as at launch, can keep this from hearing of it. The split would go
+        // on as if the list showed, and an alert over the editor push it again without its title.
         .onChange(of: model.selectedNote, initial: true) { _, note in
             if note != nil {
                 openEditor()
@@ -173,6 +179,7 @@ private struct OutlinePresentation: ViewModifier {
 /// The open file, in the rendered or source editor.
 private struct DocumentDetail: View {
     @Bindable var model: WorkspaceWindowModel
+    let noteSelected: (String?) -> Void
     /// A compact width has the formatting over the keyboard instead (`KeyboardBar`).
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var width: CGFloat = 0
@@ -186,6 +193,7 @@ private struct DocumentDetail: View {
             }
         }
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { width = $0 }
+        .onChange(of: model.selectedNote, initial: true) { _, note in noteSelected(note) }
         .navigationTitle(model.document == nil ? "" : model.title)
         .navigationBarTitleDisplayMode(.inline)
         .modifier(OutlinePresentation(model: model))
