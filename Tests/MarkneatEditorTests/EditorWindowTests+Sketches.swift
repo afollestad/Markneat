@@ -358,7 +358,7 @@ extension EditorWindowTests {
         (draft.source, draft.draft) = (source, UUID())
 
         editing.controller.resumeSketch(draft)
-        try await waitUntil { editing.markdown.contains("assets/sketch.png") }
+        try await waitUntil { edits.count > 0 && editing.markdown.contains("assets/sketch.png") }
 
         #expect(canvas.opened.map(\.editing) == [draft])
         #expect(editing.markdown == expected)
