@@ -274,17 +274,9 @@ extension SyncBaseStore {
     /// Seals what's kept in the clear of `id`'s links once `note`, its bytes, is locked: with its key, or any in `keys` should
     /// none open it; dropped without one.
     func sealLinks(of id: SyncRecordID, as note: @autoclosure () -> Data?, keys: NoteKeyring?) {
-        guard var kept = links(of: id), !kept.data.isEmpty, !kept.isSealed else {
-            return
+        if var kept = links(of: id), kept.seal(as: note(), keys: keys) {
+            setLinks(of: id, kept)
         }
-        let own = note().flatMap { try? MarkdownFileStore.opened($0, with: keys).key }
-        if let key = own ?? keys?.all.first, let sealed = try? LockedNoteEnvelope.seal(kept.data, with: key) {
-            kept.data = sealed
-        } else {
-            kept.data = Data()
-            kept.isUnread = true
-        }
-        setLinks(of: id, kept)
     }
 }
 
@@ -293,6 +285,9 @@ extension SyncBaseStore.Records {
     /// nothing kept holds its text; but while its share lasts, it can be back under the same record.
     mutating func linksFollow(_ name: String, to entry: SyncBaseStore.Entry?) {
         if let entry {
+            if !travelled.isEmpty, !entry.isFolder, let arrived = travelled.removeValue(forKey: entry.path.lowercased()) {
+                linksTravelled(arrived, to: name)
+            }
             if entries[name] == nil, links[name] == nil, let digest = entry.digest, unreadNotes.contains(digest) {
                 // The original may no longer know theirs: any it doesn't count as arrived.
                 links[name] = copies[digest].flatMap { links[$0] } ?? .init()
@@ -306,6 +301,14 @@ extension SyncBaseStore.Records {
             links[name]?.data = Data()
         } else {
             linksGo(name)
+        }
+    }
+
+    /// Has `arrived`, what was kept of the note `name` where it was, stand for its links, unless some are kept here.
+    mutating func linksTravelled(_ arrived: SyncBaseStore.KeptLinks, to name: String) {
+        if links[name]?.data.isEmpty != false {
+            links[name] = arrived
+            offered.remove(name)
         }
     }
 
@@ -330,6 +333,21 @@ extension SyncBaseStore.Records {
 }
 
 extension SyncBaseStore.KeptLinks {
+    /// `SyncBaseStore.sealLinks(of:as:keys:)`; `false` with nothing in the clear.
+    mutating func seal(as note: @autoclosure () -> Data?, keys: NoteKeyring?) -> Bool {
+        guard !data.isEmpty, !isSealed else {
+            return false
+        }
+        let own = note().flatMap { try? MarkdownFileStore.opened($0, with: keys).key }
+        if let key = own ?? keys?.all.first, let sealed = try? LockedNoteEnvelope.seal(data, with: key) {
+            data = sealed
+        } else {
+            data = Data()
+            isUnread = true
+        }
+        return true
+    }
+
     /// One from before `brought` and `hasMoved` were kept reads without them, as a key missing fails the whole zone's file.
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)

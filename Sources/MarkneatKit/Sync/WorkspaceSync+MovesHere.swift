@@ -55,6 +55,7 @@ extension WorkspaceSync {
             return
         }
         let zone = SyncZone.workspace(workspace)
+        store.travelledMoved(from: from, to: path, in: zone)
         let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName }
         let (source, target) = (from.lowercased(), path.lowercased())
         let zoneClaims = claims(in: zone) ?? [:]

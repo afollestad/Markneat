@@ -343,7 +343,7 @@ extension SharedNotesSync {
 
     /// The links in the note `id` as last agreed, at `path` in `folder`, that lead to no file of `root`'s share; `nil` when
     /// it can't be read.
-    private func linksOutsideShare(of id: SyncRecordID, at path: String, in folder: URL, root: SyncRecordID) -> Set<SharedMedia.Link>? {
+    func linksOutsideShare(of id: SyncRecordID, at path: String, in folder: URL, root: SyncRecordID) -> Set<SharedMedia.Link>? {
         guard let store else {
             return nil
         }

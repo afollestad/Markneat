@@ -229,7 +229,7 @@ extension WorkspaceSync {
             applyScan(items, in: zone)
             queueDifferences(in: zone)
             reconcilePins(in: id, listed: Set(items.map(\.path)))
-            store.setFollowedMoves(false, in: zone)
+            store.compared(in: zone, listed: items)
             uncompared.remove(id)
             offerWithdrawals()
             await queueShareMembership(in: zone, root: root, listedAfter: renames)

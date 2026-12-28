@@ -81,6 +81,7 @@ extension WorkspaceSync {
         if let workspace = zone.workspace {
             pinsMoved(from: spelled, to: moved, in: workspace)
         }
+        files.store.travelledMoved(from: spelled, to: moved, in: zone)
         sendNewFile(at: moved, files: files, zone: zone)
         if let entered {
             files.setEntry(entered, path: moved)

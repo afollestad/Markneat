@@ -61,6 +61,7 @@ extension WorkspaceSync {
                         store.sealLinks(of: id, as: try? Data(contentsOf: root.appendingPathComponent(entry.path)), keys: keys)
                     }
                 }
+                store.sealTravelled(in: .workspace(workspace.id), root: root, locked: paths, keys: keys)
             }
             store.save()
         }

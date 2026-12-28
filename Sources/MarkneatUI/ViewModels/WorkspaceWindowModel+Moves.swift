@@ -206,9 +206,12 @@ extension WorkspaceWindowModel {
         let copying = request.mode == .copy
         request.unsavedNotes = await saveOpenNotes(beforeMoving: request.item, copying: copying)
         request.earlier = landings?.moved ?? [:]
+        // Within a workspace, a moved note keeps its record.
+        let links = copying || request.crossesWorkspaces ? services.iCloud.sync?.linksLeaving(request.item) : nil
         do {
             let outcome = try await FileWork.onQueue { [request] in try AssetAwareMover.transfer(request) }
             landings?.record(request, landedAt: outcome.destination)
+            links.map { services.iCloud.sync?.linksTravelled($0, to: outcome.destination) }
             if !copying {
                 services.sketchDrafts.itemMoved(from: request.item, to: outcome.destination)
             }
@@ -224,13 +227,15 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Puts back what `undo` describes, returning the notes whose links didn't go back.
+    /// Puts back what `undo` describes, with what's kept of its notes, returning those whose links didn't go back.
     func putBack(_ undo: AssetAwareMover.Undo) async throws -> [URL] {
         let (files, rewrites) = (services.files, services.sessions.rewrites)
+        let links = undo.mode == .move ? services.iCloud.sync?.linksLeaving(undo.destination) : nil
         // Putting a moved note's wiki links back reads the workspace (`FileWork.onQueue`).
         let unrestored = try await FileWork.onQueue { try files.undo(undo, rewrites: rewrites) }
         if undo.mode == .move {
             services.sketchDrafts.itemMoved(from: undo.destination, to: undo.item)
+            links.map { services.iCloud.sync?.linksTravelled($0, to: undo.item) }
         }
         return unrestored
     }

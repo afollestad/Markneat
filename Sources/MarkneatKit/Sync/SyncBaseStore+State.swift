@@ -163,6 +163,9 @@ extension SyncBaseStore {
         /// What notes that went with links not read yet held, or ones other people shared, by digest, so those links count as
         /// arrived once one is back, or stays.
         var unreadNotes: Set<String> = []
+        /// What was kept of the links of notes that came from elsewhere, by lowercased path, until a compare gives each a
+        /// record (`WorkspaceSync.linksTravelled`).
+        var travelled: [String: KeptLinks] = [:]
         /// The note each conflict copy among those was kept beside, whose links tell its own apart, by the same digest.
         var copies: [String: String] = [:]
         /// The media sync put in the place of another file, by record name, with the notes whose links were followed since:
@@ -197,6 +200,7 @@ extension SyncBaseStore {
             links = try container.decodeIfPresent([String: KeptLinks].self, forKey: .links) ?? [:]
             keptOut = try container.decodeIfPresent([String: SharedLinks.File].self, forKey: .keptOut) ?? [:]
             unreadNotes = try container.decodeIfPresent(Set<String>.self, forKey: .unreadNotes) ?? []
+            travelled = try container.decodeIfPresent([String: KeptLinks].self, forKey: .travelled) ?? [:]
             copies = try container.decodeIfPresent([String: String].self, forKey: .copies) ?? [:]
             swapped = try container.decodeIfPresent([String: Set<String>].self, forKey: .swapped) ?? [:]
             offered = try container.decodeIfPresent(Set<String>.self, forKey: .offered) ?? []
@@ -207,7 +211,7 @@ extension SyncBaseStore {
         var isEmpty: Bool {
             bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
                 && !followedMoves && shares.isEmpty && edits.isEmpty && names.isEmpty && links.isEmpty && keptOut.isEmpty
-                && unreadNotes.isEmpty && copies.isEmpty && swapped.isEmpty && offered.isEmpty
+                && unreadNotes.isEmpty && travelled.isEmpty && copies.isEmpty && swapped.isEmpty && offered.isEmpty
                 && newShares.isEmpty && newer.isEmpty
         }
     }

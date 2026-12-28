@@ -278,6 +278,7 @@ final class SyncBaseStore {
             records.links.keys.forEach { records.linksGo($0) }
             kept.keptOut = records.keptOut
             kept.unreadNotes = records.unreadNotes
+            kept.travelled = records.travelled
             for (name, base) in records.bases {
                 // Where the file is here: its old name may be another's by now.
                 if let path = (records.entries[name]?.path ?? base.path)?.lowercased(), let digest = base.digest {

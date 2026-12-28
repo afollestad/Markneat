@@ -315,17 +315,12 @@ extension WorkspaceWindowModel {
         if let landed, !(await settleOpenFile(within: landed, leaving: true)) {
             throw FileUndoReported()
         }
-        let files = services.files
-        let rewrites = services.sessions.rewrites
         let unrestored: [URL]
         do {
-            unrestored = try await FileWork.onQueue { try files.undo(undo, rewrites: rewrites) }
+            unrestored = try await putBack(undo)
         } catch {
             await reopen(closing)
             throw error
-        }
-        if undo.mode == .move {
-            services.sketchDrafts.itemMoved(from: undo.destination, to: undo.item)
         }
         if let landed {
             forgetItem(landed)
