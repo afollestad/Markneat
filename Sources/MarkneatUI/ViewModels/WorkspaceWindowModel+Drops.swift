@@ -268,10 +268,11 @@ extension WorkspaceWindowModel {
         }
         let progress = beginItemTransfer(of: url.lastPathComponent, copying: copying)
         defer { endItemTransfer(progress) }
-        let request = AssetAwareMover.Request(
+        var request = AssetAwareMover.Request(
             item: url, folder: WorkspacePaths.url(of: folder, in: root), mode: copying ? .copy : .move, crossesWorkspaces: true,
             rewrites: services.sessions.rewrites, progress: progress.progress
         )
+        request.reserved = services.iCloud.sync?.linkedNames(around: request.folder)
         guard let outcome = try await transferred(request, reopening: nil, landings: landings) else {
             return nil
         }

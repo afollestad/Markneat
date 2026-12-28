@@ -76,6 +76,7 @@ extension WorkspaceWindowModel {
         } else {
             request.keeping = sharedNotesKept()
         }
+        request.reserved = services.iCloud.sync?.linkedNames(around: request.folder, besides: request.item)
         return request
     }
 

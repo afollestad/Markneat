@@ -226,7 +226,8 @@ private struct NameTaker: AssetClaim {
     static let other = Data("other".utf8)
 
     func holds(_ file: URL) -> Bool { false }
-    func nameSuffix() -> String { "" }
+    func nameSuffix() -> String? { "" }
+    func reserves(_ file: URL) -> Bool { false }
     func claim(_ file: URL) { try? Self.other.write(to: file) }
     func settle(_ file: URL) {}
 }

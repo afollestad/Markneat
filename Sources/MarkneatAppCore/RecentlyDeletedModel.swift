@@ -54,8 +54,11 @@ package final class RecentlyDeletedModel {
         }
         defer { withExtendedLifetime(access) {} }
         let restored: RestoredItem
+        let reserved = services.iCloud.sync?.linkedNames(restoringTo: item.original)
         do {
-            restored = try await FileWork.offMain { [trash, keys = services.noteKeys] in try trash.restore(item, keys: keys) }
+            restored = try await FileWork.offMain { [trash, keys = services.noteKeys] in
+                try trash.restore(item, reserved: reserved, keys: keys)
+            }
         } catch FileUndoError.gone(let folder) {
             // Outside Markneat's own folder, a folder no window or recent holds the scope of is out of reach, not gone. As
             // recorded, its path is spelled as that folder's is; a canonical one keeps a gone path's symlinks.

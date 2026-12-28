@@ -278,8 +278,8 @@ extension WorkspaceWindowModel {
     /// Puts `trashed` back at `path`, with what this Mac remembered of it; the step that moves it to the Trash again.
     private func putBack(_ trashed: TrashedItem, at path: String, marks: ItemMarks, answer: StopSharingAnswer?) async throws -> FileUndoStep {
         let url = try place(of: path)
-        let files = services.files
-        let restored = try await FileWork.offMain { try files.putBack(trashed, to: url) }
+        let (files, reserved) = (services.files, services.iCloud.sync?.linkedNames(around: url, besides: url))
+        let restored = try await FileWork.offMain { try files.putBack(trashed, to: url, reserved: reserved) }
         if !restored.isRewritten {
             report(.imagesRenamed(in: url))
         }

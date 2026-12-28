@@ -131,10 +131,11 @@ extension WorkspaceSync {
         }
         let others = Set(filesOutOfReach(of: found).map { WorkspacePaths.url(of: $0, in: root) })
         let earlier = sharingAttempts[begun.id]?.copies ?? []
+        let reserved = linkedNames(around: url, besides: url)
         let copies = try await Self.offMain {
             try AssetAwareMover.copyForSharing(
                 url, in: root, otherShares: others, leavingOut: leftOut, unsavedNotes: unsavedNotes, madeEarlier: earlier,
-                rewrites: rewrites, keys: keys
+                reserved: reserved, rewrites: rewrites, keys: keys
             )
         }
         if rewrites?.keys?.isEmpty == true {

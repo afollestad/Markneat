@@ -350,7 +350,7 @@ struct TransferPlan {
         return relative + (path.hasSuffix("/") && !relative.hasSuffix("/") ? "/" : "") + suffix
     }
 
-    /// `preferred`, or, when a different file already holds it, the first free `name-2.png`-style name beside it. A
+    /// `preferred`, or, when a different file already holds it or it's reserved, the first free `name-2.png`-style name beside it. A
     /// file there with the same contents is used as it is.
     private mutating func landingPlace(for image: URL, at preferred: URL) -> URL {
         let folder = preferred.deletingLastPathComponent()
@@ -361,13 +361,14 @@ struct TransferPlan {
         while true {
             let key = candidate.standardizedFileURL.path.lowercased()
             if !planned.contains(key) {
-                guard let occupant = occupant(of: candidate) else {
-                    break
-                }
-                let isReusable = !request.copyingOut.contains(occupant.standardizedFileURL.path.lowercased())
-                if isReusable, occupant.canonicalFilePath == image.canonicalFilePath
-                    || FileManager.default.contentsEqual(atPath: occupant.path, andPath: image.resolvingSymlinksInPath().path) {
-                    reused.insert(candidate)
+                if let occupant = occupant(of: candidate) {
+                    let isReusable = !request.copyingOut.contains(occupant.standardizedFileURL.path.lowercased())
+                    if isReusable, occupant.canonicalFilePath == image.canonicalFilePath
+                        || FileManager.default.contentsEqual(atPath: occupant.path, andPath: image.resolvingSymlinksInPath().path) {
+                        reused.insert(candidate)
+                        break
+                    }
+                } else if request.reserved?.reserves(candidate) != true {
                     break
                 }
             }

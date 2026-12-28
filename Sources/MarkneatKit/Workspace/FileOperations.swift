@@ -116,7 +116,7 @@ public struct FileOperations: Sendable {
     /// nothing has taken its place since. Its images follow (`putBack(_:beside:numbering:)`), those whose places are
     /// free even when its own is taken.
     @discardableResult
-    public func putBack(_ trashed: TrashedItem, to original: URL) throws -> RestoredItem {
+    public func putBack(_ trashed: TrashedItem, to original: URL, reserved: LinkedNames? = nil) throws -> RestoredItem {
         guard FileNames.exists(trashed.url), trashed.identity?.isSame(as: FileIdentity(of: trashed.url)) != false else {
             throw FileUndoError.gone(original)
         }
@@ -126,11 +126,11 @@ public struct FileOperations: Sendable {
         guard !FileNames.isTaken(original, excluding: trashed.url) else {
             // Sync brings a trashed note back when another device's edit to it wins over the deletion, while its images'
             // deletions stick. Not numbered: the note there isn't this one to rewrite.
-            _ = Self.putBack(trashed.companions, beside: original, numbering: false, keys: keys)
+            _ = Self.putBack(trashed.companions, beside: original, numbering: false, reserved: reserved, keys: keys)
             throw FileUndoError.placeTaken(original)
         }
         try CoordinatedFiles.move(trashed.url, to: original)
-        return Self.putBack(trashed.companions, beside: original, keys: keys)
+        return Self.putBack(trashed.companions, beside: original, reserved: reserved, keys: keys)
     }
 
     /// Moves `url` into `folder`, numbering its name when `folder` already has one like it, and returns where it went.

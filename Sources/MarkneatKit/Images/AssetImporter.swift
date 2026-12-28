@@ -160,7 +160,7 @@ public enum AssetImporter {
     private static func uniqueDestination(
         stem: String, pathExtension: String, claim: (any AssetClaim)?, in documentDirectory: URL
     ) throws -> (URL, madeFolder: Bool) {
-        let stem = claim.map { "\(stem)-\($0.nameSuffix())" } ?? stem
+        let stem = claim?.nameSuffix().map { "\(stem)-\($0)" } ?? stem
         let folder = documentDirectory.appendingPathComponent(folderName, isDirectory: true)
         let madeFolder = !FileManager.default.fileExists(atPath: folder.path)
         try CoordinatedFiles.makeFolder(folder)
@@ -168,7 +168,7 @@ public enum AssetImporter {
         let suffix = pathExtension.isEmpty ? "" : ".\(pathExtension)"
         var candidate = folder.appendingPathComponent(stem + suffix)
         var counter = 2
-        while FileNames.isTaken(candidate, excluding: nil) {
+        while FileNames.isTaken(candidate, excluding: nil) || claim?.reserves(candidate) == true {
             candidate = folder.appendingPathComponent("\(stem)-\(counter)\(suffix)")
             counter += 1
         }
@@ -176,13 +176,16 @@ public enum AssetImporter {
     }
 }
 
-/// Takes the copies `AssetImporter` makes for a note shared with this account into its share (`WorkspaceSync.assetClaim`),
-/// so they go to its owner rather than into this account's own iCloud. Called from whatever thread imports.
+/// Has the copies `AssetImporter` makes go to the right people (`WorkspaceSync.assetClaim`): for a note shared with this
+/// account, into its share, and so to its owner rather than into this account's own iCloud; for any other, into no share
+/// whose note links the name. Called from whatever thread imports.
 public protocol AssetClaim: Sendable {
     /// Whether `file`, under the note's folder, is in the share already, so the note may point at it where it is.
     func holds(_ file: URL) -> Bool
     /// What each copy's name ends with, so it lands on nothing its owner keeps beside the note that this Mac never sees.
-    func nameSuffix() -> String
+    func nameSuffix() -> String?
+    /// Whether no copy may go at `file`, though nothing is there.
+    func reserves(_ file: URL) -> Bool
     /// Claims `file`, named but not yet written, so sync never takes it for this account's own.
     func claim(_ file: URL)
     /// `file`'s write ended, written or not.

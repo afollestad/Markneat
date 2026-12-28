@@ -48,6 +48,9 @@ public enum AssetAwareMover {
         /// The images the notes going show that are copied beside where they land wherever they are, by their paths
         /// lowercased.
         public var copyingOut: Set<String>
+        /// Names no image may land under, though nothing is there (`WorkspaceSync.linkedNames(around:besides:)`).
+        public var reserved: LinkedNames?
+
         public init(
             item: URL,
             folder: URL,

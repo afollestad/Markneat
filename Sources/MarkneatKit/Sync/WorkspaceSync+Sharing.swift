@@ -297,7 +297,11 @@ extension WorkspaceSync {
 
     /// The note `id` as this Mac last saw it; `nil` when it's gone.
     func note(_ id: SyncRecordID) -> SharedMedia.Note? {
-        guard let entry = store?.entry(id), !entry.isFolder, let digest = entry.digest else {
+        store.flatMap { note(id, in: $0) }
+    }
+
+    private func note(_ id: SyncRecordID, in store: SyncBaseStore) -> SharedMedia.Note? {
+        guard let entry = store.entry(id), !entry.isFolder, let digest = entry.digest else {
             return nil
         }
         return SharedMedia.Note(id: id, path: entry.path, digest: digest)
@@ -334,8 +338,8 @@ extension WorkspaceSync {
         return item?.size == entry.size && item?.modified == entry.modified && item?.fileID == entry.fileID
     }
 
-    private func sharedNotes(in zone: SyncZone, _ store: SyncBaseStore) -> [SharedMedia.Note] {
-        store.baseIDs(in: zone).filter { store.base($0)?.shareName != nil }.compactMap(note).sorted { $0.id < $1.id }
+    func sharedNotes(in zone: SyncZone, _ store: SyncBaseStore) -> [SharedMedia.Note] {
+        store.baseIDs(in: zone).filter { store.base($0)?.shareName != nil }.compactMap { note($0, in: store) }.sorted { $0.id < $1.id }
     }
 
     /// The notes whose links are kept up with: those shared, and those that were, whose next share leaves out what other

@@ -34,8 +34,10 @@ extension FileOperations {
 
     /// Puts each of `companions` back at its path from `note`'s folder, making the folders it needs. One whose place is
     /// taken lands numbered (`photo-2.png`) with the note's links to it rewritten, or stays when not `numbering`; one
-    /// gone from the Trash, or another file there now, stays.
-    static func putBack(_ companions: [String: TrashedItem], beside note: URL, numbering: Bool = true, keys: NoteKeyring?) -> RestoredItem {
+    /// gone from the Trash, or another file there now, stays. A place in `reserved` counts as taken.
+    static func putBack(
+        _ companions: [String: TrashedItem], beside note: URL, numbering: Bool = true, reserved: LinkedNames?, keys: NoteKeyring?
+    ) -> RestoredItem {
         let folder = note.deletingLastPathComponent()
         var landed: [URL] = []
         var numbered: [String: URL] = [:]
@@ -44,7 +46,7 @@ extension FileOperations {
                 continue
             }
             let preferred = folder.appendingPathComponent(path).standardizedFileURL
-            let landing = free(preferred)
+            let landing = free(preferred, reserved)
             guard numbering || landing == preferred else {
                 continue
             }
@@ -60,14 +62,14 @@ extension FileOperations {
         return RestoredItem(url: note, companions: landed, isRewritten: numbered.isEmpty || rewrite(note, toward: numbered, keys: keys))
     }
 
-    /// `preferred`, or the first `name-2.png`-style name beside it nothing holds: `FileNames.unique`'s `name 2.png`
+    /// `preferred`, or the first `name-2.png`-style name beside it that nothing holds and `reserved` lacks: `FileNames.unique`'s `name 2.png`
     /// would need escaping in a link.
-    private static func free(_ preferred: URL) -> URL {
+    private static func free(_ preferred: URL, _ reserved: LinkedNames?) -> URL {
         let stem = preferred.deletingPathExtension().lastPathComponent
         let suffix = preferred.pathExtension.isEmpty ? "" : "." + preferred.pathExtension
         var candidate = preferred
         var counter = 2
-        while FileNames.isTaken(candidate, excluding: nil) {
+        while FileNames.isTaken(candidate, excluding: nil) || reserved?.reserves(candidate) == true {
             candidate = preferred.deletingLastPathComponent().appendingPathComponent("\(stem)-\(counter)\(suffix)")
             counter += 1
         }

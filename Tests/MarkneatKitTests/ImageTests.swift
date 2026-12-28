@@ -368,8 +368,12 @@ private final class RecordingClaim: AssetClaim {
         members.contains(file.lastPathComponent)
     }
 
-    func nameSuffix() -> String {
+    func nameSuffix() -> String? {
         "x1"
+    }
+
+    func reserves(_ file: URL) -> Bool {
+        false
     }
 
     func claim(_ file: URL) {

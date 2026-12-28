@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import MarkneatKit
+import MarkneatTestSupport
 
 struct SharedMediaTests {
     struct Case: Sendable {
@@ -27,6 +28,18 @@ struct SharedMediaTests {
     func mediaAtOrBelowTheNotesFolder(_ test: Case) {
         let links = SharedMedia.links(in: SourceBuffer(bytes: Array(test.markdown.utf8)), at: test.path, in: root)
         #expect(Set(links.filter { $0.isShown && $0.isInReach }.compactMap(\.path).map(SharedMedia.key)) == test.expected)
+    }
+
+    /// As in iOS storage, which is under `/private`.
+    @Test
+    func aPictureThatsGoneIsInReachInAFolderWithTwoSpellings() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let path = folder.url.standardizedFileURL.path
+        try #require(path.hasPrefix("/var/"))
+        let root = URL(fileURLWithPath: "/private" + path, isDirectory: true)
+        let links = SharedMedia.links(in: SourceBuffer(bytes: Array("![](assets/a.png)".utf8)), at: "Plan.md", in: root)
+        #expect(links.map(\.path) == ["assets/a.png"] && links.allSatisfy(\.isInReach))
     }
 
     /// By its name alone, as where it leads changes when the note moves.

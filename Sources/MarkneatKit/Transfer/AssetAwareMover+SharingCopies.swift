@@ -31,7 +31,8 @@ extension AssetAwareMover {
     /// `otherShares`, or one anything else in the workspace may show (`unshared`, which takes every one to be while a
     /// note in `unsavedNotes` is there), then points the note's links at the copies; those `leavingOut` holds, and those
     /// outside `root`, stay as they are. `madeEarlier`, the copies an attempt to share it that failed later made, are its
-    /// own unless a saved note shows them: the unsaved notes' caution would copy them again at each attempt. Throws, with
+    /// own unless a saved note shows them: the unsaved notes' caution would copy them again at each attempt. None takes a
+    /// name in `reserved`. Throws, with
     /// the copies taken back, when the note can't be read or rewritten, as when it changed meanwhile. `keys` open it in
     /// place of `rewrites`'s, which a relock takes. Blocks: call it off the main actor.
     static func copyForSharing(
@@ -41,6 +42,7 @@ extension AssetAwareMover {
         leavingOut: LeftOut = LeftOut(),
         unsavedNotes: [URL] = [],
         madeEarlier: Set<URL> = [],
+        reserved: LinkedNames? = nil,
         rewrites: RewriteExpectations? = nil,
         keys: NoteKeyring? = nil
     ) throws -> SharingCopies {
@@ -67,7 +69,7 @@ extension AssetAwareMover {
         var copies: [FileNode: AssetImporter.Imported] = [:]
         do {
             for (node, file) in needed.sorted(by: { $0.value.path < $1.value.path }) {
-                copies[node] = try AssetImporter.copyFile(file, into: folder, key: contents.key)
+                copies[node] = try AssetImporter.copyFile(file, into: folder, claim: reserved, key: contents.key)
             }
             var made = try pointAtCopies(document, contents, copies, rewrites: rewrites, keys: keys)
             // A link that couldn't be rewritten leads to what the share can't hold still.

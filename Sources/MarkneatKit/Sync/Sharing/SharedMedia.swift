@@ -63,7 +63,9 @@ struct SharedMedia: Sendable {
     }
 
     static func links(in source: SourceBuffer, at path: String, in root: URL) -> Set<Link> {
-        let workspace = root.standardizedFileURL.path + "/"
+        // Only a path that exists loses its `/private` here, which iOS storage has, so a missing file is spelled from this.
+        let root = root.standardizedFileURL
+        let workspace = root.path + "/"
         let folder = root.appendingPathComponent((path as NSString).deletingLastPathComponent, isDirectory: true)
         let below = folder.standardizedFileURL.path + "/"
         let shown = MarkdownReferences.shownSources(in: MarkdownParser.parse(source))

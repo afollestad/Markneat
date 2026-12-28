@@ -3,9 +3,49 @@ import Synchronization
 
 extension WorkspaceSync {
     /// What takes the images brought into the note at `document` into its share, when another person shares it with this
-    /// account; `nil` for any other note, or one detached (`SharedNotesSync.isDetached`).
+    /// account; for any other note, or one detached (`SharedNotesSync.isDetached`), what keeps them out of the shares of
+    /// this account's notes.
     public func assetClaim(for document: URL) -> (any AssetClaim)? {
-        shared?.assetClaim(for: document)
+        shared?.assetClaim(for: document) ?? linkedNames(around: document)
+    }
+
+    /// What the shared notes of the workspace `place` is in link to, there or not; `nil` when none is shared. The links of a
+    /// note that `item` is or holds don't count, as they go along. While sync is off, or the account can't be read, it goes
+    /// by what was kept, as a name taken then counts once it's back.
+    public func linkedNames(around place: URL, besides item: URL? = nil) -> LinkedNames? {
+        for workspace in registry.workspaces.map(\.id) {
+            guard let folder = registry.intactDirectory(for: workspace),
+                  let here = WorkspacePaths.relativePath(of: place, in: folder).map(SharedMedia.key) else {
+                continue
+            }
+            guard let store = store ?? lastAccountFolder().map({ SyncBaseStore(directory: directory, folder: $0) }) else {
+                return nil
+            }
+            let notes = sharedNotes(in: .workspace(workspace), store)
+            let going = item.flatMap { WorkspacePaths.relativePath(of: $0, in: folder) }.map(SharedMedia.key)
+            var names = LinkedNames(folder: folder)
+            // What was read last is out of date otherwise.
+            let isRead = isSyncable(workspace)
+            for note in notes {
+                let path = SharedMedia.key(note.path)
+                if let going, path == going || path.hasPrefix(going + "/") {
+                    continue
+                }
+                if isRead, let media = sharedMedia[note.id] {
+                    names.paths.formUnion(media.links.compactMap(\.path).map(SharedMedia.key))
+                } else if path != here, SharedNotesSync.relative(here, to: (path as NSString).deletingLastPathComponent) != nil {
+                    names.isPartial = true
+                }
+            }
+            return notes.isEmpty ? nil : names
+        }
+        return nil
+    }
+
+    /// `linkedNames(around:besides:)` for a note going back to `place`: its own record may not have heard that it left, but
+    /// one that's there now is another note's.
+    public func linkedNames(restoringTo place: URL) -> LinkedNames? {
+        linkedNames(around: place, besides: FileManager.default.fileExists(atPath: place.path) ? nil : place)
     }
 }
 
@@ -121,6 +161,31 @@ final class SharedImports: Sendable {
     }
 }
 
+/// `AssetClaim` for this account's own notes: a picture that took a name a shared note still links would join its share.
+public struct LinkedNames: AssetClaim {
+    let folder: URL
+    /// By `SharedMedia.key`, relative to `folder`.
+    var paths: Set<String> = []
+    /// Whether a shared note that could reach a new picture isn't read, as one locked since the launch, or any with sync off.
+    var isPartial = false
+
+    public func holds(_ file: URL) -> Bool {
+        true
+    }
+
+    public func nameSuffix() -> String? {
+        isPartial ? SharedAssetClaim.uniqueSuffix() : nil
+    }
+
+    public func reserves(_ file: URL) -> Bool {
+        WorkspacePaths.relativePath(of: file, in: folder).map { paths.contains(SharedMedia.key($0)) } ?? false
+    }
+
+    public func claim(_ file: URL) {}
+
+    public func settle(_ file: URL) {}
+}
+
 /// `AssetClaim` for one note shared with this account.
 private struct SharedAssetClaim: AssetClaim {
     let imports: SharedImports
@@ -137,8 +202,16 @@ private struct SharedAssetClaim: AssetClaim {
         Self.path(of: file, in: folder).map { members.contains($0.lowercased()) } ?? false
     }
 
-    func nameSuffix() -> String {
+    func nameSuffix() -> String? {
+        Self.uniqueSuffix()
+    }
+
+    static func uniqueSuffix() -> String {
         String(UUID().uuidString.lowercased().prefix(8))
+    }
+
+    func reserves(_ file: URL) -> Bool {
+        false
     }
 
     func claim(_ file: URL) {
