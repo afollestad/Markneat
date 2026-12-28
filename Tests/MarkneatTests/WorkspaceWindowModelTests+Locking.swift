@@ -239,7 +239,6 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
-    /// A group of steps undone in part couldn't be undone again.
     @Test
     func undoingADropOfALockedNoteAndAnotherLeavesBothUntilTheUnlock() async throws {
         let app = TestApp()

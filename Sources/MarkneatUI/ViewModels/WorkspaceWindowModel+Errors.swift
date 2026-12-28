@@ -18,6 +18,10 @@ final class WindowErrors {
 package final class GatheredErrors {
     fileprivate var all: [(window: WorkspaceWindowModel, error: WorkspaceError)] = []
 
+    func add(_ others: GatheredErrors) {
+        all += others.all
+    }
+
     /// Shows them, one alert for each window, `name` being what was done to the items ("Move").
     func show(_ name: String) {
         for errors in Dictionary(grouping: all, by: { ObjectIdentifier($0.window) }).values {

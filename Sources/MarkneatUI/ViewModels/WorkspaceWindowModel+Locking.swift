@@ -225,7 +225,7 @@ extension WorkspaceWindowModel {
 
     // MARK: - Undo
 
-    /// Refuses `step`, before it changes anything, while a note it reads is locked: a group of steps can't stop partway.
+    /// Refuses `step`, before it changes anything, while a note it reads is locked.
     /// `whileClosing`: the keys about to go wait for it.
     func checkUnlocked(_ step: FileUndoStep, whileClosing: Bool) async throws {
         for note in step.notes where await whileClosing ? services.isShutToStep(note) : services.isShut(note) {

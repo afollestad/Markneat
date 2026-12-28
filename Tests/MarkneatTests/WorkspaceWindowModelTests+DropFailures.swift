@@ -163,6 +163,165 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// The rest go back before the folder dropped first refuses, so they're done again; `fromFinder`, they had left the
+    /// workspace, and what it kept of them with them. Undone once the folder can be, they all go.
+    @Test(arguments: [false, true])
+    func aDropsUndoThatStopsPartwayChangesNothing(fromFinder: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let tagged = "---\ntags: [travel]\n---\n[1](One.md) ![p](p.png)\n"
+        let texts = ["Old/Two.md": "2\n", "Trips/Y.md": "y\n", "One.md": "1\n", "Three.md": tagged, "p.png": "png"]
+        let notes = try Self.notes(in: app, files: ["Archive/X.md": "x\n"].merging(fromFinder ? [:] : texts) { $1 })
+        for (path, text) in texts where fromFinder {
+            _ = try outside.write(text, to: path)
+        }
+        let origin = fromFinder ? outside.url : notes
+        let archive = notes.appendingPathComponent("Archive")
+        let window = await app.window(.internal(.notes))
+        let manager = undoable(window)
+        let items = ["Old", "Trips", "One.md", "Three.md"].map {
+            fromFinder ? DroppedItem.outside(origin.appendingPathComponent($0)) : .here($0)
+        }
+        await asOneEvent(manager) { await window.drop(items, into: "Archive", copying: false) }
+        window.setPinned(true, "Archive/Three.md")
+        window.setExpanded(true, folder: "Archive/Trips")
+        await window.open("Archive/Three.md")
+        let index = try #require(window.tagIndex)
+        // The files going and coming back again go unheard.
+        window.filesChanged([WorkspaceFileEvent(path: FileTreeLister.realPath(of: archive), flags: [.mustRescan])])
+        _ = await window.fileIndexSettled()
+        try await waitUntil { index.tags(for: "Archive/Three.md").tags == ["travel"] }
+        let landed = try Self.contents(of: archive)
+        let edited = archive.appendingPathComponent("Old/Two.md")
+        try Data("2, edited\n".utf8).write(to: edited)
+
+        await settle(window) { manager.undo() }
+        #expect(await Self.alerts(of: window).map(\.title) == ["Couldn't Undo Move"])
+        #expect(try Self.contents(of: archive) == landed.merging(["Old/Two.md": "2, edited\n"]) { $1 })
+        #expect(window.isPinned("Archive/Three.md"))
+        #expect(window.expandedFolders.contains("Archive/Trips") && window.tree?.isLoaded("Archive/Trips") == true)
+        #expect(window.openFile == "Archive/Three.md")
+        try await waitUntil { index.tags(for: "Archive/Three.md").tags == ["travel"] }
+        #expect(manager.undoActionName == "Move" && !manager.canRedo)
+
+        try Data("2\n".utf8).write(to: edited)
+        await settle(window) { manager.undo() }
+        #expect(!window.showsErrors)
+        #expect(try Self.contents(of: archive) == ["X.md": "x\n"])
+        #expect(try Self.contents(of: origin).filter { texts.keys.contains($0.key) } == texts)
+        await settle(window) { manager.redo() }
+        #expect(try Self.contents(of: archive) == landed)
+        await window.deactivate()
+    }
+
+    /// The second went back, saying a link to it didn't, and then came again.
+    @Test
+    func aDropsUndoThatStopsPartwaySaysNothingOfWhatItTookBack() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let files = ["One.md": "1\n", "Two.md": "2\n", "A.md": "[2](Two.md)\n", "Archive/X.md": "x\n"]
+        let notes = try Self.notes(in: app, files: files)
+        let window = await app.window(.internal(.notes))
+        let manager = undoable(window)
+        await asOneEvent(manager) { await window.drop([.here("One.md"), .here("Two.md")], into: "Archive", copying: false) }
+        try Data("1, edited\n".utf8).write(to: notes.appendingPathComponent("Archive/One.md"))
+        let linking = notes.appendingPathComponent("A.md").path
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: linking)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: linking) }
+
+        await settle(window) { manager.undo() }
+        #expect(await Self.alerts(of: window).map(\.title) == ["Couldn't Undo Move"])
+        await window.deactivate()
+    }
+
+    /// The question says it all: an alert would go up over it.
+    @Test
+    func aDropsUndoStoppedByUnsavedEditsOnlyAsksAboutThem() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let files = try ["One.md", "Two.md"].map { try outside.write("\($0)\n", to: $0) }
+        let archive = try Self.notes(in: app, files: ["Archive/X.md": "x\n"]).appendingPathComponent("Archive")
+        let window = await app.window(.internal(.notes))
+        let manager = undoable(window)
+        await asOneEvent(manager) { await window.drop(files.map(DroppedItem.outside), into: "Archive", copying: false) }
+        await window.open("Archive/One.md")
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+        let one = archive.appendingPathComponent("One.md").path
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: one)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: one) }
+        document.editor.load("Won't save\n")
+        document.editor.onTextChange?()
+
+        await settle(window) { manager.undo() }
+        #expect(window.confirmation != nil)
+        #expect(!window.showsErrors)
+        #expect(try Self.contents(of: archive) == ["One.md": "One.md\n", "Two.md": "Two.md\n", "X.md": "x\n"])
+        #expect(manager.canUndo)
+        window.confirmation = nil
+        await window.discardUnsavedEdits(then: nil)
+        await window.deactivate()
+    }
+
+    /// The first is copied again before the second is found gone.
+    @Test
+    func aDropsRedoThatStopsPartwayChangesNothing() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let one = try outside.write("1\n", to: "One.md")
+        let two = try outside.write("2\n", to: "Two.md")
+        let notes = try Self.notes(in: app, files: ["Archive/X.md": "x\n"])
+        let archive = notes.appendingPathComponent("Archive")
+        let window = await app.window(.internal(.notes))
+        let manager = undoable(window)
+        await asOneEvent(manager) { await window.drop([.outside(one), .outside(two)], into: "Archive", copying: true) }
+        await settle(window) { manager.undo() }
+        try FileManager.default.removeItem(at: two)
+
+        await settle(window) { manager.redo() }
+        #expect(await Self.alerts(of: window).map(\.title) == ["Couldn't Redo Copy", "Couldn't Copy “Two.md”"])
+        #expect(try Self.contents(of: archive) == ["X.md": "x\n"])
+        #expect(manager.redoActionName == "Copy" && !manager.canUndo)
+
+        _ = try outside.write("2\n", to: "Two.md")
+        await settle(window) { manager.redo() }
+        #expect(!window.showsErrors)
+        #expect(try Self.contents(of: archive) == ["One.md": "1\n", "Two.md": "2\n", "X.md": "x\n"])
+        await settle(window) { manager.undo() }
+        #expect(try Self.contents(of: archive) == ["X.md": "x\n"])
+        await window.deactivate()
+    }
+
+    /// The third's copy went to the Trash, and what it was copied from is gone; the fourth's isn't, so it comes back.
+    @Test
+    func aDropsUndoThatCantGoBackSaysSo() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let files = try ["One.md", "Two.md", "Three.md", "Four.md"].map { try outside.write("\($0)\n", to: $0) }
+        let notes = try Self.notes(in: app, files: ["Archive/X.md": "x\n"])
+        let window = await app.window(.internal(.notes))
+        let manager = undoable(window)
+        await asOneEvent(manager) { await window.drop(files.map(DroppedItem.outside), into: "Archive", copying: true) }
+        try Data("edited\n".utf8).write(to: notes.appendingPathComponent("Archive/Two.md"))
+        try FileManager.default.removeItem(at: files[2])
+
+        await settle(window) { manager.undo() }
+        let alerts = await Self.alerts(of: window)
+        #expect(alerts.map(\.title) == ["Couldn't Undo Copy", "Couldn't Copy “Three.md”"])
+        #expect(alerts.first?.message.contains("Some items") == true)
+        #expect(try Set(Self.contents(of: notes.appendingPathComponent("Archive")).keys) == ["Four.md", "One.md", "Two.md", "X.md"])
+        #expect(!manager.canUndo && !manager.canRedo)
+        await window.deactivate()
+    }
+
     /// As from another drop, before the second is up.
     @Test
     func anErrorRightAfterOKWaitsItsTurn() async throws {
@@ -203,6 +362,13 @@ extension WorkspaceWindowModelTests {
         await window.errors.raising?.value
         #expect(window.error?.title == "Two")
         await window.deactivate()
+    }
+
+    /// The text of each file in `folder`, by its path there.
+    private static func contents(of folder: URL) throws -> [String: String] {
+        let paths = try FileManager.default.subpathsOfDirectory(atPath: folder.path).filter { !$0.contains(".DS_Store") }
+        let files = paths.map { ($0, folder.appendingPathComponent($0)) }.filter { !$0.1.hasDirectoryPath }
+        return try Dictionary(uniqueKeysWithValues: files.map { ($0, try String(contentsOf: $1, encoding: .utf8)) })
     }
 
     /// The window's alerts, each dismissed for the next.

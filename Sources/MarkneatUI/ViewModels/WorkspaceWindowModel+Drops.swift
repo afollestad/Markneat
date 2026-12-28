@@ -329,31 +329,3 @@ extension WorkspaceWindowModel {
         reportUnrestored(unrestored, to: undo.destination.lastPathComponent)
     }
 }
-
-extension FileUndoStep {
-    /// `steps`, done together in this order as one drop did them, as one step: undone the other way round, each giving
-    /// back its own step, which go together in the order they ran, so the step back undoes them the other way round in
-    /// its turn, and two items one shares an image or a name with the other always go as they first went. `nil` for
-    /// none; one stays itself. Cancel partway (a redone copy's) keeps what went as the step back, as Cancel does a drop.
-    static func together(_ name: String, _ steps: [FileUndoStep]) -> FileUndoStep? {
-        guard steps.count > 1 else {
-            return steps.first
-        }
-        return FileUndoStep(name, notes: steps.flatMap(\.notes)) { model in
-            let errors = GatheredErrors()
-            defer { errors.show(name) }
-            var back: [FileUndoStep] = []
-            for step in steps.reversed() {
-                guard let run = step.run else {
-                    continue
-                }
-                do {
-                    back.append(try await model.gathering(into: errors) { try await run(model) })
-                } catch is CancellationError where !back.isEmpty {
-                    break
-                }
-            }
-            return together(name, back) ?? FileUndoStep(name)
-        }
-    }
-}

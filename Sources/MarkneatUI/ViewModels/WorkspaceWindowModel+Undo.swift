@@ -117,8 +117,7 @@ extension WorkspaceWindowModel {
     }
 
     /// Runs `step`, an undo or a redo. The step back goes on at once, while the manager is undoing or redoing, so it lands
-    /// on the stack across; it learns what to do once `step` is done. A step that can't be done leaves its alert, and the
-    /// window's file steps go (`dropAllFileUndo`).
+    /// on the stack across; it learns what to do once `step` is done, or puts `step` back (`stepFailed`).
     private func runFileUndo(_ step: FileUndoStep) {
         if let retried = step.retried {
             registerFileUndo(retried)
@@ -149,14 +148,7 @@ extension WorkspaceWindowModel {
                 // they were, which the steps before it still undo; only its own undo goes.
                 dropFileUndo(back)
             } catch {
-                if case FileUndoError.locked = error, putBack(step, over: back, undoing: undoing) {
-                    // Done once its note is unlocked, with those before it.
-                } else {
-                    dropAllFileUndo(through: back.registeredAt)
-                }
-                if !(error is FileUndoReported) {
-                    show(WorkspaceError("Couldn't \(undoing ? "Undo" : "Redo") \(step.name)", error))
-                }
+                stepFailed(step, error, back: back, undoing: undoing)
             }
         }
         transferring = task
