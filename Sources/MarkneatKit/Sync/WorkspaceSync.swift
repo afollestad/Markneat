@@ -139,8 +139,8 @@ public final class WorkspaceSync {
     /// Notes put back by an Undo whose deletions wait for the person again, not asked about before their zone's next
     /// compare takes them up (`keepAskingToStopSharing`).
     @ObservationIgnored var putBackNotes: Set<SyncRecordID> = []
-    /// The copies each note's attempts to share it made, by its record, until one succeeds (`shareNote`).
-    @ObservationIgnored var sharingCopies: [SyncRecordID: Set<URL>] = [:]
+    /// The copies each note's attempts to share it made, by its record, and the files they left out, until one succeeds.
+    @ObservationIgnored var sharingAttempts: [SyncRecordID: (copies: Set<URL>, leftOut: [String])] = [:]
     /// Counts each zone's applied changes, the moves followed there (`itemMoved`), and changes to what's claimed there
     /// (`claimsChanged`), so a listing of its folder made meanwhile is made again (`reconcile(_:)`).
     @ObservationIgnored var appliedGeneration: [SyncZone: Int] = [:]
@@ -414,7 +414,7 @@ public final class WorkspaceSync {
         shareParents = [:]
         trashAnswers = [:]
         putBackNotes = []
-        sharingCopies = [:]
+        sharingAttempts = [:]
         needsReconnect = false
         failedSends = []
         failingZones = [:]

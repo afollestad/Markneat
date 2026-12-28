@@ -82,17 +82,26 @@ extension WorkspaceSync {
     /// Shares `note` (`noteToShare`) through `share`, which makes its share or finds the one it has
     /// (`CloudKitShareService.prepareShare`), refusing a note the server holds otherwise. Not yet shared, the note is
     /// compared and synced, then gets copies of the images its share can't hold as they are
-    /// (`AssetAwareMover.copyForSharing`, with `unsavedNotes` and `rewrites`), which another sync sends. Refused twice, as
-    /// for another Mac's change not here yet, it throws that.
+    /// (`AssetAwareMover.copyForSharing`, with `unsavedNotes` and `rewrites`), which another sync sends; `leftOut` hears of
+    /// those the share goes without, once it's made. Refused twice, as for another Mac's change not here yet, it throws that.
     func shareNote<Shared>(
         _ note: SharedMedia.Note,
         unsavedNotes: [URL],
         rewrites: RewriteExpectations?,
+        leftOut: @MainActor ([String]) -> Void = { _ in },
         through share: (ShareableNote) async throws -> Shared
     ) async throws -> Shared {
         let shared = try await sharing(note, unsavedNotes: unsavedNotes, rewrites: rewrites, through: share)
-        sharingCopies[note.id] = nil
+        let names = takeLeftOut(of: note.id)
+        if !names.isEmpty {
+            leftOut(names)
+        }
         return shared
+    }
+
+    /// The files that `id`'s share goes without, once it has one: the attempt that made it may have failed after.
+    func takeLeftOut(of id: SyncRecordID) -> [String] {
+        sharingAttempts.removeValue(forKey: id)?.leftOut ?? []
     }
 
     private func sharing<Shared>(
@@ -118,7 +127,7 @@ extension WorkspaceSync {
             throw MarkdownFileStore.isLocked(url, to: keys ?? self.keys) ? MarkdownFileError.locked : CloudKitShareError.notSynced
         }
         let others = Set(filesInOtherShares(than: found).map { WorkspacePaths.url(of: $0, in: root) })
-        let earlier = sharingCopies[begun.id] ?? []
+        let earlier = sharingAttempts[begun.id]?.copies ?? []
         let copies = try await Self.offMain {
             try AssetAwareMover.copyForSharing(
                 url, in: root, otherShares: others, leavingOut: leftOut, unsavedNotes: unsavedNotes, madeEarlier: earlier,
@@ -128,7 +137,7 @@ extension WorkspaceSync {
         if rewrites?.keys?.isEmpty == true {
             rewrites?.forgetLocked()
         }
-        sharingCopies[begun.id, default: []].formUnion(copies.files)
+        sharingAttempts[begun.id] = (earlier.union(copies.files), copies.leftOut)
         var refused = false
         var sends = copies.count > 0
         while true {

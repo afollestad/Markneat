@@ -266,11 +266,12 @@ extension WorkspaceSync {
         in workspace: WorkspaceID,
         unsavedNotes: [URL],
         rewrites: RewriteExpectations?,
+        leftOut: @MainActor ([String]) -> Void = { _ in },
         through share: (ShareableNote) async throws -> Shared
     ) async throws -> Shared {
         guard let note = await noteToShare(at: path, in: workspace) else {
             throw CloudKitShareError.notSynced
         }
-        return try await shareNote(note, unsavedNotes: unsavedNotes, rewrites: rewrites, through: share)
+        return try await shareNote(note, unsavedNotes: unsavedNotes, rewrites: rewrites, leftOut: leftOut, through: share)
     }
 }

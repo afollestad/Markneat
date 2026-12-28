@@ -96,13 +96,18 @@ struct SharedLinks: Codable, Equatable {
         return changes
     }
 
-    /// Has each of `names` among `renames` stand as the one it was, as someone else's should any be. Returns those that do.
+    /// Has each of `names` among `renames` stand as the one it was: as someone else's should any be, but for one to the same
+    /// file as a link of this person's (`./map.png` beside `map.png`), which let it in. Returns those that do.
     private mutating func inherit(_ names: Set<String>, _ renames: LinkRenames) -> Set<String> {
         let before = self
         var inheriting: Set<String> = []
         for name in names {
             let former = (renames.former[name] ?? []).filter { before.origins[$0] != nil }.sorted()
-            if let known = former.first(where: { before.origins[$0] == .arrived }) ?? former.first {
+            let theirs = former.filter { before.origins[$0] == .arrived }
+            let own = former.first { name in
+                !theirs.contains(name) && theirs.allSatisfy { before.leads[$0] != nil && before.leads[$0] == before.leads[name] }
+            }
+            if let known = own ?? theirs.first {
                 (origins[name], leads[name]) = (before.origins[known], before.leads[known])
                 inheriting.insert(name)
             }

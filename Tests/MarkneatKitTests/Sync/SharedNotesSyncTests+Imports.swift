@@ -155,4 +155,27 @@ extension SharedNotesSyncTests {
         let directory = document.deletingLastPathComponent()
         return try AssetImporter.importData(Data("png".utf8), named: "image", pathExtension: "png", into: directory, claim: claim).source
     }
+
+    /// The note it came with shows it no more, so nothing else here does.
+    @Test
+    func aNoteShowingAnothersPictureIsSharedWithACopyOfIt() async throws {
+        try await share(["Plan.md": "![Map](map.png)\n", "map.png": "map"], permission: .readWrite)
+        let macP = try world.mac("Mac P")
+        try macP.write("![Map](map.png)\n", "Own.md")
+        #expect(await world.settle())
+        try world.mac("Mac A").write("# No map\n", "Plan.md")
+        #expect(await world.settle())
+
+        var told: [String] = []
+        _ = try await macP.sync.shareNote(
+            at: "Own.md", in: .notes, unsavedNotes: [], rewrites: macP.rewrites, leftOut: { told += $0 },
+            through: { try #require(macP.cloud.share($0.root, as: $0.newShare)) }
+        )
+        #expect(await world.settle())
+
+        let own = try #require(macP.cloud.fileID("Own.md", in: .notes))
+        #expect(macP.cloud.records.values.filter { $0.parent == own.name }.count == 1)
+        #expect(macP.read("Own.md") == "![Map](assets/map.png)\n")
+        #expect(told.isEmpty)
+    }
 }

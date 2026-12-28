@@ -71,6 +71,10 @@ extension WorkspaceSync {
         } else {
             return false
         }
+        if isShared {
+            // What an attempt here would have left out says nothing of that share.
+            sharingAttempts[id] = nil
+        }
         // Read again by the next compare, or a link just added here would go unnoticed.
         sharedMedia[id] = nil
         return isShared
@@ -259,7 +263,8 @@ extension WorkspaceSync {
     }
 
     /// What of `media`'s note a new share of it goes without: what other people named, or may have, while it was shared, or
-    /// in a note that went since.
+    /// in a note that went since; and what sync keeps no record of, as a hidden file, which a note back from the Trash may
+    /// show by someone else's link.
     func leftOut(of media: SharedMedia, in root: URL) -> AssetAwareMover.LeftOut {
         guard let links = media.origins else {
             return .init()
@@ -270,8 +275,9 @@ extension WorkspaceSync {
             // Elsewhere, as its share begins, is one sync put another file under meanwhile (`SharedLinks.Sharing.synced`).
             [.arrived, .elsewhere].contains(origin) && records[name].flatMap { links.files[$0]?.joins } != true
         }
+        let unrecorded = media.links.filter { $0.isShown && records[$0.name] == nil }.map(\.name)
         let paths = links.files.filter { !$0.value.joins }.keys.compactMap { files.entries[$0]?.path }
-        return .init(links: Set(names.keys), files: Set(paths.map { WorkspacePaths.url(of: $0, in: root) }))
+        return .init(links: Set(names.keys).union(unrecorded), files: Set(paths.map { WorkspacePaths.url(of: $0, in: root) }))
     }
 
     /// Has any note's first share in `zone` leave out the files `links`, another person's, show: the note they're in may be

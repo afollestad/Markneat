@@ -13,10 +13,15 @@ extension AssetAwareMover {
         let isComplete: Bool
         /// The copies the note's links now lead to.
         var files: Set<URL> = []
+        /// The names of the files the note shows that its people don't get (`LeftOut`), or that are outside the workspace or
+        /// too large to sync.
+        var leftOut: [String] = []
+        /// The files copied.
+        fileprivate var reached: Set<FileNode> = []
     }
 
-    /// What a note's share goes without, as other people named it, or may have (`SharedLinks`): the links, by
-    /// `SharedMedia.Link.name`, and the files.
+    /// What a note's share goes without, as other people named it, or may have (`SharedLinks`), or as sync keeps no record
+    /// of it, so nothing tells who did: the links, by `SharedMedia.Link.name`, and the files.
     struct LeftOut: Sendable {
         var links: Set<String> = []
         var files: Set<URL> = []
@@ -24,11 +29,11 @@ extension AssetAwareMover {
 
     /// Copies into `assets` beside `note`, in the workspace at `root`, each file it shows that is above its folder, in
     /// `otherShares`, or one anything else in the workspace may show (`unshared`, which takes every one to be while a
-    /// note in `unsavedNotes` is there), then points the note's links at the copies; those `leavingOut` holds stay as they
-    /// are. `madeEarlier`, the copies an attempt to share it that failed later made, are its own unless a saved note shows
-    /// them: the unsaved notes' caution would copy them again at each attempt. Throws, with the copies taken back, when the
-    /// note can't be read or rewritten, as when it changed meanwhile. `keys` open it in place of `rewrites`'s, which a
-    /// relock takes. Blocks: call it off the main actor.
+    /// note in `unsavedNotes` is there), then points the note's links at the copies; those `leavingOut` holds, and those
+    /// outside `root`, stay as they are. `madeEarlier`, the copies an attempt to share it that failed later made, are its
+    /// own unless a saved note shows them: the unsaved notes' caution would copy them again at each attempt. Throws, with
+    /// the copies taken back, when the note can't be read or rewritten, as when it changed meanwhile. `keys` open it in
+    /// place of `rewrites`'s, which a relock takes. Blocks: call it off the main actor.
     static func copyForSharing(
         _ note: URL,
         in root: URL,
@@ -47,15 +52,7 @@ extension AssetAwareMover {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSURLErrorKey: note])
         }
         let folder = document.originDirectory
-        let leftOut = Set(leavingOut.files.compactMap(FileNode.init(of:)))
-        var shown: [FileNode: URL] = [:]
-        for source in document.shownSources.sorted() {
-            guard let file = localFile(source, in: folder), isCopyableShownFile(file), let node = FileNode(of: file), shown[node] == nil,
-                  !leftOut.contains(node), SharedMedia.name(of: source).map(leavingOut.links.contains) != true else {
-                continue
-            }
-            shown[node] = file
-        }
+        let (shown, leftOut) = shownFiles(of: document, in: root, leavingOut: leavingOut)
         let shared = Set(otherShares.compactMap(FileNode.init(of:)))
         let inside = Set(shown.values.filter { isReallyInside($0, folder) })
         let earlierNodes = Set(madeEarlier.compactMap(FileNode.init(of:)))
@@ -65,18 +62,52 @@ extension AssetAwareMover {
         let mine = Set(own.compactMap(FileNode.init(of:)))
         let needed = shown.filter { node, file in !inside.contains(file) || shared.contains(node) || !mine.contains(node) }
         guard !needed.isEmpty else {
-            return SharingCopies(count: 0, isComplete: true)
+            return SharingCopies(count: 0, isComplete: true, leftOut: leftOut)
         }
         var copies: [FileNode: AssetImporter.Imported] = [:]
         do {
             for (node, file) in needed.sorted(by: { $0.value.path < $1.value.path }) {
                 copies[node] = try AssetImporter.copyFile(file, into: folder, key: contents.key)
             }
-            return try pointAtCopies(document, contents, copies, rewrites: rewrites, keys: keys)
+            var made = try pointAtCopies(document, contents, copies, rewrites: rewrites, keys: keys)
+            // A link that couldn't be rewritten leads to what the share can't hold still.
+            let unreached = needed.filter { node, file in !made.reached.contains(node) && (!inside.contains(file) || shared.contains(node)) }
+            made.leftOut = (leftOut + unreached.values.map(\.lastPathComponent)).sorted()
+            return made
         } catch {
             AssetImporter.discard(Array(copies.values))
             throw error
         }
+    }
+
+    /// The files `document` shows that its share may hold, and the names of the others, one for each. A share holds none
+    /// shown by a whole path or a `file:` URL.
+    private static func shownFiles(
+        of document: TravellingDocument, in root: URL, leavingOut: LeftOut
+    ) -> (shown: [FileNode: URL], leftOut: [String]) {
+        let files = Set(leavingOut.files.compactMap(FileNode.init(of:)))
+        var (shown, leftOut): ([FileNode: URL], [FileNode: String]) = ([:], [:])
+        for source in document.shownSources.sorted() {
+            let local = localFile(source, in: document.originDirectory)
+            guard let file = local ?? wholePath(source, in: document.originDirectory), let size = shownSize(of: file),
+                  let node = FileNode(of: file) else {
+                continue
+            }
+            let isTheirs = files.contains(node) || SharedMedia.name(of: source).map(leavingOut.links.contains) == true
+            if local == nil || size > WorkspaceScanner.maximumBytes || isTheirs || !isReallyInside(file, root) {
+                leftOut[node] = file.lastPathComponent
+            } else if shown[node] == nil {
+                shown[node] = file
+            }
+        }
+        return (shown, leftOut.filter { shown[$0.key] == nil }.values.sorted())
+    }
+
+    private static func wholePath(_ source: String, in folder: URL) -> URL? {
+        guard case .file(let file)? = ImageReference(source: source, relativeTo: folder) else {
+            return nil
+        }
+        return file
     }
 
     /// Rewrites the note's links to the files in `copies` to lead to the copies, written over only what was read; the
@@ -114,6 +145,6 @@ extension AssetAwareMover {
         try MarkdownFileStore.write(rewrite.bytes, as: current.form, to: document.origin, expecting: LinkFollower.expectation(for: current))
         AssetImporter.discard(copies.filter { !used.contains($0.key) }.map(\.value))
         let files = Set(copies.filter { used.contains($0.key) }.compactMap { $0.value.copy })
-        return SharingCopies(count: used.count, isComplete: used.count == copies.count && skipped.isEmpty, files: files)
+        return SharingCopies(count: used.count, isComplete: used.count == copies.count && skipped.isEmpty, files: files, reached: used)
     }
 }

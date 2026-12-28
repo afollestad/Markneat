@@ -10,6 +10,7 @@ extension FileTransferTests {
         _ path: String,
         in workspace: TemporaryFolder,
         otherShares: [String] = [],
+        leavingOut: Set<String> = [],
         unsaved: [String] = [],
         madeEarlier: Set<URL> = [],
         rewrites: RewriteExpectations? = nil
@@ -18,6 +19,7 @@ extension FileTransferTests {
             workspace.url.appendingPathComponent(path),
             in: workspace.url,
             otherShares: Set(otherShares.map(workspace.url.appendingPathComponent)),
+            leavingOut: .init(links: leavingOut),
             unsavedNotes: unsaved.map(workspace.url.appendingPathComponent),
             madeEarlier: madeEarlier,
             rewrites: rewrites
@@ -59,6 +61,71 @@ extension FileTransferTests {
         #expect(exists("shared/Sun Set.png", in: workspace))
         let base = MarkdownFileStore.digest(ofText: Array("![s](<../shared/Sun Set.png>)\n\n<img src=\"../shared/Sun%20Set.png#x\">\n".utf8))
         #expect(rewrites.base(of: MarkdownFileStore.digest(ofText: Array(rewritten.utf8)), over: base) != nil)
+    }
+
+    /// One the note shows by a link that isn't left out too is shared, so it isn't named.
+    @Test
+    func filesLeftOutAreNamedBesideTheCopiesMade() throws {
+        let workspace = try TemporaryFolder()
+        let outside = try TemporaryFolder()
+        defer {
+            workspace.cleanUp()
+            outside.cleanUp()
+        }
+        try Self.image(at: "photo.png", in: outside)
+        try Self.image(at: "map.png", in: workspace)
+        let alias = workspace.url.appendingPathComponent("alias.png")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: workspace.url.appendingPathComponent("map.png"))
+        let photo = "../../\(outside.url.lastPathComponent)/photo.png"
+        try Self.image(at: "whole.png", in: workspace)
+        try FileManager.default.createDirectory(at: workspace.url.appendingPathComponent("More"), withIntermediateDirectories: true)
+        try Self.image(at: "More/whole.png", in: workspace)
+        let whole = workspace.url.appendingPathComponent("whole.png")
+        let more = workspace.url.appendingPathComponent("More/whole.png")
+        let note = try workspace.write(
+            "![a](../alias.png) ![m](../map.png)\n\n![p](\(photo))\n\n![w](\(whole.path)) ![f](\(more.absoluteString))\n", to: "Notes/Trip.md"
+        )
+        let left = try #require(SharedMedia.name(of: "../alias.png"))
+
+        let copies = try share("Notes/Trip.md", in: workspace, leavingOut: [left])
+
+        #expect(copies.count == 1)
+        #expect(copies.leftOut == ["photo.png", "whole.png", "whole.png"])
+        #expect(try contents(of: note).contains(photo))
+    }
+
+    /// The next line's quote marker reads as the tag's end, so the link can't be rewritten safely.
+    @Test(arguments: ["map.png", "Notes/map.png"])
+    func aFileWhoseLinkCantBeRewrittenIsNamed(path: String) throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        try Self.image(at: path, in: workspace)
+        let markdown = "> <img\n> src=\"\(path == "map.png" ? "../" : "")map.png\">\n"
+        let note = try workspace.write(markdown, to: "Notes/Trip.md")
+
+        let copies = try share("Notes/Trip.md", in: workspace, otherShares: [path])
+
+        #expect(copies.count == 0 && copies.leftOut == ["map.png"])
+        #expect(try contents(of: note) == markdown)
+    }
+
+    /// Too large to sync, or even to copy.
+    @Test
+    func largeVideosStayWhereTheyAreAndAreNamed() throws {
+        let workspace = try TemporaryFolder()
+        defer { workspace.cleanUp() }
+        let markdown = "![](big.mov) ![](../far.mov) ![](../huge.mov)\n"
+        let note = try workspace.write(markdown, to: "Notes/Trip.md")
+        for (path, megabytes) in [("Notes/big.mov", 60), ("far.mov", 60), ("huge.mov", 300)] {
+            let file = try FileHandle(forWritingTo: workspace.write("", to: path))
+            try file.truncate(atOffset: UInt64(megabytes) << 20)
+            try file.close()
+        }
+
+        let copies = try share("Notes/Trip.md", in: workspace)
+
+        #expect(copies.count == 0 && copies.leftOut == ["big.mov", "far.mov", "huge.mov"])
+        #expect(try contents(of: note) == markdown)
     }
 
     @Test

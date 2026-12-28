@@ -52,11 +52,13 @@ final class FakeSystem: MacSystem {
 
     var editorsBeep = true
     private let shownNotices = ShownNotices()
-    /// The titles of the notices shown over a window, and what holds each open.
+    /// The titles of the notices shown over a window, their details, and what holds each open.
     var windowNotices: [String] { shownNotices.titles }
+    private(set) var windowNoticeDetails: [String] = []
     var whileShowingWindowNotice: (@MainActor () async -> Void)?
 
     func showNotice(_ message: String, detail: String, in window: NSWindow?) async {
+        windowNoticeDetails.append(detail)
         shownNotices.titles.append(message)
         await whileShowingWindowNotice?()
     }

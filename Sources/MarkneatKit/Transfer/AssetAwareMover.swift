@@ -333,12 +333,17 @@ public enum AssetAwareMover {
     /// type, no larger than `ImageReads.maxFileBytes`. Anything else a note names that way (a key, a database) stays,
     /// as export leaves it (`HTMLExporter.isCopyableImage`).
     static func isCopyableShownFile(_ url: URL) -> Bool {
+        shownSize(of: url).map { $0 <= ImageReads.maxFileBytes } ?? false
+    }
+
+    /// The size of `url`, past any symlinks, or `nil` when it isn't an ordinary file of a shown type.
+    static func shownSize(of url: URL) -> Int? {
         let file = url.resolvingSymlinksInPath()
         guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey]),
-              values.isRegularFile == true, (values.fileSize ?? .max) <= ImageReads.maxFileBytes, let type = values.contentType else {
-            return false
+              values.isRegularFile == true, let type = values.contentType, isShown(type) else {
+            return nil
         }
-        return isShown(type)
+        return values.fileSize ?? .max
     }
 
     /// Whether a note shows files of `type` in place.

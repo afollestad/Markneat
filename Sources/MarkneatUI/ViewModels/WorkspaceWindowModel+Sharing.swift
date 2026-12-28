@@ -51,9 +51,7 @@ extension WorkspaceWindowModel {
                 return
             }
             do {
-                try await services.iCloud.registerShare(ofNoteAt: path, in: id, on: provider) {
-                    await self.sharingDocuments()
-                }
+                try await registerShare(ofNoteAt: path, in: id, on: provider)
             } catch {
                 // Sending a copy and the exports still work offline.
                 extras.insert(.unavailable(error.localizedDescription), at: 0)
@@ -67,6 +65,17 @@ extension WorkspaceWindowModel {
         }
         editor.system.showSharingPicker(provider, extras: extras, in: hostWindow, anchor: anchor) { [weak self] extra in
             self?.chose(extra)
+        }
+    }
+
+    private func registerShare(ofNoteAt path: String, in id: WorkspaceID, on provider: NSItemProvider) async throws {
+        let leftOut = try await services.iCloud.registerShare(
+            ofNoteAt: path, in: id, on: provider,
+            documents: { await self.sharingDocuments() },
+            leftOut: { [weak self] names in Task { await self?.tellLeftOut(names, of: path) } }
+        )
+        if !leftOut.isEmpty {
+            await tellLeftOut(leftOut, of: path)
         }
     }
 
@@ -99,6 +108,26 @@ extension WorkspaceWindowModel {
     func sharingDocuments() async -> SharingDocuments {
         await saveOpenNotes()
         return SharingDocuments(unsavedNotes: services.sessions.sessionsWithUnsavedChanges.map(\.url), rewrites: services.sessions.rewrites)
+    }
+
+    /// Names the files, one for each, that the new share of the note at `path` goes without, once the share sheet lets go of
+    /// the window.
+    func tellLeftOut(_ names: [String], of path: String) async {
+        let (system, window) = (editor.system, hostWindow)
+        if let window, await !system.sheetsClose(in: window) {
+            return
+        }
+        let counts = Dictionary(names.map { ($0, 1) }, uniquingKeysWith: +)
+        let list = counts.sorted { $0.key < $1.key }.map { $0.value == 1 ? "“\($0.key)”" : "“\($0.key)” (\($0.value) files)" }
+        let note = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        // A new name: one that someone else linked stays theirs, and a file already in the folder isn't copied again.
+        await system.showNotice(
+            names.count == 1 ? "A File Wasn't Shared" : "Some Files Weren't Shared",
+            detail: "The people you share “\(note)” with don't get \(list.joined(separator: ", ")). Markneat leaves out files that are "
+                + "hidden, outside the workspace, larger than 50 MB, linked by a full path, or that someone else may have linked. To share a "
+                + "smaller one, put a copy with a new name in the note's folder, then add that to the note.",
+            in: window
+        )
     }
 
     private func chose(_ extra: SharingExtra) {

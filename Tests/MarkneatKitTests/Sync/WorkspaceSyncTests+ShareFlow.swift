@@ -36,6 +36,75 @@ extension WorkspaceSyncTests {
         #expect(cloud.files(in: .notes)["map.png"] == "map")
     }
 
+    /// `link.png` leads outside; `../map.png` is above the note's folder but in the workspace.
+    @Test
+    func aShareLeavesOutFilesFromOutsideTheWorkspaceAndHiddenOnesAndTellsWhich() async throws {
+        let outside = macA.folder().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("outside.png")
+        try Data("outside".utf8).write(to: outside)
+        try macA.write("map", "map.png")
+        try macA.write("hidden", ".trash/hidden.png")
+        try macA.write(
+            "![](../../../outside.png)\n![](link.png)\n![](../.trash/hidden.png)\n![](../map.png)\n![](gone.png)\n", "Trips/Plan.md"
+        )
+        let linked = macA.folder().appendingPathComponent("Trips/link.png")
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: outside)
+        await syncBoth()
+
+        var told: [[String]] = []
+        // The first isn't let; the second makes the share, but its answer is lost.
+        for attempt in 0..<4 {
+            do {
+                _ = try await macA.sync.shareNote(
+                    at: "Trips/Plan.md", in: .notes, unsavedNotes: [], rewrites: nil, leftOut: { told.append($0) }, through: { note in
+                        guard attempt > 0 else {
+                            throw CloudKitShareError.notSynced
+                        }
+                        let share = try shareLikeTheService(note)
+                        guard attempt > 1 else {
+                            throw URLError(.timedOut)
+                        }
+                        return share
+                    }
+                )
+            } catch {
+                #expect(attempt < 2 && told.isEmpty)
+            }
+        }
+
+        #expect(told == [["hidden.png", "link.png"]])
+        #expect(Set(cloud.files(in: .notes).keys) == ["Trips/Plan.md", "Trips/assets/map.png", "Welcome.md", "map.png"])
+        #expect(macA.read("Trips/Plan.md")?.contains("../../../outside.png") == true)
+    }
+
+    @Test
+    func aShareAnotherDeviceMadeSinceTellsNoFilesAnAttemptHereLeftOut() async throws {
+        try macA.write("hidden", ".trash/hidden.png")
+        try macA.write("![](.trash/hidden.png)\n", "Plan.md")
+        await syncBoth()
+        var told: [[String]] = []
+        let share = { (mac: SyncTestMac, fails: Bool) in
+            _ = try await mac.sync.shareNote(
+                at: "Plan.md", in: .notes, unsavedNotes: [], rewrites: nil, leftOut: { told.append($0) }, through: { note in
+                    guard !fails else {
+                        throw URLError(.notConnectedToInternet)
+                    }
+                    return try self.shareLikeTheService(note)
+                }
+            )
+        }
+        await #expect(throws: URLError.self) {
+            try await share(macA, true)
+        }
+        try macA.write("# Plan\n", "Plan.md")
+        await settle()
+        try await share(macB, false)
+        await settle()
+
+        try await share(macA, false)
+
+        #expect(told.isEmpty)
+    }
+
     @Test
     func aNoteIsSharedThoughTheNotesLockMeanwhile() async throws {
         let key = NoteKey.unstretched(salt: 1)
@@ -149,7 +218,7 @@ extension WorkspaceSyncTests {
 
         #expect(cloud.files(in: .notes)["Trips/Plan.md"] == "![P](assets/p.png)\n")
         #expect(cloud.files(in: .notes).keys.filter { $0.hasPrefix("Trips/assets/") } == ["Trips/assets/p.png"])
-        #expect(macA.sync.sharingCopies.isEmpty)
+        #expect(macA.sync.sharingAttempts.isEmpty)
     }
 
     @Test
@@ -302,5 +371,36 @@ extension WorkspaceSyncTests {
 
         #expect(macA.sync.syncWaiters.isEmpty)
         #expect(await waiter?.value == fetches + 2)
+    }
+
+    /// `theirs`: a link someone else added to the same picture, let in by the person's own.
+    @Test(arguments: ["![](./map.png)\n", "<img src=\"./map.png\">\n"], [false, true])
+    func aPictureSomeoneElseShowsTooIsSharedAgain(theirs: String, isCopied: Bool) async throws {
+        try macA.write("![](map.png)\n", "Plan.md")
+        try macA.write("map", "map.png")
+        await settle()
+        var told: [String] = []
+        let share = {
+            _ = try await self.macA.sync.shareNote(
+                at: "Plan.md", in: .notes, unsavedNotes: [], rewrites: self.macA.rewrites, leftOut: { told += $0 },
+                through: { try self.shareLikeTheService($0) }
+            )
+            await self.settle()
+        }
+        try await share()
+        let root = try #require(cloud.fileID("Plan.md"))
+        #expect(parent(of: "map.png") == root.name)
+        try participantSaves(Data("![](map.png)\n\(theirs)".utf8), as: root)
+        await settle()
+        cloud.stopSharing(try #require(cloud.record(root)?.shareName))
+        await settle()
+        if isCopied {
+            try macA.write("![](map.png)\n", "Other.md")
+            await settle()
+        }
+        try await share()
+
+        #expect(parent(of: isCopied ? "assets/map.png" : "map.png") == root.name)
+        #expect(told.isEmpty)
     }
 }

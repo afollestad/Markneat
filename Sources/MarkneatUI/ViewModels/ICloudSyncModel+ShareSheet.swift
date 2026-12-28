@@ -6,17 +6,20 @@ import MarkneatAppCore
 import MarkneatKit
 
 extension ICloudSyncModel {
-    /// Puts the share of the note at `path` on `provider` (`WorkspaceSync.shareSheetOffer`).
+    /// Puts the share of the note at `path` on `provider` (`WorkspaceSync.shareSheetOffer`). Returns the offer's `leftOut`.
     func registerShare(
         ofNoteAt path: String,
         in workspace: WorkspaceID,
         on provider: NSItemProvider,
-        documents: @escaping @MainActor @Sendable () async -> SharingDocuments
-    ) async throws {
+        documents: @escaping @MainActor @Sendable () async -> SharingDocuments,
+        leftOut: @escaping @MainActor @Sendable ([String]) -> Void
+    ) async throws -> [String] {
         guard let sync, let shareService else {
-            return
+            return []
         }
-        let offer = try await sync.shareSheetOffer(ofNoteAt: path, in: workspace, through: shareService, documents: documents)
+        let offer = try await sync.shareSheetOffer(
+            ofNoteAt: path, in: workspace, through: shareService, documents: documents, leftOut: leftOut
+        )
         let options = CKAllowedSharingOptions(
             allowedParticipantPermissionOptions: offer.isViewOnly ? .readOnly : .any,
             allowedParticipantAccessOptions: .any
@@ -30,5 +33,6 @@ extension ICloudSyncModel {
         case .new(let make):
             provider.registerCKShare(container: shareService.container, allowedSharingOptions: options, preparationHandler: make)
         }
+        return offer.leftOut
     }
 }

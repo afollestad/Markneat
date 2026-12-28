@@ -30,8 +30,12 @@ final class LiveSystem: MacSystem {
 
     var editorsBeep: Bool { true }
 
-    /// Never asked: the editors beep.
-    func showNotice(_ message: String, detail: String, in window: NSWindow?) async {}
+    func showNotice(_ message: String, detail: String, in window: NSWindow?) async {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = detail
+        _ = await answer(to: alert, over: window)
+    }
 
     func chooseImages() async -> ChosenImages {
         let panel = NSOpenPanel()
@@ -214,10 +218,10 @@ final class LiveSystem: MacSystem {
     private static let alert = NSUserInterfaceItemIdentifier("alert")
 
     /// `alert`'s answer, with the app going on meanwhile, as relocking the notes behind it: as a sheet where a window shows,
-    /// which waits for one already on it.
-    func answer(to alert: NSAlert) async -> NSApplication.ModalResponse {
+    /// `window` first, which waits for one already on it.
+    func answer(to alert: NSAlert, over window: NSWindow? = nil) async -> NSApplication.ModalResponse {
         // No window is main while another app is active.
-        let windows = ([NSApp.mainWindow].compactMap(\.self) + NSApp.orderedWindows).filter { $0.isVisible && $0.canBecomeMain }
+        let windows = ([window, NSApp.mainWindow].compactMap(\.self) + NSApp.orderedWindows).filter { $0.isVisible && $0.canBecomeMain }
         guard let window = windows.first(where: { $0.attachedSheet == nil }) ?? windows.first else {
             // From the run loop: run in a task, it would keep every other one from the main actor until answered.
             return await withCheckedContinuation { answered in

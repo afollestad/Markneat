@@ -141,6 +141,19 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
+    func theFilesAShareLeavesOutAreNamed() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+
+        await window.tellLeftOut(["map.png", "photo.jpg", "photo.jpg"], of: "Trips/Plan.md")
+
+        #expect(app.system.windowNotices == ["Some Files Weren't Shared"])
+        #expect(app.system.windowNoticeDetails.first?.contains("“Plan” with don't get “map.png”, “photo.jpg” (2 files).") == true)
+        await window.deactivate()
+    }
+
+    @Test
     func nothingOpenSharesNothing() async {
         let app = TestApp()
         defer { app.cleanUp() }

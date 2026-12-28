@@ -119,13 +119,13 @@ extension WorkspaceSync {
         )
     }
 
-    /// The files of `note`'s workspace another of its notes' shares holds, relative to its folder, which
-    /// `AssetAwareMover.copyForSharing` copies rather than share twice.
+    /// The files of `note`'s workspace another share holds, one of its other notes' or someone else's, relative to its
+    /// folder, which `AssetAwareMover.copyForSharing` copies as they can't join its own.
     func filesInOtherShares(than note: ShareableNote) -> Set<String> {
         guard let store else {
             return []
         }
-        var paths: Set<String> = []
+        var paths = Set((claims(in: note.root.zone) ?? [:]).values.map(\.path))
         for (id, entry) in store.entries(in: note.root.zone) where !entry.isFolder {
             guard let parent = shareParent(of: id), parent != note.root.name,
                   store.base(SyncRecordID(zone: id.zone, name: parent))?.shareName != nil else {
