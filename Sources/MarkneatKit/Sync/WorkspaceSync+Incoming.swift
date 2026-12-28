@@ -27,7 +27,7 @@ extension WorkspaceSync {
         }
         let records = fetched.changed.filter { $0.belongs(in: fetched.zone) }
         store.startsApplying(records)
-        if records.contains(where: { $0.schemaVersion > SyncBaseStore.version }) {
+        if records.contains(where: \.holdsWorkspaceBack) {
             store.update { state in
                 state.deferred.insert(id)
                 state.deferredAt = SyncBaseStore.version
@@ -60,7 +60,7 @@ extension WorkspaceSync {
         }
         // A version this Mac already agreed on, as its own save coming back, holds nothing new; applied, it could undo
         // what moved since, such as a folder's move that carried its files' agreed paths along (`moveEntries`).
-        let changed = records.filter { record in
+        let changed = settingNewerAside(records, of: fetched).filter { record in
             guard let agreed = store.base(record.id)?.changeTag, agreed == record.changeTag else {
                 return true
             }

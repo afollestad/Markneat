@@ -281,7 +281,7 @@ extension WorkspaceSync {
         }
         // One whose place another took goes even so: what arrives for it would be merged into the other's file.
         for id in matcher.vanished.keys where !movesOnly || matcher.replaced.contains(id) {
-            store.setEntry(id, nil)
+            store.noteGone(id)
         }
         store.notePlaced(placed, in: zone)
         if case .workspace(let workspace) = zone, !movedFolders.isEmpty {
@@ -319,7 +319,9 @@ extension WorkspaceSync {
         if !store.hasBases(in: zone), !store.state.rejoining.contains(id) {
             changes.append(.saveZone(zone))
         }
-        let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName }
+        let leaving = newerLeaving(in: zone)
+        keepNewerStaying(in: zone, but: leaving)
+        let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName && !leaving.contains($0.key) }
         // Folders before what they hold, so another Mac makes each before filling it.
         for (id, entry) in entries.sorted(by: { (Self.depth($0.value.path), $0.key) < (Self.depth($1.value.path), $1.key) }) {
             // A file whose content can't go still lets go of a leaving note, whose deletion waits for it (`leavingRecord`).
@@ -342,7 +344,7 @@ extension WorkspaceSync {
             store.notePending(id, fingerprint: fingerprint(of: id, entry), at: edited)
             changes.append(.save(id))
         }
-        let gone = store.baseIDs(in: zone).sorted().filter { $0.name != SyncRecordID.workspaceName && entries[$0] == nil }
+        let gone = leaving.union(store.baseIDs(in: zone)).sorted().filter { $0.name != SyncRecordID.workspaceName && entries[$0] == nil }
         let isFolder = { (id: SyncRecordID) in id.name.hasPrefix(SyncRecordID.folderPrefix) }
         for id in gone where !isFolder(id) {
             store.notePending(id, fingerprint: nil, at: edited)
@@ -352,7 +354,8 @@ extension WorkspaceSync {
         // reach another Mac still holding that file, which keeps the folder and saves it again.
         let waiting = gone.contains(where: isFolder) ? Array(heldDeletions(in: zone).keys) : []
         for id in gone where isFolder(id) {
-            if let folder = store.base(id)?.path?.lowercased(), waiting.contains(where: { $0.hasPrefix(folder + "/") }) {
+            let folders = store.lastPaths(id).map { $0 + "/" }
+            if waiting.contains(where: { path in folders.contains(where: path.hasPrefix) }) {
                 store.clearPending(id)
                 continue
             }

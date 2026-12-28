@@ -36,7 +36,7 @@ extension WorkspaceSync {
         var fetchesAgain = false
         for (zone, records) in conflicts.sorted(by: { $0.key.name < $1.key.name }) {
             // A large file's server version can come without its asset; the next fetch brings it whole.
-            let complete = records.filter { $0.type != .file || $0.content != nil }
+            let complete = records.filter { $0.type != .file || $0.content != nil || $0.isNewer }
             fetchesAgain = fetchesAgain || complete.count < records.count
             apply(SyncFetchedZone(zone: zone, changed: complete, deleted: []))
         }

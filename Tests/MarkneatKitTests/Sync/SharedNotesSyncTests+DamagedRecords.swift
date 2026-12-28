@@ -168,8 +168,6 @@ extension SharedNotesSyncTests {
         }
         let work = try macP.registry.create(named: "Work")
         plantMap(at: SyncBaseStore.version + 1)
-        // The owner's own Mac reads the newer record as from a newer Markneat too.
-        world.expectedDeferrals["Mac A"] = [.notes]
         try damageSharedStore(of: macP)
         await macP.restart()
         #expect(await world.settle())
@@ -198,7 +196,6 @@ extension SharedNotesSyncTests {
             id: map, type: .file, payload: SyncPayloads.encode(file), content: .inline(Data("map".utf8)),
             schemaVersion: SyncBaseStore.version + 1, parent: root.name
         ))
-        world.expectedDeferrals["Mac A"] = [.notes]
         try damageSharedStore(of: macP)
         await macP.restart()
         #expect(await world.settle())

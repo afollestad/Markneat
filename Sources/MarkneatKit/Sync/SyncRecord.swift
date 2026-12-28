@@ -228,6 +228,8 @@ struct SyncRecord: Equatable, Sendable {
     var shareName: String?
     /// Who saved this version, as the server says (`CKRecord.lastModifiedUserRecordID`).
     var modifiedBy: SyncEditor?
+    /// Whether this version doesn't know its type, for which `type` only stands in.
+    var isUnknownType = false
 
     init(
         id: SyncRecordID,
@@ -275,7 +277,7 @@ struct SyncRecord: Equatable, Sendable {
         switch (type, zone) {
         case (.settings, .library), (.tombstone, .library), (.placement, .library), (.pin, .library), (.notesLock, .library): true
         case (.workspace, .workspace), (.folder, .workspace): isOwn
-        case (.file, .workspace): true
+        case (.file, .workspace): !isUnknownType || isOwn
         // A note and the media it embeds are all a share holds.
         case (.file, .shared): true
         default: false

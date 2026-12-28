@@ -122,11 +122,14 @@ extension WorkspaceSync {
         if found.share != nil, let shared = try await existingShare(of: found, through: share) {
             return shared
         }
+        guard store?.newer(found.root) == nil else {
+            throw CloudKitShareError.newerVersion
+        }
         let url = WorkspacePaths.url(of: path, in: root)
         guard let leftOut = await linksToShare(of: found.root, in: root, keys: keys ?? self.keys, sharing: .synced) else {
             throw MarkdownFileStore.isLocked(url, to: keys ?? self.keys) ? MarkdownFileError.locked : CloudKitShareError.notSynced
         }
-        let others = Set(filesInOtherShares(than: found).map { WorkspacePaths.url(of: $0, in: root) })
+        let others = Set(filesOutOfReach(of: found).map { WorkspacePaths.url(of: $0, in: root) })
         let earlier = sharingAttempts[begun.id]?.copies ?? []
         let copies = try await Self.offMain {
             try AssetAwareMover.copyForSharing(
@@ -276,7 +279,7 @@ extension WorkspaceSync {
                 }
                 let shares = store.shares(in: zone)
                 for id in store.baseIDs(in: zone) {
-                    guard let share = store.base(id)?.shareName, let entry = store.entry(id), !entry.isFolder else {
+                    guard let share = store.liveShare(of: id), let entry = store.entry(id), !entry.isFolder else {
                         continue
                     }
                     let known = shares[share]

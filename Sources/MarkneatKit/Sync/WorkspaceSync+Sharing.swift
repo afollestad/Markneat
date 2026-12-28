@@ -38,20 +38,20 @@ extension WorkspaceSync {
     /// The note whose share `id` goes out in: the one `queueShareMembership` chose, or else the one agreed, while that
     /// note is still here and not leaving; a gone one would fail the save (`CKError.referenceViolation`).
     func shareParent(of id: SyncRecordID) -> String? {
-        let parent = shareParents[id.zone]?[id.name] ?? store?.base(id)?.parent
+        let parent = shareParents[id.zone]?[id.name] ?? store?.liveParent(of: id)
         return parent.flatMap { name in
             let note = SyncRecordID(zone: id.zone, name: name)
-            return store?.base(note) == nil || isLeaving(note) ? nil : name
+            return store?.base(note) == nil && !isOnlyNewer(note) || isLeaving(note) ? nil : name
         }
     }
 
     /// Whether `id` is deleted here by a deletion that needn't wait for the person (`waitsToStopSharing`); what names it as
     /// `parent` goes out without it first (`leavesShare`, `waitsForChildren`).
     func isLeaving(_ id: SyncRecordID) -> Bool {
-        guard let store, let base = store.base(id), store.entry(id) == nil else {
+        guard let store, store.base(id) != nil, store.entry(id) == nil else {
             return false
         }
-        return base.shareName == nil || store.pending(id)?.stopsSharing == true
+        return store.liveShare(of: id) == nil || store.pending(id)?.stopsSharing == true
     }
 
     /// Whether `id`'s deletion waits for what names it as `parent` to go out without it (`leavesShare`), as CloudKit won't
@@ -91,7 +91,8 @@ extension WorkspaceSync {
 
     /// The note whose share `id` goes out in: itself, or its `parent`.
     private func sharedNote(of id: SyncRecordID) -> SyncRecordID? {
-        store?.base(id)?.shareName != nil ? id : shareParent(of: id).map { SyncRecordID(zone: id.zone, name: $0) }
+        let isShared = store?.base(id)?.shareName != nil || store?.liveShare(of: id) != nil
+        return isShared ? id : shareParent(of: id).map { SyncRecordID(zone: id.zone, name: $0) }
     }
 
     /// Those of `ids`, this sync's, in a share, and `claims`, each with its note.
@@ -112,26 +113,28 @@ extension WorkspaceSync {
               let entry = store.entry(id), !entry.isFolder, let digest = entry.digest else {
             return nil
         }
-        let share = store.base(id)?.shareName.map { SyncRecordID(zone: id.zone, name: $0) }
+        let share = store.liveShare(of: id).map { SyncRecordID(zone: id.zone, name: $0) }
         let title = ((entry.path as NSString).lastPathComponent as NSString).deletingPathExtension
         return ShareableNote(
             root: id, share: share, newShare: store.newShareName(of: id), editor: sharingName, digest: digest, title: title
         )
     }
 
-    /// The files of `note`'s workspace another share holds, one of its other notes' or someone else's, relative to its
-    /// folder, which `AssetAwareMover.copyForSharing` copies as they can't join its own.
-    func filesInOtherShares(than note: ShareableNote) -> Set<String> {
+    /// The files of `note`'s workspace that can't join its share, relative to its folder, which
+    /// `AssetAwareMover.copyForSharing` copies: another share holds them, one of its other notes' or someone else's, or
+    /// nothing goes out for them until an update (`SyncBaseStore.newer`).
+    func filesOutOfReach(of note: ShareableNote) -> Set<String> {
         guard let store else {
             return []
         }
         var paths = Set((claims(in: note.root.zone) ?? [:]).values.map(\.path))
         for (id, entry) in store.entries(in: note.root.zone) where !entry.isFolder {
-            guard let parent = shareParent(of: id), parent != note.root.name,
-                  store.base(SyncRecordID(zone: id.zone, name: parent))?.shareName != nil else {
-                continue
+            let parent = shareParent(of: id).map { SyncRecordID(zone: id.zone, name: $0) }
+            let isInAnother = parent.map { $0 != note.root && store.liveShare(of: $0) != nil } == true
+            let waits = store.newer(id) != nil && store.liveParent(of: id) != note.root.name || store.base(id) == nil && isClaimedByNewer(id)
+            if isInAnother || id != note.root && waits {
+                paths.insert(entry.path)
             }
-            paths.insert(entry.path)
         }
         return paths
     }
@@ -303,19 +306,22 @@ extension WorkspaceSync {
         let isLive = { (name: String) in
             let note = SyncRecordID(zone: zone, name: name)
             let base = store.base(note)
-            return base?.shareName != nil && !self.isLeaving(note) || base == nil && store.state.needsRefetch
+            let isShared = base != nil && store.liveShare(of: note) != nil && !self.isLeaving(note)
+            return isShared || base == nil && store.state.needsRefetch || self.isOnlyNewer(note) && store.liveShare(of: note) != nil
         }
         var parents: [String: String] = [:]
         for note in notes {
             let (media, files) = (sharedMedia[note.id], store.links(of: note.id)?.files ?? [:])
+            // Shared anew by a version that waits, it may have lost what it shows here first.
+            let isAgreed = store.liveShare(of: note.id) == store.base(note.id)?.shareName
             for link in media?.links ?? [] where link.isShown && link.isInReach {
                 guard let medium = link.path.flatMap({ byPath[SharedMedia.key($0)] }),
                       parents[medium.name] == nil, store.base(medium)?.shareName == nil else {
                     continue
                 }
-                if let parent = store.base(medium)?.parent, isLive(parent) {
+                if let parent = store.liveParent(of: medium), isLive(parent) {
                     parents[medium.name] = parent
-                } else if media?.read.links(alike: note) == true, files[medium.name]?.joins == true, let path = store.entry(medium)?.path,
+                } else if isAgreed, media?.read.links(alike: note) == true, files[medium.name]?.joins == true, let path = store.entry(medium)?.path,
                           AssetAwareMover.isCopyableShownFile(root.appendingPathComponent(path)) {
                     parents[medium.name] = note.id.name
                 }

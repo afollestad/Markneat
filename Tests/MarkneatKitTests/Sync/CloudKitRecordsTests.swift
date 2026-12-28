@@ -93,7 +93,7 @@ struct CloudKitRecordsTests {
         unknown.encryptedValues["syncSchemaVersion"] = 1
 
         let read = try #require(CloudKitRecords.syncRecord(unknown, scope: .private, staging: nil))
-        #expect(read.schemaVersion == .max)
+        #expect(read.schemaVersion == .max && read.isUnknownType)
         let foreign = CKRecord(recordType: "File", recordID: CKRecord.ID(recordName: "x", zoneID: CKRecordZone.ID(zoneName: "other")))
         #expect(CloudKitRecords.syncRecord(foreign, scope: .private, staging: nil) == nil)
     }

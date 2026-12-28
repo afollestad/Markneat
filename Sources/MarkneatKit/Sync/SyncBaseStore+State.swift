@@ -7,6 +7,9 @@ extension SyncBaseStore {
     struct Base: Codable, Equatable {
         /// A folder's or file's path in its workspace.
         var path: String?
+        /// Where the item was here as it went, if not at `path`: one that waits for an update of Markneat (`Records.newer`)
+        /// goes on naming the server's place, whatever moved here.
+        var leftFrom: String?
         /// A file's content digest, or the digest of the settings payload.
         var digest: String?
         /// A workspace's name; or a shared file's name here as sync last placed it, which differs once the person renamed it.
@@ -158,6 +161,8 @@ extension SyncBaseStore {
         /// What the share made here for a note is named, until it comes back from the server: a request that failed may have
         /// made it all the same.
         var newShares: [String: String] = [:]
+        /// The files whose latest version a newer Markneat wrote, which wait for this one to be updated.
+        var newer: [String: Newer] = [:]
 
         init() {}
 
@@ -182,12 +187,13 @@ extension SyncBaseStore {
             swapped = try container.decodeIfPresent([String: Set<String>].self, forKey: .swapped) ?? [:]
             offered = try container.decodeIfPresent(Set<String>.self, forKey: .offered) ?? []
             newShares = try container.decodeIfPresent([String: String].self, forKey: .newShares) ?? [:]
+            newer = try container.decodeIfPresent([String: Newer].self, forKey: .newer) ?? [:]
         }
 
         var isEmpty: Bool {
             bases.isEmpty && entries.isEmpty && pending.isEmpty && tooLarge.isEmpty && priorDigests.isEmpty && earlierFolders.isEmpty
                 && !followedMoves && shares.isEmpty && edits.isEmpty && names.isEmpty && links.isEmpty && keptOut.isEmpty
-                && unreadNotes.isEmpty && swapped.isEmpty && offered.isEmpty && newShares.isEmpty
+                && unreadNotes.isEmpty && swapped.isEmpty && offered.isEmpty && newShares.isEmpty && newer.isEmpty
         }
     }
 

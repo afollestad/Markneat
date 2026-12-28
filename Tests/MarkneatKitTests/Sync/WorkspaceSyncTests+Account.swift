@@ -186,10 +186,7 @@ extension WorkspaceSyncTests {
         let work = try macA.registry.create(named: "Work")
         try macA.write("v1\n", "Note.md", in: work.id)
         await syncBoth()
-        let record = try #require(cloud.records.values.first { $0.type == .file && $0.id.zone == .workspace(work.id) })
-        var newer = record
-        newer.schemaVersion = SyncBaseStore.version + 1
-        cloud.plant(newer)
+        cloud.restamp(.workspace(work.id)) { $0.schemaVersion = SyncBaseStore.version + 1 }
         await macB.sync()
         try macB.write("new\n", "New.md", in: work.id)
         await macB.sync()
@@ -246,22 +243,18 @@ extension WorkspaceSyncTests {
     }
 
     @Test
-    func aWorkspaceANewerVersionChangedIsHeldBack() async throws {
-        try macA.write("v1\n", "Note.md")
+    func aWorkspaceWhoseFoldersANewerVersionChangedIsHeldBack() async throws {
+        try macA.write("v1\n", "Trip/Note.md")
         await syncBoth()
-        let record = try #require(cloud.records.values.first { $0.type == .file && $0.id.name != SyncRecordID.welcomeName })
-        var newer = record
-        newer.schemaVersion = SyncBaseStore.version + 1
-        newer.content = .inline(Data("v2\n".utf8))
-        cloud.plant(newer)
+        let folder = try #require(cloud.records.values.first { $0.type == .folder })
+        cloud.restamp(folder.id) { $0.schemaVersion = SyncBaseStore.version + 1 }
 
         await macB.sync()
 
-        #expect(macB.read("Note.md") == "v1\n")
         #expect(macB.sync.issues.contains { $0.contains("newer Markneat") })
-        try macB.write("edited\n", "Note.md")
+        try macB.write("edited\n", "Trip/Note.md")
         await macB.sync()
-        #expect(cloud.files(in: .notes)["Note.md"] == "v2\n", "Nothing goes out over a newer version's changes")
+        #expect(cloud.files(in: .notes)["Trip/Note.md"] == "v1\n", "Nothing goes out over a newer version's changes")
     }
 
     @Test

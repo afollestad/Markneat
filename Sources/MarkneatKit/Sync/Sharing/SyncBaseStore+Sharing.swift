@@ -218,7 +218,9 @@ extension SyncBaseStore {
 
     /// Whether any note in `zone` is shared.
     func hasShare(in zone: SyncZone) -> Bool {
-        zones[zone]?.bases.values.contains { $0.shareName != nil } == true
+        zones[zone].map { records in
+            records.bases.values.contains { $0.shareName != nil } || records.newer.values.contains { $0.shareName != nil }
+        } == true
     }
 
     /// Changes what's kept of each note's links in `zone`, given its entry: with its file gone, all of them count as arrived anyway.

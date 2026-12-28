@@ -25,8 +25,8 @@ extension WorkspaceSync {
         guard let store, let base = store.base(id) else {
             return false
         }
-        let note = base.shareName != nil ? id : base.parent.map { SyncRecordID(zone: id.zone, name: $0) }
-        guard let note, store.base(note)?.shareName != nil, let pending = store.pending(note), pending.isDeletion else {
+        let note = store.liveShare(of: id) != nil ? id : base.parent.map { SyncRecordID(zone: id.zone, name: $0) }
+        guard let note, store.liveShare(of: note) != nil, let pending = store.pending(note), pending.isDeletion else {
             return false
         }
         return pending.stopsSharing != true
@@ -39,12 +39,15 @@ extension WorkspaceSync {
             return [:]
         }
         var held: [String: SyncRecordID] = [:]
-        for id in store.pendingIDs(in: zone) where !id.name.hasPrefix(SyncRecordID.folderPrefix) && store.entry(id) == nil {
-            if let path = store.base(id)?.path?.lowercased(), store.pending(id)?.isDeletion == true, waitsToStopSharing(id) {
-                held[path] = min(held[path] ?? id, id)
+        var agreed: [String: SyncRecordID] = [:]
+        for id in store.pendingIDs(in: zone).sorted() where !id.name.hasPrefix(SyncRecordID.folderPrefix) && store.entry(id) == nil {
+            if store.pending(id)?.isDeletion == true, waitsToStopSharing(id) || deletionWaitsForNewer(id) {
+                let paths = store.lastPaths(id)
+                held.merge(paths.prefix(1).map { ($0, id) }) { first, _ in first }
+                agreed.merge(paths.dropFirst().map { ($0, id) }) { first, _ in first }
             }
         }
-        return held
+        return held.merging(agreed) { last, _ in last }
     }
 
     /// Whether a deletion waits to be sent that the person isn't being asked about.
@@ -53,14 +56,16 @@ extension WorkspaceSync {
             return false
         }
         return store.syncedZones.contains { zone in
-            store.pendingIDs(in: zone).contains { store.pending($0)?.isDeletion == true && !waitsToStopSharing($0) }
+            store.pendingIDs(in: zone).contains {
+                store.pending($0)?.isDeletion == true && !waitsToStopSharing($0) && !deletionWaitsForNewer($0)
+            }
         }
     }
 
     /// Holds the tombstone of a workspace deleted here while its notes are shared; `forget`ting its zone loses which.
     func holdIfSharing(_ id: WorkspaceID, in store: SyncBaseStore) {
         let zone = SyncZone.workspace(id)
-        let shared = store.baseIDs(in: zone).filter { store.base($0)?.shareName != nil }.count
+        let shared = Set(store.baseIDs(in: zone)).union(store.newer(in: zone).keys).filter { store.liveShare(of: $0) != nil }.count
         guard shared > 0 else {
             return
         }
@@ -84,11 +89,11 @@ extension WorkspaceSync {
                 }
                 let shares = store.shares(in: zone)
                 for id in store.pendingIDs(in: zone).sorted() {
-                    guard let base = store.base(id), let share = base.shareName, waitsToStopSharing(id), !putBackNotes.contains(id) else {
+                    guard let base = store.base(id), let share = store.liveShare(of: id), waitsToStopSharing(id), !putBackNotes.contains(id) else {
                         continue
                     }
                     let audience = ShareAudience(people: shares[share]?.participantCount ?? 0, byLink: shares[share]?.byLink ?? false)
-                    let subject = StopSharingQuestion.Subject.note(path: base.path ?? "", audience: audience)
+                    let subject = StopSharingQuestion.Subject.note(path: base.leftFrom ?? base.path ?? "", audience: audience)
                     questions.append(StopSharingQuestion(id: id.description, workspace: workspace, subject: subject, note: id))
                 }
             }
@@ -108,7 +113,7 @@ extension WorkspaceSync {
     public func letTrashStopSharing(at path: String, in workspace: WorkspaceID) -> StopSharingAnswer {
         let trashed = path.lowercased()
         let notes = (store?.entries(in: .workspace(workspace)) ?? [:]).filter { id, entry in
-            Self.isAt(entry.path, orBelow: trashed) && store?.base(id)?.shareName != nil
+            Self.isAt(entry.path, orBelow: trashed) && store?.liveShare(of: id) != nil
         }
         return record(Set(notes.keys), at: trashed, in: workspace)
     }
@@ -199,7 +204,7 @@ extension WorkspaceSync {
     /// Applies one answer to the store; `false` when its question no longer stands.
     private func settle(_ question: StopSharingQuestion, stopSharing: Bool, in store: SyncBaseStore) -> Bool {
         if let note = question.note {
-            guard waitsToStopSharing(note), store.base(note)?.shareName != nil else {
+            guard waitsToStopSharing(note), store.liveShare(of: note) != nil else {
                 return false
             }
             if stopSharing {

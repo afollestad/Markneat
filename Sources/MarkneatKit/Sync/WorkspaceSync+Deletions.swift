@@ -10,7 +10,7 @@ extension WorkspaceSync {
     /// and a deletion only once a fetch sync asked for has begun since it was made (`lastFetchStarted`), never while
     /// another Mac's version of the file waits here (`held`), one that would stop sharing only once the person lets
     /// it (`waitsToStopSharing`, `State.sharingDeletions`), and one of a note, or of a folder holding it, only once
-    /// nothing names the note as `parent` (`waitsForChildren`).
+    /// nothing names the note as `parent` (`waitsForChildren`); and nothing over a newer Markneat's version (`waitsForNewer`).
     func mayGoOut(_ change: SyncPendingChange) -> Bool {
         guard let store else {
             return false
@@ -35,7 +35,7 @@ extension WorkspaceSync {
             if recordID.zone == .library {
                 return libraryRecordMayGoOut(change, recordID, in: store)
             }
-            guard case .workspace(let id) = recordID.zone, isSyncable(id), besideClaims[recordID] == nil else {
+            guard case .workspace(let id) = recordID.zone, isSyncable(id), besideClaims[recordID] == nil, !waitsForNewer(change, recordID) else {
                 return false
             }
             guard !welcomeWaitsForAFetch(recordID, in: store) else {
@@ -49,7 +49,8 @@ extension WorkspaceSync {
             // (`rejoining`), one that never synced may already be in the account under another record, which sending it
             // would duplicate; so may one whose path another Mac's record waiting here for unsaved edits claims.
             guard store.base(recordID) != nil
-                || (store.state.wholeFetchApplied && !store.state.rejoining.contains(id) && !isClaimedByHeld(recordID)) else {
+                || (store.state.wholeFetchApplied && !store.state.rejoining.contains(id) && !isClaimedByHeld(recordID)
+                    && !isClaimedByNewer(recordID)) else {
                 return false
             }
             if case .delete = change {
@@ -253,7 +254,7 @@ extension WorkspaceSync {
     private func dropUntouchedWelcome(ifDeletedFrom delivered: Set<SyncZone>) {
         let welcome = SyncRecordID.notesWelcome
         // Notes held back or kept out of sync applied nothing, so a Welcome missing from it says nothing.
-        guard let store, delivered.contains(.workspace(.notes)), isSyncable(.notes), store.base(welcome) == nil,
+        guard let store, delivered.contains(.workspace(.notes)), isSyncable(.notes), store.base(welcome) == nil, store.newer(welcome) == nil,
               let entry = store.entry(welcome), let folder = registry.intactDirectory(for: .notes) else {
             return
         }

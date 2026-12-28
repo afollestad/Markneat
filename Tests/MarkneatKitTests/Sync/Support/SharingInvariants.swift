@@ -54,14 +54,25 @@ enum SharingInvariants {
                     mac.host.unsaved.contains(mac.folder(workspace).appendingPathComponent(path).standardizedFileURL.path)
                 }
                 let claimed = mac.claimedPaths(in: workspace)
-                let here = mac.files(in: workspace).filter { !unsaved($0.key) && !claimed.contains($0.key) }
-                let there = mac.cloud.files(in: workspace).filter { !unsaved($0.key) }
+                let waiting = pathsWaitingForAnUpdate(mac, in: zone)
+                let here = mac.files(in: workspace).filter { !unsaved($0.key) && !claimed.contains($0.key) && !waiting.contains($0.key) }
+                let there = mac.cloud.files(in: workspace).filter { !unsaved($0.key) && !waiting.contains($0.key) }
                 for path in Set(here.keys).union(there.keys).sorted() where here[path] != there[path] {
                     violations.append("match: \(mac.name)'s \(path) in \(workspace.rawValue) differs from the server's")
                 }
             }
         }
         return violations
+    }
+
+    /// Where files a newer Markneat changed are, here and on the server.
+    private static func pathsWaitingForAnUpdate(_ mac: SyncTestMac, in zone: SyncZone) -> Set<String> {
+        guard let store = mac.sync.store else {
+            return []
+        }
+        return Set(store.newer(in: zone).keys.flatMap { id in
+            [store.entry(id)?.path, mac.cloud.record(id).flatMap(WorkspaceSync.path(of:))].compactMap(\.self)
+        })
     }
 
     /// Once settled, each Mac holds every file shared with its account as the owner's zone does, and none of them in its

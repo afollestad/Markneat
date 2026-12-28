@@ -20,7 +20,10 @@ extension SyncBaseStore {
 
     /// The names of the records that a record agreed in `zone` names as its `parent`.
     func parentNames(in zone: SyncZone) -> Set<String> {
-        Set(zones[zone]?.bases.values.compactMap(\.parent) ?? [])
+        guard let records = zones[zone] else {
+            return []
+        }
+        return Set(records.bases.filter { records.newer[$0.key] == nil }.values.compactMap(\.parent) + records.newer.values.compactMap(\.parent))
     }
 
     /// The IDs of `zone`'s records with a base.

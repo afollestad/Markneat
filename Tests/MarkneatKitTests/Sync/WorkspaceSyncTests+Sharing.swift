@@ -198,11 +198,11 @@ extension WorkspaceSyncTests {
         let plan = try #require(macA.sync.shareableNote(at: "Plan.md", in: .notes))
         let trip = try #require(macA.sync.shareableNote(at: "Trip.md", in: .notes))
 
-        #expect(macA.sync.filesInOtherShares(than: trip) == ["map.png", "own.png"])
-        #expect(macA.sync.filesInOtherShares(than: plan).isEmpty)
+        #expect(macA.sync.filesOutOfReach(of: trip) == ["map.png", "own.png"])
+        #expect(macA.sync.filesOutOfReach(of: plan).isEmpty)
 
         cloud.stopSharing(share)
         await macA.sync()
-        #expect(macA.sync.filesInOtherShares(than: trip).isEmpty)
+        #expect(macA.sync.filesOutOfReach(of: trip).isEmpty)
     }
 }

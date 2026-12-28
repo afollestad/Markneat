@@ -159,7 +159,7 @@ final class SharingInvariantsTests {
     @Test
     func aWorkspaceHeldBackUnexpectedly() async throws {
         _ = try await sharePlan()
-        _ = plant(.file, SyncPayloads.File(path: "New.md", digest: "", size: 0), schemaVersion: 99)
+        _ = plant(.folder, SyncPayloads.Folder(path: "New"), schemaVersion: 99)
         #expect(await world.settle())
 
         #expect(SharingInvariants.nothingIsHeldBackUnexpectedly(world).count == 1)

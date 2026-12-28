@@ -221,7 +221,14 @@ extension WorkspaceSync {
             }
         }
         for id in store.baseIDs(in: zone) {
-            guard var base = store.base(id), let path = base.path, let new = moved(path) else {
+            guard var base = store.base(id) else {
+                continue
+            }
+            if let left = base.leftFrom.flatMap(moved) {
+                base.leftFrom = left
+                store.setBase(id, base)
+            }
+            guard let path = base.path, let new = moved(path) else {
                 continue
             }
             base.movedFrom = base.movedFrom ?? path

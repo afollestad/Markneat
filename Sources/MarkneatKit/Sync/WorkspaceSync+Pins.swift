@@ -92,7 +92,7 @@ extension WorkspaceSync {
                 continue
             }
             let located = store.state.pins[name].flatMap(\.fileID).flatMap(pinnedNote)
-            guard located == nil, let file = note(at: path, in: workspace) else {
+            guard located == nil, let file = note(at: path, in: workspace), !isClaimedByNewer(file) else {
                 continue
             }
             let id = SyncRecordID.pin(of: file)

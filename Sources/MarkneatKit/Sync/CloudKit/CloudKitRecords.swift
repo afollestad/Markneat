@@ -131,7 +131,7 @@ enum CloudKitRecords {
         } else if let staging, let asset = ckRecord[assetField] as? CKAsset, let url = asset.fileURL {
             content = stage(url, in: staging).map(SyncContent.file)
         }
-        return SyncRecord(
+        var record = SyncRecord(
             id: id,
             // A type this version doesn't know is only ever held back, by its version, so this one stands in.
             type: type ?? .file,
@@ -147,6 +147,8 @@ enum CloudKitRecords {
             shareName: shareName,
             modifiedBy: ckRecord.lastModifiedUserRecordID.map { editor($0.recordName) }
         )
+        record.isUnknownType = type == nil
+        return record
     }
 
     /// `share` as sync reads it, or `nil` for one Markneat never writes (`syncID`).

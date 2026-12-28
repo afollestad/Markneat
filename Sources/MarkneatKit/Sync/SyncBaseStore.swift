@@ -124,6 +124,7 @@ final class SyncBaseStore {
             }
             records.bases[id.name] = nil
             records.edits[id.name] = nil
+            records.newer[id.name] = nil
             if id.name.hasPrefix(SyncRecordID.folderPrefix), let earlier = records.earlierFolders.first(where: { $0.value == id.name })?.key {
                 records.earlierFolders[earlier] = nil
             }
@@ -215,6 +216,18 @@ final class SyncBaseStore {
             }
             records.entries[id.name] = entry
         }
+    }
+
+    /// `id`'s item is gone here.
+    func noteGone(_ id: SyncRecordID) {
+        let path = entry(id)?.path
+        setEntry(id, nil)
+        changeRecords(in: id.zone) { $0.bases[id.name]?.leftFrom = path }
+    }
+
+    /// Where `id`'s item, gone here, last was, then its agreed path, which follows a folder that another Mac renames since.
+    func lastPaths(_ id: SyncRecordID) -> [String] {
+        base(id).map { [$0.leftFrom, $0.path].compactMap { $0?.lowercased() } } ?? []
     }
 
     /// Notes an edit to send: a new time only when what it holds changed since it was queued.
