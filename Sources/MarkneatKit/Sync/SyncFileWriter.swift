@@ -9,6 +9,8 @@ struct SyncFileWriter {
     let trash: any FileTrashing
     /// Says what went wrong, for Settings.
     let report: (String) -> Void
+    /// Told of a locked note written where none was.
+    let locked: (URL) -> Void
 
     /// The digest of the file `entry` names as it is now, computed again only when it changed since it was last read,
     /// or `nil` when it's gone.
@@ -30,6 +32,7 @@ struct SyncFileWriter {
     /// `false` when `data` couldn't be written, as for a locked file or a full disk, or past a link out of the folder.
     func write(_ data: Data, at path: String, id: SyncRecordID) -> Bool {
         let url = root.appendingPathComponent(path)
+        let locks = LockedNoteEnvelope.isLocked(data) && !MarkdownFileStore.isLocked(url)
         do {
             try check(path)
             try CoordinatedFiles.makeFolder(url.deletingLastPathComponent())
@@ -39,6 +42,9 @@ struct SyncFileWriter {
             return false
         }
         setEntry(id, path: path, digest: SyncDigest.of(data))
+        if locks {
+            locked(url)
+        }
         return true
     }
 

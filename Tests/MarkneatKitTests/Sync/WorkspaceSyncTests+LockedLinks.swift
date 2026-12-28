@@ -30,6 +30,40 @@ extension WorkspaceSyncTests {
         await phone.sync()
     }
 
+    /// Mac B's version is locked, over a plain one here, then another locked one.
+    @Test
+    func theAppHearsOfANoteLockedOnAnotherMacOnce() async throws {
+        try macA.write("Plan\n", "Trip/Plan.md")
+        await syncBoth()
+        await syncBoth()
+        for text in ["Plan\n", "Plan again\n"] {
+            try LockedNoteEnvelope.seal(Data(text.utf8), with: .unstretched(salt: 1))
+                .write(to: macB.folder().appendingPathComponent("Trip/Plan.md"))
+            await macB.sync()
+            await macA.sync()
+        }
+
+        #expect(macA.host.locked == ["Trip/Plan.md"])
+        #expect(macB.host.locked.isEmpty)
+    }
+
+    /// A file moved alone, one in a renamed folder, and one moved here before a compare.
+    @Test
+    func theAppHearsOfEachFileThatMoves() async throws {
+        for path in ["A.md", "Trip/B.md", "C.md"] {
+            try macA.write(path + "\n", path)
+        }
+        await syncBoth()
+        await syncBoth()
+        try macB.move("A.md", to: "A2.md")
+        try macB.move("Trip", to: "Journey")
+        try macA.move("C.md", to: "C2.md")
+        await macB.sync()
+        await macA.sync()
+
+        #expect(macA.host.moved.sorted() == ["A.md > A2.md", "C.md > C2.md", "Trip/B.md > Journey/B.md"])
+    }
+
     /// Locked, the note keeps no agreed text to compare with, and a version that arrives can't be read until it opens.
     @Test
     func aLinkArrivingInALockedNoteBringsNoFileInOnceItOpens() async throws {

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// One workspace's tags across launches (`AppStorageProfile.tagIndexURL(for:)`): each file's stamp and tags, so a launch
 /// reads only the files that changed. Blocking: run it off the main actor.
@@ -51,6 +52,31 @@ struct TagIndexStore: Sendable {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try? url.setResourceValues(values)
+    }
+
+    /// Two at once would each write back what the other forgot.
+    private static let forgetting = Mutex(())
+
+    /// Forgets the tags of files in the workspace at `root` changed since they were read, as some were found locked while no
+    /// window has it open. One may have moved before that, and another file taken its place.
+    func forgetChangedTags(in root: URL) {
+        Self.forgetting.withLock { _ in
+            guard let data = try? Data(contentsOf: url) else {
+                return
+            }
+            guard let file = try? JSONDecoder().decode(File.self, from: data), file.format == Self.format,
+                  file.reader == FrontMatterFields.version else {
+                // Nothing reads it again.
+                try? FileManager.default.removeItem(at: url)
+                return
+            }
+            let kept = file.files.filter { note in
+                note.tags.isEmpty || note.stamp == SummaryStamp(path: root.appendingPathComponent(note.path).path)
+            }
+            if kept.count < file.files.count {
+                save(kept)
+            }
+        }
     }
 
     /// Deletes the caches in `directory` unused for `unusedLifetime`, those of folders since moved or forgotten outside

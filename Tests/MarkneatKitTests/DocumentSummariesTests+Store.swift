@@ -7,16 +7,19 @@ import MarkneatTestSupport
 
 /// The model's lines across launches (`SummaryStore`).
 extension DocumentSummariesTests {
-    private func makeSummaries(in folder: TemporaryFolder, version: Int = 1, system: String = "27.2") -> DocumentSummaries {
+    func makeSummaries(
+        in folder: TemporaryFolder, version: Int = 1, system: String = "27.2", isThere: (@Sendable (String) -> Bool)? = nil
+    ) -> DocumentSummaries {
         DocumentSummaries(
             clock: clock,
             summarizer: model,
             store: SummaryStore(url: storeURL(in: folder), version: version, system: system),
+            isThere: isThere ?? reader.isThere,
             reading: { [reader] path, known, _ in reader.read(path, known: known) }
         )
     }
 
-    private func storedLines(in folder: TemporaryFolder) -> [String: SummaryStore.Kept] {
+    func storedLines(in folder: TemporaryFolder) -> [String: SummaryStore.Kept] {
         SummaryStore(url: storeURL(in: folder), version: 1, system: "27.2").load()
     }
 
@@ -25,7 +28,7 @@ extension DocumentSummariesTests {
     }
 
     /// Runs the model on A's text and keeps its line.
-    private func keepLine(in folder: TemporaryFolder) async throws {
+    func keepLine(in folder: TemporaryFolder) async throws {
         reader.set("/w/A.md", text: "Excerpt.", model: "Body", tasks: TaskProgress(done: 1, total: 2))
         let summaries = makeSummaries(in: folder)
         let (summary, watch) = try shown(summaries, "A.md")
@@ -91,10 +94,7 @@ extension DocumentSummariesTests {
         clock.advance(by: DocumentSummaries.saveDelay - .milliseconds(1))
         #expect(clock.pendingSleepers == 1)
         clock.advance(by: .milliseconds(1))
-        for _ in 0..<1_000 where summaries.saveTask != nil {
-            await Task.yield()
-        }
-        #expect(summaries.saveTask == nil)
+        try await waitUntil { summaries.saveTask == nil }
         #expect(!summaries.needsSave)
         await summaries.flush()
         #expect(storedLines(in: folder).count == 1)
@@ -370,5 +370,121 @@ extension DocumentSummariesTests {
         await summaries.flush()
         #expect(storedLines(in: folder).isEmpty)
         watch.end()
+    }
+
+    /// The read finds the text as it was, and lands once the note is locked.
+    @Test
+    func aReadUnderWayAsAFileMovesAndLocksKeepsNothing() async throws {
+        let summaries = makeSummaries()
+        reader.set("/w/A.md", text: "Secret.")
+        let (_, watch) = try shown(summaries, "A.md")
+        #expect(summaries.reading == "/w/A.md")
+        summaries.fileMoved(from: "/w/A.md", to: "/w/B.md")
+        summaries.notesFoundLocked(at: ["/w/B.md"])
+        reader.remove("/w/A.md")
+        reader.setUnreadable("/w/B.md")
+        await summaries.settled()
+        #expect(!summaries.entries.values.contains { $0.excerpt != nil })
+        watch.end()
+    }
+
+    /// Another file was there before, as one since moved to the Trash.
+    @Test
+    func aMovedFilesLineTakesTheOneKeptAtItsNewPath() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try await keepLine(in: folder)
+        let summaries = makeSummaries(in: folder)
+        reader.set("/w/B.md", text: "Older.")
+        await summaries.check(["/w/B.md"])
+        reader.move("/w/A.md", to: "/w/B.md", text: "Excerpt.")
+        summaries.fileMoved(from: "/w/A.md", to: "/w/B.md")
+        #expect(summaries.entries["/w/B.md"]?.summary == "Line for Body")
+        #expect(summaries.entries["/w/A.md"] == nil)
+    }
+
+    @Test
+    func aLineGoesWithAFileSyncMovedAndThenWithItsLock() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try await keepLine(in: folder)
+        let summaries = makeSummaries(in: folder)
+        reader.move("/w/A.md", to: "/w/B.md", text: "Excerpt.")
+        summaries.fileMoved(from: "/w/A.md", to: "/w/B.md")
+        #expect(summaries.entries["/w/B.md"]?.summary == "Line for Body")
+
+        reader.setUnreadable("/w/B.md")
+        summaries.notesFoundLocked(at: ["/w/B.md"])
+        await summaries.settled()
+        await summaries.flush()
+        #expect(storedLines(in: folder).isEmpty)
+    }
+
+    /// Renamed elsewhere, with another made at its place.
+    @Test
+    func aMovedFilesRowKeepsNothingOfItForTheFileThereNow() async throws {
+        let summaries = makeSummaries()
+        reader.set("/w/A.md", text: "Secret.")
+        let (summary, watch) = try shown(summaries, "A.md")
+        await summaries.settled()
+        #expect(summary.state == .text("Secret."))
+        reader.set("/w/A.md", text: "Groceries.")
+        summaries.fileMoved(from: "/w/A.md", to: "/w/B.md")
+        #expect(summary.state != .text("Secret."))
+        await summaries.settled()
+        #expect(summary.state == .text("Groceries."))
+        watch.end()
+    }
+
+    /// Whose lines aren't taken.
+    @Test
+    func aLockLeavesNoLineAnotherVersionKeptOnDisk() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try await keepLine(in: folder)
+        let summaries = makeSummaries(in: folder, version: 2)
+        summaries.noteLockedElsewhere(at: "/w/A.md")
+        await summaries.flush()
+        #expect(storedLines(in: folder).isEmpty)
+    }
+
+    /// Its old name still opens it. Edited since, its line is told by its path alone. `queued`: its row's read waits as it's
+    /// renamed.
+    @Test(arguments: [false, true])
+    func aNoteRenamedOnlyInCaseLeavesNoLineOnceLocked(queued: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let root = FileTreeLister.realPath(of: folder.url)
+        let (old, new) = (root + "/diary.md", root + "/Diary.md")
+        try folder.write(String(repeating: "Some words of it. ", count: 40), to: "diary.md")
+        let summaries = DocumentSummaries(
+            clock: clock, summarizer: model, store: SummaryStore(url: storeURL(in: folder), version: 1, system: "27.2"), reading: SummaryReader.read
+        )
+        // Read first, it ends only once the main actor is free.
+        let other = summaries.beginWatching(summaries.summary(forFileAt: root + "/Other.md"))
+        var watch = summaries.beginWatching(summaries.summary(forFileAt: old))
+        if !queued {
+            await summaries.settled()
+        }
+        try #require(summaries.requests == (queued ? [old] : []))
+        try FileManager.default.moveItem(atPath: old, toPath: new)
+        summaries.fileMoved(from: old, to: new)
+        await summaries.settled()
+        watch.end()
+        watch = summaries.beginWatching(summaries.summary(forFileAt: new))
+        await summaries.settled()
+        try folder.write(String(repeating: "Other words of it. ", count: 40), to: "Diary.md")
+        await summaries.check([new])
+        await summaries.settled()
+        await summaries.flush()
+        #expect(storedLines(in: folder).values.contains { $0.line != nil })
+
+        try LockedNoteEnvelope.seal(Data("x".utf8), with: .unstretched(salt: 1)).write(to: URL(fileURLWithPath: new))
+        summaries.noteLockedElsewhere(at: new)
+        await summaries.settled()
+        await summaries.flush()
+        watch.end()
+        other.end()
+        #expect(storedLines(in: folder).values.allSatisfy { $0.line == nil })
     }
 }

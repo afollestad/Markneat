@@ -400,7 +400,7 @@ extension WorkspaceWindowModel {
         services.iCloud.itemMoved(from: old, to: path, in: workspace, made: false)
         // Moved by another app too: its editor's tags and task count follow it.
         tagIndex?.itemMoved(from: old, to: path)
-        openFileTasksMoved(from: oldRealPath)
+        openFileSummaryMoved(from: oldRealPath)
         let isOwnRename = ([old] + WorkspacePaths.ancestors(of: old)).contains(where: renamingFrom.contains)
         if !isOwnRename, (old as NSString).lastPathComponent != url.lastPathComponent {
             services.workspaceState.setAutoNamed(false, path, in: workspace)

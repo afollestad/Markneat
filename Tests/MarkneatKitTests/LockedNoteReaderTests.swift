@@ -36,11 +36,10 @@ struct LockedNoteReaderTests {
         let url = try locked("---\ntags: [secret]\n---\n\n- [ ] Body\n", "Note.md", in: folder)
 
         #expect(SummaryReader.read(url.path, known: nil) == .locked)
-        guard case .read(_, let tags) = FrontMatterHead.read(url.path, known: nil) else {
-            Issue.record("Its tags weren't read")
+        guard case .locked = FrontMatterHead.read(url.path, known: nil) else {
+            Issue.record("Its lock wasn't seen")
             return
         }
-        #expect(tags.isEmpty)
         // Shorter than the envelope too, as a small limit reads it.
         for limit in [LockedNoteEnvelope.detectionLength, 65_536] {
             #expect(throws: MarkdownFileError.locked) { try MarkdownFileStart(of: url, limit: limit) }

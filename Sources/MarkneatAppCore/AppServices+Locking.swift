@@ -63,3 +63,33 @@ extension WorkspaceError {
             + "\(names(sealed)) couldn't be opened, and won't show in other apps.")
     }
 }
+
+extension AppServices {
+    /// Indexes the tags of `workspace`, whose folder is `root`. It checks every note there, on show or not, so the lines kept
+    /// of those another app locked or moved go as it finds them.
+    package func tagIndex(of workspace: WorkspaceRef, at root: URL) -> WorkspaceTagIndex {
+        let index = WorkspaceTagIndex(root: root, storeURL: profile.tagIndexURL(for: workspace), clock: tagClock)
+        let realRoot = FileTreeLister.realPath(of: root)
+        index.textWent = { [summaries] locked, gone in
+            summaries.notesFoundLocked(at: locked.map { realRoot + "/" + $0 })
+            // A drive that's out, or a folder that was renamed, takes every file along, unlocked or not.
+            if !gone.isEmpty, FileManager.default.fileExists(atPath: realRoot) {
+                summaries.filesGone(at: gone.map { realRoot + "/" + $0 })
+            }
+        }
+        return index
+    }
+
+    /// Drops what this device keeps of the text of `notes`, in `workspace`, whose folder is `root`, found locked: another
+    /// device may have locked them. With none, only the tags of what left the folder or changed.
+    func forgetText(ofLocked notes: [URL], in workspace: WorkspaceRef, root: URL) async {
+        summaries.notesFoundLocked(at: notes.map(FileTreeLister.realPath))
+        if let shown = windows.model(for: workspace) {
+            shown.notesLocked(at: notes)
+            await shown.forgetChangedTags()
+            return
+        }
+        let store = profile.tagIndexURL(for: workspace)
+        await FileWork.onQueue { WorkspaceTagIndex.forgetChangedTags(in: root, at: store) }
+    }
+}

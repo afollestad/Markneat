@@ -56,6 +56,7 @@ package final class NotesLockService {
     @ObservationIgnored private(set) var last: Task<Void, Never>?
     /// What unlocking goes on to do with the notes' files, which tests wait for.
     @ObservationIgnored var catchingUp: Task<Void, Never>?
+    @ObservationIgnored var forgettingRecents: Task<Void, Never>?
 
     init(services: AppServices, keys: NoteKeyring, keychain: any NoteKeychain) {
         self.services = services

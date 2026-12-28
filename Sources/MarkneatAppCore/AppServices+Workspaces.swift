@@ -19,13 +19,20 @@ extension AppServices {
         do {
             let old = workspaces.directory(for: id).map(FileTreeLister.realPath(of:))
             try workspaces.rename(id, to: name)
-            if let old, let new = workspaces.directory(for: id).map(FileTreeLister.realPath(of:)) {
-                summaries.itemMoved(from: old, to: new)
+            if let old {
+                workspaceMoved(id, from: old)
             }
-            windows.model(for: .internal(id))?.rootMoved()
             return nil
         } catch {
             return WorkspaceError("", error).message
         }
+    }
+
+    /// What shows an iCloud workspace, or keeps something of its files, follows its folder, which was at real path `old`.
+    func workspaceMoved(_ id: WorkspaceID, from old: String) {
+        if let new = workspaces.directory(for: id).map(FileTreeLister.realPath(of:)) {
+            summaries.workspaceMoved(from: old, to: new)
+        }
+        windows.model(for: .internal(id))?.rootMoved()
     }
 }

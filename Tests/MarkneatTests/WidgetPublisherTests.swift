@@ -143,6 +143,26 @@ struct WidgetPublisherTests {
         #expect(try widgets.notes(in: widgets.saved()).recent.first?.summary?.contains("Buy a stove") == true)
     }
 
+    @Test
+    func aNoteTheModelIsReadingKeepsTheLineWrittenBefore() async throws {
+        let model = HeldSummarizer()
+        let widgets = try Widgets(app: TestApp(summarizer: model))
+        defer { widgets.cleanUp() }
+        let text = (1...20).map { "Line \($0) of the plan says which things to buy, and who carries them up." }.joined(separator: "\n\n")
+        try Data(text.utf8).write(to: widgets.notesFolder.appendingPathComponent("Plan.md"))
+        let note = WidgetNote(path: "Plan.md", name: "Plan.md", summary: "Pack the tent.")
+        let workspace = WidgetWorkspace(id: "internal:notes", name: "Notes", recent: [note], pinned: [])
+        _ = try widgets.file.save(WidgetSnapshot(workspaces: [workspace], lastUsed: "internal:notes"))
+        widgets.state { $0.recentFiles = ["Plan.md"] }
+        _ = try await widgets.published()
+        await model.waitForRun()
+
+        await widgets.publisher.flush()
+
+        #expect(try widgets.notes(in: widgets.saved()).recent.first?.summary == "Pack the tent.")
+        model.releaseAll()
+    }
+
     /// No monitor reports the change, as in the watch's background.
     @Test
     func aRefreshReadsTheNotesAgain() async throws {
@@ -178,18 +198,65 @@ struct WidgetPublisherTests {
         await publisher.refresh()
         #expect(try widgets.notes(in: widgets.saved()).pinned.map(\.path) == ["A.md"])
     }
+
+    /// iOS can suspend the app before the publish waits out its delay.
+    @Test
+    func aNoteLockedElsewhereLeavesTheWidgetsAtOnce() async throws {
+        let widgets = try Widgets()
+        defer { widgets.cleanUp() }
+        let (services, url) = (widgets.app.services, widgets.notesFolder.appendingPathComponent("Secret.md"))
+        try Data("PIN 1234\n".utf8).write(to: url)
+        widgets.state { $0.recentFiles = ["Secret.md"] }
+        await widgets.publisher.refresh()
+        #expect(try widgets.notes(in: widgets.saved()).recent.first?.summary == "PIN 1234")
+
+        try await services.notes.setPassword("one", hint: nil)
+        await services.notes.catchingUp?.value
+        try MarkdownFileStore.lock(url, with: #require(services.notes.key))
+        services.summaries.notesFoundLocked(at: [FileTreeLister.realPath(of: url)])
+        await widgets.publisher.flush()
+        #expect(try widgets.notes(in: widgets.saved()).recent.first?.summary == nil)
+    }
+
+    /// The lock comes with the launch's first fetch, before anything read the note.
+    @Test
+    func aNoteLockedWhileTheAppWasGoneLeavesTheWidgetsAtOnce() async throws {
+        let widgets = try Widgets()
+        defer { widgets.cleanUp() }
+        let (services, url) = (widgets.app.services, widgets.notesFolder.appendingPathComponent("Secret.md"))
+        try await services.notes.setPassword("one", hint: nil)
+        await services.notes.catchingUp?.value
+        try Data("PIN 1234\n".utf8).write(to: url)
+        try MarkdownFileStore.lock(url, with: #require(services.notes.key))
+        widgets.state { $0.recentFiles = ["Secret.md"] }
+        await widgets.publisher.flush()
+        var before = try widgets.saved()
+        before.workspaces[0].recent[0].summary = "PIN 1234"
+        try widgets.file.save(before)
+        // As one just launched.
+        let publisher = WidgetPublisher(services: services, file: widgets.file, clock: widgets.clock) {}
+        publisher.start()
+        services.widgets = publisher
+
+        AppSyncHost(services: services).noteLocked(at: "Secret.md", in: .notes)
+        try await waitUntil { services.summaries.entries.values.contains(where: \.isLocked) }
+        while try widgets.notes(in: widgets.saved()).recent.first?.summary != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
 }
 
 /// A publisher over a test app's services, writing to its own file on its own clock.
 @MainActor
 private final class Widgets {
-    let app = TestApp()
+    let app: TestApp
     let clock = ManualClock()
     let file: WidgetSnapshotFile
     let publisher: WidgetPublisher
     private let reloaded = Reloads()
 
-    init() throws {
+    init(app: TestApp = TestApp()) throws {
+        self.app = app
         file = WidgetSnapshotFile(url: try #require(app.profile.widgetSnapshotURL))
         publisher = WidgetPublisher(services: app.services, file: file, clock: clock) { [reloaded] in reloaded.count += 1 }
         publisher.start()

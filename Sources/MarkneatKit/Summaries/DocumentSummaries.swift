@@ -30,6 +30,8 @@ public final class DocumentSummaries {
         /// Trashes not yet put back, a note's and then its folder's, say: kept in memory only, for Put Back, until a
         /// check finds the file again.
         var trashes = 0
+        /// Another app moved or deleted the file (`filesGone(at:)`): kept in memory only, until a check finds it again.
+        var isGone = false
     }
 
     enum ModelState {
@@ -54,6 +56,8 @@ public final class DocumentSummaries {
     let modelTimeout: Duration
     private let quietPeriod: Duration
     private let read: Reader
+    /// Whether a file is at a real path.
+    let isThere: @Sendable (String) -> Bool
     private let queue = DispatchQueue(label: "com.afollestad.markneat.summaries", qos: .utility)
     let store: SummaryStore?
     /// Apart from `queue`, so a write never waits behind a read stuck on a slow volume.
@@ -63,6 +67,11 @@ public final class DocumentSummaries {
     var kept: [String: SummaryStore.Kept]
     var saveTask: Task<Void, Never>?
     var needsSave = false
+    /// Apart from the others, and nothing waits for it: a volume that can't be reached holds a look at its files for long.
+    let looking = DispatchQueue(label: "com.afollestad.markneat.summaries.looking", qos: .utility)
+    /// The look for lines of files that are gone (`dropGoneLines()`), and whether it's due again.
+    var goneCheck: Task<Void, Never>?
+    var goneCheckIsDue = false
     private var useCount = 0
     /// Weak, so a row's summary lives only while a row holds it, and two rows of one file share it.
     var live: [String: WeakSummary] = [:]
@@ -71,8 +80,11 @@ public final class DocumentSummaries {
     /// What open editors count, by real path, which reads of the disk leave alone (`DocumentSummaries+Live.swift`).
     var liveTasks: [String: TaskProgress] = [:]
     /// Files to check, most recently asked for last.
-    private var requests: [String] = []
-    private var isReading = false
+    var requests: [String] = []
+    /// The path being read.
+    private(set) var reading: String?
+    /// Whether what's being read is let go of (`fileMoved(from:to:)`).
+    var dropsReading = false
     private var quietChecks: [String: Task<Void, Never>] = [:]
     private var settledWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
     private var nextSettledWaiter = 0
@@ -96,6 +108,7 @@ public final class DocumentSummaries {
         quietPeriod: Duration = .seconds(10),
         modelTimeout: Duration = .seconds(30),
         store: SummaryStore? = nil,
+        isThere: @escaping @Sendable (String) -> Bool = SummaryReader.isThere,
         reading read: @escaping Reader
     ) {
         self.clock = clock
@@ -103,6 +116,7 @@ public final class DocumentSummaries {
         self.quietPeriod = quietPeriod
         self.modelTimeout = modelTimeout
         self.store = store
+        self.isThere = isThere
         self.read = read
         kept = store?.load() ?? [:]
         useCount = kept.values.map(\.lastUsed).max() ?? 0
@@ -242,27 +256,6 @@ public final class DocumentSummaries {
         evictIfFull()
     }
 
-    /// Markneat moved or renamed the item at real path `from` to `destination`, its files' summaries with it: the rows
-    /// there show them at once, and a check confirms them.
-    public func itemMoved(from: String, to destination: String) {
-        adopt(from)
-        moveLiveTasks(from: from, to: destination)
-        let prefix = from + "/"
-        let renamed = (from as NSString).lastPathComponent != (destination as NSString).lastPathComponent
-        for (path, entry) in entries where path == from || path.hasPrefix(prefix) {
-            keptChanged()
-            entries[path] = nil
-            // A summary leaves out a line that repeats the file's name, so a renamed file's is read again.
-            var carried = entry
-            if path == from && renamed {
-                carried.stamp = nil
-            }
-            let landed = destination + path.dropFirst(from.count)
-            adopt(landed)
-            entries[landed] = carried
-        }
-    }
-
     /// Quiet-period checks waiting.
     var pendingChecks: Int {
         quietChecks.count
@@ -292,7 +285,7 @@ public final class DocumentSummaries {
     }
 
     private var isIdle: Bool {
-        !isReading && requests.isEmpty && running == nil && (modelOrder.isEmpty || !holds.isEmpty)
+        reading == nil && requests.isEmpty && running == nil && (modelOrder.isEmpty || !holds.isEmpty)
     }
 
     func resumeIfSettled() {
@@ -325,7 +318,7 @@ public final class DocumentSummaries {
     }
 
     private func readNext() {
-        guard !isReading else {
+        guard reading == nil else {
             return
         }
         guard let index = requests.lastIndex(where: { entries[$0] == nil }) ?? requests.indices.last else {
@@ -333,7 +326,7 @@ public final class DocumentSummaries {
             return
         }
         let path = requests.remove(at: index)
-        isReading = true
+        reading = path
         let entry = entries[path]
         let known = entry?.model == .provisional && summarizer.isAvailable && holds.isEmpty ? nil : entry?.stamp
         let read = read
@@ -347,11 +340,16 @@ public final class DocumentSummaries {
     }
 
     private func finish(_ path: String, _ result: SummaryRead) {
-        isReading = false
+        reading = nil
+        guard !dropsReading else {
+            dropsReading = false
+            return readNext()
+        }
         switch result {
         case .unchanged:
-            if (entries[path]?.trashes ?? 0) != 0 {
-                entries[path]?.trashes = 0
+            if var entry = entries[path], entry.trashes != 0 || entry.isGone {
+                (entry.trashes, entry.isGone) = (0, false)
+                entries[path] = entry
                 keptChanged()
             }
             // A row drawn before `itemMoved` carried its entry here shows what was kept for the path before.
@@ -372,7 +370,8 @@ public final class DocumentSummaries {
             let old = entries[path]
             let entry = modelEntry(for: input, replacing: old, stamp: stamp, lastUsed: useCount)
             entries[path] = entry
-            if old?.kept != nil, entry.kept == nil {
+            // Or it took the line of the same text elsewhere, whose file may be gone.
+            if (old?.kept == nil) != (entry.kept == nil) {
                 keptChanged()
             }
             evictIfFull()
@@ -385,6 +384,9 @@ public final class DocumentSummaries {
     /// Forgets what the file at `path` said, on disk too, as a note locked since may not leave it there.
     func blankEntry(at path: String, isLocked: Bool = false) {
         adopt(path)
+        if isLocked, entries[path]?.isLocked != true {
+            dropGoneLines()
+        }
         forgetLine(at: path)
         useCount += 1
         entries[path] = Entry(isLocked: isLocked, lastUsed: useCount)

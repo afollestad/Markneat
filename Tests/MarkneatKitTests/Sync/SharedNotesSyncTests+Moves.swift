@@ -24,6 +24,8 @@ extension SharedNotesSyncTests {
         )
         #expect(files[macP.folder().appendingPathComponent("img/map.png").standardizedFileURL.path]
             == macP.folder(work.id).appendingPathComponent("Archive/img/map.png").standardizedFileURL.path)
+        let heard = ["Plan.md > \(work.id.rawValue):Archive/Plan.md", "img/map.png > \(work.id.rawValue):Archive/img/map.png"]
+        #expect(macP.host.moved.sorted() == heard)
         // The folder it left stays till links elsewhere followed it, left out of a sync meanwhile.
         await macP.sync()
         #expect(macP.folders() == ["img"])
@@ -32,6 +34,7 @@ extension SharedNotesSyncTests {
         #expect(await world.settle())
 
         for mac in [macP, macQ] {
+            #expect(mac.host.moved.sorted() == heard, "\(mac.name)")
             #expect(mac.claimedPaths(in: work.id) == ["Archive/Plan.md", "Archive/img/map.png"], "\(mac.name)")
             #expect(mac.claimedPaths().isEmpty, "\(mac.name)")
             #expect(mac.read("Archive/Plan.md", in: work.id) == "![Map](img/map.png)\n", "Its links stay as they are")

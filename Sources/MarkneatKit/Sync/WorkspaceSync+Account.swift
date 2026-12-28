@@ -65,6 +65,7 @@ extension WorkspaceSync {
 
     /// Takes up the account's store, just opened.
     func opened() {
+        tellHostOfMoves()
         takeAppPins()
         // Once the store says which workspaces sync.
         shared?.publishReceivedNotes()

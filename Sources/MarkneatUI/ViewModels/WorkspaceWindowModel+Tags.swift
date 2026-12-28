@@ -36,9 +36,7 @@ extension WorkspaceWindowModel {
     func replaceTagIndex() -> WorkspaceTagIndex? {
         let previous = tagIndex
         previous?.stop()
-        tagIndex = root.map { root in
-            WorkspaceTagIndex(root: root, storeURL: services.profile.tagIndexURL(for: workspace), clock: services.tagClock)
-        }
+        tagIndex = root.map { services.tagIndex(of: workspace, at: $0) }
         return previous
     }
 
@@ -49,11 +47,12 @@ extension WorkspaceWindowModel {
         tagIndex = nil
     }
 
-    package func noteLocked(at url: URL) {
-        guard let path = itemPath(of: url) else {
+    package func notesLocked(at urls: [URL]) {
+        let paths = urls.compactMap(itemPath)
+        guard !paths.isEmpty else {
             return
         }
-        tagIndex?.noteLocked(path)
+        tagIndex?.notesLocked(paths)
         if !searchQuery.isEmpty {
             searchQueryChanged()
         }
@@ -62,6 +61,10 @@ extension WorkspaceWindowModel {
     /// Writes the tags read so far, as the app quits.
     func flushTags() async {
         await tagIndex?.flush()
+    }
+
+    package func forgetChangedTags() async {
+        await tagIndex?.forgetChangedTags()
     }
 
     /// Carries a folder workspace's tag cache to where it's kept for the folder's new location.

@@ -385,7 +385,7 @@ package final class WorkspaceWindowModel {
         if let url = document?.session?.url {
             let oldRealPath = openFileRealPath
             openFileRealPath = FileTreeLister.realPath(of: url)
-            openFileTasksMoved(from: oldRealPath)
+            openFileSummaryMoved(from: oldRealPath)
         }
     }
 

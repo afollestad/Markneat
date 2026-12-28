@@ -7,8 +7,9 @@ enum TagRead: Sendable, Equatable {
     case gone
     /// Not an ordinary file, or evicted by a cloud provider: whatever was known of it stands.
     case unreadable
-    /// Its tags, none when it has no front matter the header shows, isn't text, or is locked.
+    /// Its tags, none when it has no front matter the header shows or isn't text.
     case read(SummaryStamp, [String])
+    case locked(SummaryStamp)
 }
 
 /// Reads a file's tags from its front matter, reading no more of the file than that. Blocking: run it on a dispatch
@@ -46,6 +47,9 @@ enum FrontMatterHead {
                 }
             } catch {
                 return .unreadable
+            }
+            guard !LockedNoteEnvelope.isLocked(data) else {
+                return .locked(stamp)
             }
             let isWhole = data.count <= limit
             if let tags = tags(in: data, limit: limit) {

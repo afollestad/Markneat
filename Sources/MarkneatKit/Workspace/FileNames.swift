@@ -66,7 +66,7 @@ public enum FileNames {
         return !isSameItem(candidate, excluding)
     }
 
-    private static func isSameItem(_ lhs: URL, _ rhs: URL) -> Bool {
+    static func isSameItem(_ lhs: URL, _ rhs: URL) -> Bool {
         // Fresh URLs: resource values are cached per URL instance, and these must describe the disk as it is now.
         let first = try? URL(fileURLWithPath: lhs.path).resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         let second = try? URL(fileURLWithPath: rhs.path).resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier

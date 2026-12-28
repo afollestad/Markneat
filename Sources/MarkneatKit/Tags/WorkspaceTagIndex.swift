@@ -61,6 +61,9 @@ public final class WorkspaceTagIndex {
     /// Whether every file has been checked since the first `reconcile(with:)`.
     public private(set) var isComplete = false
 
+    /// Called with the files checks find locked since they were last read, and those gone, both by path from the root.
+    @ObservationIgnored public var textWent: ((_ locked: [String], _ gone: [String]) -> Void)?
+
     @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private let store: TagIndexStore?
     @ObservationIgnored let scan: TagScan
@@ -72,10 +75,9 @@ public final class WorkspaceTagIndex {
     @ObservationIgnored private var files: [String] = []
     @ObservationIgnored private var listed: Set<String> = []
     /// Files whose tags an editor reports (`setLiveTags(_:for:)`), which reads of the disk leave alone.
-    @ObservationIgnored private var liveFiles: Set<String> = []
+    @ObservationIgnored private(set) var liveFiles: Set<String> = []
     @ObservationIgnored private var hasReconciled = false
-    /// Whether `load()` has begun.
-    @ObservationIgnored private var hasLoaded = false
+    @ObservationIgnored private var loading: Task<Void, Never>?
     /// Whether `load()` has finished.
     @ObservationIgnored private var isLoaded = false
     /// The index a `reconcile(with:)` named before `load()` finished, which reconciles once it has.
@@ -101,12 +103,6 @@ public final class WorkspaceTagIndex {
     deinit {
         // The scan's queue holds it, and would read every waiting file for no one.
         scan.stop()
-    }
-
-    /// Deletes the tag caches in `directory` (`AppStorageProfile.tagIndexesDirectory`) no window has opened for months,
-    /// but `keeping`'s, which a window may be about to.
-    public nonisolated static func pruneCaches(in directory: URL, keeping: [URL]) {
-        TagIndexStore.prune(directory, keeping: Set(keeping.map(\.lastPathComponent)))
     }
 
     // MARK: - Reading
@@ -149,12 +145,16 @@ public final class WorkspaceTagIndex {
     // MARK: - Keeping current
 
     /// Reads what the last launch kept, so rows show tags at once and the first `reconcile(with:)`, which waits for it,
-    /// reads only files that changed since.
+    /// reads only files that changed since. Returns once a call before it has too.
     public func load() async {
-        guard !hasLoaded, let store else {
+        guard let store else {
             return
         }
-        hasLoaded = true
+        loading = loading ?? Task.immediate { await load(from: store) }
+        await loading?.value
+    }
+
+    private func load(from store: TagIndexStore) async {
         let kept = await withCheckedContinuation { continuation in
             // Ahead of the rows, which wait for it.
             saving.async(qos: .userInitiated, flags: .enforceQoS) {
@@ -196,6 +196,7 @@ public final class WorkspaceTagIndex {
         liveFiles.formIntersection(listed)
         if !gone.isEmpty {
             keptChanged()
+            textWent?([], gone)
         }
         tagsChanged(tagged)
         // As a file Markneat renamed (`itemMoved(from:to:)`) takes its place in Finder's order.
@@ -312,22 +313,24 @@ public final class WorkspaceTagIndex {
         guard entries[path]?.tags ?? [] != tags else {
             return
         }
+        if entries[path]?.stamp != nil {
+            // Those kept on disk go, or they'd outlast the note's lock.
+            keptChanged()
+        }
         entries[path] = Entry(stamp: nil, tags: tags)
         tagsChanged([path])
     }
 
-    /// The note at `path` was locked: it has no tags from now, open or not.
-    public func noteLocked(_ path: String) {
-        liveFiles.remove(path)
-        guard listed.contains(path) else {
-            return
-        }
-        if entries[path]?.tags.isEmpty == false {
-            entries[path] = Entry(stamp: nil, tags: [])
+    /// The notes at `paths` were locked: they have no tags from now, open or not.
+    public func notesLocked(_ paths: [String]) {
+        liveFiles.subtract(paths)
+        let tagged = paths.filter { listed.contains($0) && entries[$0]?.tags.isEmpty == false }
+        if !tagged.isEmpty {
+            tagged.forEach { entries[$0] = Entry(stamp: nil, tags: []) }
             keptChanged()
-            tagsChanged([path])
+            tagsChanged(tagged)
         }
-        check([path])
+        recheck(paths)
     }
 
     /// Stops the scan, keeping what it read so far for `flush()`.
@@ -363,7 +366,7 @@ public final class WorkspaceTagIndex {
 
     // MARK: - Checks
 
-    private func check(_ paths: [String]) {
+    func check(_ paths: [String]) {
         guard !paths.isEmpty else {
             return
         }
@@ -389,26 +392,33 @@ public final class WorkspaceTagIndex {
     private func drain() {
         let (results, isIdle) = scan.drain()
         var changed: [String] = []
+        var (locked, gone): ([String], [String]) = ([], [])
         for (path, read) in results where !liveFiles.contains(path) {
+            let old = entries[path]
             switch read {
             case .unchanged, .unreadable:
                 continue
             case .gone:
-                guard let old = entries.removeValue(forKey: path) else {
+                guard old != nil else {
                     continue
                 }
-                if !old.tags.isEmpty {
-                    changed.append(path)
-                }
+                entries[path] = nil
+                gone.append(path)
             case .read(let stamp, let tags):
-                let old = entries.updateValue(Entry(stamp: stamp, tags: tags), forKey: path)
-                if old?.tags ?? [] != tags {
-                    changed.append(path)
-                }
+                entries[path] = Entry(stamp: stamp, tags: tags)
+            case .locked(let stamp):
+                entries[path] = Entry(stamp: stamp, tags: [])
+                locked.append(path)
+            }
+            if old?.tags ?? [] != entries[path]?.tags ?? [] {
+                changed.append(path)
             }
             keptChanged()
         }
         tagsChanged(changed)
+        if !locked.isEmpty || !gone.isEmpty {
+            textWent?(locked, gone)
+        }
         guard isIdle, ticker != nil else {
             return
         }
@@ -454,7 +464,7 @@ public final class WorkspaceTagIndex {
     // MARK: - Saving
 
     /// Something kept changed: writes it soon.
-    private func keptChanged() {
+    func keptChanged() {
         needsSave = true
         guard store != nil, saveTask == nil else {
             return

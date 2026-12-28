@@ -55,8 +55,9 @@ struct AppSyncHostTests {
         let host = AppSyncHost(services: app.services)
         let window = await app.window(.internal(.notes))
 
+        let old = try #require(app.services.workspaces.directory(for: .notes))
         try app.services.workspaces.applySyncedName(.notes, "Journal")
-        host.workspaceRenamed(.notes)
+        host.workspaceRenamed(.notes, from: old)
 
         #expect(window.root?.lastPathComponent == "Journal")
         try await waitUntil { window.children(of: "").map(\.name) == ["Welcome.md"] }

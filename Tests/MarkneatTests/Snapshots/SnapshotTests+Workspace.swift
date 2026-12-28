@@ -360,7 +360,7 @@ struct FieldNotes {
 }
 
 /// A model whose runs wait until `releaseAll()`, suspended rather than holding a thread.
-private final class HeldSummarizer: DocumentSummarizer {
+final class HeldSummarizer: DocumentSummarizer {
     private struct State {
         var runs = 0
         var held: [CheckedContinuation<SummaryOutcome, Never>] = []

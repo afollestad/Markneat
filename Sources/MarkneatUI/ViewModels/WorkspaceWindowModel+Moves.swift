@@ -188,7 +188,7 @@ extension WorkspaceWindowModel {
                 await open(reopened)
             }
         } else if !copying {
-            await left(path)
+            await left(path, for: destination)
         }
     }
 
@@ -327,11 +327,7 @@ extension WorkspaceWindowModel {
     /// `path` moved, or was copied, to `landed` in this workspace: the sidebar follows it there and shows it.
     func landedHere(_ path: String, at landed: String, copying: Bool) async {
         if !copying, landed != path, let root {
-            // Its old path is gone, but not the folder it was in, which `realPath` leaves unresolved should it be a link.
-            let old = WorkspacePaths.url(of: path, in: root)
-            let folder = FileTreeLister.realPath(of: old.deletingLastPathComponent().resolvingSymlinksInPath())
-            let from = (folder as NSString).appendingPathComponent(old.lastPathComponent)
-            services.summaries.itemMoved(from: from, to: FileTreeLister.realPath(of: WorkspacePaths.url(of: landed, in: root)))
+            summariesFollow(from: WorkspacePaths.url(of: path, in: root), to: WorkspacePaths.url(of: landed, in: root))
             services.workspaceState.itemMoved(from: path, to: landed, in: workspace)
             services.iCloud.itemMoved(from: path, to: landed, in: workspace)
             tagIndex?.itemMoved(from: path, to: landed)
@@ -365,8 +361,18 @@ extension WorkspaceWindowModel {
         await open(openFile)
     }
 
-    /// `path` moved out of this workspace.
-    private func left(_ path: String) async {
+    /// The lines kept of an item's files follow it, to another workspace too, where a lock would miss them at `old`.
+    func summariesFollow(from old: URL, to new: URL) {
+        // `old` is gone, but not the folder it was in, which `realPath` leaves unresolved should it be a link.
+        let folder = FileTreeLister.realPath(of: old.deletingLastPathComponent().resolvingSymlinksInPath())
+        services.summaries.itemMoved(from: (folder as NSString).appendingPathComponent(old.lastPathComponent), to: FileTreeLister.realPath(of: new))
+    }
+
+    /// `path` moved out of this workspace, to `destination`.
+    private func left(_ path: String, for destination: URL) async {
+        if let root {
+            summariesFollow(from: WorkspacePaths.url(of: path, in: root), to: destination)
+        }
         forgetItem(path)
         await load(WorkspacePaths.parent(of: path))
     }

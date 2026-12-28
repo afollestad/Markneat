@@ -182,6 +182,8 @@ extension SharedNotesSync {
         // Where each moved file was placed, not where it was: the folders the person moved one into are theirs.
         var vacated: [String] = []
         let (paths, inside) = (relativePaths(of: root, into: placement.workspace), relativePaths(of: root))
+        isRelocating = true
+        defer { isRelocating = false }
         for (id, path) in paths.sorted(by: { $0.key < $1.key }) {
             guard var entry = store.entry(id) else {
                 continue
@@ -196,6 +198,7 @@ extension SharedNotesSync {
             if !SyncFileWriter.isPastLink(entry.path, in: source), !sync.isReplaced(entry, of: id, in: from.workspace),
                (try? CoordinatedFiles.move(source.appendingPathComponent(entry.path), to: url)) != nil {
                 vacated.append(inFolder(from.folder, path))
+                sync.host?.fileMoved(from: entry.path, in: from.workspace, to: target, in: placement.workspace)
             } else if inside[id] == nil {
                 // No fetch would bring it here (`applyShare`), so its place would be left to name a file of the person's own.
                 store.setEntry(id, nil)

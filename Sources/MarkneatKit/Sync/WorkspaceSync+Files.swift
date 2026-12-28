@@ -44,9 +44,28 @@ extension WorkspaceSync {
         heldAway.insert(id)
     }
 
+    /// Tells the host of each file sync finds or puts at another path, a folder's one by one, so what the app keeps of a
+    /// note goes with it, and can be let go of once it's locked.
+    func tellHostOfMoves() {
+        store?.fileMoved = { [weak self] id, old, new in
+            if case .workspace(let workspace) = id.zone {
+                self?.host?.fileMoved(from: old, in: workspace, to: new, in: workspace)
+            }
+        }
+        shared?.store?.fileMoved = { [weak self] id, old, new in
+            if let shared = self?.shared, !shared.isRelocating, let workspace = shared.root(of: id).flatMap(shared.placed)?.workspace {
+                self?.host?.fileMoved(from: old, in: workspace, to: new, in: workspace)
+            }
+        }
+    }
+
     /// What applies another Mac's files under `root`, a workspace's folder, for `store`.
     func files(_ store: SyncBaseStore, in root: URL) -> SyncFileWriter {
-        SyncFileWriter(store: store, root: root, trash: trash, report: report)
+        SyncFileWriter(store: store, root: root, trash: trash, report: report) { [weak self] url in
+            if let (workspace, path) = self?.workspaceItem(at: url) {
+                self?.host?.noteLocked(at: path, in: workspace)
+            }
+        }
     }
 
     /// Whom a conflict copy of `record` is named for: no one for this account's other Macs' shared versions, which carry

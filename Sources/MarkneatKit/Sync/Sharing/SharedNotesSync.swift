@@ -47,6 +47,8 @@ final class SharedNotesSync {
     var failedSends: [SyncRecordID: String] = [:]
     /// Saves whose result never came, so their version may yet come back from the server as another's would.
     var unconfirmed: [SyncRecordID: [UnconfirmedSave]] = [:]
+    /// Whether a note's files are moving to another place, told of as each moves: their entries change before its place does.
+    var isRelocating = false
     /// Images claimed for shared notes, kept while they're written (`takeImports`).
     let imports = SharedImports()
 

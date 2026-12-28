@@ -143,3 +143,34 @@ final class TagScan: Sendable {
         }
     }
 }
+
+extension WorkspaceTagIndex {
+    /// Deletes the tag caches in `directory` (`AppStorageProfile.tagIndexesDirectory`) no window has opened for months,
+    /// but `keeping`'s, which a window may be about to.
+    public nonisolated static func pruneCaches(in directory: URL, keeping: [URL]) {
+        TagIndexStore.prune(directory, keeping: Set(keeping.map(\.lastPathComponent)))
+    }
+
+    /// Forgets the tags kept at `storeURL` of files in `root` changed since, as some were found locked while nothing
+    /// indexes it. Blocking.
+    public nonisolated static func forgetChangedTags(in root: URL, at storeURL: URL) {
+        TagIndexStore(url: storeURL).forgetChangedTags(in: root)
+    }
+
+    /// Forgets the tags of files changed since they were read, as some were found locked, and writes the rest: one may have
+    /// moved before that, and iOS can suspend the app before its change events come.
+    public func forgetChangedTags() async {
+        // What the last launch kept, or it's there until the next save.
+        await load()
+        // An open one is never checked, and with no stamp isn't written: suspended, its editor hears of no move either.
+        for path in liveFiles where entries[path]?.stamp != nil {
+            entries[path]?.stamp = nil
+            keptChanged()
+        }
+        // What's known now, ahead of a first scan that may be long.
+        await flush()
+        check(entries.filter { !$0.value.tags.isEmpty }.map(\.key))
+        await settled()
+        await flush()
+    }
+}

@@ -10,6 +10,15 @@ struct SummaryStamp: Codable, Equatable, Sendable {
 }
 
 extension SummaryStamp {
+    /// The stamp of what's at `path`, or `nil` with nothing there.
+    init?(path: String) {
+        var info = stat()
+        guard stat(path, &info) == 0 else {
+            return nil
+        }
+        self.init(info)
+    }
+
     init(_ info: stat) {
         self.init(
             size: Int64(info.st_size),
@@ -36,6 +45,13 @@ enum SummaryRead: Sendable, Equatable {
 /// Reads a file's summary input, the start only (`SummaryInput.readLimit`), and only if it changed. Blocking: run it on
 /// a dispatch queue (`DocumentSummaries`).
 enum SummaryReader {
+    /// `false` only where nothing is, not where the file can't be reached.
+    @Sendable
+    static func isThere(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 || errno != ENOENT && errno != ENOTDIR
+    }
+
     /// Checks the file at real path `path` against `known`, the stamp its summary was read at, with `budget` characters
     /// for the model (`DocumentSummarizer.inputLimit`).
     static func read(_ path: String, known: SummaryStamp?, budget: Int = 0) -> SummaryRead {

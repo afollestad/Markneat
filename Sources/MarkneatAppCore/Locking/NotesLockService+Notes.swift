@@ -45,7 +45,7 @@ extension NotesLockService {
             }
             await services.sessions.session(for: note)?.checkDisk()
             services.summaries.noteLocked(at: FileTreeLister.realPath(of: note))
-            services.windows.models.forEach { $0.noteLocked(at: note) }
+            services.windows.models.forEach { $0.notesLocked(at: [note]) }
             keysChanged()
             noteActivity()
             await services.iCloud.sync?.notesLocked([note], keys: own)
@@ -108,11 +108,9 @@ extension NotesLockService {
             var notes: [(note: URL, root: URL)] = []
             let folders = workspaceFolders()
             for folder in folders {
-                let found = await FileWork.onQueue {
-                    let found = LockedFiles.notes(in: folder.root)
-                    // Cached here before another device locked them.
-                    ImageReads.keepPrivate(found.flatMap { (try? AssetAwareMover.remoteImages(of: $0, keys: own)) ?? [] })
-                    return found
+                let found = await FileWork.onQueue { Self.lockedNotes(in: folder.root, keys: own) }
+                if !found.isEmpty {
+                    await services.forgetText(ofLocked: found, in: folder.workspace, root: folder.root)
                 }
                 notes += found.filter { isOwned($0, in: folder) }.map { ($0, folder.root) }
             }
@@ -120,7 +118,37 @@ extension NotesLockService {
             withExtendedLifetime(folders) {}
             await services.iCloud.sync?.notesLocked(notes.map(\.note), keys: own)
             services.iCloud.sync?.notesUnlocked()
+            // Apart, or a server out of reach would hold the next one.
+            forgettingRecents = forgettingRecents ?? Task {
+                await forgetTextInRecents(keys: own)
+                withExtendedLifetime(services) {}
+            }
         }
+    }
+
+    /// Forgets the text of the locked notes in folders opened lately that no window shows. Their images stay as they are:
+    /// a folder around one may hold a plain note that shows them.
+    private func forgetTextInRecents(keys own: NoteKeyring) async {
+        defer { forgettingRecents = nil }
+        for location in services.recents.folders where services.windows.model(for: .folder(location)) == nil {
+            let found = await FileWork.onQueue { () -> (folder: WorkspaceFolder, notes: [URL])? in
+                location.open(mounting: false).map { opened in
+                    let folder = WorkspaceFolder(workspace: .folder(location), root: opened.location.url, access: opened.access)
+                    return (folder, Self.lockedNotes(in: folder.root, keys: own))
+                }
+            }
+            if let (folder, notes) = found, !notes.isEmpty {
+                await services.forgetText(ofLocked: notes, in: folder.workspace, root: folder.root)
+                withExtendedLifetime(folder) {}
+            }
+        }
+    }
+
+    /// The locked notes in `root`, the web images they show, cached here before another device locked them, kept private.
+    private nonisolated static func lockedNotes(in root: URL, keys: NoteKeyring) -> [URL] {
+        let found = LockedFiles.notes(in: root)
+        ImageReads.keepPrivate(found.flatMap { (try? AssetAwareMover.remoteImages(of: $0, keys: keys)) ?? [] })
+        return found
     }
 
     private func sealImages(of notes: [(note: URL, root: URL)], keys own: NoteKeyring? = nil) async {

@@ -119,7 +119,7 @@ package final class WorkspaceBrowser {
         (root, rootAccess) = (opened?.url, opened?.access)
         let previousTags = tagIndex
         previousTags?.stop()
-        tagIndex = root.map { WorkspaceTagIndex(root: $0, storeURL: services.profile.tagIndexURL(for: workspace), clock: services.tagClock) }
+        tagIndex = root.map { services.tagIndex(of: workspace, at: $0) }
         guard let root else {
             updateTree { $0 = nil }
             Task { await previousTags?.flush() }
@@ -420,11 +420,16 @@ extension WorkspaceBrowser: WorkspaceWindowing {
         tagIndex = nil
     }
 
-    package func noteLocked(at url: URL) {
-        guard let root, let path = WorkspacePaths.relativePath(of: url, in: root) else {
+    package func forgetChangedTags() async {
+        await tagIndex?.forgetChangedTags()
+    }
+
+    package func notesLocked(at urls: [URL]) {
+        let paths = root.map { root in urls.compactMap { WorkspacePaths.relativePath(of: $0, in: root) } } ?? []
+        guard !paths.isEmpty else {
             return
         }
-        tagIndex?.noteLocked(path)
+        tagIndex?.notesLocked(paths)
         if !searchQuery.isEmpty {
             searchQueryChanged()
         }

@@ -37,7 +37,8 @@ struct SummaryStore: Sendable {
     }
 
     static func key(of path: String) -> String {
-        SummaryInput.digest(of: path)
+        // An accented name reaches here spelled either way.
+        SummaryInput.digest(of: path.precomposedStringWithCanonicalMapping)
     }
 
     /// The kept entries by `key(of:)`; none when there's no file or it won't decode, which is then deleted.

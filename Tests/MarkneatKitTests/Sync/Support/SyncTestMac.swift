@@ -237,7 +237,7 @@ final class TestSyncHost: WorkspaceSyncHost {
         removed.append(id)
     }
 
-    func workspaceRenamed(_ id: WorkspaceID) {
+    func workspaceRenamed(_ id: WorkspaceID, from old: URL) {
         renamed.append(id)
     }
 
@@ -250,6 +250,19 @@ final class TestSyncHost: WorkspaceSyncHost {
 
     func pinnedPathsChanged(_ paths: Set<String>, in id: WorkspaceID) {
         pins[id] = paths
+    }
+
+    /// The files heard to have moved, as `old > new`, `new` after its workspace where that's another.
+    private(set) var moved: [String] = []
+
+    func fileMoved(from old: String, in source: WorkspaceID, to new: String, in destination: WorkspaceID) {
+        moved.append(old + " > " + (source == destination ? "" : destination.rawValue + ":") + new)
+    }
+
+    private(set) var locked: [String] = []
+
+    func noteLocked(at path: String, in id: WorkspaceID) {
+        locked.append(path)
     }
 
     private(set) var heard: [[WorkspaceFileEvent]] = []

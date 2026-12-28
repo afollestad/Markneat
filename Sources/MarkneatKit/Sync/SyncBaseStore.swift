@@ -34,6 +34,8 @@ final class SyncBaseStore {
     private var agreedFolders: [SyncZone: [String: Set<String>]] = [:]
     /// The choices `choices.json` holds.
     private var savedChoices: State?
+    /// Hears a file's entry go from one path to another in a zone.
+    var fileMoved: ((_ id: SyncRecordID, _ old: String, _ new: String) -> Void)?
 
     /// Opens `account`'s state under `directory`.
     convenience init(directory: URL, account: String) {
@@ -209,12 +211,16 @@ final class SyncBaseStore {
     }
 
     func setEntry(_ id: SyncRecordID, _ entry: Entry?) {
+        let old = self.entry(id)
         changeRecords(in: id.zone) { records in
             records.linksFollow(id.name, to: entry)
             if entry == nil, let created = records.entries[id.name]?.created {
                 records.bases[id.name]?.goneCreated = created
             }
             records.entries[id.name] = entry
+        }
+        if let old, let entry, !old.isFolder, old.path != entry.path, id.name != SyncRecordID.workspaceName {
+            fileMoved?(id, old.path, entry.path)
         }
     }
 

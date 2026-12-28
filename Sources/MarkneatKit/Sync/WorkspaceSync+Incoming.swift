@@ -269,13 +269,13 @@ extension WorkspaceSync {
             transport.enqueue([.save(recordID)])
             return
         }
-        let folderBefore = registry.workspace(id)?.folderName
+        let before = registry.directory(for: id)
         guard let used = try? registry.applySyncedName(id, payload.name) else {
             report("Markneat couldn't rename “\(registry.workspace(id)?.name ?? "a workspace")” to “\(payload.name)” as another device did.")
             return
         }
-        if registry.workspace(id)?.folderName != folderBefore {
-            host?.workspaceRenamed(id)
+        if let before, registry.directory(for: id)?.lastPathComponent != before.lastPathComponent {
+            host?.workspaceRenamed(id, from: before)
         }
         store.setEntry(recordID, .init(path: used, isFolder: false))
         store.setBase(recordID, SyncBaseStore.Base(name: payload.name).agreeing(with: record))

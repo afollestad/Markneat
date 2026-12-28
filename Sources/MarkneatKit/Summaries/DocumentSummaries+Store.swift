@@ -92,7 +92,7 @@ extension DocumentSummaries.Entry {
 
     /// What the next launch keeps.
     var kept: SummaryStore.Kept? {
-        guard trashes == 0 else {
+        guard trashes == 0, !isGone else {
             return nil
         }
         return switch model {

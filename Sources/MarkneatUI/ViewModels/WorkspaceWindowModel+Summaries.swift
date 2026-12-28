@@ -26,7 +26,7 @@ extension WorkspaceWindowModel {
                 return
             }
             if let openFile {
-                tagIndex?.noteLocked(openFile)
+                tagIndex?.notesLocked([openFile])
             }
             if let openFileRealPath {
                 services.summaries.noteLocked(at: openFileRealPath)
@@ -34,9 +34,9 @@ extension WorkspaceWindowModel {
         }
     }
 
-    func openFileTasksMoved(from old: String?) {
+    func openFileSummaryMoved(from old: String?) {
         if let old, let openFileRealPath {
-            services.summaries.moveLiveTasks(from: old, to: openFileRealPath)
+            services.summaries.itemMoved(from: old, to: openFileRealPath)
         }
     }
 

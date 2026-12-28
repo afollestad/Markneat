@@ -14,7 +14,9 @@ struct DocumentSummariesTests {
     let model = FakeSummarizer()
 
     func makeSummaries() -> DocumentSummaries {
-        DocumentSummaries(clock: clock, summarizer: model, reading: { [reader] path, known, _ in reader.read(path, known: known) })
+        DocumentSummaries(clock: clock, summarizer: model, isThere: reader.isThere) { [reader] path, known, _ in
+            reader.read(path, known: known)
+        }
     }
 
     func node(_ name: String, kind: FileTreeNode.Kind = .markdown) -> FileTreeNode {
@@ -386,6 +388,11 @@ final class FakeSummaryReader: Sendable {
             }
             state.files[destination] = File(stamp: file.stamp, text: text, model: file.model, tasks: file.tasks)
         }
+    }
+
+    @Sendable
+    func isThere(_ path: String) -> Bool {
+        state.withLock { $0.files[path] != nil || $0.unreadable.contains(path) }
     }
 
     func remove(_ path: String) {

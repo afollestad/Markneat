@@ -44,9 +44,10 @@ package final class WidgetPublisher {
         schedule()
     }
 
-    /// Writes what's waiting now rather than after `delay`, returning once the latest publish has written.
-    func flush() async {
-        if scheduled != nil {
+    /// Writes what's waiting now rather than after `delay`, returning once the latest publish has written. `isDue`: whether
+    /// something waits even so, as a change just made may not have scheduled its publish yet.
+    func flush(isDue: Bool = false) async {
+        if scheduled != nil || isDue && isStarted {
             scheduled?.cancel()
             scheduled = nil
             startPublishing()
@@ -166,7 +167,7 @@ package final class WidgetPublisher {
         found.map { note in
             let line: String? = switch watched[note.realPath]?.summary.state {
             case .text(let line): line
-            case .pending: before.first { $0.path == note.path }?.summary
+            case .pending, .loading: before.first { $0.path == note.path }?.summary
             default: nil
             }
             return WidgetNote(path: note.path, name: (note.path as NSString).lastPathComponent, summary: line)

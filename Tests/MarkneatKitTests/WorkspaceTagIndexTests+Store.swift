@@ -108,7 +108,7 @@ extension WorkspaceTagIndexTests {
         index.setLiveTags(["travel", "japan"], for: "A.md")
 
         reader.set("A.md", [])
-        index.noteLocked("A.md")
+        index.notesLocked(["A.md"])
         #expect(shown.tags.isEmpty)
         #expect(index.catalog.isEmpty)
         await index.settled()
@@ -118,6 +118,39 @@ extension WorkspaceTagIndexTests {
         index.recheck(["A.md"])
         await index.settled()
         #expect(shown.tags == ["plain"])
+    }
+
+    /// Renamed elsewhere, then locked, as the app is suspended: its editor hears neither.
+    @Test(arguments: [["travel"], ["travel", "alps"]])
+    func anOpenNotesTagsLeaveTheDiskAsOthersLock(live: [String]) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let store = TagIndexStore(url: folder.url.appendingPathComponent("tags.json"))
+        reader.set("A.md", ["travel"])
+        reader.set("B.md", ["japan"])
+        let index = await indexed(["A.md", "B.md"], store: store)
+        await index.flush()
+        index.setLiveTags(live, for: "A.md")
+        #expect(Set(store.load().flatMap(\.tags)) == ["travel", "japan"])
+
+        await index.forgetChangedTags()
+        #expect(store.load().flatMap(\.tags) == ["japan"])
+        #expect(index.tags(for: "A.md").tags == live)
+    }
+
+    /// As when its workspace was renamed in the same fetch, or its window is still opening.
+    @Test
+    func anIndexNotLoadedYetForgetsTheTagsOfAFileChangedSince() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let store = TagIndexStore(url: folder.url.appendingPathComponent("tags.json"))
+        reader.set("A.md", ["travel"])
+        await indexed(["A.md"], store: store).flush()
+        #expect(store.load().flatMap(\.tags) == ["travel"])
+
+        reader.set("A.md", [])
+        await makeIndex(store: store).forgetChangedTags()
+        #expect(store.load().flatMap(\.tags).isEmpty)
     }
 
     @Test
@@ -132,7 +165,7 @@ extension WorkspaceTagIndexTests {
         try await waitUntil { reader.holds.holding == 1 }
 
         reader.set("A.md", [])
-        index.noteLocked("A.md")
+        index.notesLocked(["A.md"])
         reader.letGo()
         await index.settled()
         #expect(index.tags(for: "A.md").tags.isEmpty)

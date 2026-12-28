@@ -395,6 +395,9 @@ extension WorkspaceWindowModel {
         case (.move, let landed?):
             await landedHere(landed, at: path, copying: false)
         case (.move, nil):
+            if let root {
+                summariesFollow(from: undo.destination, to: WorkspacePaths.url(of: path, in: root))
+            }
             await cameBack(path, marks: marks ?? .nothing)
         }
         // The links that followed it go back too, once it's back.
