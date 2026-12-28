@@ -1,10 +1,11 @@
 import Foundation
 
 /// Where ⌘-clicking a link goes, by its destination. The web and mail open in their apps, and a path relative to the
-/// document opens directly too: in Markneat when it's a Markdown file, in its own app when it's a common document (a
+/// document opens directly too: in Markneat when it's a Markdown file, or as a file when it's a common document (a
 /// PDF, an image, text, media, an office file). Any other scheme (`file:`, an app's own), or a path to anything else
-/// (an app, a script, a link file, a folder or package whatever its name says), asks first: a Markdown file from
-/// anywhere could link one. An anchor in the same document (`#…`), or nothing usable, goes nowhere.
+/// (an app, a script, a link file, a folder or package whatever its name says), asks first, as a Markdown file from
+/// anywhere could link one, unless the app previews files itself (`WindowSystem.previewsFiles`). An anchor in the same
+/// document (`#…`), or nothing usable, goes nowhere.
 public enum LinkTarget: Equatable, Sendable {
     case web(URL)
     case markdownFile(URL)

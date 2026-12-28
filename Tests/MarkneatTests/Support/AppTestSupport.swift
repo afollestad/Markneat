@@ -50,16 +50,23 @@ final class FakeSystem: MacSystem {
         itemsToOpen
     }
 
+    var previewsFiles = false
+    var openedFiles: [URL] { shown.files }
+
+    func openFile(_ url: URL, in window: NSWindow?) async {
+        shown.files.append(url)
+    }
+
     var editorsBeep = true
-    private let shownNotices = ShownNotices()
+    private let shown = Shown()
     /// The titles of the notices shown over a window, their details, and what holds each open.
-    var windowNotices: [String] { shownNotices.titles }
+    var windowNotices: [String] { shown.titles }
     private(set) var windowNoticeDetails: [String] = []
     var whileShowingWindowNotice: (@MainActor () async -> Void)?
 
     func showNotice(_ message: String, detail: String, in window: NSWindow?) async {
         windowNoticeDetails.append(detail)
-        shownNotices.titles.append(message)
+        shown.titles.append(message)
         await whileShowingWindowNotice?()
     }
 
@@ -409,7 +416,8 @@ final class StopSharingAsked {
 /// Observed, as `waitUntil` waits on.
 @MainActor
 @Observable
-private final class ShownNotices {
+private final class Shown {
+    var files: [URL] = []
     var titles: [String] = []
 }
 

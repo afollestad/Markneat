@@ -3,7 +3,7 @@ import SwiftUI
 /// Something under way the person can stop waiting for, as a share link's note on its way.
 package struct WaitSheet: View {
     let message: String
-    let cancel: () -> Void
+    package let cancel: () -> Void
 
     package init(message: String, cancel: @escaping () -> Void) {
         self.message = message

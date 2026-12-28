@@ -369,7 +369,7 @@ extension SnapshotTests {
     }
 
     /// A note of two paragraphs open in a window shown.
-    private func shownNote(in profile: AppStorageProfile) async throws -> (WorkspaceWindowModel, UIWindow) {
+    func shownNote(in profile: AppStorageProfile) async throws -> (WorkspaceWindowModel, UIWindow) {
         let model = try await openLockedNote(in: profile, text: "One\n\nTwo\n")
         let window = try shownWindow()
         window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
@@ -379,7 +379,7 @@ extension SnapshotTests {
     }
 
     /// Waits for the notice titled `title` to settle over everything else in `window`, then taps its OK.
-    private func readNotice(_ title: String, in window: UIWindow, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+    func readNotice(_ title: String, in window: UIWindow, sourceLocation: SourceLocation = #_sourceLocation) async throws {
         var notice: UIAlertController? {
             MobileSystem.topController(in: window) as? UIAlertController
         }

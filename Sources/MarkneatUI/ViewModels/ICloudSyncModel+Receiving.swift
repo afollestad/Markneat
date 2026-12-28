@@ -110,31 +110,3 @@ extension ICloudSyncModel {
         title.map { "“\($0)”" } ?? (capitalized ? "The shared note" : "the shared note")
     }
 }
-
-/// Opening a share link's note, shown once it has taken a moment, which the person can stop waiting for: the note still
-/// comes, but doesn't open.
-@MainActor
-private final class OpeningWait {
-    private(set) var isCancelled = false
-    private var showing: Task<Void, Never>?
-    private var ending: (() -> Void)?
-
-    init(_ message: String, in window: PlatformWindow?, system: any WindowSystem, clock: any Clock<Duration>) {
-        showing = Task { [weak self] in
-            guard (try? await clock.sleep(for: WorkspaceWindowModel.printProgressDelay)) != nil, !Task.isCancelled, let self else {
-                return
-            }
-            ending = system.showWait(message, in: window) { [weak self] in
-                self?.isCancelled = true
-                self?.end()
-            }
-        }
-    }
-
-    func end() {
-        showing?.cancel()
-        showing = nil
-        ending?()
-        ending = nil
-    }
-}

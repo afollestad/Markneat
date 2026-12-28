@@ -30,6 +30,12 @@ final class LiveSystem: MacSystem {
 
     var editorsBeep: Bool { true }
 
+    var previewsFiles: Bool { false }
+
+    func openFile(_ url: URL, in window: NSWindow?) async {
+        openExternally(url)
+    }
+
     func showNotice(_ message: String, detail: String, in window: NSWindow?) async {
         let alert = NSAlert()
         alert.messageText = message

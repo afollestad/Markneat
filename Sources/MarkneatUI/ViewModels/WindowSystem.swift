@@ -10,6 +10,10 @@ package protocol WindowSystem: AppSystem {
     var editorsBeep: Bool { get }
     /// As `showNotice(_:detail:)`, over whatever `window` shows, returning once it's read.
     func showNotice(_ message: String, detail: String, in window: PlatformWindow?) async
+    /// Whether `openFile` shows a file in Markneat, where it can run nothing, so it's opened unasked.
+    var previewsFiles: Bool { get }
+    /// Opens the file a link leads to in its own app, or previews it over `window` (`previewsFiles`), saying so when it can't.
+    func openFile(_ url: URL, in window: PlatformWindow?) async
     /// The image files the person picks to insert, or none when they cancel.
     func chooseImages() async -> ChosenImages
     /// The canvas, over `window`, `width` points wide, on `editing` or a new sketch: what the person drew, or
