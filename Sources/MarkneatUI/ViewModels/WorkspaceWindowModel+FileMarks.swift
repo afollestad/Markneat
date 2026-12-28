@@ -25,8 +25,11 @@ extension WorkspaceWindowModel {
     /// Forgets the marks of `gone` files, but not of those Markneat is moving right now (`renamingFrom`), which reach
     /// their new paths once the move ends, nor the open file's, which its session carries wherever the file goes.
     private func forgetMarks(of gone: Set<String>, in workspace: WorkspaceRef, under root: URL) {
+        // A window still closing may be ending a move.
+        let closing = services.windows.closingModels(for: workspace).compactMap { $0 as? WorkspaceWindowModel }
+        let moving = closing.reduce(renamingFrom) { $0.union($1.renamingFrom) }
         let forgotten = gone.filter { path in
-            path != openFile && !renamingFrom.contains { path == $0 || path.hasPrefix($0 + "/") }
+            path != openFile && !moving.contains { path == $0 || path.hasPrefix($0 + "/") }
         }
         guard !forgotten.isEmpty, self.workspace == workspace, self.root == root else {
             return

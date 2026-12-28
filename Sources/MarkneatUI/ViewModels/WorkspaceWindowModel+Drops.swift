@@ -87,7 +87,7 @@ extension WorkspaceWindowModel {
             if item.workspace == workspace {
                 return [.here(item.path)]
             }
-            if let source = services.windows.windowModel(for: item.workspace), source.isActive, let sourceRoot = source.root {
+            if let source = services.windows.windowModel(for: item.workspace), let sourceRoot = source.root {
                 let url = WorkspacePaths.url(of: item.path, in: sourceRoot)
                 guard !Self.holds(url, root) else {
                     return nil

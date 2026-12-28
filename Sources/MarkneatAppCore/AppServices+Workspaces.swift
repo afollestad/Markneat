@@ -28,6 +28,19 @@ extension AppServices {
         }
     }
 
+    /// Closes the note open in an iCloud workspace whose folder is to go. `false` when one stays: its edits won't save, or
+    /// a window still closing has it, which lets go only once what it has under way is done.
+    package func closeOpenFiles(in id: WorkspaceID) async -> Bool {
+        guard windows.closingModels(for: .internal(id)).allSatisfy({ $0.openFile == nil }) else {
+            return false
+        }
+        guard let shown = windows.model(for: .internal(id)) else {
+            return true
+        }
+        await shown.closeOpenFile(trashing: nil)
+        return shown.openFile == nil
+    }
+
     /// What shows an iCloud workspace, or keeps something of its files, follows its folder, which was at real path `old`.
     func workspaceMoved(_ id: WorkspaceID, from old: String) {
         if let new = workspaces.directory(for: id).map(FileTreeLister.realPath(of:)) {

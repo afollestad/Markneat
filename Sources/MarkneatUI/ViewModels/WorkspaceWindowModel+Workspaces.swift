@@ -58,15 +58,18 @@ extension WorkspaceWindowModel {
         services.renameICloudWorkspace(id, to: name)
     }
 
-    /// Moves the workspace's folder to the Trash after its window lets go of its files, and opens another workspace
+    /// Moves the workspace's folder to the Trash after its windows let go of its files, and opens another workspace
     /// in place of a window that showed it.
     package func deleteICloudWorkspace(_ id: WorkspaceID) async {
-        let shown = services.windows.windowModel(for: .internal(id))
-        if let shown {
-            await shown.closeOpenFile()
-            guard shown.openFile == nil else {
-                return
+        guard await services.closeOpenFiles(in: id) else {
+            // Edits that won't save are asked about in their own window.
+            if services.windows.closingModels(for: .internal(id)).contains(where: { $0.openFile != nil }) {
+                show(WorkspaceError(
+                    "Couldn't Delete the Workspace",
+                    message: "Markneat is still finishing a change to its files. Try again in a moment."
+                ))
             }
+            return
         }
         let realPath = services.workspaces.directory(for: id).map(FileTreeLister.realPath(of:))
         do {
@@ -79,7 +82,7 @@ extension WorkspaceWindowModel {
             services.summaries.itemTrashed(at: realPath)
         }
         services.forget(.internal(id))
-        if let shown {
+        if let shown = services.windows.model(for: .internal(id)) {
             services.router.openLastICloudWorkspace()
             services.windows.window(of: shown)?.close()
         }

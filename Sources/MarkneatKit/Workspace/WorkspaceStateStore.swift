@@ -47,6 +47,11 @@ public struct WorkspaceViewState: Codable, Equatable, Sendable {
         pinnedFiles = (try? container.decodeIfPresent(Set<String>.self, forKey: .pinnedFiles)) ?? []
     }
 
+    /// The file a new window opens again, if any (`isOpening`).
+    public var lastNote: String? {
+        isOpening ? nil : selectedFile
+    }
+
     var isDefault: Bool {
         self == WorkspaceViewState()
     }

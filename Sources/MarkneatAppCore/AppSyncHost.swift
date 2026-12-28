@@ -18,13 +18,8 @@ final class AppSyncHost: WorkspaceSyncHost {
         services.sessions.session(for: url)?.hasUnsavedChanges ?? false
     }
 
-    /// Closes the open document of the window showing the workspace, as deleting it here does.
     func releaseWorkspace(_ id: WorkspaceID) async -> Bool {
-        guard let shown = services.windows.model(for: .internal(id)) else {
-            return true
-        }
-        await shown.closeOpenFile(trashing: nil)
-        return shown.openFile == nil
+        await services.closeOpenFiles(in: id)
     }
 
     func workspaceRemoved(_ id: WorkspaceID) {

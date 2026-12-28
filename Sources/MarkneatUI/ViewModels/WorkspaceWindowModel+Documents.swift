@@ -351,9 +351,10 @@ extension WorkspaceWindowModel {
         guard case .elsewhere(let other) = document?.content else {
             return
         }
-        if let model = services.windows.model(owning: other) {
+        if let model = services.windows.openModels.first(where: { $0.owner == other }) {
             services.windows.focus(model)
-        } else {
+        } else if services.windows.model(owning: other) == nil {
+            // One still closing hands it over itself, maybe from where a move took it (`previousWindowClosed()`).
             Task { await reclaimOpenFile() }
         }
     }

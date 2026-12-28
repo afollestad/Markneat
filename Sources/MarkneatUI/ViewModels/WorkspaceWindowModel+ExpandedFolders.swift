@@ -16,15 +16,17 @@ extension WorkspaceWindowModel {
                 expandedFolders.remove(folder)
             }
         }
-        persistExpandedFolders()
+        // Only its own change: another window on the workspace, closing, may have moved the rest.
+        services.workspaceState.update(workspace) { state in
+            if isExpanded {
+                state.expandedFolders.insert(folder)
+            } else {
+                state.expandedFolders.remove(folder)
+            }
+        }
         if isExpanded {
             Task { await load(folder, animation: animation) }
         }
-    }
-
-    func persistExpandedFolders() {
-        let expanded = expandedFolders
-        services.workspaceState.update(workspace) { $0.expandedFolders = expanded }
     }
 
     /// Lists the root and every expanded folder not listed yet, parents first, then the pinned notes' folders.

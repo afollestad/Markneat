@@ -75,7 +75,6 @@ extension WorkspaceWindowModel {
     fileprivate func showAgain(_ shown: ShownState) async {
         services.workspaceState.restore(shown.marks, in: workspace)
         expandedFolders.formUnion(shown.marks.expanded)
-        persistExpandedFolders()
         // As in `cameBack`: back so soon, the file index may never have heard they went.
         tagIndex?.itemsCameBack(fileIndex?.files ?? [])
         await loadTree()

@@ -139,7 +139,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         // Settings alone is a visible window, but not one onto a workspace.
-        if !hasVisibleWindows || services.windows.models.isEmpty {
+        if !hasVisibleWindows || services.windows.openModels.isEmpty {
             services.router.reopen()
         }
         return false

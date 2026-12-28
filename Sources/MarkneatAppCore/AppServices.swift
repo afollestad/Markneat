@@ -160,11 +160,11 @@ package final class AppServices {
         return monitor
     }
 
-    /// Forgets what this device keeps about a workspace that's gone: its window's state, and its tags, which the window
-    /// showing it stops writing at once.
+    /// Forgets what this device keeps about a workspace that's gone: its window's state, and its tags, which its
+    /// windows stop writing at once.
     package func forget(_ workspace: WorkspaceRef) {
         workspaceState.forget(workspace)
-        windows.model(for: workspace)?.dropTags()
+        windows.models(for: workspace).forEach { $0.dropTags() }
         try? FileManager.default.removeItem(at: profile.tagIndexURL(for: workspace))
     }
 

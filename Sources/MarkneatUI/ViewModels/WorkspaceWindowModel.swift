@@ -217,8 +217,11 @@ package final class WorkspaceWindowModel {
     /// The file switch under way, which the next one waits for, and a count that lets only the latest go ahead.
     @ObservationIgnored var switching: Task<Void, Never>?
     @ObservationIgnored var switchGeneration = 0
-    /// The root's listing, then each request the router made of the window (`carryOut(_:)`), which waits its turn.
+    /// The root's listing, then what waits its turn behind it: the router's requests (`carryOut(_:)`), and a note the window
+    /// before had (`previousWindowClosed()`).
     @ObservationIgnored var showing: Task<Void, Never>?
+    /// Whether the last note waits for the window before to finish closing (`previousWindowClosed()`).
+    @ObservationIgnored var reopensLastNote = false
     /// How many switches are asked for and not yet done: while any is, the file open is the one being left.
     @ObservationIgnored var switchesUnderway = 0
     /// Paths Markneat is renaming or moving itself right now, so the session's move notice, which can arrive first, isn't
@@ -243,14 +246,6 @@ package final class WorkspaceWindowModel {
         self.services = services
         self.editor = editor
         fileIndexQueue.onIndex = { [weak self] in self?.tagIndex?.reconcile(with: $0) }
-    }
-
-    package var name: String {
-        services.name(of: workspace)
-    }
-
-    package var title: String {
-        document.flatMap { $0.session?.isShut == true ? nil : $0.frontMatterTitle } ?? openFile.map { ($0 as NSString).lastPathComponent } ?? name
     }
 
     var openFileURL: URL? {
@@ -326,7 +321,9 @@ package final class WorkspaceWindowModel {
             columnVisibility = .detailOnly
         }
         let opensLastNote = request == nil || request == .newICloudWorkspace
-        startShowingRoot(selecting: opensLastNote && !state.isOpening ? state.selectedFile : nil)
+        // One still closing has it.
+        reopensLastNote = opensLastNote && !services.windows.closingModels(for: workspace).isEmpty
+        startShowingRoot(selecting: opensLastNote && !reopensLastNote ? state.lastNote : nil)
         return request.map(carryOut) ?? showing
     }
 
@@ -336,8 +333,13 @@ package final class WorkspaceWindowModel {
             return
         }
         isActive = false
+        services.windows.beginClosing(self)
+        services.restoreSet.windowClosed(workspace)
         openFileShown()
-        defer { rootAccess = nil } // Once the open file is saved.
+        defer {
+            rootAccess = nil // Once the open file is saved.
+            services.windows.windowModel(for: workspace)?.previousWindowClosed()
+        }
         // The window that undoes its file steps is closing.
         dropAllFileUndo()
         notesPrompt.close()
@@ -356,7 +358,6 @@ package final class WorkspaceWindowModel {
         forgetFileIndex()
         tagIndex?.stop()
         await tagIndex?.flush()
-        services.restoreSet.windowClosed(workspace)
         services.windows.unregister(self)
         await switching?.value
         guard let document else {

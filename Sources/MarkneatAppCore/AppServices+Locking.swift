@@ -84,9 +84,13 @@ extension AppServices {
     /// device may have locked them. With none, only the tags of what left the folder or changed.
     func forgetText(ofLocked notes: [URL], in workspace: WorkspaceRef, root: URL) async {
         summaries.notesFoundLocked(at: notes.map(FileTreeLister.realPath))
-        if let shown = windows.model(for: workspace) {
-            shown.notesLocked(at: notes)
-            await shown.forgetChangedTags()
+        // One still closing writes its tags as it ends.
+        let windows = windows.models(for: workspace)
+        guard windows.isEmpty else {
+            windows.forEach { $0.notesLocked(at: notes) }
+            for window in windows {
+                await window.forgetChangedTags()
+            }
             return
         }
         let store = profile.tagIndexURL(for: workspace)

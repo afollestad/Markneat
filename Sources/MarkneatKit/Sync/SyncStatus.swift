@@ -36,8 +36,8 @@ public enum AccountChoice: Equatable, Sendable {
 public protocol WorkspaceSyncHost: AnyObject {
     /// Whether the file at `url` is open with edits not on disk yet; another Mac's change to it waits until they're saved.
     func hasUnsavedEdits(at url: URL) -> Bool
-    /// Lets go of every file in the workspace before sync moves its folder to the Trash; `false` when one holds edits that
-    /// couldn't be saved, which keeps the workspace.
+    /// Lets go of every file in the workspace before sync moves its folder to the Trash; `false` when one can't go
+    /// yet, its edits unsaved or its window still closing, which keeps the workspace.
     func releaseWorkspace(_ id: WorkspaceID) async -> Bool
     /// The workspace is gone: windows that showed it show another.
     func workspaceRemoved(_ id: WorkspaceID)

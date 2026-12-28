@@ -156,7 +156,7 @@ extension WorkspaceSync {
             await remove(workspace.id)
         }
         if let notes = registry.directory(for: .notes) {
-            // Its open document couldn't be saved: Notes stays as it is, and merges.
+            // An open document can't go yet: Notes stays as it is, and merges.
             guard await host?.releaseWorkspace(.notes) ?? true else {
                 return
             }

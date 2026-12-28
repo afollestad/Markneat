@@ -467,7 +467,6 @@ extension WorkspaceWindowModel {
         services.workspaceState.itemRemoved(path, in: workspace)
         tagIndex?.itemRemoved(path)
         expandedFolders = expandedFolders.filter { $0 != path && !$0.hasPrefix(path + "/") }
-        persistExpandedFolders()
         if let selectedPath, selectedPath == path || selectedPath.hasPrefix(path + "/") {
             self.selectedPath = nil
         }
@@ -480,7 +479,6 @@ extension WorkspaceWindowModel {
         // A file index that never heard it go lists it still, and won't tell the tag index it's back.
         tagIndex?.itemsCameBack(fileIndex?.files.filter { $0 == path || $0.hasPrefix(path + "/") } ?? [])
         expandedFolders.formUnion(marks.expanded)
-        persistExpandedFolders()
         // A pinned note shows in the Pinned section instead.
         await reveal(folder: WorkspacePaths.parent(of: path), opening: !services.workspaceState.isPinned(path, in: workspace))
         selectedPath = path

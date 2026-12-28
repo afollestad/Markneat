@@ -78,7 +78,7 @@ extension WorkspaceWindowModel {
         let here = root?.canonicalFilePath
         let folders = services.windows.windowModels
             .filter { other in
-                guard other !== self, other.internalID == nil, let otherRoot = other.root else {
+                guard other !== self, other.isActive, other.internalID == nil, let otherRoot = other.root else {
                     return false
                 }
                 let there = otherRoot.canonicalFilePath
@@ -353,7 +353,6 @@ extension WorkspaceWindowModel {
             services.iCloud.itemMoved(from: path, to: landed, in: workspace)
             tagIndex?.itemMoved(from: path, to: landed)
             expandedFolders = Set(expandedFolders.map { Self.moved($0, from: path, to: landed) })
-            persistExpandedFolders()
             selectedPath = selectedPath.map { Self.moved($0, from: path, to: landed) }
             if let openFile {
                 moveOpenFile(to: Self.moved(openFile, from: path, to: landed))

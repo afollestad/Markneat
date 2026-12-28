@@ -1,7 +1,40 @@
+import Foundation
 import MarkneatAppCore
 import MarkneatKit
 
 extension WorkspaceWindowModel: WorkspaceWindowing {
+    package var name: String {
+        services.name(of: workspace)
+    }
+
+    package var title: String {
+        document.flatMap { $0.session?.isShut == true ? nil : $0.frontMatterTitle } ?? openFile.map { ($0 as NSString).lastPathComponent } ?? name
+    }
+
+    /// The window that showed the workspace before this one is done closing: a move it ended may have taken pins, open
+    /// folders, and the note this one waits for elsewhere.
+    func previousWindowClosed() {
+        refreshPinnedPaths()
+        expandedFolders = services.workspaceState.state(for: workspace).expandedFolders
+        let reopens = reopensLastNote
+        reopensLastNote = false
+        showing = Task { [showing] in
+            await showing?.value
+            await loadTree()
+            let state = services.workspaceState.state(for: workspace)
+            if case .elsewhere = document?.content, let moved = state.selectedFile, moved != openFile {
+                if selectedPath == openFile {
+                    await reveal(moved).value
+                } else {
+                    await open(moved)
+                }
+            } else if reopens, selectedPath == nil, openFile == nil, renaming == nil, searchQuery.isEmpty, let note = state.lastNote {
+                // On the iPhone it comes over the list, ending what's typed there.
+                await reveal(note).value
+            }
+        }
+    }
+
     package func suspendWatching() {
         monitor?.suspend()
     }

@@ -130,7 +130,7 @@ extension NotesLockService {
     /// a folder around one may hold a plain note that shows them.
     private func forgetTextInRecents(keys own: NoteKeyring) async {
         defer { forgettingRecents = nil }
-        for location in services.recents.folders where services.windows.model(for: .folder(location)) == nil {
+        for location in services.recents.folders where services.windows.models(for: .folder(location)).isEmpty {
             let found = await FileWork.onQueue { () -> (folder: WorkspaceFolder, notes: [URL])? in
                 location.open(mounting: false).map { opened in
                     let folder = WorkspaceFolder(workspace: .folder(location), root: opened.location.url, access: opened.access)
@@ -179,7 +179,9 @@ extension NotesLockService {
     /// server that isn't mounted, which waiting for would hold the main actor.
     func workspaceFolders(includingRecents: Bool = false) -> [WorkspaceFolder] {
         var workspaces = services.workspaces.workspaces.map { WorkspaceRef.internal($0.id) }
-        workspaces += services.windows.models.map(\.workspace).filter { !workspaces.contains($0) }
+        for shown in services.windows.models.map(\.workspace) where !workspaces.contains(shown) {
+            workspaces.append(shown)
+        }
         if includingRecents {
             workspaces += services.recents.folders.map(WorkspaceRef.folder).filter { !workspaces.contains($0) }
         }
