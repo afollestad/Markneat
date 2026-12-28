@@ -211,7 +211,7 @@ extension WorkspaceSync {
     private func note(at path: String, in workspace: WorkspaceID) -> SyncRecordID? {
         let own = store?.entries(in: .workspace(workspace)).first { !$0.value.isFolder && $0.value.path == path }?.key
         return own ?? shared?.placedRoots.first { root in
-            shared?.placed(root)?.workspace == workspace && shared?.store?.entry(root)?.path == path
+            shared?.placed(root)?.workspace == workspace && shared?.notePath(of: root) == path
         }
     }
 

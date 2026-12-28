@@ -23,7 +23,7 @@ struct SyncFileWriter {
         guard let digest = SyncDigest.ofFile(url) else {
             return nil
         }
-        store.setEntry(id, .init(path: entry.path, isFolder: false, digest: digest, size: item.size, modified: item.modified, fileID: item.fileID))
+        store.setEntry(id, .init(item, at: entry.path, digest: digest))
         return digest
     }
 
@@ -164,7 +164,7 @@ struct SyncFileWriter {
         // Edited since it was last read, the file holds something else.
         let entry = store.entry(id).flatMap { $0.size == item?.size && $0.modified == item?.modified ? $0 : nil }
         let known = digest ?? entry?.digest ?? SyncDigest.ofFile(url)
-        store.setEntry(id, .init(path: path, isFolder: false, digest: known, size: item?.size, modified: item?.modified, fileID: item?.fileID))
+        store.setEntry(id, .init(item, at: path, digest: known))
     }
 
     /// Another device's deletion of `id`'s file, which `entry` holds here: it goes to the Trash, and its entry with it,

@@ -95,8 +95,9 @@ extension SharedNotesSync {
         store.save()
         var paths: [WorkspaceID: Set<String>] = [:]
         for placed in store.state.placed.values {
-            if let workspace = placed.placement?.workspace, let root = placed.rootID, let path = store.entry(root)?.path {
-                paths[workspace, default: []].insert(path)
+            if let workspace = placed.placement?.workspace, let root = placed.rootID, let entry = store.entry(root),
+               entry.isMissing != true {
+                paths[workspace, default: []].insert(entry.path)
             }
         }
         sync.lastReceivedPaths = paths
@@ -110,7 +111,7 @@ extension SharedNotesSync {
         if let store {
             for root in placedRoots {
                 guard let workspace = placed(root)?.workspace, sync.isSyncable(workspace),
-                      let path = store.entry(root)?.path, let name = store.base(root)?.shareName else {
+                      let path = notePath(of: root), let name = store.base(root)?.shareName else {
                     continue
                 }
                 let share = store.shares(in: root.zone)[name]

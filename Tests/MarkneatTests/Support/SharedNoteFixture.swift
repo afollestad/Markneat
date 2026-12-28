@@ -25,6 +25,11 @@ func placeSharedNote(in app: TestApp, image name: String = "p") async throws -> 
     app.services.iCloud.start()
     try await waitUntil { sync.isStarted && sync.status != .syncing && sync.shared?.store != nil }
     let shared = try #require(sync.shared)
+    // The account's own sync took them as its own at launch, which it doesn't once they're claimed.
+    let store = try #require(sync.store)
+    for (id, entry) in store.entries(in: .workspace(.notes)) where entry.path.hasPrefix("Trips/") {
+        store.setEntry(id, nil)
+    }
     let image = SyncRecordID(zone: sharedNoteRoot.zone, name: "file-p")
     var note = SyncBaseStore.Base()
     note.path = "Plan.md"

@@ -10,6 +10,8 @@ protocol SyncClaimSource: AnyObject {
     /// only while claims it made can't be known, as once its store was lost, until it has fetched whole. Meanwhile no
     /// compare records anything new, and another Mac's file waits that would land on one never synced.
     func claims(in workspace: WorkspaceID) -> [SyncRecordID: SyncBaseStore.Entry]?
+    /// The note whose share holds `id`.
+    func root(of id: SyncRecordID) -> SyncRecordID?
     /// Where claimed files are now, as a compare found them or an item's move carried them; `nil` for one a compare
     /// didn't find: not written yet, or gone from the workspace, which it lets go or writes again before the next compare,
     /// or a file made at its path is taken for it. Called from within sync: it changes no file and calls nothing of sync's.
@@ -32,6 +34,50 @@ extension WorkspaceSync {
     func holdsItem(at path: String, in workspace: WorkspaceID) -> Bool {
         let path = path.lowercased()
         return store?.entries(in: .workspace(workspace)).values.contains { $0.path.lowercased() == path } ?? false
+    }
+
+    /// Whether another file is at the place of `entry`, a shared file of `workspace`'s: its text would go to the people that's
+    /// shared with (`SyncBaseStore.Entry.isReplaced`). A copy of it was created when it was too, but another record holds that.
+    func isReplaced(_ entry: SyncBaseStore.Entry, of id: SyncRecordID, in workspace: WorkspaceID) -> Bool {
+        guard let root = registry.intactDirectory(for: workspace), !entry.isFolder,
+              let item = WorkspaceScanner.item(at: root.appendingPathComponent(entry.path), path: entry.path) else {
+            return false
+        }
+        guard !entry.isReplaced(by: item) else {
+            return true
+        }
+        guard let fileID = item.fileID, fileID != entry.fileID, let store else {
+            return false
+        }
+        // Its own, renamed, with a copy no compare has seen at its place, or in the Trash, with a file made there since.
+        if let own = entry.fileID, let kept = WorkspaceScanner.file(own, onVolumeOf: root), !SyncItemMatcher.isBackup(kept.path, of: entry.path),
+           item.created != entry.created || WorkspaceScanner.path(ofFile: own, in: root) != nil {
+            return true
+        }
+        let path = entry.path.lowercased()
+        let claims = claims(in: .workspace(workspace)) ?? [:]
+        return store.entries(in: .workspace(workspace)).merging(claims) { own, _ in own }.contains { other, held in
+            other != id && (held.fileID == fileID || held.isMissing != true && held.path.lowercased() == path
+                || mayBeSaved(item, from: held, isAgreed: claims[other] != nil || store.base(other) != nil, in: root))
+        }
+    }
+
+    /// Whether `item`, at another entry's place, may be the file of `held` saved since and moved there (`SyncItemMatcher`).
+    private func mayBeSaved(_ item: ScannedItem, from held: SyncBaseStore.Entry, isAgreed: Bool, in root: URL) -> Bool {
+        guard !held.isFolder, let created = held.created, created == item.created,
+              isAgreed || !SyncItemMatcher.isBackup(held.path, of: item.path),
+              WorkspaceScanner.item(at: root.appendingPathComponent(held.path), path: held.path)?.created != created else {
+            return false
+        }
+        return held.fileID.flatMap { WorkspaceScanner.file($0, onVolumeOf: root) } == nil
+    }
+
+    /// Where the file with an identifier still is on the disk that holds `zone`'s folder.
+    func keptFiles(in zone: SyncZone) -> (UInt64) -> String? {
+        guard case .workspace(let workspace) = zone, let root = registry.intactDirectory(for: workspace) else {
+            return { _ in nil }
+        }
+        return { WorkspaceScanner.file($0, onVolumeOf: root)?.path }
     }
 
     /// `zone`'s claimed files, empty without a claim source; `nil` while they can't be known (`SyncClaimSource.claims`).
@@ -89,6 +135,11 @@ extension WorkspaceSync {
         }
     }
 
+    /// Which of `own`, this sync's, and `claims` a server has.
+    func agreed(_ own: some Sequence<SyncRecordID>, claims: [SyncRecordID: SyncBaseStore.Entry]) -> Set<SyncRecordID> {
+        Set(own.filter { store?.base($0) != nil }).union(claims.keys)
+    }
+
     /// `items` without the claimed files, each claim following its file by path or file identifier, nor any folder
     /// that holds only them and that this sync never had; `nil` while claims can't be known.
     func unclaimed(_ items: [ScannedItem], in zone: SyncZone, entries: [SyncRecordID: SyncBaseStore.Entry]) -> [ScannedItem]? {
@@ -98,7 +149,8 @@ extension WorkspaceSync {
         guard case .workspace(let workspace) = zone, !claims.isEmpty || vacatedByMoves[workspace] != nil else {
             return items
         }
-        let own = entries.filter { $0.key.name != SyncRecordID.workspaceName }.values
+        let ownEntries = entries.filter { $0.key.name != SyncRecordID.workspaceName }
+        let own = ownEntries.values
         let ownPaths = Set(own.map { $0.path.lowercased() })
         let ownFileIDs = Set(own.compactMap(\.fileID))
         let claimedFileIDs = Set(claims.values.compactMap(\.fileID))
@@ -108,9 +160,8 @@ extension WorkspaceSync {
             let fileID = item.fileID.map { (ownFileIDs.contains($0), claimedFileIDs.contains($0)) }
             return !item.isFolder && fileID?.0 != true && (!ownPaths.contains(item.path.lowercased()) || fileID?.1 == true)
         }
-        // A claimed file at a claim's path goes to the claim its identifier names, as one moved over another; the rest by
-        // path, then identifier (`SyncItemMatcher`), so a claim stays at its path when an editor's save renamed the
-        // original aside as a backup. Never by content: a copy the person made of a shared note, its original trashed, is
+        // A claimed file at a claim's path goes to the claim its identifier names, as one moved over another; the rest as
+        // `SyncItemMatcher` does. Never by content: a copy the person made of a shared note, its original trashed, is
         // theirs.
         let claimPaths = Set(claims.values.map { $0.path.lowercased() })
         let byFileID = Dictionary(claims.compactMap { id, entry in entry.fileID.map { ($0, id) } }) { first, _ in first }
@@ -122,14 +173,14 @@ extension WorkspaceSync {
         }
         let taken = Set(matched.values.map(\.path))
         let matcher = SyncItemMatcher(
-            items: candidates.filter { !taken.contains($0.path) }, entries: claims.filter { matched[$0.key] == nil }, byContent: false
+            items: candidates.filter { !taken.contains($0.path) }, entries: claims.filter { matched[$0.key] == nil },
+            shared: sharedNotes(of: ownEntries.keys, claims: claims), agreed: agreed(ownEntries.keys, claims: claims),
+            others: ownEntries, listing: items, byContent: false, kept: keptFiles(in: zone)
         )
         matched.merge(matcher.matched) { first, _ in first }
         var found: [SyncRecordID: SyncBaseStore.Entry?] = [:]
         for (id, item) in matched {
-            let entry = SyncBaseStore.Entry(
-                path: item.path, isFolder: false, digest: item.digest, size: item.size, modified: item.modified, fileID: item.fileID
-            )
+            let entry = SyncBaseStore.Entry(item, at: item.path, digest: item.digest)
             if claims[id] != entry {
                 found[id] = entry
             }
@@ -160,7 +211,8 @@ extension WorkspaceSync {
         var found: [SyncRecordID: SyncBaseStore.Entry?] = [:]
         for (id, entry) in claims {
             let path = entry.path.lowercased()
-            guard path == old || contents && path.hasPrefix(old + "/") else {
+            // One missing from `old` isn't what moved from there.
+            guard path == old && entry.isMissing != true || contents && path.hasPrefix(old + "/") else {
                 continue
             }
             var moved = entry

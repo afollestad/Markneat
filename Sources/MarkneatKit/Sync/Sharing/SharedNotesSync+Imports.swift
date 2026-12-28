@@ -16,7 +16,9 @@ extension SharedNotesSync {
         guard let note = sharedNote(at: document), !isDetached(note.root) else {
             return nil
         }
-        let members = entries(in: note.workspace).filter { root(of: $0.key) == note.root }.values.map { $0.path.lowercased() }
+        // What's at a missing one's place is this account's own.
+        let there = entries(in: note.workspace).filter { root(of: $0.key) == note.root && $0.value.isMissing != true }
+        let members = there.values.map { $0.path.lowercased() }
         return SharedAssetClaim(
             imports: imports, root: note.root, workspace: note.workspace, folder: note.folder, members: Set(members)
         ) { [weak self] in
@@ -36,7 +38,13 @@ extension SharedNotesSync {
                   let path = SharedAssetClaim.path(of: document, in: folder)?.lowercased() else {
                 continue
             }
-            let root = entries(in: workspace).first { $0.value.path.lowercased() == path && store.base($0.key)?.shareName != nil }?.key
+            let there = { self.entries(in: workspace).filter { $0.value.path.lowercased() == path && store.base($0.key)?.shareName != nil } }
+            let isIt = { (id: SyncRecordID, entry: SyncBaseStore.Entry) in !self.sync.isReplaced(entry, of: id, in: workspace) }
+            var root = there().first(where: isIt)?.key
+            // One another app just saved over looks replaced until the folder is listed.
+            if root == nil, let saved = there().first(where: { $0.value.isMissing != true })?.key, followReplaced([saved], of: saved) {
+                root = there().first(where: isIt)?.key
+            }
             return root.map { SharedNoteHere(root: $0, workspace: workspace, folder: folder) }
         }
         return nil

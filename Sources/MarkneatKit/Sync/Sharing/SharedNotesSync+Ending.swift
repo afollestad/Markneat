@@ -198,6 +198,8 @@ extension SharedNotesSync {
                 let url = folder.appendingPathComponent(entry.path)
                 let gone = if keepingChanges {
                     trashUnchanged(id, entry: entry, base: base, files: files)
+                } else if sync.isReplaced(entry, of: id, in: placement.workspace) {
+                    true
                 } else {
                     !unsaved(url) && (!FileManager.default.fileExists(atPath: url.path) || (try? sync.trash.trash(url)) != nil)
                 }

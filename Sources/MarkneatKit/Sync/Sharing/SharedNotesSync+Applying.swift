@@ -106,6 +106,7 @@ extension SharedNotesSync {
         guard let store else {
             return []
         }
+        let isListed = followReplaced(records.map(\.id), of: root)
         let note = records.first { $0.id == root }
         let base = store.base(root)
         // Records naming a medium as their parent.
@@ -119,7 +120,7 @@ extension SharedNotesSync {
             }
             return []
         }
-        guard let (placement, folder) = place(root, notePath: notePath, records: records) else {
+        guard isListed, let (placement, folder) = place(root, notePath: notePath, records: records) else {
             records.forEach { held.hold($0) }
             return []
         }
@@ -306,8 +307,9 @@ extension SharedNotesSync {
             id: id, incoming: incoming, digest: digest, ours: !sent.isEmpty, sentName: sent.last { $0.path == ownerPath }?.name, path: path,
             agreedPath: landing.agreed, workspace: workspace, files: files
         )
-        // Past a link, as a folder the person replaced with one, the file there is their own.
-        let local = entry.flatMap { SyncFileWriter.isPastLink($0.path, in: files.root) ? nil : files.currentDigest(of: $0, id: id) }
+        // Another file at its place (`followReplaced`), or one past a link put there for its folder, never merges with it.
+        let isAnother = entry.map { sync.isReplaced($0, of: id, in: workspace) || SyncFileWriter.isPastLink($0.path, in: files.root) }
+        let local = isAnother == false ? entry.flatMap { files.currentDigest(of: $0, id: id) } : nil
         let written = if let entry, let local {
             applyOverLocal(arrival, entry: entry, local: local, moves: ownerPath != store.base(id)?.path)
         } else {

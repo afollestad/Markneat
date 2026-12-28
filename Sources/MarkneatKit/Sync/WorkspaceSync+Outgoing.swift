@@ -259,8 +259,13 @@ extension WorkspaceSync {
             return
         }
         let entries = store.entries(in: zone)
+        // As they were: `unclaimed` has them follow what's here.
+        let claims = claims(in: zone) ?? [:]
         let unclaimed = unclaimed(items, in: zone, entries: entries)
-        let matcher = SyncItemMatcher(items: unclaimed ?? items, entries: entries)
+        let matcher = SyncItemMatcher(
+            items: unclaimed ?? items, entries: entries, shared: sharedNotes(of: entries.keys, claims: claims),
+            agreed: agreed(entries.keys, claims: claims), others: claims, listing: items, kept: keptFiles(in: zone)
+        )
         var matched = matcher.matched
         let putBack = matcher.unmatched.isEmpty ? [:] : heldDeletions(in: zone)
         for item in matcher.unmatched where unclaimed != nil && (!movesOnly || item.isFolder) {
@@ -272,16 +277,10 @@ extension WorkspaceSync {
             if item.isFolder, let old = entries[id]?.path, old != item.path {
                 movedFolders.append((old, item.path))
             }
-            store.setEntry(id, SyncBaseStore.Entry(
-                path: item.path,
-                isFolder: item.isFolder,
-                digest: item.digest,
-                size: item.size,
-                modified: item.modified,
-                fileID: item.fileID
-            ))
+            store.setEntry(id, .init(item, at: item.path, isFolder: item.isFolder, digest: item.digest))
         }
-        for id in matcher.vanished.keys where !movesOnly {
+        // One whose place another took goes even so: what arrives for it would be merged into the other's file.
+        for id in matcher.vanished.keys where !movesOnly || matcher.replaced.contains(id) {
             store.setEntry(id, nil)
         }
         store.notePlaced(placed, in: zone)
@@ -301,7 +300,8 @@ extension WorkspaceSync {
            store?.entry(welcome) == nil, store?.base(welcome) == nil {
             return welcome
         }
-        if !item.isFolder, let id = putBack[item.path.lowercased()] {
+        if !item.isFolder, let id = putBack[item.path.lowercased()], let base = store?.base(id),
+           item.digest == base.digest || (item.created != nil && item.created == base.goneCreated) {
             return id
         }
         return .make(item.isFolder ? .folder : .file, in: zone)
@@ -463,15 +463,16 @@ extension WorkspaceSync {
             let payload = SyncPayloads.encode(SyncPayloads.Folder(path: entry.path))
             return (SyncRecord(id: id, type: .folder, payload: payload), SentRecord(base: .init(path: entry.path)))
         }
+        guard !isShared(id) || !isReplaced(entry, of: id, in: workspace) else {
+            dirtyWorkspaces.insert(workspace)
+            return nil
+        }
         guard let size = current.size, size <= WorkspaceScanner.maximumBytes,
               let read = outgoingReader.read(url, size: size, entry: entry, current: current) else {
             return nil
         }
         if entry.digest != read.digest || entry.size != size || entry.modified != current.modified {
-            entry.digest = read.digest
-            entry.size = size
-            entry.modified = current.modified
-            entry.fileID = current.fileID
+            entry = .init(current, at: entry.path, digest: read.digest)
             store.setEntry(id, entry)
         }
         if store.tooLarge(id) == read.digest {

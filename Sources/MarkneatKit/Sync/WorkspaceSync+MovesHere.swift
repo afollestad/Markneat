@@ -58,8 +58,10 @@ extension WorkspaceSync {
         let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName }
         let (source, target) = (from.lowercased(), path.lowercased())
         let zoneClaims = claims(in: zone) ?? [:]
-        // Claimed files follow too, even one moved alone, which no entry names.
-        if zoneClaims.values.contains(where: { $0.path.lowercased() == source || $0.path.lowercased().hasPrefix(source + "/") }),
+        let isTaken = entries.values.contains { $0.path.lowercased() == target || $0.path.lowercased().hasPrefix(target + "/") }
+        // Claimed files follow too, even one moved alone, which no entry names. Not onto a file of this account's own, whose
+        // place would then be read as neither's.
+        if !isTaken, zoneClaims.values.contains(where: { $0.path.lowercased() == source || $0.path.lowercased().hasPrefix(source + "/") }),
            !zoneClaims.values.contains(where: { $0.path.lowercased() == target || $0.path.lowercased().hasPrefix(target + "/") }) {
             moveClaims(at: from, to: path, in: zone, movedHere: true)
             appliedGeneration[zone, default: 0] += 1
@@ -74,8 +76,7 @@ extension WorkspaceSync {
         if own?.value.isFolder != false {
             moved += entries.filter { $0.value.path.lowercased().hasPrefix(source + "/") }.map { ($0.key, $0.value) }
         }
-        guard !moved.isEmpty,
-              !entries.values.contains(where: { $0.path.lowercased() == target || $0.path.lowercased().hasPrefix(target + "/") }) else {
+        guard !moved.isEmpty, !isTaken else {
             return
         }
         let depth = from.split(separator: "/").count

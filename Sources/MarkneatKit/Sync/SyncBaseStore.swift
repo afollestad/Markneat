@@ -208,6 +208,9 @@ final class SyncBaseStore {
     func setEntry(_ id: SyncRecordID, _ entry: Entry?) {
         changeRecords(in: id.zone) { records in
             records.linksFollow(id.name, to: entry)
+            if entry == nil, let created = records.entries[id.name]?.created {
+                records.bases[id.name]?.goneCreated = created
+            }
             records.entries[id.name] = entry
         }
     }

@@ -86,7 +86,18 @@ extension WorkspaceSync {
     /// Whether `id` goes out in a share, as its note or one of its media: written at `SyncPayloads.sharedSchemaVersion`,
     /// naming the person rather than this Mac as its editor.
     func isShared(_ id: SyncRecordID) -> Bool {
-        store?.base(id)?.shareName != nil || shareParent(of: id) != nil
+        sharedNote(of: id) != nil
+    }
+
+    /// The note whose share `id` goes out in: itself, or its `parent`.
+    private func sharedNote(of id: SyncRecordID) -> SyncRecordID? {
+        store?.base(id)?.shareName != nil ? id : shareParent(of: id).map { SyncRecordID(zone: id.zone, name: $0) }
+    }
+
+    /// Those of `ids`, this sync's, in a share, and `claims`, each with its note.
+    func sharedNotes(of ids: some Sequence<SyncRecordID>, claims: [SyncRecordID: SyncBaseStore.Entry]) -> [SyncRecordID: SyncRecordID] {
+        Dictionary(uniqueKeysWithValues: ids.compactMap { id in sharedNote(of: id).map { (id, $0) } })
+            .merging(claims.keys.map { ($0, claimSource?.root(of: $0) ?? $0) }) { $1 }
     }
 
     /// The note at `path`, relative to `workspace`'s folder, as sharing starts from it: one the server has, as this Mac

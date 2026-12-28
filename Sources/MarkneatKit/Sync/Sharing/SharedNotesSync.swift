@@ -350,7 +350,7 @@ extension SharedNotesSync: SyncClaimSource {
         return entries(in: workspace)
     }
 
-    /// A file not found stays claimed at its path, so one put back there is taken for it, and the next fetch, whole,
+    /// A file not found stays claimed at its path, so one put back there is taken for it (`isMissing`), and the next fetch, whole,
     /// brings its version again to write, but for a detached one's, which no fetch may bring.
     func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID, movedHere: Bool) {
         guard let store else {
@@ -372,7 +372,14 @@ extension SharedNotesSync: SyncClaimSource {
                     store.setEntry(id, nil)
                     store.removeBase(id)
                 }
-            } else if let base = store.base(id), base.changeTag != nil {
+            } else {
+                if var entry = store.entry(id), entry.isMissing != true {
+                    entry.isMissing = true
+                    store.setEntry(id, entry)
+                }
+                guard let base = store.base(id), base.changeTag != nil else {
+                    continue
+                }
                 // Asked once: one a whole fetch can't write again, as outside its note's folder now, would ask at every compare.
                 if base.shareName != nil, let path = store.entry(id)?.path {
                     sync.report("“\((path as NSString).lastPathComponent)” is shared with you, so it comes back from iCloud. To remove it, "

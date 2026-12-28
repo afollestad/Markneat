@@ -206,6 +206,30 @@ extension WorkspaceSyncTests {
         #expect(cloudFiles == ["Plan copy.md": "shared"])
     }
 
+    /// `copied`: a copy of the claimed note, else another note given its name. Saved in Markneat, either is a file no entry names.
+    @Test(arguments: [false, true])
+    func anEditedNoteOfThePersonsOwnStaysTheirsOnceAClaimedOneIsTrashed(copied: Bool) async throws {
+        let claims = TestClaimSource(macA)
+        let id = try claims.claim("Plan.md", "shared")
+        try macA.write("draft", "Draft.md")
+        await syncBoth()
+
+        let (plan, draft) = (macA.folder().appendingPathComponent("Plan.md"), macA.folder().appendingPathComponent("Draft.md"))
+        if copied {
+            try FileManager.default.removeItem(at: draft)
+            try FileManager.default.copyItem(at: plan, to: draft)
+        }
+        try CoordinatedFiles.write(Data("private".utf8), to: draft)
+        try FileManager.default.removeItem(at: plan)
+        if !copied {
+            try macA.move("Draft.md", to: "Plan.md")
+        }
+        await syncBoth()
+
+        #expect(claims.claims[.notes]?[id] == nil)
+        #expect(cloudFiles == [copied ? "Draft.md" : "Plan.md": "private"])
+    }
+
     @Test
     func aClaimedFileMovedOverAnotherReplacingItStaysItsOwnClaims() async throws {
         let claims = TestClaimSource(macA)
@@ -257,6 +281,20 @@ extension WorkspaceSyncTests {
 
         #expect(claims.claims[.notes]?[id]?.path == "Plan.md")
         #expect(cloudFiles == ["Plan.md~": "shared"])
+    }
+
+    @Test
+    func aNoteGivenAClaimsNameIsThePersonsOwn() async throws {
+        let claims = TestClaimSource(macA)
+        let id = try claims.claim("Plan.md", "shared")
+        await syncBoth()
+
+        try macA.move("Plan.md", to: "Party.md")
+        try macA.write("mine", "Plan.md")
+        await syncBoth()
+
+        #expect(claims.claims[.notes]?[id]?.path == "Party.md")
+        #expect(cloudFiles == ["Plan.md": "mine"])
     }
 
     @Test
@@ -344,6 +382,10 @@ final class TestClaimSource: SyncClaimSource {
 
     func claims(in workspace: WorkspaceID) -> [SyncRecordID: SyncBaseStore.Entry]? {
         return isLost ? nil : claims[workspace] ?? [:]
+    }
+
+    func root(of id: SyncRecordID) -> SyncRecordID? {
+        id
     }
 
     func claimsFound(_ found: [SyncRecordID: SyncBaseStore.Entry?], in workspace: WorkspaceID, movedHere: Bool) {

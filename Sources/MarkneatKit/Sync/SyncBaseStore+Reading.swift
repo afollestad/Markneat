@@ -66,3 +66,12 @@ extension SyncBaseStore {
         zones[zone]?.bases.isEmpty == false
     }
 }
+
+extension SyncBaseStore.Entry {
+    /// `item`, as found at `path`, holding `digest`; all but those are unknown of one that's `nil`.
+    init(_ item: ScannedItem?, at path: String, isFolder: Bool = false, digest: String? = nil) {
+        self.init(
+            path: path, isFolder: isFolder, digest: digest, size: item?.size, modified: item?.modified, fileID: item?.fileID, created: item?.created
+        )
+    }
+}

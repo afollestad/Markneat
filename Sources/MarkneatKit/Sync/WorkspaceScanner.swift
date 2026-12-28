@@ -8,6 +8,8 @@ struct ScannedItem: Equatable, Sendable {
     var size: Int?
     var modified: Date?
     var fileID: UInt64?
+    /// Kept by a save that gives the file a new identifier (`FileIdentity`).
+    var created: Date?
     /// A file's content digest; `nil` for a folder, and for a file too large to sync (`WorkspaceScanner.maximumBytes`)
     /// or one that couldn't be read.
     var digest: String?
@@ -27,6 +29,10 @@ enum WorkspaceScanner {
         var fileID: UInt64?
     }
 
+    private static let keys: Set<URLResourceKey> = [
+        .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey, .fileIdentifierKey, .creationDateKey
+    ]
+
     /// What's in `root`, off the main actor; `nil` when the folder can't be listed, which must never read as every item
     /// deleted.
     @concurrent
@@ -35,7 +41,6 @@ enum WorkspaceScanner {
     }
 
     static func scan(_ root: URL, known: [String: Known]) -> [ScannedItem]? {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey, .fileIdentifierKey]
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue,
               (try? FileManager.default.contentsOfDirectory(atPath: root.path)) != nil else {
@@ -44,7 +49,7 @@ enum WorkspaceScanner {
         var failed = false
         guard let enumerator = FileManager.default.enumerator(
             at: root,
-            includingPropertiesForKeys: keys,
+            includingPropertiesForKeys: Array(keys),
             options: [.skipsHiddenFiles],
             errorHandler: { _, _ in
                 failed = true
@@ -57,7 +62,7 @@ enum WorkspaceScanner {
         let rootComponents = root.standardizedFileURL.pathComponents.count
         var items: [ScannedItem] = []
         for case let url as URL in enumerator {
-            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isSymbolicLink != true else {
+            guard let values = try? url.resourceValues(forKeys: keys), values.isSymbolicLink != true else {
                 continue
             }
             let path = url.standardizedFileURL.pathComponents.dropFirst(rootComponents).joined(separator: "/")
@@ -65,7 +70,7 @@ enum WorkspaceScanner {
                 continue
             }
             if values.isDirectory == true {
-                items.append(ScannedItem(path: path, isFolder: true, fileID: values.fileIdentifier))
+                items.append(ScannedItem(path: path, isFolder: true, fileID: values.fileIdentifier, created: values.creationDate))
                 continue
             }
             var item = ScannedItem(
@@ -73,7 +78,8 @@ enum WorkspaceScanner {
                 isFolder: false,
                 size: values.fileSize,
                 modified: values.contentModificationDate,
-                fileID: values.fileIdentifier
+                fileID: values.fileIdentifier,
+                created: values.creationDate
             )
             if let size = values.fileSize, size <= maximumBytes {
                 let known = known[path] ?? values.fileIdentifier.flatMap { renamed[$0] }
@@ -88,7 +94,6 @@ enum WorkspaceScanner {
 
     /// One file's state now, for checking it hasn't changed since it was last scanned, or `nil` when it's gone.
     static func item(at url: URL, path: String) -> ScannedItem? {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey, .fileIdentifierKey]
         // A fresh URL: resource values are cached per instance, and these must describe the disk as it is now.
         guard let values = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: keys), values.isSymbolicLink != true else {
             return nil
@@ -98,7 +103,27 @@ enum WorkspaceScanner {
             isFolder: values.isDirectory == true,
             size: values.isDirectory == true ? nil : values.fileSize,
             modified: values.isDirectory == true ? nil : values.contentModificationDate,
-            fileID: values.fileIdentifier
+            fileID: values.fileIdentifier,
+            created: values.creationDate
         )
+    }
+
+    /// The file with identifier `fileID`, anywhere on `root`'s volume; `nil` when it's gone, or the volume can't say.
+    static func file(_ fileID: UInt64, onVolumeOf root: URL) -> URL? {
+        var system = statfs()
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        guard statfs(root.path, &system) == 0, fsgetpath(&path, path.count, &system.f_fsid, fileID) > 0 else {
+            return nil
+        }
+        return URL(fileURLWithFileSystemRepresentation: path, isDirectory: false, relativeTo: nil)
+    }
+
+    /// Where the file with identifier `fileID` is in `root`; `nil` when it's gone, elsewhere, or its volume can't say.
+    static func path(ofFile fileID: UInt64, in root: URL) -> String? {
+        guard let file = file(fileID, onVolumeOf: root)?.canonicalFilePath else {
+            return nil
+        }
+        let folder = root.canonicalFilePath + "/"
+        return file.hasPrefix(folder) ? String(file.dropFirst(folder.count)) : nil
     }
 }

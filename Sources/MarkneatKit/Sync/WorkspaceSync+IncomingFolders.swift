@@ -80,7 +80,7 @@ extension WorkspaceSync {
             return moved
         }
         let item = WorkspaceScanner.item(at: target, path: path)
-        store.setEntry(id, .init(path: path, isFolder: true, fileID: item?.fileID))
+        store.setEntry(id, .init(item, at: path, isFolder: true))
         store.setBase(id, agreed)
         // Placed inside a folder moved here, it goes out from there (`placement`).
         queueIfDiffering(id)

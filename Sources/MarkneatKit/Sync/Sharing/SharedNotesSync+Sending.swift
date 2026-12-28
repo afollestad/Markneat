@@ -72,6 +72,12 @@ extension SharedNotesSync {
               !SyncFileWriter.isPastLink(entry.path, in: folder) else {
             return nil
         }
+        guard !sync.isReplaced(entry, of: id, in: workspace) else {
+            // It goes once the compare finds where its file is, as its place there says nothing of why it failed.
+            failedSends[id] = nil
+            sync.dirtyWorkspaces.insert(workspace)
+            return nil
+        }
         let url = folder.appendingPathComponent(entry.path)
         guard let current = WorkspaceScanner.item(at: url, path: entry.path), !current.isFolder, let size = current.size,
               size <= WorkspaceScanner.maximumBytes, let read = sync.outgoingReader.read(url, size: size, entry: entry, current: current),
@@ -79,10 +85,7 @@ extension SharedNotesSync {
             return nil
         }
         if entry.digest != read.digest || entry.size != size || entry.modified != current.modified {
-            entry.digest = read.digest
-            entry.size = size
-            entry.modified = current.modified
-            entry.fileID = current.fileID
+            entry = .init(current, at: entry.path, digest: read.digest)
             store.setEntry(id, entry)
         }
         let sendsContent = read.digest != base.digest

@@ -15,7 +15,7 @@ extension SharedNotesSyncTests {
         ))
     }
 
-    private func contentsShared() -> [String] {
+    func contentsShared() -> [String] {
         owner.records.values.compactMap { $0.content?.data().flatMap { String(bytes: $0, encoding: .utf8) } }
     }
 

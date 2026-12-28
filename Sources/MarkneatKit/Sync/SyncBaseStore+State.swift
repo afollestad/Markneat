@@ -31,6 +31,9 @@ extension SyncBaseStore {
         /// When a shared file took its path: its version's `SyncPayloads.File.placedAt`, else that version's own time, so
         /// every Mac reads it alike (`WorkspaceSync.yields`).
         var placedAt: Date?
+        /// When the file last gone from here was created, which tells it, put back (`WorkspaceSync.heldDeletions`), from
+        /// another given its name.
+        var goneCreated: Date?
 
         /// This base as the server's version of `record`.
         func agreeing(with record: SyncRecord) -> Base {
@@ -60,6 +63,26 @@ extension SyncBaseStore {
         var size: Int?
         var modified: Date?
         var fileID: UInt64?
+        var created: Date?
+        /// Set while a compare finds nothing of it, though it stays claimed (`SharedNotesSync.claimsFound`).
+        var isMissing: Bool?
+
+        /// Whether `item`, made at its path once it was missing, is another file: one put back is as it was.
+        func isMadeAnew(_ item: ScannedItem?) -> Bool {
+            guard isMissing == true, let item else {
+                return false
+            }
+            return (item.created == nil || item.created != created) && (digest == nil || item.digest != digest)
+        }
+
+        /// Whether `item`, at its path, is another file: neither its own nor a save of that, which keeps when it was created. An
+        /// app that saves a new file over the old looks the same, which only listing the folder tells apart (`SyncItemMatcher`).
+        func isReplaced(by item: ScannedItem?) -> Bool {
+            guard let item, let fileID, !isFolder, !item.isFolder else {
+                return false
+            }
+            return item.created != created && (item.fileID != fileID || created != nil)
+        }
     }
 
     /// An edit not yet confirmed saved: when it was made, and a fingerprint of what it holds, so reconciling an unchanged

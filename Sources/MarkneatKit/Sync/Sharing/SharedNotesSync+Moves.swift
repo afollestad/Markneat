@@ -100,18 +100,24 @@ extension SharedNotesSync {
         }
         return placedRoots.compactMap { root in
             guard let placed = placed(root), let top = sync.registry.intactDirectory(for: placed.workspace),
-                  let path = store?.entry(root)?.path else {
+                  let path = notePath(of: root) else {
                 return nil
             }
             return top.appendingPathComponent(path)
         }
     }
 
+    /// Where the note `root` is in its workspace; `nil` while it's missing there, when what's at its path is another file.
+    func notePath(of root: SyncRecordID) -> String? {
+        store?.entry(root).flatMap { $0.isMissing == true ? nil : $0.path }
+    }
+
     func files(of document: URL) -> [URL] {
         guard let here = sharedNote(at: document) else {
             return []
         }
-        return members(of: here.root).filter { $0 != here.root }.compactMap { store?.entry($0)?.path }.map { here.folder.appendingPathComponent($0) }
+        return members(of: here.root).filter { $0 != here.root }.compactMap { store?.entry($0) }.filter { $0.isMissing != true }
+            .map { here.folder.appendingPathComponent($0.path) }
     }
 
     func sharedNote(holding item: URL) -> URL? {
@@ -122,7 +128,7 @@ extension SharedNotesSync {
             guard let top = sync.registry.intactDirectory(for: workspace), let path = WorkspacePaths.relativePath(of: item, in: top) else {
                 continue
             }
-            let entries = entries(in: workspace)
+            let entries = entries(in: workspace).filter { $0.value.isMissing != true }
             let held = entries.filter { id, entry in
                 let own = entry.path.lowercased()
                 return (own == path.lowercased() && root(of: id) != id) || own.hasPrefix(path.lowercased() + "/")
@@ -165,6 +171,8 @@ extension SharedNotesSync {
 
     /// `relocate`, leaving the folders its files left, which may be empty now.
     private func relocateLeavingFolders(_ root: SyncRecordID, to placement: SharePlacement) -> (Set<WorkspaceID>, VacatedFiles?) {
+        // Another file is left where it is either way.
+        _ = followReplaced(Array(members(of: root)), of: root)
         guard let store, let from = placed(root), let source = sync.registry.intactDirectory(for: from.workspace),
               let destination = sync.registry.intactDirectory(for: placement.workspace) else {
             return ([], nil)
@@ -182,8 +190,8 @@ extension SharedNotesSync {
             }
             let url = destination.appendingPathComponent(target)
             try? CoordinatedFiles.makeFolder(url.deletingLastPathComponent())
-            // Past a link, what's there is the person's own.
-            if !SyncFileWriter.isPastLink(entry.path, in: source),
+            // Past a link, what's there is the person's own, as is another file at its place.
+            if !SyncFileWriter.isPastLink(entry.path, in: source), !sync.isReplaced(entry, of: id, in: from.workspace),
                (try? CoordinatedFiles.move(source.appendingPathComponent(entry.path), to: url)) != nil {
                 vacated.append(inFolder(from.folder, path))
             }
@@ -211,6 +219,20 @@ extension SharedNotesSync {
         }
         // One letter under a hundred marks is longer than that by itself.
         return stem.isEmpty ? "Note" : stem.precomposedStringWithCanonicalMapping
+    }
+
+    /// Finds where the person moved those of `root`'s files that `records` bring, before they apply, when another file is at
+    /// the place of one; `false` when it can't look.
+    func followReplaced(_ files: [SyncRecordID], of root: SyncRecordID) -> Bool {
+        guard let store, let workspace = placed(root)?.workspace, files.contains(where: { id in
+            store.entry(id).map { sync.isReplaced($0, of: id, in: workspace) } == true
+        }) else {
+            return true
+        }
+        guard sync.isSyncable(workspace), let folder = sync.registry.intactDirectory(for: workspace) else {
+            return false
+        }
+        return sync.listAgain(.workspace(workspace), root: folder)
     }
 
     /// Each of `root`'s files' path relative to its note's folder, as `ownerPath` names it, so a rename made here and

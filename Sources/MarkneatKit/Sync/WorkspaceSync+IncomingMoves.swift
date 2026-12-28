@@ -6,8 +6,8 @@ extension WorkspaceSync {
     /// Follows what moved here since the folder was last compared, and queues what differs, as that compare would, once
     /// the fetch touches something that changed here since: an item the compare recorded is gone from its path, the
     /// folder an item arrives in is gone, a folder moved here (`moved`) that an arriving item names is gone from its place
-    /// here, or something the compare never saw stands where an item arrives; as after a rename here that the change monitor hasn't
-    /// brought to a compare yet.
+    /// here, something the compare never saw stands where an item arrives, or another file at a shared one's place, whose text would
+    /// go out as the shared one's; as after a rename here that the change monitor hasn't brought to a compare yet.
     /// Applied at the old path, the renamed file would be written back there beside it. A zone whose entries followed a move
     /// heard here (`Records.followedMoves`) is listed too, since nothing of it was queued: a folder's move goes with its
     /// files', and a folder made since with what moved into it.
@@ -24,13 +24,15 @@ extension WorkspaceSync {
         guard let store, let workspace = zone.workspace, isSyncable(workspace) else {
             return false
         }
-        let isGone = { (path: String, isFolder: Bool) in
-            WorkspaceScanner.item(at: root.appendingPathComponent(path), path: path)?.isFolder != isFolder
+        let item = { (path: String) in WorkspaceScanner.item(at: root.appendingPathComponent(path), path: path) }
+        let isGone = { (path: String, isFolder: Bool) in item(path)?.isFolder != isFolder }
+        let hasLeft = { [self] (id: SyncRecordID) in
+            store.entry(id).map { isGone($0.path, $0.isFolder) || isShared(id) && isReplaced($0, of: id, in: workspace) } ?? false
         }
         let items = records.compactMap { record in Self.path(of: record).map { (record, $0) } }
         let paths = items.map(\.1)
         var gone = store.hasFollowedMoves(in: zone)
-            || (items.map(\.0.id) + deletions).contains { store.entry($0).map { isGone($0.path, $0.isFolder) } ?? false }
+            || (items.map(\.0.id) + deletions).contains(where: hasLeft)
         if !gone {
             let parents = Set(paths.map { ($0 as NSString).deletingLastPathComponent }).filter { !$0.isEmpty }
             let missing = Set(parents.filter { isGone($0, true) }.map { $0.lowercased() })
@@ -44,7 +46,7 @@ extension WorkspaceSync {
         if !gone {
             let unrecorded = items.compactMap { record, path in
                 store.entry(record.id)?.path.lowercased() != path.lowercased()
-                    && WorkspaceScanner.item(at: root.appendingPathComponent(path), path: path) != nil ? path : nil
+                    && item(path) != nil ? path : nil
             }
             if !unrecorded.isEmpty {
                 // Nothing recorded, as once this Mac forgot the zone (`forgetToMerge`): nothing to follow, and every file to read.
@@ -52,7 +54,12 @@ extension WorkspaceSync {
                 appeared = !claimed.isEmpty && unrecorded.contains { !claimed.contains($0.lowercased()) }
             }
         }
-        guard gone || appeared, let listed = WorkspaceScanner.scan(root, known: knownFiles(in: zone)) else {
+        return (gone || appeared) && listAgain(zone, root: root)
+    }
+
+    /// Follows what moved in the zone's folder at `root` since its last compare; `false` when it can't be read.
+    func listAgain(_ zone: SyncZone, root: URL) -> Bool {
+        guard let store, let listed = WorkspaceScanner.scan(root, known: knownFiles(in: zone)) else {
             return false
         }
         SyncLog.logger.info("Listed a workspace's folder again before applying another Mac's changes")
