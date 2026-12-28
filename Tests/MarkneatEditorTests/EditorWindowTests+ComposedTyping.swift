@@ -10,14 +10,14 @@ extension EditorWindowTests {
     private static let nowhere = NSRange(location: NSNotFound, length: 0)
 
     /// Composed over a selection, text replaces it as keys typed over it do: a bare link selected whole goes, rather
-    /// than linking what's composed, and one whose end the selection took stays cut short, rather than taking it in.
+    /// than linking what's composed, and one whose end the selection took reads as the address it's then completed to.
     @Test(arguments: [
         ("See https://x.example now\n", 4..<21, "あ", false, "See あ now\n"),
         ("See https://x.example now\n", 4..<21, "漢字", false, "See 漢字 now\n"),
         ("See https://x.example now\n", 4..<21, "漢字", true, "See 漢字 now\n"),
         ("See https://x.example now\n", 4..<21, "https://y.example", false, "See https://y.example now\n"),
-        ("See https://example.com now\n", 20..<27, "org", false, "See [https://example.](https://example.com)org\n"),
-        ("See https://example.com now\n", 20..<27, "org", true, "See [https://example.](https://example.com)org\n")
+        ("See https://example.com now\n", 20..<27, "org", false, "See https://example.org\n"),
+        ("See https://example.com now\n", 20..<27, "org", true, "See https://example.org\n")
     ])
     func aCompositionOverASelectionReplacesItAsTypingDoes(
         markdown: String,

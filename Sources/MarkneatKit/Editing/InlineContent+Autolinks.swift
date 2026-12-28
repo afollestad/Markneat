@@ -45,6 +45,11 @@ extension InlineContent {
                    !put.isEmpty, let blank = text[put].lastIndex(where: Self.endsLink), blank + 1 < span.range.upperBound {
                     candidates.append(Candidate(range: (blank + 1)..<span.range.upperBound, least: blank + 2, joins: false))
                 }
+                // Or put over its end: the address before the first.
+                if removed > 0, typed.upperBound == span.range.upperBound, let blank = text[span.range].firstIndex(where: Self.endsLink),
+                   blank >= max(typed.lowerBound, span.range.lowerBound + 1) {
+                    candidates.append(Candidate(range: span.range.lowerBound..<blank, least: typed.lowerBound, joins: false))
+                }
             }
             let addresses = candidates.lazy.compactMap { addressed(text, $0, kindOf: link) }
             if let (range, address) = addresses.first {
@@ -58,7 +63,8 @@ extension InlineContent {
     /// This content, just typed in where `typed` now lies in place of `removed` characters, with its autolinks
     /// following the typing (`followingAutolinks(typed:replacing:)`), less one the typing replaced whole, whose text is
     /// now only what was typed (a key, or an input method's composition, which is `composed`): what's typed is no more
-    /// of it, and an address typed on is plain text, which GFM links once written. `old` is the content before the edit.
+    /// of it, and an address typed on is plain text, which GFM links once written. Less those `dropLinks` drops, too. `old`
+    /// is the content before the edit.
     public func followingTyping(typed: Range<Int>, replacing removed: Int, composed: Bool = false, from old: InlineContent) -> InlineContent {
         var content = self
         // One character, a key, or a composition, typed a key at a time: text put in whole otherwise (a transformation)
@@ -99,6 +105,7 @@ extension InlineContent {
                 followed.writeBare(after.range, of: units)
             }
         }
+        followed.dropLinks(of: content, amid: reached, typed: typed, in: units)
         return followed
     }
 
@@ -151,6 +158,9 @@ extension InlineContent {
             && (spans[index].range.lowerBound >= pasted.upperBound || !keysReach(spans[index], pastedAt: pasted, in: units)) {
             followed.spans[index] = spans[index]
         }
+        let reach = reach(before: pasted.lowerBound)
+        let reached = spans.indices.filter { spans[$0].range.upperBound >= reach && spans[$0].range.upperBound <= pasted.lowerBound }
+        followed.dropLinks(of: self, amid: reached, typed: pasted, in: units)
         return followed
     }
 
@@ -173,7 +183,7 @@ extension InlineContent {
 
     /// Whether `span`, an autolink, is written bare, not in `<…>`, in the run that holds it: its own, or that of a style
     /// around it.
-    private func isWrittenBare(_ span: InlineSpan, in units: [UInt16]) -> Bool {
+    func isWrittenBare(_ span: InlineSpan, in units: [UInt16]) -> Bool {
         let shown = String(decoding: units[span.range], as: UTF16.self)
         return origins.contains { origin in
             origin.displayRange.lowerBound <= span.range.lowerBound && span.range.upperBound <= origin.displayRange.upperBound
@@ -240,9 +250,8 @@ extension InlineContent {
         // Cut short at its end: its text the start of the address it showed, but for punctuation typed over the rest (an
         // edit inside it is the person's), a word right after it part of what they see as the address, and text holding a
         // blank a Replace's words, which keep the link.
-        let forms = [link.destination, String(link.destination.trimmingPrefix("mailto:")), String(link.destination.trimmingPrefix("http://"))]
-        let kept = String(decoding: units[span.range].reversed().drop(while: Self.trailingPunctuation.contains).reversed(), as: UTF16.self)
-        guard forms.contains(where: { $0.hasPrefix(kept) }), whateverFollows || !Self.isInWord(span.range.upperBound, of: units),
+        let forms = Self.forms(of: link)
+        guard Self.starts(forms, units[span.range]), whateverFollows || !Self.isInWord(span.range.upperBound, of: units),
               !shown.contains(where: { $0.isWhitespace || $0.isNewline }),
               !others.contains(where: { inside($0.range.lowerBound) || inside($0.range.upperBound) }),
               // Beside another link too (part of it cut and pasted back): the two read as one there.
@@ -337,12 +346,12 @@ extension InlineContent {
     }
 
     /// What GFM leaves off the end of a bare link.
-    private static let trailingPunctuation = Set("?!.,:;*_~)'\"".utf16)
+    static let trailingPunctuation = Set("?!.,:;*_~)'\"".utf16)
 
     /// The punctuation already after a link that text typed past it joins it across, as GFM reads it (`.org` after
     /// `https://example.`): sentence punctuation, and what addresses hold (`/~me`, `/a_b`), not a quote, `)`, or `*`, which
     /// more likely stand apart from it.
-    private static let continuingPunctuation = Set("?!.,:;_~".utf16)
+    static let continuingPunctuation = Set("?!.,:;_~".utf16)
 
     private static let pauses = Set("!,;".utf16)
 
@@ -370,14 +379,19 @@ extension InlineContent {
         guard units[span.range.upperBound..<typed.lowerBound].allSatisfy({ $0 == 0x3A ? isPort : !Self.pauses.contains($0) }) else {
             return false
         }
-        let rest = units[typed.upperBound...].prefix { !Self.endsLink($0) }
-        guard !spans.contains(where: { $0.range.lowerBound == rest.endIndex && $0.style == .hardBreak(.backslash) }) else {
-            return true
-        }
-        let text = Array(units[span.range.lowerBound..<typed.lowerBound] + rest)
-        let linked = 0..<span.range.count
+        // A web address would take in the `\` of a line break written so.
+        let end = units[typed.upperBound...].firstIndex(where: Self.endsLink) ?? units.count
+        return spans.contains { $0.range.lowerBound == end && $0.style == .hardBreak(.backslash) }
+            || !endsBare(span, over: span.range, before: typed, in: units)
+    }
+
+    /// Whether `span`, over `range`, could be written bare with what follows `typed` right after it.
+    func endsBare(_ span: InlineSpan, over range: Range<Int>, before typed: Range<Int>, in units: [UInt16]) -> Bool {
+        let rest = units[max(typed.upperBound, range.upperBound)...].prefix { !Self.endsLink($0) }
+        let text = Array(units[range.lowerBound..<max(typed.lowerBound, range.upperBound)] + rest)
+        let linked = 0..<range.count
         let content = InlineContent(text: String(decoding: text, as: UTF16.self), spans: [InlineSpan(linked, span.style)])
-        return !InlineSerializer(content: content, context: .paragraph, safe: false).endsBareLink(linked, in: text)
+        return InlineSerializer(content: content, context: .paragraph, safe: false).endsBareLink(linked, in: text)
     }
 
     /// Whether a word goes on at `offset`, in ASCII: other scripts may write no space after an address.
@@ -404,63 +418,8 @@ extension InlineContent {
     private static let closers = Set("`>]".utf16)
 
     /// Whether GFM ends a bare link before `unit`: a blank, a line break, or `<`.
-    private static func endsLink(_ unit: UInt16) -> Bool {
+    static func endsLink(_ unit: UInt16) -> Bool {
         unit == 0x3C || isBlank(unit)
-    }
-
-    /// Whether the text in `range`, less the blanks at its ends, is one address and nothing more: text GFM links by
-    /// itself (`ownAddress(_:)`), linked or not (one just typed has no link until a save writes it), or an autolink's
-    /// text showing where it goes where `ownAddress` refuses it (`<tel:…>`, which GFM links only in `<…>`). Not another
-    /// link's text that is its destination too (`[README.md](README.md)`), which is a name.
-    public func isAddress(_ range: Range<Int>) -> Bool {
-        let units = Array(text.utf16)
-        var range = range.clamped(to: 0..<units.count)
-        while let first = range.first, Self.isBlank(units[first]) {
-            range = (first + 1)..<range.upperBound
-        }
-        while let last = range.last, Self.isBlank(units[last]) {
-            range = range.lowerBound..<last
-        }
-        let shown = String(decoding: units[range], as: UTF16.self)
-        return Self.ownAddress(shown) != nil || spans.contains { span in
-            guard span.range == range, case .link(let link) = span.style else {
-                return false
-            }
-            return link.form == .autolink && link.ownAddressScheme(showing: shown) != nil
-        }
-    }
-
-    static func isBlank(_ unit: UInt16) -> Bool {
-        Unicode.Scalar(unit)?.properties.isWhitespace ?? false
-    }
-
-    /// The destination GFM gives `text` alone, as typed, when it reads as one link over all of it showing its own
-    /// address, or `nil`. The form a save writes it in (`<…>`, or an inline link for a `www.` one) must read back as
-    /// that link too, or the save would fall back to safe mode (`me@e_x.com`, which GFM links bare but CommonMark's `<…>`
-    /// doesn't take). Never escaped: a save writes an autolink's text as it is, where an escape would be part of the
-    /// address.
-    static func ownAddress(_ text: String) -> String? {
-        guard !text.isEmpty, !text.contains(where: { $0.isWhitespace || $0.isNewline }) else {
-            return nil
-        }
-        guard let destination = soleLink(in: text, showing: text), link(destination, holds: text) else {
-            return nil
-        }
-        return destination
-    }
-
-    /// The destination of the one link `markdown` reads as, over all of its text `shown` and showing its own address.
-    private static func soleLink(in markdown: String, showing shown: String) -> String? {
-        let read = InlineParser.parse(Array(markdown.utf8), references: ReferenceTable())
-        guard read.text == shown, read.spans.count == 1, let span = read.spans.first, span.range == 0..<read.length,
-              case .link(let link) = span.style, link.ownAddressScheme(showing: shown) != nil else {
-            return nil
-        }
-        return link.destination
-    }
-
-    private static func link(_ destination: String, holds shown: String) -> Bool {
-        soleLink(in: InlineSerializer.linkHoldingAnywhere(shown, destination: destination), showing: shown) == destination
     }
 }
 
