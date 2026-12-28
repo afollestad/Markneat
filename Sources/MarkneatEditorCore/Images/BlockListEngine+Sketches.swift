@@ -39,8 +39,8 @@ extension BlockListEngine {
     }
 
     /// Reopens the sketch `target` shows on the canvas. What comes back goes in a new file, the old one kept for undo to
-    /// point back at; with the image gone by then, it goes in at the caret instead, rather than be lost. Beeps for an
-    /// image with no strokes in it.
+    /// point back at; with the image gone by then, it goes in at the caret instead, rather than be lost. An
+    /// image with no drawing to read goes to `EditorController.onSketchRefused`.
     package func editSketch(_ target: ImageResizeTarget) {
         // A double-click on the badge, before the canvas's sheet takes the window: a second sheet would queue on the old
         // drawing, and its Done find the image gone and insert a copy.
@@ -74,6 +74,7 @@ extension BlockListEngine {
                 }
                 guard let (png, key) = original, let payload = SketchChunk.payload(in: png) else {
                     host.beep()
+                    controller.onSketchRefused?()
                     return
                 }
                 var file = SketchFile(png: png, size: payload.canvasSize)

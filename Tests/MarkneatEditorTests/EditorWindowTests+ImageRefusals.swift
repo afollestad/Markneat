@@ -147,6 +147,34 @@ extension EditorWindowTests {
         #expect(editors.refused == [1])
     }
 
+    /// Its file deleted, or replaced by a plain image, since it was shown.
+    @Test(arguments: [false, true])
+    func aSketchWithNothingToEditIsSaid(isReplaced: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        if isReplaced {
+            try Self.png(width: 120, height: 80).write(to: folder.url.appendingPathComponent("sketch.png"))
+        }
+        let editing = Editing("![s](sketch.png)\n")
+        defer { editing.close() }
+        let (controller, engine) = (editing.controller, editing.list.engine)
+        engine.setImageSource(directory: folder.url, allowsRemote: false)
+        let canvas = SketchCanvas(answer: nil)
+        controller.drawSketch = { await canvas.draw($0, $1) }
+        var refusals = 0
+        controller.onSketchRefused = { refusals += 1 }
+
+        for _ in 0..<2 {
+            engine.editSketch(ImageResizeTarget(
+                rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 0, htmlImage: nil, source: "sketch.png", maxWidth: 400
+            ))
+            await controller.readingSketch?.value
+            await controller.sketching?.value
+        }
+        #expect(refusals == 2)
+        #expect(canvas.opened.isEmpty)
+    }
+
     enum EditedSketchEnd: CaseIterable {
         case viewGone, fileMoved, notCopied, viewGoneAsItCopied, imageGoneWithNoCaret
     }

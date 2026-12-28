@@ -75,5 +75,11 @@ extension WorkspaceWindowModel {
         }
         document.renderedEditor.onImagesRefused = onImagesRefused
         document.editor.onImagesRefused = onImagesRefused
+        document.renderedEditor.onSketchRefused = { [weak self, weak document] in
+            guard let self, let document, self.document === document else {
+                return
+            }
+            sketchRefused()
+        }
     }
 }

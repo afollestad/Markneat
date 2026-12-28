@@ -30,6 +30,19 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
+    func aSketchThatCannotOpenIsSaidWhereEditorsDoNotBeep() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        app.system.editorsBeep = false
+        let window = try await notes(in: app)
+        let refused = try #require(window.document?.renderedEditor.onSketchRefused)
+
+        refused()
+        try await waitUntil { !app.system.windowNotices.isEmpty }
+        #expect(app.system.windowNotices == ["Couldn't Open the Sketch"])
+    }
+
+    @Test
     func aSketchOpenInTheBackgroundIsOfferedAsItsNoteOpensNext() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

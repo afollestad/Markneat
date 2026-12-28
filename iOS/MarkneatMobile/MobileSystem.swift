@@ -66,66 +66,6 @@ final class MobileSystem: WindowSystem {
         await pick([.folder], allowsMultiple: UIApplication.shared.supportsMultipleScenes)
     }
 
-    /// Full screen over `window`; nothing once its scene goes.
-    func drawSketch(editing: SketchFile?, width: CGFloat, in window: PlatformWindow?) async -> SketchFile? {
-        var original: Sketch?
-        if let editing {
-            guard let sketch = Sketch(png: editing.png) else {
-                return nil
-            }
-            original = sketch
-        }
-        guard let window = live(window) else {
-            return nil
-        }
-        await Self.transitionsEnd(in: window)
-        let screen = SketchScreen(editing: original, from: editing, width: width, ink: UIColor.label.resolvedColor(with: window.traitCollection))
-        let finished = await withCheckedContinuation { (continuation: CheckedContinuation<Sketch?, Never>) in
-            let answer = OnceAnswer<Sketch>(continuation)
-            screen.finish = { answer.give($0) }
-            let navigation = UINavigationController(rootViewController: screen)
-            // Over, not in place of, the note: taken out of the window, its screen closes it.
-            navigation.modalPresentationStyle = .overFullScreen
-            // Over the note, which VoiceOver would otherwise reach.
-            navigation.view.accessibilityViewIsModal = true
-            if present(navigation, in: window) {
-                window.windowScene.map(answer.endWith)
-            } else {
-                answer.give(nil)
-            }
-        }
-        if let window = live(window) {
-            await Self.transitionsEnd(in: window)
-        }
-        closeEndedWaits()
-        guard let finished, let png = finished.png() else {
-            var unfinished = screen.unfinished
-            unfinished?.isUnfinished = true
-            return unfinished
-        }
-        return SketchFile(png: png, size: finished.canvasSize)
-    }
-
-    func openSketch(in window: PlatformWindow?) -> SketchFile? {
-        sketchScreen(in: window)?.unfinished
-    }
-
-    func finishSketch(in window: PlatformWindow?) {
-        // In the background, a transition might never end, which `drawSketch` waits for.
-        sketchScreen(in: window)?.end(done: true, animated: false)
-    }
-
-    private func sketchScreen(in window: PlatformWindow?) -> SketchScreen? {
-        var top = live(window)?.rootViewController
-        while let presented = top?.presentedViewController {
-            if let screen = (presented as? UINavigationController)?.viewControllers.first as? SketchScreen {
-                return screen
-            }
-            top = presented
-        }
-        return nil
-    }
-
     /// From Photos, which needs no permission, or from Files. Either picker hands over copies, which must not outlive the
     /// import: a locked note's would stay readable in the temporary folder.
     func chooseImages() async -> ChosenImages {
@@ -249,7 +189,7 @@ final class MobileSystem: WindowSystem {
         }
     }
 
-    private func closeEndedWaits() {
+    func closeEndedWaits() {
         for sheet in endedWaits {
             // Through its presenter, whose view is in the window before the sheet's is.
             let scene = sheet.presentingViewController?.viewIfLoaded?.window?.windowScene
@@ -406,7 +346,7 @@ final class MobileSystem: WindowSystem {
     /// Presents over whatever `window`, or the window in front, already shows; `false` when UIKit refuses to, which it
     /// says only in the log.
     @discardableResult
-    private func present(_ controller: UIViewController, in window: PlatformWindow?) -> Bool {
+    func present(_ controller: UIViewController, in window: PlatformWindow?) -> Bool {
         guard let top = live(window).flatMap(Self.topController(in:)) else {
             return false
         }
@@ -464,7 +404,7 @@ private enum ImageSource {
 }
 
 /// Answers a question once, and `nil` when what asks it goes unanswered: what asks holds it, so it goes with that.
-private final class OnceAnswer<Answer: Sendable> {
+final class OnceAnswer<Answer: Sendable> {
     private var continuation: CheckedContinuation<Answer?, Never>?
     private var ending: (any NSObjectProtocol)?
 

@@ -53,6 +53,8 @@ public final class EditorController {
     public var onImportingImages: ((ImageImportProgress) -> Void)?
     /// Told how many images, or a sketch, didn't go in, unless the person cancelled them: iOS has no beep to say so.
     public var onImagesRefused: ((Int) -> Void)?
+    /// Told when a sketch's image can't be read to edit, or holds no drawing, as `onImagesRefused` is.
+    public var onSketchRefused: (() -> Void)?
     /// What takes images brought into the file into its share, when another person shares it with this account
     /// (`AssetClaim`), asked as a drop lands and as each batch's turn comes.
     public var assetClaim: (() -> (any AssetClaim)?)?

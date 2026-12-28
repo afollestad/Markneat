@@ -293,6 +293,22 @@ extension SnapshotTests {
         await model.deactivate()
     }
 
+    /// As one drawn on a newer system does.
+    @Test func aSketchThisSystemCannotReadIsSaid() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let (model, window) = try await shownNote(in: profile)
+        defer { window.isHidden = true }
+        let size = CGSize(width: 40, height: 20)
+        let image = try #require(UIGraphicsImageRenderer(size: size).image { _ in }.pngData())
+        let png = try #require(SketchChunk.embedding(SketchChunk.Payload(canvasSize: size, drawing: Data([1, 2, 3])), in: image))
+
+        let drawn = await model.editor.system.drawSketch(editing: SketchFile(png: png, size: size), width: 40, in: window)
+        #expect(drawn == nil)
+        try await readNotice("Couldn't Open the Sketch", in: window)
+        await model.deactivate()
+    }
+
     /// As a caret's blink is, starting as the notice waits for the views to settle.
     @Test func anEndlessAnimationHoldsNoNoticeBack() async throws {
         let profile = AppStorageProfile.test()

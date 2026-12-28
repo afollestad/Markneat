@@ -175,6 +175,7 @@ extension WorkspaceWindowModelTests {
         let document = try #require(window.document)
         #expect(LiveSystem().editorsBeep)
         #expect(document.renderedEditor.onImagesRefused == nil && document.editor.onImagesRefused == nil)
+        #expect(document.renderedEditor.onSketchRefused == nil)
     }
 }
 

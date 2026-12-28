@@ -6,14 +6,15 @@ import UniformTypeIdentifiers
 /// What a window asks of the system beyond `AppSystem`: pickers, exports, sharing, and sheets shown over it.
 @MainActor
 package protocol WindowSystem: AppSystem {
-    /// Whether the editors' beep sounds, which tells the person images didn't go in.
+    /// Whether the editors' beep sounds, which tells the person an image or sketch was refused.
     var editorsBeep: Bool { get }
     /// As `showNotice(_:detail:)`, over whatever `window` shows, returning once it's read.
     func showNotice(_ message: String, detail: String, in window: PlatformWindow?) async
     /// The image files the person picks to insert, or none when they cancel.
     func chooseImages() async -> ChosenImages
     /// The canvas, over `window`, `width` points wide, on `editing` or a new sketch: what the person drew, or
-    /// `nil` when they cancel or change nothing. One whose window went first is unfinished (`SketchFile.isUnfinished`).
+    /// `nil` when they cancel, change nothing, or have been told `editing` can't be read. One whose window went
+    /// first is unfinished (`SketchFile.isUnfinished`).
     func drawSketch(editing: SketchFile?, width: CGFloat, in window: PlatformWindow?) async -> SketchFile?
     /// What's drawn so far on the canvas open over `window`, for `SketchDrafts`, where the app can end with no word of it;
     /// `nil` when nothing is, or it's of a locked image.

@@ -27,6 +27,17 @@ extension WorkspaceWindowModel {
         return drawn?.isUnfinished == true ? nil : drawn
     }
 
+    /// Says why Edit Sketch opened no canvas.
+    func sketchRefused() {
+        Task { [system = editor.system, window = hostWindow] in
+            await system.showNotice(
+                "Couldn't Open the Sketch",
+                detail: "Its image can't be read, or no longer holds a drawing to edit.",
+                in: window
+            )
+        }
+    }
+
     package func keepSketch() {
         if canvas != nil {
             editor.system.openSketch(in: hostWindow).map(keep)
