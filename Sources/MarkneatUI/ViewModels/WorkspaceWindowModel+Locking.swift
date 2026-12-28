@@ -65,14 +65,8 @@ extension WorkspaceWindowModel {
         }
         cancelRename(within: path)
         let selected = selectedPath
-        let wasHeld = holdsNaming
-        holdsNaming = true
-        defer {
-            holdsNaming = wasHeld
-            if confirmation == nil {
-                documentTextChanged()
-            }
-        }
+        holdNaming()
+        defer { releaseNaming() }
         guard await unlocksOwnNotes(to: "Unlock your notes to lock another.") else {
             return
         }
@@ -93,13 +87,12 @@ extension WorkspaceWindowModel {
 
     /// Locks the note at `path`, which keeps the name it has from now on, its question having told of `readableImages`.
     package func lockNote(_ path: String, readableImages: Int) async {
-        let task = Task { await lock(path, readableImages: readableImages) }
+        let task = Task { await holdingNaming(of: [path]) { await lock(path, readableImages: readableImages) } }
         locking = task
         await task.value
     }
 
     private func lock(_ path: String, readableImages: Int) async {
-        autoNameTimer?.cancel()
         // An auto-name under way moves it.
         await transferring?.value
         guard let root else {

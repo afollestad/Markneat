@@ -133,22 +133,24 @@ extension WorkspaceWindowModel {
         guard let name, !name.isEmpty, name != (path as NSString).lastPathComponent, !refusesRenaming(path) else {
             return
         }
-        await undoably("Rename") { [self] in
-            do {
-                let state = services.workspaceState
-                let wasAutoNamed = state.isAutoNamed(path, in: workspace)
-                let old = try place(of: path)
-                let newPath = try await rename(path, to: name)
-                state.setAutoNamed(false, newPath, in: workspace)
-                guard newPath != path else {
+        await holdingNaming(of: [path]) {
+            await undoably("Rename") { [self] in
+                do {
+                    let state = services.workspaceState
+                    let wasAutoNamed = state.isAutoNamed(path, in: workspace)
+                    let old = try place(of: path)
+                    let newPath = try await rename(path, to: name)
+                    state.setAutoNamed(false, newPath, in: workspace)
+                    guard newPath != path else {
+                        return nil
+                    }
+                    let follow = await followLinks(from: old, to: try place(of: newPath), carried: false)
+                    reportUnrewritten([], linking: follow.unrewritten, to: (path as NSString).lastPathComponent)
+                    return renameStep(newPath, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed, followed: follow.followed)
+                } catch {
+                    show(WorkspaceError("Couldn't Rename “\((path as NSString).lastPathComponent)”", error))
                     return nil
                 }
-                let follow = await followLinks(from: old, to: try place(of: newPath), carried: false)
-                reportUnrewritten([], linking: follow.unrewritten, to: (path as NSString).lastPathComponent)
-                return renameStep(newPath, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed, followed: follow.followed)
-            } catch {
-                show(WorkspaceError("Couldn't Rename “\((path as NSString).lastPathComponent)”", error))
-                return nil
             }
         }
     }
@@ -237,6 +239,7 @@ extension WorkspaceWindowModel {
         guard newPath != path else {
             return path
         }
+        naming.lastRename = (path, newPath)
         services.summaries.itemMoved(from: realPath, to: FileTreeLister.realPath(of: renamed))
         services.workspaceState.itemMoved(from: path, to: newPath, in: workspace)
         services.iCloud.itemMoved(from: path, to: newPath, in: workspace)
@@ -263,12 +266,21 @@ extension WorkspaceWindowModel {
             return
         }
         autoNameTimer?.cancel()
+        guard naming.holds == 0 else {
+            naming.isHeldBack = true
+            return
+        }
         autoNameTimer = Task { [weak self, clock = services.clock] in
             do {
                 try await clock.sleep(for: Self.autoNameDelay)
             } catch {
                 return
             }
+            // Cancelled as it fired: a later one may be in its place, or another note open.
+            guard !Task.isCancelled else {
+                return
+            }
+            self?.autoNameTimer = nil
             await self?.autoName()
         }
     }
@@ -280,7 +292,7 @@ extension WorkspaceWindowModel {
         documentTextChanged()
     }
 
-    private var asksAboutOpenFile: Bool {
+    var asksAboutOpenFile: Bool {
         switch confirmation {
         case .moveToTrash(let path), .lockNote(let path, _, _): holdsOpenFile(path)
         default: false
@@ -288,14 +300,17 @@ extension WorkspaceWindowModel {
     }
 
     /// Whether the open file isn't named for now: it's being renamed by hand, asked to go to the Trash
-    /// (`confirmMoveToTrash(_:)`) or to be locked, or dragged out of the sidebar (`holdsNaming`), or it's locked, and its name would tell
-    /// its text.
-    private var keepsOpenFileName: Bool {
-        renaming != nil || asksAboutOpenFile || holdsNaming || document?.session?.isProtected == true
+    /// (`confirmMoveToTrash(_:)`) or to be locked, something under way goes by its name (`holdNaming()`), or it's locked,
+    /// and its name would tell its text. Remembers that a hold kept it, for `releaseNaming()`.
+    private func keepsOpenFileName() -> Bool {
+        if naming.holds > 0 {
+            naming.isHeldBack = true
+        }
+        return renaming != nil || asksAboutOpenFile || naming.holds > 0 || document?.session?.isProtected == true
     }
 
     /// Renames the open file after its first line, if it's still auto-named, nothing keeps its name
-    /// (`keepsOpenFileName`), and the line suggests another.
+    /// (`keepsOpenFileName()`), and the line suggests another.
     func autoName() async {
         // An input method's composition keeps its text until the person picks a candidate; committing it now would
         // write the unconverted text. Naming waits for the next pause.
@@ -304,7 +319,7 @@ extension WorkspaceWindowModel {
         }
         // The model, which both modes commit to; source mode's last keystrokes may still be on their way.
         await document?.commitPendingText()
-        guard !keepsOpenFileName, let openFile, let url = openFileURL,
+        guard !keepsOpenFileName(), let openFile, let url = openFileURL,
               services.workspaceState.isAutoNamed(openFile, in: workspace), let model = document?.session?.document else {
             return
         }
@@ -319,7 +334,7 @@ extension WorkspaceWindowModel {
         }
         // Saved first: the renamed row reads its line at once, which would otherwise be of the last save.
         await document?.session?.flush()
-        guard !keepsOpenFileName, self.openFile == openFile else {
+        guard !keepsOpenFileName(), self.openFile == openFile else {
             return
         }
         let new: URL

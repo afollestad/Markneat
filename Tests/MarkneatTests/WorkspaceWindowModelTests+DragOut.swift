@@ -98,23 +98,18 @@ extension WorkspaceWindowModelTests {
         try await waitUntil { document.isTextLoaded }
         let drag = Self.drag(window)
 
-        Self.start(drag, "Untitled.md")
-        let handOff = try #require(drag.handOff())
-        await drag.dropping?.value
         document.editor.load("# Trip Plans\n")
         document.editor.onTextChange?()
         window.autoNameTimer?.cancel()
-        // Its pause, from its timer or a name follow ending, comes round while the drag carries it.
+        Self.start(drag, "Untitled.md")
+        let handOff = try #require(drag.handOff())
+        await drag.dropping?.value
+        // Its pause had come round as the drag began, and naming it was still under way.
         await window.autoName()
         #expect(window.openFile == "Untitled.md")
 
         drag.handOffEnded(handOff, operation: .copy)
-        // Its pause comes round again, whenever its timer sleeps; bounded, so one never set fails the wait below.
-        for _ in 0..<100 where window.openFile != "Trip Plans.md" {
-            app.clock.advance(by: .seconds(1))
-            await Task.yield()
-        }
-        try await waitUntil { window.openFile == "Trip Plans.md" }
+        try await pauses(in: app) { window.openFile == "Trip Plans.md" }
         await window.deactivate()
     }
 
@@ -131,18 +126,35 @@ extension WorkspaceWindowModelTests {
 
         Self.start(drag, "Trip.md")
         _ = try #require(drag.handOff())
-        #expect(window.holdsNaming, "The open note's naming waits")
+        #expect(window.naming.holds == 1, "The open note's naming waits")
         for type in [NSEvent.EventType.leftMouseDragged, .flagsChanged] {
             #expect(sidebarDragMonitorAction(eventType: type, keyCode: 0, state: drag.state, originatesInWindow: true) == .passThrough)
         }
         drag.monitorMouseUp(at: .zero)
         try await waitUntil { drag.isIdle }
-        #expect(!window.holdsNaming)
+        #expect(window.naming.holds == 0)
+
+        // Torn down as the window loses focus, AppKit's session still carries the note, until it ends or a new press.
+        Self.start(drag, "Trip.md")
+        let left = try #require(drag.handOff())
+        drag.teardown()
+        #expect(drag.isIdle && window.naming.holds == 1)
+        Self.start(drag, "Trip.md")
+        #expect(window.naming.holds == 1)
+        drag.handOffEnded(left, operation: [])
+        #expect(window.naming.holds == 1, "The new drag's")
+        let handOff = try #require(drag.handOff())
+        drag.teardown()
+        Self.start(drag, "Welcome.md")
+        #expect(window.naming.holds == 0)
+        drag.teardown()
 
         Self.start(drag, "Trip.md")
-        let handOff = try #require(drag.handOff())
+        let last = try #require(drag.handOff())
         drag.handOffEnded(handOff, operation: [])
-        #expect(drag.isIdle && drag.isSourceEnabled("Trip.md") && !drag.isDragged("Trip.md") && !window.holdsNaming)
+        #expect(window.naming.holds == 1)
+        drag.handOffEnded(last, operation: [])
+        #expect(drag.isIdle && drag.isSourceEnabled("Trip.md") && !drag.isDragged("Trip.md") && window.naming.holds == 0)
         await window.deactivate()
     }
 

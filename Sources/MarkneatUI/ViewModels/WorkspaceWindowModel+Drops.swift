@@ -167,12 +167,17 @@ extension WorkspaceWindowModel {
         }
         let landings = DropLandings()
         let ordered = inDropOrder(items)
-        await takeTheirs(ordered, into: folder, of: root, copying: copying, landings: landings)
         let mine = ordered.filter { item in
             if case .there = item { false } else { true }
         }
-        if !mine.isEmpty, await unlocksToDrop(mine, copying: copying) {
-            await take(mine, into: folder, copying: copying, landings: landings)
+        let paths = mine.compactMap { item in
+            if case .here(let path) = item { path } else { nil }
+        }
+        await holdingNaming(of: paths) {
+            await takeTheirs(ordered, into: folder, of: root, copying: copying, landings: landings)
+            if !mine.isEmpty, await unlocksToDrop(mine, copying: copying) {
+                await take(mine, into: folder, copying: copying, landings: landings)
+            }
         }
         landings.errors.show(copying ? "Copy" : "Move")
     }

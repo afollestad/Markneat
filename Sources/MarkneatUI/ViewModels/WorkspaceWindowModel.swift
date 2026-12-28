@@ -210,9 +210,7 @@ package final class WorkspaceWindowModel {
     @ObservationIgnored var monitor: (any WorkspaceChangeMonitor)?
     @ObservationIgnored var autoNameTimer: Task<Void, Never>?
     @ObservationIgnored var noteShowing: Task<Void, Never>?
-    /// Set while a drag out of the sidebar carries the open note (`SidebarDragController.handOff()`), or locking it waits
-    /// for the password: naming it after its first line then would leave them a path that's gone, so `autoName()` waits.
-    @ObservationIgnored package var holdsNaming = false
+    @ObservationIgnored var naming = OpenNoteNaming()
     @ObservationIgnored var isActive = false
     /// The open file's real path as FSEvents reports it, to tell its changes from others'.
     @ObservationIgnored var openFileRealPath: String?

@@ -14,23 +14,28 @@ package struct SidebarItemMenu: View {
         self.model = model
     }
 
+    /// Where the item is as a command is picked.
+    private var path: String {
+        model.followingNaming(node.relativePath)
+    }
+
     package var body: some View {
         if let folder {
             SidebarCreateMenu(folder: folder, model: model)
             Divider()
         }
-        Button(MenuCommand.rename.title) { model.beginRename(node.relativePath) }
+        Button(MenuCommand.rename.title) { model.beginRename(path) }
         if model.canReveal {
-            Button(MenuCommand.revealInFinder.title) { model.revealInFinder(node.relativePath) }
+            Button(MenuCommand.revealInFinder.title) { model.revealInFinder(path) }
         }
         if node.kind == .markdown {
             Divider()
             SidebarPinButton(path: node.relativePath, model: model)
-            Button("Tags…") { model.editTags(of: node.relativePath) }
+            Button("Tags…") { model.editTags(of: path) }
                 .disabled(!model.canEditTags(of: node))
             if model.canChangeLock(of: node.relativePath) {
                 Button(model.lockTitle(for: node.relativePath)) {
-                    Task { await model.changeLock(of: node.relativePath, fromRow: true) }
+                    Task { await model.changeLock(of: path, fromRow: true) }
                 }
             }
             // An iPhone has no menu bar for it.
@@ -42,7 +47,7 @@ package struct SidebarItemMenu: View {
         SidebarTransferMenu(path: node.relativePath, copying: false, model: model)
         SidebarTransferMenu(path: node.relativePath, copying: true, model: model)
         Divider()
-        Button(model.trashTitle(for: node.relativePath)) { model.confirmMoveToTrash(node.relativePath) }
+        Button(model.trashTitle(for: node.relativePath)) { model.confirmMoveToTrash(path) }
     }
 }
 
@@ -52,6 +57,7 @@ private struct SidebarPinButton: View {
 
     var body: some View {
         Button(model.pinTitle(for: path)) {
+            let path = model.followingNaming(path)
             model.setPinned(!model.isPinned(path), path)
         }
     }
@@ -87,7 +93,7 @@ private struct SidebarTransferMenu: View {
 
     private func button(for destination: TransferDestination) -> some View {
         Button(destination.title) {
-            Task { await model.transfer(path, to: destination.place, copying: copying) }
+            Task { await model.transfer(model.followingNaming(path), to: destination.place, copying: copying) }
         }
     }
 }

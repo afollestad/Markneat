@@ -179,7 +179,7 @@ private struct PinNoteCommand: View {
     var body: some View {
         let path = window?.pinCommandPath
         Button(window?.pinTitle(for: path) ?? MenuCommand.pinNote.title) {
-            if let path, let window {
+            if let window, let path = path.map(window.followingNaming) {
                 window.setPinned(!window.isPinned(path), path)
             }
         }

@@ -223,6 +223,6 @@ extension WorkspaceWindowModelTests {
 
 /// A flag a task sets as it ends, for a test to wait on.
 @Observable
-private final class Finished {
+final class Finished {
     var isDone = false
 }

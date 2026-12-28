@@ -235,7 +235,7 @@ struct WorkspaceWindowModelTests {
     }
 
     /// What a keystroke in the source editor does, without a text view: the text changes, and the editor says so.
-    private func type(_ text: String, into document: OpenDocument) {
+    func type(_ text: String, into document: OpenDocument) {
         document.editor.load(text)
         document.editor.onTextChange?()
     }

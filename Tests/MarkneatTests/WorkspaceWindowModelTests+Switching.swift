@@ -171,12 +171,7 @@ extension WorkspaceWindowModelTests {
         window.confirmMoveToTrash("Untitled.md")
         await window.autoName()
         window.cancelConfirmation()
-        // Bounded, so a pause never set fails the wait below.
-        for _ in 0..<100 where window.openFile != "Trip Plans.md" {
-            app.clock.advance(by: .seconds(1))
-            await Task.yield()
-        }
-        try await waitUntil { window.openFile == "Trip Plans.md" }
+        try await pauses(in: app) { window.openFile == "Trip Plans.md" }
         await window.deactivate()
     }
 

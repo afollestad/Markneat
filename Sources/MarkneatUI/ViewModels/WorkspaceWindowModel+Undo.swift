@@ -130,7 +130,10 @@ extension WorkspaceWindowModel {
         let previous = transferring
         // A lock under way waits only for what it found in the chain.
         let isWaitedFor = !services.noteKeys.isClosing
+        // Whatever it's of: a step doesn't say which items it goes by.
+        holdNaming()
         let task = Task { [self] in
+            defer { releaseNaming() }
             await previous?.value
             operationsBegun.all += 1
             // What it undoes never went, or a step before it failed meanwhile.

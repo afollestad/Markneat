@@ -56,7 +56,7 @@ public enum FileNames {
 
     /// Whether something already exists at `candidate`, other than `excluding` itself. Symlinks count without being
     /// followed, so a broken one still holds its name.
-    static func isTaken(_ candidate: URL, excluding: URL?) -> Bool {
+    public static func isTaken(_ candidate: URL, excluding: URL?) -> Bool {
         guard (try? FileManager.default.attributesOfItem(atPath: candidate.path)) != nil else {
             return false
         }

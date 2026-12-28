@@ -97,13 +97,15 @@ extension WorkspaceWindowModel {
     /// while the first runs would read paths and images the first is changing.
     /// `landings` records where it went, or what went wrong, unsaid, and reads where items moved before it in the same drop went.
     package func transfer(_ path: String, to destination: TransferDestination.Place, copying: Bool, landings: DropLandings? = nil) async {
-        // Outside the order: a relock waits for what's in it, and the prompt waits on the person.
-        guard let item = try? place(of: path), await unlocksToTransfer(item, copying: copying) else {
-            return
-        }
-        await undoably(copying ? "Copy" : "Move") { [self] in
-            let move = { [self] in try? await performTransfer(path, to: destination, copying: copying, landings: landings) }
-            return if let landings { await gathering(into: landings.errors, move) } else { await move() }
+        await holdingNaming(of: [path]) {
+            // Outside the order: a relock waits for what's in it, and the prompt waits on the person.
+            guard let item = try? place(of: path), await unlocksToTransfer(item, copying: copying) else {
+                return
+            }
+            await undoably(copying ? "Copy" : "Move") { [self] in
+                let move = { [self] in try? await performTransfer(path, to: destination, copying: copying, landings: landings) }
+                return if let landings { await gathering(into: landings.errors, move) } else { await move() }
+            }
         }
     }
 

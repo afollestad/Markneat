@@ -24,7 +24,7 @@ private struct LockNoteItem: View {
         let path = window?.lockCommandPath
         Button(window?.lockTitle(for: path) ?? MenuCommand.lockNote.title) {
             if let path, let window {
-                Task { await window.changeLock(of: path) }
+                Task { await window.changeLock(of: window.followingNaming(path)) }
             }
         }
         .disabled(path == nil)

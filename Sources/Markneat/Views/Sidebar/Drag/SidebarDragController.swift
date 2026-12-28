@@ -48,7 +48,7 @@ final class SidebarDragController {
     /// A drag AppKit runs over the list (from Finder, another window, or this list's own once it left), while it's over
     /// it.
     @ObservationIgnored var nativeDrag: SidebarNativeDrop?
-    /// The hand-off holding the open note's naming (`WorkspaceWindowModel.holdsNaming`) until it ends.
+    /// The drag holding the open note's name (`WorkspaceWindowModel.holdNaming()`), if one is.
     @ObservationIgnored private var namingHeldBy: UUID?
 
     /// `initialDrag` starts a drag at a pointer for a snapshot, which can't move a mouse.
@@ -125,6 +125,14 @@ final class SidebarDragController {
             return
         }
         let session = SidebarDragSession(source: path)
+        // A new press: a drag handed off before it is over, though AppKit may not have said so.
+        if let namingHeldBy {
+            releaseNaming(namingHeldBy)
+        }
+        if model.openFile.map(session.isDragged) == true {
+            model.holdNaming()
+            namingHeldBy = session.id
+        }
         withAnimation(animation) {
             state = .active(session)
         }
@@ -211,6 +219,7 @@ final class SidebarDragController {
             candidate = nil
             state = .cancelledUntilMouseUp(session.id)
         }
+        releaseNaming(session.id)
     }
 
     /// Drops the drag outright.
@@ -364,15 +373,10 @@ final class SidebarDragController {
 
     /// Hands the list's drag to AppKit as the pointer leaves the list, so it can drop in Finder, another app, or another
     /// window's sidebar: what it carries, which `SidebarDragMonitorView` begins AppKit's session with; `nil` without one
-    /// under way. What's typed in an open note it holds is saved, as the file goes as it is on disk, and that note's
-    /// naming waits until the drag ends (`WorkspaceWindowModel.holdsNaming`).
+    /// under way. What's typed in an open note it holds is saved, as the file goes as it is on disk.
     func handOff() -> SidebarHandOff? {
         guard case .active(let session) = state, let root = model.root else {
             return nil
-        }
-        if model.openFile.map(session.isDragged) == true {
-            model.holdsNaming = true
-            namingHeldBy = session.id
         }
         cancelSpringLoad()
         geometryMissToken = nil
@@ -407,16 +411,14 @@ final class SidebarDragController {
         dropping = Task { await model.load(WorkspacePaths.parent(of: handOff.item.path)) }
     }
 
-    /// Lets the open note be named again once the hand-off holding it ends, after the usual pause
-    /// (`documentTextChanged()`, which checks it's still open here and auto-named); not as the window loses focus
-    /// mid-drag (`teardown()`), while AppKit's session still carries its path.
+    /// Lets the open note be named again once the drag holding its name ends; for one handed off, not as the window loses
+    /// focus (`teardown()`), while AppKit's session still carries its path.
     private func releaseNaming(_ id: UUID) {
         guard namingHeldBy == id else {
             return
         }
         namingHeldBy = nil
-        model.holdsNaming = false
-        model.documentTextChanged()
+        model.releaseNaming()
     }
 
     /// Back to idle, leaving a native drag over the list (the handed-off one, come back) to drop.
@@ -448,6 +450,9 @@ final class SidebarDragController {
     }
 
     private func clear() {
+        if case .active(let session) = state {
+            releaseNaming(session.id)
+        }
         cancelSpringLoad()
         geometryMissToken = nil
         pendingMonitorLocation = nil
