@@ -10,6 +10,9 @@ import Synchronization
 /// A read whose model text is new queues a model run (`DocumentSummaries+Model.swift`).
 @MainActor
 public final class DocumentSummaries {
+    /// For what else is kept of a note's contents.
+    @ObservationIgnored public var onNoteChange: ((NoteChange) -> Void)?
+
     typealias Reader = @Sendable (_ path: String, _ known: SummaryStamp?, _ budget: Int) -> SummaryRead
 
     /// Most files kept; the least recently shown go first.

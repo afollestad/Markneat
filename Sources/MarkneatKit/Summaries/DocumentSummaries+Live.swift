@@ -2,6 +2,13 @@ import Foundation
 
 /// The open note's task count, which its editor reports as boxes are checked, ahead of its file and the quiet period.
 extension DocumentSummaries {
+    /// By real path.
+    public enum NoteChange {
+        case locked(String)
+        /// A folder's too.
+        case moved(from: String, destination: String)
+    }
+
     /// The editor holding the file at real path `path` counts `tasks`; `nil` once it lets go of the file, saved.
     public func setLiveTasks(_ tasks: TaskProgress?, for path: String) {
         guard let tasks else {
@@ -25,6 +32,7 @@ extension DocumentSummaries {
     /// The note at real path `path` was locked: its row says nothing of its text from now, open or not.
     public func noteLocked(at path: String) {
         liveTasks[path] = nil
+        onNoteChange?(.locked(path))
         blankEntry(at: path, isLocked: true)
         // After any read under way, which may have begun before the lock.
         request(path)
@@ -48,7 +56,10 @@ extension DocumentSummaries {
             adopt(path)
             if entries[path]?.isLocked == false {
                 noteLocked(at: path)
-            } else if reading == path {
+                continue
+            }
+            onNoteChange?(.locked(path))
+            if reading == path {
                 request(path)
             }
         }
@@ -57,6 +68,7 @@ extension DocumentSummaries {
     /// Markneat moved or renamed the item at real path `from` to `destination`, its files' summaries with it: the rows
     /// there show them at once, and a check confirms them.
     public func itemMoved(from: String, to destination: String) {
+        onNoteChange?(.moved(from: from, destination: destination))
         adopt(from)
         moveLiveTasks(from: from, to: destination)
         let prefix = from + "/"
@@ -82,6 +94,7 @@ extension DocumentSummaries {
     /// Carries what's kept of the file at real path `from`, if the app hasn't yet, to `destination`, where sync has it now,
     /// in place of what was kept of a file gone from there.
     public func fileMoved(from: String, to destination: String) {
+        onNoteChange?(.moved(from: from, destination: destination))
         adopt(from)
         adopt(destination)
         let isLeft = isLeft(from, for: destination)

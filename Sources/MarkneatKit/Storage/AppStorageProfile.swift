@@ -168,6 +168,11 @@ public struct AppStorageProfile: @unchecked Sendable {
         tagIndexesDirectory.appendingPathComponent(SummaryInput.digest(of: WorkspaceStateStore.key(for: workspace)) + ".json")
     }
 
+    /// Sketches not finished as the app went to the background (`SketchDrafts`).
+    public var sketchDraftsDirectory: URL {
+        applicationSupportDirectory.appendingPathComponent("Sketch Drafts", isDirectory: true)
+    }
+
     /// Staged updates, their metadata, and the install helper's scripts and logs (`DefaultAppUpdateStager`). The dev
     /// build's Application Support folder is its own, so its updates never mix with the release build's.
     public var updatesDirectory: URL {

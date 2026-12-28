@@ -27,6 +27,8 @@ package final class AppLifecycle {
     /// is, to type on in.
     package func enterBackground() async {
         isInBackground = true
+        // First, before any window's move is waited for: nothing else is lost should iOS end the app meanwhile.
+        services.windows.models.forEach { $0.keepSketch() }
         // Watching can stop at once, since it rescans as it starts again; open notes must still hear a move under way.
         services.windows.models.forEach { $0.suspendWatching() }
         // Asked for before the moves that `finishForBackground()` waits for: on a return meanwhile, locked notes are hidden,

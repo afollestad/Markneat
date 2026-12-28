@@ -137,7 +137,7 @@ package final class WorkspaceWindowModel {
     /// Every image import under way, shown or not yet, oldest first, and those that have taken long enough to show.
     @ObservationIgnored var imageImports: [ImageImportProgress] = []
     @ObservationIgnored var dueImageImports: Set<ObjectIdentifier> = []
-    @ObservationIgnored var isSketching = false
+    @ObservationIgnored var canvas: OpenCanvas?
     /// How many images didn't go in that the person is yet to read of (`imagesRefused(_:)`).
     var refusedImages = 0
     /// The import, export, or sidebar move or copy (`itemTransfer`) under way, which the window's progress sheet shows.

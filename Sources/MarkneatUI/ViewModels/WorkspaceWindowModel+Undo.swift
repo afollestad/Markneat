@@ -373,14 +373,11 @@ extension WorkspaceWindowModel {
         if let landed, !(await settleOpenFile(within: landed, leaving: leaving)) {
             throw FileUndoReported()
         }
-        let files = services.files
         renamingFrom.insert(landed ?? path)
         defer { renamingFrom.remove(landed ?? path) }
-        let rewrites = services.sessions.rewrites
         var unrestored: [URL]
         do {
-            // Putting a moved note's wiki links back reads the workspace (`FileWork.onQueue`).
-            unrestored = try await FileWork.onQueue { try files.undo(undo, rewrites: rewrites) }
+            unrestored = try await putBack(undo)
         } catch {
             // Refused, everything stays where it is.
             await reopen(closing)

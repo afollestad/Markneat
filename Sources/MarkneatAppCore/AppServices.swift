@@ -29,6 +29,7 @@ package final class AppServices {
     package let sessions: DocumentSessionRegistry
     package let files: FileOperations
     package let summaries: DocumentSummaries
+    package let sketchDrafts: SketchDrafts
     package let windows = WindowDirectory()
     package let installedFonts: InstalledFonts
     /// The other platform's app, which Settings ▸ General offers; `nil` where Settings doesn't offer one.
@@ -113,6 +114,15 @@ package final class AppServices {
         sessions = DocumentSessionRegistry(storage: storage ?? FileSystemDocumentStorage(keys: noteKeys), clock: clock, keys: noteKeys)
         files = FileOperations(trash: profile.trash, keys: noteKeys)
         summaries = DocumentSummaries(clock: clock, summarizer: summarizer, storeURL: profile.summariesURL)
+        sketchDrafts = SketchDrafts(profile)
+        summaries.onNoteChange = { [sketchDrafts] change in
+            switch change {
+            case .locked(let note):
+                sketchDrafts.removeAll(of: note)
+            case .moved(let from, let destination):
+                sketchDrafts.itemMoved(from: from, to: destination)
+            }
+        }
         workspaceState.onPinsChanged = { [weak self] workspace, paths in
             self?.iCloud.pinsChanged(paths, in: workspace)
         }

@@ -379,6 +379,9 @@ extension WorkspaceBrowser: WorkspaceWindowing {
         note?.path
     }
 
+    /// It has no canvas.
+    package func keepSketch() {}
+
     /// One browser shows notes at a time, so none waits for another's to be let go.
     package func fileReleased(at url: URL) {}
 

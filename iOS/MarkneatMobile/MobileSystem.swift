@@ -79,7 +79,7 @@ final class MobileSystem: WindowSystem {
             return nil
         }
         await Self.transitionsEnd(in: window)
-        let screen = SketchScreen(editing: original, width: width, ink: UIColor.label.resolvedColor(with: window.traitCollection))
+        let screen = SketchScreen(editing: original, from: editing, width: width, ink: UIColor.label.resolvedColor(with: window.traitCollection))
         let finished = await withCheckedContinuation { (continuation: CheckedContinuation<Sketch?, Never>) in
             let answer = OnceAnswer<Sketch>(continuation)
             screen.finish = { answer.give($0) }
@@ -99,21 +99,31 @@ final class MobileSystem: WindowSystem {
         }
         closeEndedWaits()
         guard let finished, let png = finished.png() else {
-            return nil
+            var unfinished = screen.unfinished
+            unfinished?.isUnfinished = true
+            return unfinished
         }
         return SketchFile(png: png, size: finished.canvasSize)
     }
 
+    func openSketch(in window: PlatformWindow?) -> SketchFile? {
+        sketchScreen(in: window)?.unfinished
+    }
+
     func finishSketch(in window: PlatformWindow?) {
+        // In the background, a transition might never end, which `drawSketch` waits for.
+        sketchScreen(in: window)?.end(done: true, animated: false)
+    }
+
+    private func sketchScreen(in window: PlatformWindow?) -> SketchScreen? {
         var top = live(window)?.rootViewController
         while let presented = top?.presentedViewController {
             if let screen = (presented as? UINavigationController)?.viewControllers.first as? SketchScreen {
-                // In the background, a transition might never end, which `drawSketch` waits for.
-                screen.end(done: true, animated: false)
-                return
+                return screen
             }
             top = presented
         }
+        return nil
     }
 
     /// From Photos, which needs no permission, or from Files. Either picker hands over copies, which must not outlive the

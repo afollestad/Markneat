@@ -38,6 +38,8 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
     case lockNote(String, readableImages: Int, fromRow: Bool = false)
     /// Sharing a locked note, which asks people for the account's password.
     case shareLockedNote(String)
+    /// A sketch left unfinished in the open file as the app ended.
+    case resumeSketch(String)
 
     package var id: String {
         switch self {
@@ -49,6 +51,8 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
             "lock-\(path)"
         case .shareLockedNote(let path):
             "share-\(path)"
+        case .resumeSketch(let path):
+            "sketch-\(path)"
         case .deleteICloudWorkspace(let id):
             "delete-\(id.rawValue)"
         case .discardUnsavedEdits(let file, let then, let trashing):
@@ -71,7 +75,7 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
         case .moveToTrash(let path), .lockNote(let path, _, fromRow: true): .row(path)
         case .shareLockedNote: .shareButton
         case .deleteICloudWorkspace: .workspacesMenu
-        case .lockNote, .openLink, .discardUnsavedEdits: .window
+        case .lockNote, .openLink, .discardUnsavedEdits, .resumeSketch: .window
         }
     }
 }

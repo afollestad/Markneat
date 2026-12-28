@@ -61,6 +61,30 @@ extension SourceTextHosting {
         }
     }
 
+    /// Opens the canvas on `draft`, drawn before the app ended, and puts its sketch in at the caret, or at the end of text
+    /// not typed in yet.
+    func resume(_ draft: SketchFile) {
+        guard isEditable, imageDirectory != nil, let controller, let draw = controller.drawSketch else {
+            beep()
+            return
+        }
+        if !hasKeyboard {
+            selectSource(NSRange(location: (string as NSString).length, length: 0))
+        }
+        controller.insertsUnderWay += 1
+        controller.sketching = Task { [weak controller] in
+            defer { controller?.insertsUnderWay -= 1 }
+            guard let sketch = await draw(draft, draft.size.width) else {
+                return
+            }
+            guard let host = controller?.shownHost else {
+                controller?.onImagesRefused?(1)
+                return
+            }
+            _ = await host.insertImages([.sketch(sketch.png, size: sketch.size)], named: "Insert Sketch")?.value
+        }
+    }
+
     /// Brings `images` in and puts their Markdown over the selection, each its own paragraph: off the main actor, with
     /// the app given their `ImageImportProgress` at once (`SourceEditorController.onImportingImages`). They replace the
     /// selection only if the text and selection are as they were; otherwise they go in at the caret, in the view showing
@@ -144,5 +168,11 @@ extension SourceTextHosting {
         spec.width = image.size.map { Int($0.width.rounded()) }
         spec.height = image.size.map { Int($0.height.rounded()) }
         return MarkdownSerializer.markdown(of: spec)
+    }
+}
+
+extension SourceEditorController {
+    package func resumeSketch(_ draft: SketchFile) {
+        shownHost?.resume(draft)
     }
 }

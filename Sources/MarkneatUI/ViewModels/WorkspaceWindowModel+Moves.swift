@@ -209,6 +209,9 @@ extension WorkspaceWindowModel {
         do {
             let outcome = try await FileWork.onQueue { [request] in try AssetAwareMover.transfer(request) }
             landings?.record(request, landedAt: outcome.destination)
+            if !copying {
+                services.sketchDrafts.itemMoved(from: request.item, to: outcome.destination)
+            }
             return outcome
         } catch {
             await reopen(closed)
@@ -219,6 +222,17 @@ extension WorkspaceWindowModel {
             report(WorkspaceError(copying ? "Couldn't Copy “\(name)”" : "Couldn't Move “\(name)”", error))
             return nil
         }
+    }
+
+    /// Puts back what `undo` describes, returning the notes whose links didn't go back.
+    func putBack(_ undo: AssetAwareMover.Undo) async throws -> [URL] {
+        let (files, rewrites) = (services.files, services.sessions.rewrites)
+        // Putting a moved note's wiki links back reads the workspace (`FileWork.onQueue`).
+        let unrestored = try await FileWork.onQueue { try files.undo(undo, rewrites: rewrites) }
+        if undo.mode == .move {
+            services.sketchDrafts.itemMoved(from: undo.destination, to: undo.item)
+        }
+        return unrestored
     }
 
     /// The step that transfers `path` to `destination` again, as a redo does, `reading` its note.

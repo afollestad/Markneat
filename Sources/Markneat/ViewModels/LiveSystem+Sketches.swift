@@ -24,6 +24,9 @@ extension LiveSystem {
         return SketchFile(png: png, size: sketch.canvasSize)
     }
 
+    /// The Mac doesn't end an app for being in the background.
+    func openSketch(in window: NSWindow?) -> SketchFile? { nil }
+
     func finishSketch(in window: NSWindow?) {
         for sheet in window?.sheets ?? [] {
             (sheet.contentViewController as? NSHostingController<SketchSheet>)?.rootView.finish(true)

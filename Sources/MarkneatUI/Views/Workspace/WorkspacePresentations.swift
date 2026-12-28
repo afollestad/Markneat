@@ -86,6 +86,8 @@ private struct WorkspaceQuestion {
             "Lock “\((path as NSString).lastPathComponent)”?"
         case .shareLockedNote:
             "Share a Locked Note?"
+        case .resumeSketch:
+            "Keep Drawing Your Sketch?"
         case nil:
             ""
         }
@@ -105,6 +107,8 @@ private struct WorkspaceQuestion {
             Text(model.lockQuestion(path, readableImages: readableImages))
         case .shareLockedNote:
             Text("People need your notes password to open it, and that password opens all your locked notes.")
+        case .resumeSketch(let path):
+            Text("You were drawing in “\(((path as NSString).lastPathComponent as NSString).deletingPathExtension)” when Markneat closed.")
         }
     }
 
@@ -182,6 +186,9 @@ private struct WorkspaceConfirmationActions: View {
             Button("Lock") { Task { await model.lockNote(path, readableImages: readableImages) } }
         case .shareLockedNote:
             Button("Share…") { Task { await model.confirmShareLockedNote() } }
+        case .resumeSketch:
+            Button("Keep Drawing") { model.resumeSketch() }
+            Button("Discard Sketch", role: .destructive) { model.discardSketch() }
         }
         Button("Cancel", role: .cancel) { model.cancelConfirmation() }
     }

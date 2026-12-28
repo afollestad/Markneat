@@ -1,3 +1,4 @@
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
 import PencilKit
@@ -19,6 +20,7 @@ final class SketchScreen: UIViewController {
     let canvas = SketchCanvas()
     let handle = SketchHeightHandle()
     private let original: Sketch?
+    private let file: SketchFile?
     private let scroll = SketchScrollView()
     private let page = UIView()
     private let toolPicker: PKToolPicker
@@ -32,9 +34,10 @@ final class SketchScreen: UIViewController {
     private lazy var undo = barButton("arrow.uturn.backward", "Undo") { $0.canvas.history.undo() }
     private lazy var redo = barButton("arrow.uturn.forward", "Redo") { $0.canvas.history.redo() }
 
-    /// `editing`'s strokes and canvas, or a new canvas `width` wide; the pen draws first in `ink`.
-    init(editing: Sketch?, width: CGFloat, ink: UIColor) {
-        original = editing
+    /// `editing`'s strokes and canvas, read from `file`, or a new canvas `width` wide; the pen draws first in `ink`.
+    init(editing: Sketch?, from file: SketchFile? = nil, width: CGFloat, ink: UIColor) {
+        original = file?.draft == nil ? editing : nil
+        self.file = file
         sketch = editing ?? Sketch(canvasSize: CGSize(width: width, height: Self.newHeight))
         inkReach = sketch.drawing.strokes.isEmpty ? -.infinity : sketch.drawing.bounds.maxY
         // The pen in the appearance's text color, which a dark one's black ink would vanish against.
@@ -209,6 +212,21 @@ final class SketchScreen: UIViewController {
         return item
     }
 
+    /// What Done would give now.
+    private var changed: Sketch? {
+        !sketch.drawing.strokes.isEmpty && sketch != original ? sketch : nil
+    }
+
+    /// `WindowSystem.openSketch(in:)`.
+    var unfinished: SketchFile? {
+        guard finish != nil, file?.isLocked != true, let changed, let png = changed.png() else {
+            return nil
+        }
+        var kept = SketchFile(png: png, size: changed.canvasSize)
+        kept.source = file?.source
+        return kept
+    }
+
     func end(done: Bool, animated: Bool = true) {
         guard let finish else {
             return
@@ -218,7 +236,7 @@ final class SketchScreen: UIViewController {
         // Begun before the answer goes, so its caller waits the dismissal out.
         // By what presented it: dismissing itself takes down only what stands over it.
         (presentingViewController ?? self).dismiss(animated: animated)
-        finish(done && !sketch.drawing.strokes.isEmpty && sketch != original ? sketch : nil)
+        finish(done ? changed : nil)
     }
 }
 

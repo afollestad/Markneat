@@ -184,7 +184,8 @@ extension EditorWindowTests {
             rect: .zero, leaf: 0, block: editing.document.leaves[0].id, offset: 0, htmlImage: 0, source: "assets/sketch.png", maxWidth: 400
         ))
         try await waitUntil { edits.count == 1 }
-        #expect(canvas.opened.first?.editing == original)
+        #expect(canvas.opened.first?.editing?.png == original.png)
+        #expect(canvas.opened.first?.editing?.isLocked == true)
         let written = try Data(contentsOf: assets.appendingPathComponent("sketch-2.png"))
         #expect(try LockedImageEnvelope.open(written, with: key) == edited.png)
     }

@@ -103,7 +103,7 @@ extension EditorWindowTests {
         reload = "New.\n\nIntro.\n\n\(tag)\n"
         editing.list.engine.editSketch(target)
         try await waitUntil { edits.count == 1 }
-        #expect(canvas.opened.first?.editing == original)
+        #expect(canvas.opened.first?.editing?.png == original.png)
         #expect(canvas.opened.first?.width == 320)
         #expect(editing.markdown == "New.\n\nIntro.\n\n<img src=\"assets/sketch-2.png\" alt=\"Sketch\" width=\"300\" height=\"200\">\n")
         let undoManager = editing.controller.undoManager
@@ -204,7 +204,9 @@ extension EditorWindowTests {
         #expect(overlay.hitTest(onBadge) === overlay)
         overlay.mouseDown(with: plain)
         try await waitUntil { canvas.returned == 1 }
-        #expect(canvas.opened.first?.editing == sketch)
+        var opened = sketch
+        opened.source = canvas.opened.first?.editing?.source
+        #expect(opened.source != nil && canvas.opened.first?.editing == opened)
         #expect(editing.list.engine.documentHasKeyboard)
 
         // No badge without the app's canvas, nor in a note that can't change.
@@ -267,7 +269,7 @@ extension EditorWindowTests {
         try await waitUntil { canvas.returned == 1 }
         editing.list.engine.editSketch(target(1, "assets/b.png"))
         try await waitUntil { canvas.opened.count == 2 }
-        #expect(canvas.opened[1].editing == second)
+        #expect(canvas.opened[1].editing?.png == second.png)
     }
 
     /// Both the block's menu and, with the block selected, the canvas's.
@@ -288,7 +290,7 @@ extension EditorWindowTests {
         #expect(view.validateUserInterfaceItem(item))
         view.editSketch(item)
         try await waitUntil { canvas.returned == 1 }
-        #expect(canvas.opened.first?.editing == sketch)
+        #expect(canvas.opened.first?.editing?.png == sketch.png)
         let after = try #require(editing.list.engine.mounted.values.first { $0.leaf == 1 }?.view.textBlock)
         let plain = try #require(after.menu(for: try Self.rightClick(at: Self.center(of: after, in: editing), editing)))
         #expect(!plain.items.contains { $0.title == "Edit Sketch…" })
@@ -316,7 +318,7 @@ extension EditorWindowTests {
         let action = try #require(editing.list.engine.caretActions().first { $0.name == "Edit Sketch 1" })
         #expect(action.perform())
         try await waitUntil { canvas.returned == 1 }
-        #expect(canvas.opened.first?.editing == sketch)
+        #expect(canvas.opened.first?.editing?.png == sketch.png)
         editing.place(1, 2)
         #expect(!editing.list.engine.caretActions().contains { $0.name.hasPrefix("Edit Sketch") })
         editing.window.makeFirstResponder(editing.list.canvas)
@@ -331,6 +333,35 @@ extension EditorWindowTests {
         let view = try #require(editing.list.engine.mounted.values.first { $0.leaf == 0 }?.view.textBlock)
         let frame = try #require(view.imageFrame(atCharacter: (view.string as NSString).range(of: "\u{FFFC}").location))
         return view.convert(NSPoint(x: frame.midX, y: frame.midY), to: editing.list.canvas)
+    }
+
+    /// Drawn before the app ended, in a list the person hasn't clicked yet.
+    @Test(arguments: [
+        (nil, "End.\n", "End.<img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"320\" height=\"120\">\n"),
+        ("gone.png", "End.\n", "End.<img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"320\" height=\"120\">\n"),
+        ("old.png", "![Old](old.png)\n\nEnd.\n", "<img src=\"assets/sketch.png\" alt=\"Old\" width=\"320\" height=\"120\">\n\nEnd.\n"),
+        (nil, "", "<img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"320\" height=\"120\">\n"),
+        (nil, "Hi.\n\n![Old](old.png)\n", "Hi.\n\n![Old](old.png)\n\n<img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"320\" height=\"120\">\n"),
+        (nil, "```\ncode\n```\n", "```\ncode\n```\n\n<img src=\"assets/sketch.png\" alt=\"Sketch\" width=\"320\" height=\"120\">\n")
+    ])
+    func aSketchKeptFromBeforeGoesWhereItWasMeant(source: String?, markdown: String, expected: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
+        let canvas = try SketchCanvas(answer: Self.sketch(width: 320, height: 120))
+        let edits = SketchEdits()
+        editing.controller.drawSketch = { await canvas.draw($0, $1) }
+        editing.controller.onEdit = { edits.count += 1 }
+        var draft = try Self.sketch(width: 320, height: 100)
+        (draft.source, draft.draft) = (source, UUID())
+
+        editing.controller.resumeSketch(draft)
+        try await waitUntil { editing.markdown.contains("assets/sketch.png") }
+
+        #expect(canvas.opened.map(\.editing) == [draft])
+        #expect(editing.markdown == expected)
     }
 
     private static func center(of view: NSView, in editing: Editing) -> NSPoint {

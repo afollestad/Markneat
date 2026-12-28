@@ -56,7 +56,7 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
     package func finishSketch() async {
         document?.renderedEditor.readingSketch?.cancel()
         // It waits its turn behind these, which may be downloading; once drawn, it's one of them.
-        if isSketching {
+        if canvas != nil {
             await stopImageImports()
         }
         editor.system.finishSketch(in: hostWindow)

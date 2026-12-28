@@ -215,13 +215,10 @@ extension WorkspaceWindowModel {
         document.renderedEditor.onSpellingChange = document.editor.onSpellingChange
         document.renderedEditor.onGrammarChange = document.editor.onGrammarChange
         self.document = document
-        followTags(of: document)
-        followTasks(of: document)
-        followLock(of: document)
-        followShareLock(of: document)
-        followVoiceOver(in: document)
+        follow(document)
         document.needsText = showsSource
         startShowing(document)
+        offerSketch(in: document)
         if focusingEditor {
             focusEditor()
         }
@@ -328,6 +325,9 @@ extension WorkspaceWindowModel {
         }
         cancelImageImport()
         self.document = nil
+        if case .resumeSketch = confirmation {
+            confirmation = nil
+        }
         releaseOpenFileTags()
         // A file open in another window keeps that editor's count.
         if document.session != nil {

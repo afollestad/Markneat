@@ -13,8 +13,11 @@ package protocol WindowSystem: AppSystem {
     /// The image files the person picks to insert, or none when they cancel.
     func chooseImages() async -> ChosenImages
     /// The canvas, over `window`, `width` points wide, on `editing` or a new sketch: what the person drew, or
-    /// `nil` when they cancel or change nothing.
+    /// `nil` when they cancel or change nothing. One whose window went first is unfinished (`SketchFile.isUnfinished`).
     func drawSketch(editing: SketchFile?, width: CGFloat, in window: PlatformWindow?) async -> SketchFile?
+    /// What's drawn so far on the canvas open over `window`, for `SketchDrafts`, where the app can end with no word of it;
+    /// `nil` when nothing is, or it's of a locked image.
+    func openSketch(in window: PlatformWindow?) -> SketchFile?
     /// Ends the canvas open over `window`, as its Done does.
     func finishSketch(in window: PlatformWindow?)
     /// Closes the print panel open over `window`, which shows the pages of a note locking now.

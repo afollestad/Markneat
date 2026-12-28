@@ -1,4 +1,5 @@
 import ImageIO
+import MarkneatEditorCore
 import MarkneatKit
 import MarkneatUI
 import PencilKit
@@ -162,6 +163,34 @@ struct SketchScreenTests {
         cancelled.canvas.drawing = original.drawing
         cancelled.end(done: false)
         #expect(given.count == 3 && given[2] == nil)
+    }
+
+    @Test
+    func anOpenSketchIsKeptOnlyWithSomethingToKeep() throws {
+        let drawing = PKDrawing(strokes: [SketchTests.stroke(from: CGPoint(x: 20, y: 20), to: CGPoint(x: 200, y: 60))])
+        let png = try #require(Sketch(drawing: drawing, canvasSize: CGSize(width: 320, height: 240)).png())
+        var file = SketchFile(png: png, size: CGSize(width: 320, height: 240))
+        file.source = "assets/sketch.png"
+        var (locked, draft) = (file, file)
+        (locked.isLocked, draft.draft) = (true, UUID())
+
+        #expect(try Self.kept(file) == nil)
+        #expect(try Self.kept(file, adding: drawing)?.source == file.source)
+        #expect(try Self.kept(locked, adding: drawing) == nil)
+        #expect(try Self.kept(draft)?.source == file.source)
+        #expect(try Self.kept(nil) == nil)
+        #expect(try Self.kept(nil, adding: drawing)?.size.width == 300)
+    }
+
+    /// What's kept of the canvas opened on `file` with `strokes` drawn on it.
+    private static func kept(_ file: SketchFile?, adding strokes: PKDrawing? = nil) throws -> SketchFile? {
+        let screen = try SketchScreen(editing: file.map { try #require(Sketch(png: $0.png)) }, from: file, width: 300, ink: .black)
+        screen.loadViewIfNeeded()
+        screen.finish = { _ in }
+        if let strokes {
+            screen.canvas.drawing.append(strokes)
+        }
+        return screen.unfinished
     }
 
     @Test

@@ -10,6 +10,14 @@ extension WorkspaceWindowModel {
         await services.summaries.watch(summary)
     }
 
+    func follow(_ document: OpenDocument) {
+        followTags(of: document)
+        followTasks(of: document)
+        followLock(of: document)
+        followShareLock(of: document)
+        followVoiceOver(in: document)
+    }
+
     func followTasks(of document: OpenDocument) {
         document.onTasksChange = { [weak self, weak document] tasks in
             guard let self, let document, self.document === document, let openFileRealPath else {

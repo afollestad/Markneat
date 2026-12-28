@@ -76,7 +76,9 @@ extension BlockListEngine {
                     host.beep()
                     return
                 }
-                guard let edited = await draw(SketchFile(png: png, size: payload.canvasSize), payload.canvasSize.width) else {
+                var file = SketchFile(png: png, size: payload.canvasSize)
+                (file.source, file.isLocked) = (target.source, key != nil)
+                guard let edited = await draw(file, payload.canvasSize.width) else {
                     return
                 }
                 guard let shown = controller.shownEngine else {
@@ -86,6 +88,48 @@ extension BlockListEngine {
                 await shown.place(.sketch(edited.png, size: edited.size, key: key), size: edited.size, over: target, in: directory)
             }
         }
+    }
+
+    /// Opens the canvas on `draft`, drawn before the app ended. Its sketch takes the place of the image it was an edit of;
+    /// a new one, or one whose image is gone, goes in at the caret, or in a list with none, at the note's end.
+    func resume(_ draft: SketchFile) {
+        guard isEditable, let controller, let draw = controller.drawSketch, let directory = imageDirectory, let document else {
+            host.beep()
+            return
+        }
+        let target = draft.source.flatMap { target(replacing: $0, in: document) }
+        let place = canDrawSketch ? insertPlace() : nil
+        controller.sketching = Task { [weak controller] in
+            guard let sketch = await draw(draft, draft.size.width) else {
+                return
+            }
+            guard let shown = controller?.shownEngine else {
+                controller?.onImagesRefused?(1)
+                return
+            }
+            let image = ImageImport.sketch(sketch.png, size: sketch.size)
+            if let target {
+                await shown.place(image, size: sketch.size, over: target, in: directory)
+                return
+            }
+            if let place {
+                shown.restoreCaret(to: place)
+            } else {
+                shown.clickedBelowLastBlock()
+            }
+            _ = await shown.insert([image], named: "Insert Sketch", orAt: place)?.value
+        }
+    }
+
+    /// The first image of `source`, which needn't be mounted: only its block and source are known of it.
+    private func target(replacing source: String, in document: MarkdownDocument) -> ImageResizeTarget? {
+        var trial = document
+        guard let leaf = document.leaves.indices.first(where: { trial.replaceImage(source, inLeaf: $0, with: source, width: 1, height: 1) }) else {
+            return nil
+        }
+        return ImageResizeTarget(
+            rect: .zero, leaf: leaf, block: document.leaves[leaf].id, offset: 0, htmlImage: nil, source: source, maxWidth: 0
+        )
     }
 
     /// The edited `sketch` in a new file, `target` pointed at it. Called on the list showing the file once the canvas
@@ -191,5 +235,12 @@ extension BlockListEngine {
             return columnGeometry().width
         }
         return max(container.size.width - 2 * container.lineFragmentPadding, Self.minimumImageWidth)
+    }
+}
+
+extension EditorController {
+    /// Opens the canvas on `draft` (`BlockListEngine.resume(_:)`).
+    package func resumeSketch(_ draft: SketchFile) {
+        shownEngine?.resume(draft)
     }
 }

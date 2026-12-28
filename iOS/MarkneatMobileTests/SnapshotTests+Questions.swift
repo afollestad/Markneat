@@ -98,7 +98,8 @@ extension SnapshotTests {
     @Test(arguments: [
         WorkspaceConfirmation.openLink(URL(filePath: "/link")),
         .discardUnsavedEdits(file: "Secret.md", then: nil, trashing: nil),
-        .lockNote("Secret.md", readableImages: 0)
+        .lockNote("Secret.md", readableImages: 0),
+        .resumeSketch("Secret.md")
     ])
     func aQuestionWithNothingToPointAtIsAnAlert(_ question: WorkspaceConfirmation) async throws {
         let profile = AppStorageProfile.test()

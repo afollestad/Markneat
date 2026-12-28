@@ -81,6 +81,10 @@ final class FakeSystem: MacSystem {
     var whileSketching: (@MainActor () async -> Void)?
     var onFinishSketch: (@MainActor () -> Void)?
 
+    var openSketch: SketchFile?
+
+    func openSketch(in window: NSWindow?) -> SketchFile? { openSketch }
+
     func finishSketch(in window: NSWindow?) {
         onFinishSketch?()
     }

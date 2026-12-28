@@ -35,6 +35,7 @@ extension WorkspaceWindowModel {
         guard landed.standardizedFileURL != item.standardizedFileURL else {
             return nil
         }
+        services.sketchDrafts.itemMoved(from: item, to: landed)
         for (file, destination) in moved.files {
             landings?.record(file, movedTo: destination)
         }
@@ -122,6 +123,7 @@ extension WorkspaceWindowModel {
               let backPath = itemPath(of: moved.landed) else {
             throw FileUndoError.gone(move.landed)
         }
+        services.sketchDrafts.itemMoved(from: move.landed, to: moved.landed)
         var found = LinkFollower.histories(carried.fresh(at: operationsBegun.serial), movedFrom: move.landed, to: moved.landed)
         if let landedPath {
             await landedHere(landedPath, at: backPath, copying: false)

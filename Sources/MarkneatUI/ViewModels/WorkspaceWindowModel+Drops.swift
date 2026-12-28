@@ -323,6 +323,9 @@ extension WorkspaceWindowModel {
             await reopen(closing)
             throw error
         }
+        if undo.mode == .move {
+            services.sketchDrafts.itemMoved(from: undo.destination, to: undo.item)
+        }
         if let landed {
             forgetItem(landed)
             await load(WorkspacePaths.parent(of: landed))
