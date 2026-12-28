@@ -30,6 +30,12 @@ extension SyncBaseStore {
         zones[id.zone]?.links[id.name]
     }
 
+    /// The share `id`, a note with a record of its own only now, was in as another's: a copy of a shared one. Nothing says
+    /// which.
+    func earlierShare(of id: SyncRecordID) -> String? {
+        links(of: id) != nil && !isOffered(id) ? "Share-earlier" : nil
+    }
+
     /// The notes in `zone` whose links are kept.
     func linkIDs(in zone: SyncZone) -> [SyncRecordID] {
         zones[zone]?.links.keys.map { SyncRecordID(zone: zone, name: $0) } ?? []
@@ -281,7 +287,7 @@ extension SyncBaseStore.Records {
     /// nothing kept holds its text; but while its share lasts, it can be back under the same record.
     mutating func linksFollow(_ name: String, to entry: SyncBaseStore.Entry?) {
         if let entry {
-            if entries[name] == nil, links[name] == nil, entry.digest.map(unreadNotes.contains) == true {
+            if entries[name] == nil, links[name] == nil, let digest = entry.digest, unreadNotes.contains(digest) {
                 links[name] = .init()
             }
             let folders = [entries[name], entry].compactMap { ($0?.path as NSString?)?.deletingLastPathComponent }
@@ -300,11 +306,12 @@ extension SyncBaseStore.Records {
     mutating func linksGo(_ name: String) {
         let wasOffered = offered.remove(name) != nil
         newShares[name] = nil
+        let digest = entries[name]?.digest ?? bases[name]?.digest
         guard let kept = links.removeValue(forKey: name), !wasOffered else {
             return
         }
         keptOut.merge(kept.files.filter { !$0.value.joins }) { _, now in now }
-        if kept.isUnread, let digest = entries[name]?.digest ?? bases[name]?.digest {
+        if kept.isUnread, let digest {
             unreadNotes.insert(digest)
         }
     }

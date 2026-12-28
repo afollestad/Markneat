@@ -488,11 +488,13 @@ extension WorkspaceSync {
         let prior = base == nil ? store.priorDigest(of: entry.path, in: id.zone) : nil
         let file = SyncPayloads.File(
             path: entry.path, digest: read.digest, size: size, editedOn: isShared(id) ? sharingName : deviceName,
-            basedOn: base?.digest ?? prior, origin: base?.origin ?? prior, placedAt: entry.path == base?.path ? base?.placedAt : nil
+            basedOn: base?.digest ?? prior, origin: base?.origin ?? prior, placedAt: entry.path == base?.path ? base?.placedAt : nil,
+            lastShare: base?.lastShare ?? (base == nil ? store.earlierShare(of: id) : nil)
         )
+        let agreed = SyncBaseStore.Base(path: entry.path, digest: read.digest, origin: file.origin, lastShare: file.lastShare)
         return (
             SyncRecord(id: id, type: .file, payload: SyncPayloads.encode(file), content: read.content),
-            SentRecord(base: .init(path: entry.path, digest: read.digest, origin: file.origin), baseContent: read.text, staged: read.staged)
+            SentRecord(base: agreed, baseContent: read.text, staged: read.staged)
         )
     }
 }

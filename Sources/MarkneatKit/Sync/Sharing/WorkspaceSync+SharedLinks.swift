@@ -11,6 +11,7 @@ extension WorkspaceSync {
         if record.modifiedBy != .thisAccount, before.map({ $0.path != place.agreed.path }) == true {
             store.noteFreed([id])
         }
+        let isShareNew = place.agreed.share(after: before).map { $0 != before?.lastShare } == true
         let isSharedAnew = shareArrived(in: place, after: before, store: store)
         if LockedNoteEnvelope.isLocked(place.incoming) {
             store.sealLinks(of: id, as: place.incoming, keys: keys)
@@ -19,11 +20,13 @@ extension WorkspaceSync {
             return
         }
         let (kept, wasInShare) = (store.links(of: id), before.map { Self.isNoteInShare($0, at: place.target) } == true)
-        let isOwn = record.modifiedBy == .thisAccount && before.map { Self.follows(place, $0) } == true && kept?.isUnread != true
+        let isByThisAccount = record.modifiedBy == .thisAccount
+        let isOwn = isByThisAccount && before.map { Self.follows(place, $0) } == true && kept?.isUnread != true
         // Someone else may point this person's link at another file, which is no rename.
         let renames = isOwn && kept != nil ? renames(in: place) : nil
-        // Out of any share, only this account's devices change it.
-        guard wasInShare || Self.isNoteInShare(place.agreed, at: place.target) || renames != nil,
+        // Out of any share, only this account's devices change it, or save what others did while it was in one.
+        let isAnothers = !isByThisAccount && MarkdownFileTypes.isMarkdown(URL(fileURLWithPath: place.target))
+        guard wasInShare || Self.isNoteInShare(place.agreed, at: place.target) || isShareNew || isAnothers || renames != nil,
               kept == nil || isSharedAnew || before?.digest != place.agreed.digest else {
             return
         }
@@ -58,13 +61,14 @@ extension WorkspaceSync {
     /// Has what's kept of the links of `place` hold in a share this device didn't make, which may bring someone else's, ones
     /// first added here included. Returns whether they're to be noted again, whatever the version holds.
     private func shareArrived(in place: FilePlacement, after before: SyncBaseStore.Base?, store: SyncBaseStore) -> Bool {
-        let (id, share) = (place.id, place.agreed.shareName)
+        let (id, share) = (place.id, place.agreed.share(after: before))
         guard !store.madeShare(share, of: id) else {
             store.keepOfferedLinks(of: id)
             return false
         }
-        let isShared = share != nil && before?.shareName != share
-        if Self.isNoteInShare(place.agreed, at: place.target), store.isOffered(id) {
+        // One that came and went before this device heard of it too.
+        let isShared = share != nil && before?.lastShare != share
+        if store.isOffered(id), isShared || place.isOthers || Self.isNoteInShare(place.agreed, at: place.target) {
             store.dropOfferedLinks(of: id)
         } else if isShared {
             store.forgetOwnLinks(of: id, keys: keys)
@@ -112,6 +116,7 @@ extension WorkspaceSync {
     /// Sharing a note, or ending that, saves another person's version again with what they based it on.
     private static func follows(_ place: FilePlacement, _ base: SyncBaseStore.Base) -> Bool {
         let isSharedAlike = base.shareName == place.agreed.shareName && base.parent == place.agreed.parent
+            && base.lastShare == place.agreed.share(after: base)
         return base.digest == place.agreed.digest || isSharedAlike && base.digest == place.basedOn
     }
 

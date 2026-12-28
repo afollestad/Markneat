@@ -19,7 +19,9 @@ extension SyncBaseStore {
 
     /// The zones keeping what outlives this Mac forgetting them (`forget`).
     var zonesWithHistory: Set<SyncZone> {
-        Set(zones.filter { !$0.value.priorDigests.isEmpty || !$0.value.keptOut.isEmpty || !$0.value.unreadNotes.isEmpty }.keys)
+        Set(zones.filter { _, records in
+            !records.priorDigests.isEmpty || !records.keptOut.isEmpty || !records.unreadNotes.isEmpty
+        }.keys)
     }
 
     /// Keeps only `kept` of the digests `zone` keeps of what its files held before this Mac forgot it.

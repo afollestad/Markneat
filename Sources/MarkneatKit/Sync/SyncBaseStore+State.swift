@@ -31,12 +31,21 @@ extension SyncBaseStore {
         /// `SyncRecord.parent` and `shareName` as the server's version holds them.
         var parent: String?
         var shareName: String?
+        /// The share a note is in, or was in last (`share(after:)`).
+        var lastShare: String?
         /// When a shared file took its path: its version's `SyncPayloads.File.placedAt`, else that version's own time, but for
         /// another account's version that took it, when the server saved that (`placed(_:by:)`).
         var placedAt: Date?
         /// When the file last gone from here was created, which tells it, put back (`WorkspaceSync.heldDeletions`), from
         /// another given its name.
         var goneCreated: Date?
+
+        /// The share a note is in, or was in last, as agreed after `earlier`. A version holding the same content may name one
+        /// from before that: neither making a share nor ending it saves the note again.
+        func share(after earlier: Base?) -> String? {
+            let known = earlier?.lastShare
+            return shareName ?? (digest == earlier?.digest ? known ?? lastShare : lastShare ?? known)
+        }
 
         /// This base as the server's version of `record`.
         func agreeing(with record: SyncRecord) -> Base {
@@ -45,9 +54,11 @@ extension SyncBaseStore {
             base.changeTag = record.changeTag
             base.parent = record.parent
             base.shareName = record.shareName
+            let file = record.type == .file ? SyncPayloads.decode(SyncPayloads.File.self, from: record.payload) : nil
+            base.lastShare = file?.lastShare
             if record.parent == nil, record.shareName == nil {
                 base.placedAt = nil
-            } else if let file = SyncPayloads.decode(SyncPayloads.File.self, from: record.payload) {
+            } else if let file {
                 base.placedAt = file.placedAt ?? record.trustedEditedAt
             }
             if record.type == .workspace {

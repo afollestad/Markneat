@@ -40,6 +40,9 @@ enum SyncPayloads {
         /// When a shared file took its path, carried by each version after the one that moved it there, which leaves it
         /// out (`SyncBaseStore.Base.placedAt`).
         var placedAt: Date?
+        /// The share a note is in, or was in last, by which a device that never saw it knows others may have changed the note
+        /// (`SyncBaseStore.Base.lastShare`).
+        var lastShare: String?
     }
 
     struct Tombstone: Codable, Equatable {

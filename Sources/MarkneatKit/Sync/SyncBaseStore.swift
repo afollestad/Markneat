@@ -98,6 +98,7 @@ final class SyncBaseStore {
             base.parent = earlier.parent
             base.shareName = earlier.shareName
         }
+        base.lastShare = base.share(after: earlier)
         changeRecords(in: id.zone) { records in
             records.bases[id.name] = base
             if base.shareName != nil || base.parent != nil {
