@@ -269,12 +269,15 @@ extension WorkspaceWindowModelTests {
         window.setFiltering(true, by: "japan")
         await window.newFile(in: "")
         let made = try #require(window.openFile)
+        let session = try #require(window.document?.session)
+        try await waitUntil { session.phase == .ready }
         window.filesChanged([WorkspaceFileEvent(path: real + "/" + made, flags: .created)])
         _ = await window.fileIndexSettled()
         #expect(listed(window) == ["Recipes/Miso.md", "Trips/Kyoto.md", made])
 
         // Renamed by another app, its FSEvents heard before the session follows it.
         let moved = notes.appendingPathComponent("Soup.md")
+        session.suspendPresenting()
         try FileManager.default.moveItem(at: notes.appendingPathComponent(made), to: moved)
         let redraws = Mutex(false)
         withObservationTracking { _ = window.filteredFiles() } onChange: { redraws.withLock { $0 = true } }
