@@ -86,6 +86,57 @@ public enum WorkspaceSearcher {
         }
     }
 
+    /// The files of a search's results that it wouldn't find now.
+    public struct Outdated: Equatable, Sendable {
+        /// Locked, through a link too, or taken off this device, as iOS does with a file changed elsewhere, locked maybe.
+        public var locked: Set<String> = []
+        /// Renamed, maybe before a lock, or deleted.
+        public var gone: Set<String> = []
+    }
+
+    /// Which of `results` a lock may have taken back since. With `events`, only locked ones they tell of, as an app may take a
+    /// file away for a moment to save it.
+    public static func outdated(among results: [String], after events: [WorkspaceFileEvent]? = nil, in root: URL) async -> Outdated {
+        await withCheckedContinuation { continuation in
+            // Not a task, as `search(_:in:root:reading:)` says.
+            DispatchQueue.global(qos: .userInitiated).async {
+                let isUntold = events?.contains { !$0.flags.isDisjoint(with: [.mustRescan, .rootChanged]) } ?? true
+                let changed = Set(events?.map(\.path) ?? [])
+                let folder = FileTreeLister.realPath(of: root)
+                var outdated = Outdated()
+                for path in results where isUntold || Self.isTold(of: path, in: folder, by: changed) {
+                    let url = WorkspacePaths.url(of: path, in: root)
+                    var info = stat()
+                    if stat(url.path, &info) != 0 {
+                        if events == nil {
+                            outdated.gone.insert(path)
+                        }
+                    } else if isTakenBack(info, isLocked: MarkdownFileStore.isLocked(url)) {
+                        outdated.locked.insert(path)
+                    }
+                }
+                continuation.resume(returning: outdated)
+            }
+        }
+    }
+
+    /// Reads only a file held here: another would download first.
+    static func isTakenBack(_ info: stat, isLocked: @autoclosure () -> Bool) -> Bool {
+        info.st_flags & UInt32(SF_DATALESS) != 0 || isReadable(info) && isLocked()
+    }
+
+    /// Whether `changed` holds the file at `path` in `folder`, or a folder above it: one moved in says nothing of its files.
+    private static func isTold(of path: String, in folder: String, by changed: Set<String>) -> Bool {
+        var path = path
+        while !path.isEmpty {
+            if changed.contains(folder + "/" + path) {
+                return true
+            }
+            path = (path as NSString).deletingLastPathComponent
+        }
+        return false
+    }
+
     /// Every match of `query` in `text`, up to `limit`, and whether there were more.
     static func matches(
         of query: String,

@@ -57,6 +57,48 @@ extension WorkspaceBrowser {
         }
     }
 
+    /// Drops what the results show of the notes at `paths`, just locked, under any name.
+    func forgetSearchMatches(in paths: Set<String>) {
+        guard !searchQuery.isEmpty else {
+            return
+        }
+        dropSearchMatches(in: paths)
+        if !isSearching {
+            forgetLockedMatches(after: nil)
+        }
+    }
+
+    /// Drops what the results show of notes another device locked, which `events` may tell of; `nil` checks every one.
+    func forgetLockedMatches(after events: [WorkspaceFileEvent]?) {
+        guard let root, !searchResults.isEmpty else {
+            return
+        }
+        Task { [weak self, paths = searchResults.map(\.path)] in
+            var outdated = await WorkspaceSearcher.outdated(among: paths, after: events, in: root)
+            guard let self, self.root == root else {
+                return
+            }
+            // Several notes locked at once each check: only the first crawls for one that's gone.
+            outdated.gone.formIntersection(searchResults.map(\.path))
+            let all = outdated.locked.union(outdated.gone)
+            if !all.isEmpty {
+                dropSearchMatches(in: all, searchesAgain: !outdated.gone.isEmpty)
+            }
+        }
+    }
+
+    /// A search under way, which may have read one before its lock, starts again. So does one that's done if it
+    /// `searchesAgain`, for a note that's only renamed.
+    private func dropSearchMatches(in paths: Set<String>, searchesAgain: Bool = false) {
+        searchResults.removeAll { paths.contains($0.path) }
+        if searchesAgain {
+            fileIndexQueue.recrawl()
+        }
+        if isSearching || searchesAgain {
+            searchQueryChanged()
+        }
+    }
+
     /// The files a search reads: the tag filters' notes once every file's tags are read, or every file.
     private func searchedFiles(in index: WorkspaceFileIndex) async -> [String]? {
         guard !tagFilters.isEmpty else {

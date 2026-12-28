@@ -37,6 +37,16 @@ package final class FileIndexQueue {
         enqueue { index in await index?.updated(for: events) }
     }
 
+    /// Crawls the workspace again, for a file found gone before its event came.
+    package func recrawl() {
+        enqueue { index in
+            guard let index else {
+                return nil
+            }
+            return await WorkspaceFileIndex.crawl(index.root)
+        }
+    }
+
     /// Drops the index, stopping every crawl and update under way: an update queued behind a crawl doesn't stop the
     /// crawl it waits on.
     package func forget() {

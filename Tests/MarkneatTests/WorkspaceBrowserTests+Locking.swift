@@ -93,7 +93,29 @@ extension WorkspaceBrowserTests {
     }
 
     @Test
-    func aNoteLockedWhileSearchedLosesItsMatches() async throws {
+    func aNoteLockedElsewhereLosesItsMatchesThoughNotOpen() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        try notes(in: app, ["Kyoto.md": "Temples\n"])
+        let browser = await browse(app)
+        try await app.services.notes.setPassword("one", hint: nil)
+        app.services.notes.setTimeout(.never)
+        let key = try #require(app.services.notes.key)
+        browser.searchQuery = "temples"
+        await app.clock.waitForSleepers(1)
+        app.clock.advance(by: WorkspaceBrowser.searchDelay)
+        try await waitUntil { browser.searchResults.map(\.path) == ["Kyoto.md"] && !browser.isSearching }
+
+        let root = try #require(browser.root)
+        try await FileWork.offMain { try MarkdownFileStore.lock(root.appendingPathComponent("Kyoto.md"), with: key) }
+        browser.filesChanged([WorkspaceFileEvent(path: FileTreeLister.realPath(of: root) + "/Kyoto.md", flags: .modified)])
+        try await waitUntil { browser.searchResults.isEmpty }
+        await browser.deactivate()
+    }
+
+    /// `renamed`: on another device, while it's open here.
+    @Test(arguments: [false, true])
+    func aNoteLockedWhileSearchedLosesItsMatches(renamed: Bool) async throws {
         let app = TestApp()
         defer { app.cleanUp() }
         try notes(in: app, ["Kyoto.md": "Temples\n"])
@@ -105,10 +127,25 @@ extension WorkspaceBrowserTests {
         app.clock.advance(by: WorkspaceBrowser.searchDelay)
         try await waitUntil { browser.searchResults.map(\.path) == ["Kyoto.md"] && !browser.isSearching }
 
-        #expect(await browser.lock("Kyoto.md", readableImages: 0) == .done("Kyoto.md"))
-        await app.clock.waitForSleepers(2)
-        app.clock.advance(by: WorkspaceBrowser.searchDelay)
-        try await waitUntil { browser.searchResults.isEmpty && !browser.isSearching }
+        var path = "Kyoto.md"
+        if renamed {
+            let note = try #require(browser.open(path))
+            try await waitUntil { note.canEdit }
+            let root = try #require(browser.root)
+            path = "Trip.md"
+            try CoordinatedFiles.move(root.appendingPathComponent("Kyoto.md"), to: root.appendingPathComponent(path))
+            try await waitUntil { note.path == path }
+        }
+        #expect(await browser.lock(path, readableImages: 0) == .done(path))
+        try await waitUntil { browser.searchResults.isEmpty }
+        if renamed {
+            // It searches again, for one that's only renamed.
+            try await waitUntil { browser.isSearching }
+            await app.clock.waitForSleepers(2)
+            app.clock.advance(by: WorkspaceBrowser.searchDelay)
+        }
+        try await waitUntil { !browser.isSearching }
+        #expect(browser.searchResults.isEmpty)
         await browser.deactivate()
     }
 

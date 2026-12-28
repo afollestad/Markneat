@@ -10,8 +10,14 @@ extension OpenDocument {
                 }
             },
             Task { [weak self, session] in
-                for await isProtected in Observations({ [session] in session.isProtected }) where isProtected {
-                    self?.onLock?()
+                // `nil` until it loads.
+                let states = Observations { [session] in session.isProtected ? true : session.phase == .ready ? false : nil }
+                var wasPlain = false
+                for await isProtected in states {
+                    if isProtected == true {
+                        self?.onLock?(wasPlain)
+                    }
+                    wasPlain = isProtected == false
                 }
             }
         ]

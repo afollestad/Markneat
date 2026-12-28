@@ -19,14 +19,18 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Clears what the sidebar shows and keeps of the open note's text as it's locked.
+    /// Clears what the sidebar, its search included, shows and keeps of the open note's text as it's locked.
     func followLock(of document: OpenDocument) {
-        document.onLock = { [weak self, weak document] in
+        document.onLock = { [weak self, weak document] wasPlain in
             guard let self, let document, self.document === document else {
                 return
             }
             if let openFile {
                 tagIndex?.notesLocked([openFile])
+                // No search shows one that was locked all along.
+                if wasPlain {
+                    forgetSearchMatches(in: [openFile])
+                }
             }
             if let openFileRealPath {
                 services.summaries.noteLocked(at: openFileRealPath)

@@ -50,7 +50,7 @@ package final class OpenDocument {
     @ObservationIgnored var onTasksChange: (@MainActor (TaskProgress) -> Void)?
     /// Told the note is locked, as it opens, or while it's open. Neither its tags nor its tasks are told from then on:
     /// its row shows nothing of its text, though it's unlocked.
-    @ObservationIgnored var onLock: (@MainActor () -> Void)?
+    @ObservationIgnored var onLock: (@MainActor (_ wasPlain: Bool) -> Void)?
     /// What its gate asks with, kept from one lock to the next: a turned iPhone rebuilds the gate, which mustn't ask anew.
     @ObservationIgnored var unlocking: NotesUnlockModel?
     /// The words in the rendered view's selection, while it has one, for the status bar.

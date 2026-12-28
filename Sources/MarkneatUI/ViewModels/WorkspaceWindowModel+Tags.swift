@@ -53,9 +53,7 @@ extension WorkspaceWindowModel {
             return
         }
         tagIndex?.notesLocked(paths)
-        if !searchQuery.isEmpty {
-            searchQueryChanged()
-        }
+        forgetSearchMatches(in: Set(paths))
     }
 
     /// Writes the tags read so far, as the app quits.

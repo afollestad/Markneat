@@ -153,6 +153,7 @@ package final class WorkspaceBrowser {
         }
         fileIndexQueue.update(for: events)
         services.summaries.filesChanged(events)
+        forgetLockedMatches(after: events)
         if events.contains(where: { !$0.flags.isDisjoint(with: [.removed, .renamed, .mustRescan, .rootChanged]) }) {
             checkMarkedFiles()
         }
@@ -430,9 +431,7 @@ extension WorkspaceBrowser: WorkspaceWindowing {
             return
         }
         tagIndex?.notesLocked(paths)
-        if !searchQuery.isEmpty {
-            searchQueryChanged()
-        }
+        forgetSearchMatches(in: Set(paths))
     }
 
     /// `path` came back from Recently Deleted: what this device remembered of it comes back too.

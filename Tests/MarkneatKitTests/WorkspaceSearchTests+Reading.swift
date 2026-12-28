@@ -122,4 +122,48 @@ extension WorkspaceSearchTests {
         )
         #expect(unedited.start == place.start && unedited.end == place.end)
     }
+
+    @Test
+    func aLockOutdatesItsNotesResultsUnderEveryName() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let secret = try folder.write("PIN\n", to: "Trips/Secret.md")
+        let other = try folder.write("Call\n", to: "Other.md")
+        try FileManager.default.createSymbolicLink(at: folder.url.appendingPathComponent("Link.md"), withDestinationURL: secret)
+        try MarkdownFileStore.lock(secret, with: .unstretched(salt: 1))
+        let results = ["Trips/Secret.md", "Other.md", "Link.md", "Renamed since.md"]
+        let outdated = await WorkspaceSearcher.outdated(among: results, in: folder.url)
+        #expect(outdated == .init(locked: ["Trips/Secret.md", "Link.md"], gone: ["Renamed since.md"]))
+
+        let real = FileTreeLister.realPath(of: folder.url)
+        func told(_ path: String, _ flags: WorkspaceFileEvent.Flags = .modified) async -> Set<String> {
+            await WorkspaceSearcher.outdated(among: results, after: [WorkspaceFileEvent(path: real + path, flags: flags)], in: folder.url)
+                .locked
+        }
+        #expect(await told("/Trips/Secret.md") == ["Trips/Secret.md"])
+        #expect(await told("/Trips", .renamed) == ["Trips/Secret.md"])
+        #expect(await told("/" + other.lastPathComponent).isEmpty)
+        #expect(await told("", .mustRescan) == ["Trips/Secret.md", "Link.md"])
+        // An app may take it away for a moment to save it.
+        let away = [WorkspaceFileEvent(path: real + "/Renamed since.md", flags: .removed)]
+        #expect(await WorkspaceSearcher.outdated(among: results, after: away, in: folder.url) == .init())
+    }
+
+    /// The system alone marks a file as not held here.
+    @Test
+    func aFileTakenOffThisDeviceOutdatesItsResultsUnread() {
+        var info = stat()
+        info.st_mode = S_IFREG
+        #expect(!WorkspaceSearcher.isTakenBack(info, isLocked: false))
+        #expect(WorkspaceSearcher.isTakenBack(info, isLocked: true))
+        info.st_flags = UInt32(SF_DATALESS)
+        var isRead = false
+        let read = { () -> Bool in
+            isRead = true
+            return false
+        }
+        // `#expect` would read the argument itself.
+        let isTakenBack = WorkspaceSearcher.isTakenBack(info, isLocked: read())
+        #expect(isTakenBack && !isRead)
+    }
 }

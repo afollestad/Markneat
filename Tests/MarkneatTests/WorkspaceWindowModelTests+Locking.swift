@@ -139,7 +139,7 @@ extension WorkspaceWindowModelTests {
         window.searchQuery = "sunscreen"
         await app.clock.waitForSleepers(1)
         app.clock.advance(by: WorkspaceWindowModel.searchDelay)
-        try await waitUntil { !window.searchResults.isEmpty }
+        try await waitUntil { !window.searchResults.isEmpty && !window.isSearching }
         #expect(window.tags(for: node)?.tags == ["beach"])
 
         try await app.services.notes.setPassword("one", hint: nil)
@@ -148,9 +148,7 @@ extension WorkspaceWindowModelTests {
         #expect(window.summary(for: node)?.state == .empty)
         #expect(window.summary(for: node)?.isLocked == true)
         #expect(window.tags(for: node)?.tags.isEmpty != false)
-        await app.clock.waitForSleepers(1)
-        app.clock.advance(by: WorkspaceWindowModel.searchDelay)
-        try await waitUntil { window.searchResults.isEmpty && !window.isSearching }
+        #expect(window.searchResults.isEmpty && !window.isSearching)
         await window.deactivate()
     }
 
