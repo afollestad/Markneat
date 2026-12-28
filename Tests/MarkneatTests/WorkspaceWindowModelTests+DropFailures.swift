@@ -171,10 +171,37 @@ extension WorkspaceWindowModelTests {
         let window = await app.window(.internal(.notes))
         ["One", "Two"].forEach { window.show(WorkspaceError($0, message: "")) }
         window.error = nil
-        window.alertClosed()
+        window.coverClosed()
         window.show(WorkspaceError("Three", message: ""))
         await window.errors.raising?.value
         #expect(await Self.alerts(of: window).map(\.title) == ["Two", "Three"])
+        await window.deactivate()
+    }
+
+    /// Said before the sheet closes, as a move says it, or after, as an export does.
+    @Test
+    func errorsOfATransferWaitForItsSheetToClose() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = await app.window(.internal(.notes))
+        window.folderTransfer = FolderTransferProgress(direction: .moving, name: "Trips")
+        window.show(WorkspaceError("One", message: ""))
+        #expect(window.error == nil)
+        window.folderTransfer = nil
+        window.show(WorkspaceError("Two", message: ""))
+        #expect(window.error == nil)
+        await window.errors.raising?.value
+        #expect(window.error?.title == "One")
+
+        // The first is dismissed under another transfer's sheet, which the second waits for in turn.
+        window.folderTransfer = FolderTransferProgress(direction: .moving, name: "Trips")
+        window.error = nil
+        window.coverClosed()
+        await window.errors.raising?.value
+        #expect(window.error == nil)
+        window.folderTransfer = nil
+        await window.errors.raising?.value
+        #expect(window.error?.title == "Two")
         await window.deactivate()
     }
 
@@ -184,7 +211,7 @@ extension WorkspaceWindowModelTests {
         while let error = window.error {
             alerts.append(error)
             window.error = nil
-            window.alertClosed()
+            window.coverClosed()
             await window.errors.raising?.value
         }
         return alerts

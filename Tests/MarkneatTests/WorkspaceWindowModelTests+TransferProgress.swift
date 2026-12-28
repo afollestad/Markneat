@@ -41,7 +41,7 @@ extension WorkspaceWindowModelTests {
         hold.letGo()
         await copying.value
         #expect(window.folderTransfer == nil)
-        #expect(window.error == nil)
+        #expect(!window.showsErrors)
         #expect(!manager.canUndo)
         #expect(try FileManager.default.contentsOfDirectory(atPath: notes.appendingPathComponent("Archive").path).isEmpty)
 
@@ -120,7 +120,7 @@ extension WorkspaceWindowModelTests {
         hold.letGo()
         hold.stop()
         await window.lastFileUndo?.value
-        #expect(window.error == nil)
+        #expect(!window.showsErrors)
         #expect(try FileManager.default.contentsOfDirectory(atPath: notes.appendingPathComponent("Other").path).isEmpty)
         #expect(manager.undoActionName == "Copy")
         await settle(window) { manager.undo() }
@@ -154,7 +154,7 @@ extension WorkspaceWindowModelTests {
         hold.letGo()
         hold.stop()
         await moving.value
-        #expect(window.error == nil)
+        #expect(!window.showsErrors)
         #expect(window.openFile == "Trip.md")
         #expect(FileManager.default.fileExists(atPath: trip.path))
         await window.deactivate()

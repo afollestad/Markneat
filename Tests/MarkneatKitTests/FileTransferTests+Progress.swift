@@ -257,6 +257,57 @@ extension FileTransferTests {
         }
     }
 
+    /// By its path in the folder, as names repeat; one in a package by the package's, as Finder shows nothing inside it.
+    @Test(arguments: [("Trips/B.md", "Trips/B.md"), ("Trips/Map.bundle/Contents/x", "Trips/Map.bundle")])
+    func aCopyStoppedByAFileItCantReadNamesIt(closed: String, named: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try folder.write("# A\n", to: "Vault/A.md")
+        let path = try folder.write("closed", to: "Vault/" + closed).path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: path)
+        let vault = folder.url.appendingPathComponent("Vault")
+        let copy = folder.url.appendingPathComponent("Copy")
+        let inventory = try await FolderCopier.inventory(of: vault)
+
+        await #expect(throws: UnreadableFileError(path: named)) {
+            try await FolderCopier.copy(inventory, from: vault, into: copy) { _ in }
+        }
+        #expect(!FileManager.default.fileExists(atPath: copy.path))
+    }
+
+    @Test
+    func aCopyStoppedByAFileThatWentNamesIt() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let note = try folder.write("# B\n", to: "Vault/Trips/B.md")
+        let vault = folder.url.appendingPathComponent("Vault")
+        let inventory = try await FolderCopier.inventory(of: vault)
+        try FileManager.default.removeItem(at: note)
+
+        await #expect(throws: UnreadableFileError(path: "Trips/B.md")) {
+            try await FolderCopier.copy(inventory, from: vault, into: folder.url.appendingPathComponent("Copy")) { _ in }
+        }
+    }
+
+    /// Such as a full disk; a package's link leading nowhere copies as it is, so it isn't what failed.
+    @Test(arguments: ["B.md", "Map.bundle/Contents/x"])
+    func aCopyStoppedWhereItsGoingBlamesNoFile(file: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let written = try folder.write("open", to: "Vault/Trips/" + file)
+        let link = written.deletingLastPathComponent().appendingPathComponent("Gone").path
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: "nowhere")
+        let vault = folder.url.appendingPathComponent("Vault")
+        var inventory = try await FolderCopier.inventory(of: vault)
+        // Never made in the copy, so nothing can be written there.
+        inventory.folders = []
+
+        let error = await #expect(throws: (any Error).self) {
+            try await FolderCopier.copy(inventory, from: vault, into: folder.url.appendingPathComponent("Copy")) { _ in }
+        }
+        #expect(!(error is UnreadableFileError))
+    }
+
     @Test
     func aListingCancelledBeforeAFolderItCantReadSaysItWasCancelled() throws {
         let folder = try TemporaryFolder()

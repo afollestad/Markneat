@@ -9,7 +9,7 @@ final class WindowErrors {
     /// How many were ever reported, for telling whether a step said anything.
     @ObservationIgnored fileprivate(set) var count = 0
     fileprivate var waiting: [WorkspaceError] = []
-    /// Raises the next of `waiting` once the alert that closed is out of the way.
+    /// Raises the next of `waiting` once the alert or sheet that closed is out of the way.
     @ObservationIgnored fileprivate(set) var raising: Task<Void, Never>?
 }
 
@@ -66,17 +66,18 @@ extension WorkspaceWindowModel {
         return true
     }
 
-    /// Shows `error`, after an alert already up: SwiftUI ignores a change to that one, which its OK would then clear unseen.
+    /// Shows `error`, after a folder transfer's sheet or an alert already up: SwiftUI ignores a change to that alert, which
+    /// its OK would then clear unseen.
     func show(_ error: WorkspaceError) {
-        if self.error == nil, errors.raising == nil {
+        if self.error == nil, errors.raising == nil, folderTransfer == nil {
             self.error = error
         } else {
             errors.waiting.append(error)
         }
     }
 
-    /// The alert was dismissed: the next goes up, once it has left, as iOS never shows one raised before that.
-    package func alertClosed() {
+    /// What covered the window closed: the next alert goes up once that has left, as iOS never shows one raised before.
+    package func coverClosed() {
         guard error == nil, errors.raising == nil else {
             return
         }
@@ -85,8 +86,9 @@ extension WorkspaceWindowModel {
                 _ = await system.sheetsClose(in: window)
             }
             errors.raising = nil
-            if !errors.waiting.isEmpty {
-                self?.error = errors.waiting.removeFirst()
+            // Another transfer's sheet may have come up meanwhile.
+            if let self, folderTransfer == nil, !errors.waiting.isEmpty {
+                error = errors.waiting.removeFirst()
             }
         }
     }

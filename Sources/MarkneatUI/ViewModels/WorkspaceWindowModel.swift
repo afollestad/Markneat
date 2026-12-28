@@ -145,6 +145,9 @@ package final class WorkspaceWindowModel {
         didSet {
             showsFolderTransfer = folderTransfer != nil
             shownFolderTransfer = folderTransfer ?? shownFolderTransfer
+            if folderTransfer == nil {
+                coverClosed()
+            }
         }
     }
     /// Whether a folder transfer is under way, read instead of `folderTransfer` as `showsExportProgress` is.

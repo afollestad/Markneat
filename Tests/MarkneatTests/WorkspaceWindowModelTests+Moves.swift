@@ -271,6 +271,33 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    @Test
+    func importAndExportNameAFileTheyCantRead() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let idea = try outside.write("# Idea\n", to: "Vault/Ideas/Idea.md")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: idea.path)
+        let notes = try Self.notes(in: app, files: ["Archive/Log.md": "# Log\n"])
+        let window = await app.window(.internal(.notes))
+
+        app.system.folderToImport = outside.url.appendingPathComponent("Vault")
+        await window.importFolder()
+        try await waitUntil { window.error != nil }
+        #expect(window.error?.title == "Couldn't Import “Vault”")
+        #expect(window.error?.message.contains("“Ideas/Idea.md”") == true)
+        window.error = nil
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: notes.appendingPathComponent("Archive/Log.md").path)
+        app.system.exportFolder = outside.url
+        await window.exportWorkspace()
+        try await waitUntil { window.error != nil }
+        #expect(window.error?.title == "Couldn't Export “Notes”")
+        #expect(window.error?.message.contains("“Archive/Log.md”") == true)
+        await window.deactivate()
+    }
+
     /// A workspace whose name holds `/` exports under its folder's safe name rather than failing or nesting.
     @Test
     func exportUsesTheWorkspaceFoldersName() async throws {
@@ -283,7 +310,7 @@ extension WorkspaceWindowModelTests {
 
         app.system.exportFolder = outside.url
         await window.exportWorkspace()
-        #expect(window.error == nil)
+        #expect(!window.showsErrors)
         #expect(try FileManager.default.contentsOfDirectory(atPath: outside.url.path) == ["Work-Life"])
         await window.deactivate()
     }

@@ -40,6 +40,53 @@ extension SnapshotTests {
         await model.deactivate()
     }
 
+    /// Its error is said as its progress sheet closes.
+    @Test func anExportThatFailsAtOnceSaysWhy() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let root = try #require(mobile.services.workspaces.directory(for: .notes))
+        let closed = root.appendingPathComponent("Closed.md")
+        try Data("Text\n".utf8).write(to: closed)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: closed.path)
+        let model = WorkspaceWindowModel(workspace: .internal(.notes), services: mobile.services, editor: mobile.editor)
+        await model.activate()?.value
+        let window = try shownWindow()
+        defer { window.isHidden = true }
+        window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+        try await poll { model.hostWindow === window }
+
+        await model.exportWorkspace()
+        try await poll { (MobileSystem.topController(in: window) as? UIAlertController)?.message?.contains("“Closed.md”") == true }
+        await MobileSystem.transitionsEnd(in: window)
+        model.error = nil
+        try await poll { window.rootViewController?.presentedViewController == nil }
+        await model.deactivate()
+    }
+
+    /// Its error is said before its progress sheet closes.
+    @Test func aMoveThatFailsAsItsProgressShowsSaysWhy() async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let model = WorkspaceWindowModel(workspace: .internal(.notes), services: mobile.services, editor: mobile.editor)
+        await model.activate()?.value
+        let window = try shownWindow()
+        defer { window.isHidden = true }
+        window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+        try await poll { model.hostWindow === window }
+        model.folderTransfer = FolderTransferProgress(direction: .moving, name: "Trips")
+        try await poll { window.rootViewController?.presentedViewController != nil }
+
+        model.show(WorkspaceError("Failed", message: ""))
+        model.folderTransfer = nil
+        try await poll { (MobileSystem.topController(in: window) as? UIAlertController)?.title == "Failed" }
+        await MobileSystem.transitionsEnd(in: window)
+        model.error = nil
+        try await poll { window.rootViewController?.presentedViewController == nil }
+        await model.deactivate()
+    }
+
     @Test func aLockQuestionIsAnAlertOnceItsRowHasScrolledAway() async throws {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }

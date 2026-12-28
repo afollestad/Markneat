@@ -186,16 +186,38 @@ public enum FolderCopier {
     ) throws {
         let origin = source.appendingPathComponent(file.path)
         let landing = destination.appendingPathComponent(file.path)
-        if file.isPackage, coordinates {
-            // Whole, as the one file it is; `copyfile` copies no folder by itself.
-            try CoordinatedFiles.copy(origin, to: landing)
-        } else if file.isPackage {
-            try FileManager.default.copyItem(at: origin, to: landing)
-        } else if coordinates {
-            try CoordinatedFiles.copy(origin, to: landing, progress: progress)
-        } else {
-            try CoordinatedFiles.copyUncoordinated(origin, to: landing, progress: progress)
+        do {
+            if file.isPackage, coordinates {
+                // Whole, as the one file it is; `copyfile` copies no folder by itself.
+                try CoordinatedFiles.copy(origin, to: landing)
+            } else if file.isPackage {
+                try FileManager.default.copyItem(at: origin, to: landing)
+            } else if coordinates {
+                try CoordinatedFiles.copy(origin, to: landing, progress: progress)
+            } else {
+                try CoordinatedFiles.copyUncoordinated(origin, to: landing, progress: progress)
+            }
+        } catch {
+            throw canRead(origin) ? error : UnreadableFileError(path: file.path)
         }
+    }
+
+    /// Whether `item`, and everything in it where it's a package, can be read. Asked once a copy fails, as its error
+    /// can't tell: the same code covers a place that can't be written to.
+    private static func canRead(_ item: URL) -> Bool {
+        let fileManager = FileManager.default
+        guard fileManager.isReadableFile(atPath: item.path) else {
+            return false
+        }
+        let contents = fileManager.enumerator(at: item, includingPropertiesForKeys: [.isSymbolicLinkKey])
+        while let url = contents?.nextObject() as? URL {
+            // A link copies as it is, wherever it leads.
+            let isLink = (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+            guard isLink || fileManager.isReadableFile(atPath: url.path) else {
+                return false
+            }
+        }
+        return true
     }
 
     /// What a symbolic link at `link`, a path inside `source` that led to `target`, leads to once copied into
@@ -300,5 +322,16 @@ public struct FolderInventory: Sendable, Equatable {
             byteCount += size
         }
         return true
+    }
+}
+
+/// A file a folder's copy stopped at, as it can't be read; the system's own error for one names nothing, or the folder
+/// the copy was going to.
+struct UnreadableFileError: LocalizedError, Equatable {
+    /// From the copied folder.
+    let path: String
+
+    var errorDescription: String? {
+        "“\(path)” couldn't be read. Make sure it's still there and that you have permission to open it, then try again."
     }
 }
