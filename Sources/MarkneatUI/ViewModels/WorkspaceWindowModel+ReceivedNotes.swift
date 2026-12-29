@@ -81,7 +81,7 @@ extension WorkspaceWindowModel {
 
     /// Leaves the shares of the notes other people share with this account at or below `path`, letting go of the open
     /// file first when it's inside; whether `path` is still there to move to the Trash. Edits that won't save keep the
-    /// open file, as in `trashItem`.
+    /// open file, as in `removeItem`.
     func leaveSharedNotes(at path: String) async -> Bool {
         let notes = services.iCloud.receivedNotes(at: path, in: workspace)
         guard !notes.isEmpty, let root else {

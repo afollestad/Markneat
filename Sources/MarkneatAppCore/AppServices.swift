@@ -94,6 +94,7 @@ package final class AppServices {
         tagClock: any Clock<Duration> = ContinuousClock(),
         storage: (any DocumentStorage)? = nil,
         conflictVersions: any ConflictVersionSource = SystemConflictVersions(),
+        trash: (any FileTrashing)? = nil,
         summarizer: any DocumentSummarizer
     ) {
         self.profile = profile
@@ -119,7 +120,7 @@ package final class AppServices {
             keys: noteKeys,
             trashDirectory: profile.trashDirectory
         )
-        files = FileOperations(trash: profile.trash, keys: noteKeys)
+        files = FileOperations(trash: trash ?? profile.trash, keys: noteKeys)
         summaries = DocumentSummaries(clock: clock, summarizer: summarizer, storeURL: profile.summariesURL)
         sketchDrafts = SketchDrafts(profile)
         summaries.onNoteChange = { [sketchDrafts] change in

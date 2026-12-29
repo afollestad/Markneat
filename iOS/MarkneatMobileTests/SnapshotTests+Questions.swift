@@ -146,6 +146,7 @@ extension SnapshotTests {
         WorkspaceConfirmation.openLink(URL(filePath: "/link")),
         .discardUnsavedEdits(file: "Secret.md", then: nil, trashing: nil),
         .lockNote("Secret.md", readableImages: 0),
+        .undoForGood("Copy", registered: 1),
         .resumeSketch("Secret.md")
     ])
     func aQuestionWithNothingToPointAtIsAnAlert(_ question: WorkspaceConfirmation) async throws {

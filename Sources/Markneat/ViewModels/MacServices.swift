@@ -50,6 +50,7 @@ final class MacServices {
         tagClock: any Clock<Duration> = ContinuousClock(),
         storage: (any DocumentStorage)? = nil,
         conflictVersions: any ConflictVersionSource = SystemConflictVersions(),
+        trash: (any FileTrashing)? = nil,
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = FSEventsWorkspaceMonitor.factory,
         updates: AppUpdateManager? = nil,
         updateHelper: PendingUpdateHelper = PendingUpdateHelper(),
@@ -80,6 +81,7 @@ final class MacServices {
             tagClock: tagClock,
             storage: storage,
             conflictVersions: conflictVersions,
+            trash: trash,
             summarizer: summarizer
         )
         editor = EditorServices(printer: printer, editorContextMenu: EditorContextMenu.items, system: system)

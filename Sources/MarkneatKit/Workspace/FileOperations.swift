@@ -104,11 +104,28 @@ public struct FileOperations: Sendable {
         try trash.trash(url, with: root.map { AssetAwareMover.ownImages(of: url, in: $0, unsaved: unsaved, keys: keys) } ?? [])
     }
 
-    /// Undoes a move or copy (`AssetAwareMover.undo(_:trash:)`), whose image copies go to this Trash; returns the notes
-    /// whose links couldn't be put back.
+    /// Whether `error` says that an item stayed because the volume it's on has no Trash, as a network one may not.
+    public static func hasNoTrash(_ error: any Error) -> Bool {
+        (error as? CocoaError)?.code == .featureUnsupported
+    }
+
+    /// Deletes `url` for good, with the images `moveToTrash(_:root:unsaved:)` would take along; returns the images'
+    /// paths from its folder, those that wouldn't go included.
+    public func deleteForGood(_ url: URL, root: URL?, unsaved: [URL]) throws -> [String] {
+        let images = root.map { AssetAwareMover.ownImages(of: url, in: $0, unsaved: unsaved, keys: keys) } ?? []
+        let companions = Self.paths(of: images, besides: url)
+        try PermanentDeletion().trash(url)
+        for companion in companions {
+            _ = try? PermanentDeletion().trash(companion.url)
+        }
+        return companions.map(\.path)
+    }
+
+    /// Undoes a move or copy (`AssetAwareMover.undo(_:trash:)`), whose copies go to this Trash, or `forGood`; returns the
+    /// notes whose links couldn't be put back.
     @discardableResult
-    public func undo(_ transfer: AssetAwareMover.Undo, rewrites: RewriteExpectations? = nil) throws -> [URL] {
-        try AssetAwareMover.undo(transfer, trash: trash, rewrites: rewrites)
+    public func undo(_ transfer: AssetAwareMover.Undo, rewrites: RewriteExpectations? = nil, forGood: Bool = false) throws -> [URL] {
+        try AssetAwareMover.undo(transfer, trash: forGood ? PermanentDeletion() : trash, rewrites: rewrites)
     }
 
     /// Puts `trashed`, an item `moveToTrash(_:root:unsaved:)` sent to the Trash, back at `original`, as undoing the move

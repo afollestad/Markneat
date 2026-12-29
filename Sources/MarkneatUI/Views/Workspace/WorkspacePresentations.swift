@@ -80,6 +80,10 @@ private struct WorkspaceQuestion {
             "“\((file as NSString).lastPathComponent)” Couldn't Be Saved"
         case .moveToTrash(let path):
             model.trashQuestion(path).title
+        case .deleteForGood(let path, let withImages):
+            model.deletionQuestion(path, withImages: withImages).title
+        case .undoForGood(let name, _):
+            "Undo \(name)?"
         case .openLink(let url):
             "Open “\(url.absoluteString)”?"
         case .lockNote(let path, _, _):
@@ -101,6 +105,10 @@ private struct WorkspaceQuestion {
             Text(model.unsavedReason)
         case .moveToTrash(let path):
             Text(model.trashQuestion(path).message)
+        case .deleteForGood(let path, let withImages):
+            Text(model.deletionQuestion(path, withImages: withImages).message)
+        case .undoForGood:
+            Text("There's no Trash where the copy is stored, so undoing deletes it for good. Originals stay where they are.")
         case .openLink:
             Text("This link opens another app.")
         case .lockNote(let path, let readableImages, _):
@@ -180,6 +188,12 @@ private struct WorkspaceConfirmationActions: View {
             Button(model.trashQuestion(path).action, role: .destructive) {
                 Task { await model.moveToTrash(path) }
             }
+        case .deleteForGood(let path, let withImages):
+            Button(model.deletionQuestion(path, withImages: withImages).action, role: .destructive) {
+                Task { await model.deleteForGood(path) }
+            }
+        case .undoForGood(let name, let registered):
+            Button("Delete", role: .destructive) { model.undoForGood(name, registered: registered) }
         case .openLink(let url):
             Button("Open") { model.confirmOpenLink(url) }
         case .lockNote(let path, let readableImages, _):

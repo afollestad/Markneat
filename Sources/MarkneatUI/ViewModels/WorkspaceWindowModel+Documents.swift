@@ -320,6 +320,7 @@ extension WorkspaceWindowModel {
             }
         } else if let trashing {
             await moveToTrash(trashing)
+            await reopenIfKept(file)
         }
     }
 

@@ -153,11 +153,17 @@ extension AppServices {
     }
 }
 
-/// What moving an item to the trash asks before it goes ahead.
+/// What moving an item to the trash, or deleting it for good, asks first.
 package struct TrashQuestion: Equatable {
     package let title: String
     package let message: String
     package let action: String
+
+    package init(title: String, message: String, action: String) {
+        self.title = title
+        self.message = message
+        self.action = action
+    }
 }
 
 /// How a device names its trash, and the way back from it.

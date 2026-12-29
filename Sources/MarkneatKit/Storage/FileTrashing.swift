@@ -1,7 +1,7 @@
 import Foundation
 
-/// Moves deleted files and folders to a Trash, so every deletion Markneat makes can be undone: in Finder, or on iOS in
-/// Recently Deleted (`RecentlyDeletedTrash`).
+/// Moves deleted files and folders to a Trash, so a deletion can be undone: in Finder, or on iOS in Recently Deleted
+/// (`RecentlyDeletedTrash`).
 ///
 /// Deletion is coordinated, so a `DocumentSession` presenting the item (or anything inside a folder) hears about it
 /// before it goes. Tests inject `DirectoryTrash`; the system one would fill the developer's real Trash.
@@ -41,6 +41,15 @@ public struct SystemTrash: FileTrashing {
         var trashed: NSURL?
         try CoordinatedFiles.delete(url) { try FileManager.default.trashItem(at: $0, resultingItemURL: &trashed) }
         return trashed as URL?
+    }
+}
+
+/// Deletes for good, for an item on a volume without a Trash, once the person agreed.
+struct PermanentDeletion: FileTrashing {
+    @discardableResult
+    func trash(_ url: URL) throws -> URL? {
+        try CoordinatedFiles.delete(url) { try FileManager.default.removeItem(at: $0) }
+        return nil
     }
 }
 

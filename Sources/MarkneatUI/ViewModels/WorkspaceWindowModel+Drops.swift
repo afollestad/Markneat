@@ -324,7 +324,7 @@ extension WorkspaceWindowModel {
         do {
             unrestored = try await putBack(undo)
         } catch {
-            await reopen(closing)
+            await undoFailed(of: landed, reopening: closing)
             throw error
         }
         if let landed {

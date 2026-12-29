@@ -103,14 +103,20 @@ extension WorkspaceWindowModel {
     }
 
     /// Shows why `step`, an undo or else a redo, couldn't be done, and puts it back on the undo manager where it was, by
-    /// way of `back`, for once it can be: a group that changed nothing, or one that reads a locked note. Any other takes
-    /// the window's file steps with it.
+    /// way of `back`, for once it can be: a group that changed nothing, or one that reads a locked note. One whose copy has
+    /// no Trash to go to asks to delete it instead. Any other takes the window's file steps with it.
     func stepFailed(_ step: FileUndoStep, _ error: any Error, back: FileUndoStep, undoing: Bool) {
         let group = error as? GroupUndoFailure
         let cause = group?.cause ?? error
         let isLocked = if case FileUndoError.locked = cause { true } else { false }
-        let retry = if let group { group.retry } else { isLocked ? step : nil }
-        if retry.map({ putBack($0, over: back, undoing: undoing) }) != true {
+        let hasNoTrash = undoing && FileOperations.hasNoTrash(cause)
+        let retry = if let group { group.retry } else { isLocked || hasNoTrash ? step : nil }
+        if let retry, putBack(retry, over: back, undoing: undoing) {
+            if hasNoTrash, confirmation == nil {
+                confirmation = .undoForGood(retry.name, registered: retry.registeredAt)
+                return
+            }
+        } else {
             dropAllFileUndo(through: back.registeredAt)
         }
         let title = "Couldn't \(undoing ? "Undo" : "Redo") \(step.name)"

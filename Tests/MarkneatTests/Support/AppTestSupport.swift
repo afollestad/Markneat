@@ -289,7 +289,8 @@ struct TestApp {
         monitorFactory: @escaping WorkspaceChangeMonitorFactory = { _, _ in nil },
         companionApp: CompanionApp? = nil,
         storage: (any DocumentStorage)? = nil,
-        conflictVersions: any ConflictVersionSource = SystemConflictVersions()
+        conflictVersions: any ConflictVersionSource = SystemConflictVersions(),
+        trash: (any FileTrashing)? = nil
     ) {
         mac = MacServices(
             profile: profile,
@@ -298,6 +299,7 @@ struct TestApp {
             tagClock: tagClock,
             storage: storage,
             conflictVersions: conflictVersions,
+            trash: trash,
             monitorFactory: monitorFactory,
             updates: updates,
             updateHelper: updateHelper,

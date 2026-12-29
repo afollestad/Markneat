@@ -36,6 +36,8 @@ final class FileUndoStep {
     var isDropped = false
     /// The step this one, its other way, goes back to instead of running: that one couldn't be done yet.
     var retried: FileUndoStep?
+    /// Whether its next run deletes for good what it would send to the Trash, as the person chose.
+    var deletesForGood = false
     /// The notes it can't be done without reading (`WorkspaceWindowModel.checkUnlocked(_:whileClosing:)`).
     var notes: [URL]
 
@@ -59,7 +61,8 @@ extension WorkspaceWindowModel {
         undoManagerOverride ?? hostWindow?.undoManager
     }
 
-    /// Runs `work` once every file operation and undo asked for before it is done.
+    /// Runs `work` once every file operation and undo asked for before it is done. Quitting and locking wait for
+    /// `work`, so it mustn't wait for the person's answer to a question.
     func serially(_ work: @escaping () async -> Void) async {
         let previous = transferring
         let task = Task {
@@ -132,6 +135,7 @@ extension WorkspaceWindowModel {
         let isWaitedFor = !services.noteKeys.isClosing
         // Whatever it's of: a step doesn't say which items it goes by.
         holdNaming()
+        let isForGood = step.deletesForGood
         let task = Task { [self] in
             defer { releaseNaming() }
             await previous?.value
@@ -143,7 +147,7 @@ extension WorkspaceWindowModel {
             }
             do {
                 try await checkUnlocked(step, whileClosing: isWaitedFor)
-                let done = try await run(self)
+                let done = try await Self.$deletesForGood.withValue(isForGood) { try await run(self) }
                 back.run = done.run
                 back.notes = done.notes
             } catch is CancellationError {
@@ -234,79 +238,6 @@ extension WorkspaceWindowModel {
         return await FileWork.onQueue { LinkFollower.undoing(followed, from: old, to: new, rewrites: rewrites, root: root) }
     }
 
-    // MARK: - Move to Trash
-
-    /// Moves `path` to the Trash, letting go of the open file first when it's inside; the step that puts it back, or
-    /// `nil` when there's none: edits that won't save keep the open file (`closeOpenFile(trashing:)` asks about them), or
-    /// the Trash didn't say where it went. With `expecting`, only that very item; its step takes back `answer`.
-    func trashItem(
-        _ path: String, expecting identity: FileIdentity? = nil, answering answer: StopSharingAnswer? = nil
-    ) async throws -> FileUndoStep? {
-        await settleSwitching()
-        let url = try place(of: path)
-        guard identity?.isSame(as: FileIdentity(of: url)) != false else {
-            throw FileUndoError.gone(url)
-        }
-        if holdsOpenFile(path) {
-            await closeOpenFile(trashing: path)
-            guard !holdsOpenFile(path) else {
-                return nil
-            }
-        }
-        let unsaved = await saveOpenNotes(beforeMoving: url)
-        let files = services.files
-        let root = root
-        let marks = services.workspaceState.marks(within: path, in: workspace)
-        let realPath = FileTreeLister.realPath(of: url)
-        // Finding a note's own images reads the workspace's notes (`FileWork.onQueue`).
-        let trashed = try await FileWork.onQueue { try files.moveToTrash(url, root: root, unsaved: unsaved) }
-        services.summaries.itemTrashed(at: realPath)
-        forgetItem(path)
-        await reloadFolders(of: trashed.map { Array($0.companions.keys) } ?? [], beside: path)
-        return trashed.map { trashed in
-            FileUndoStep(PlatformWords.trashAction) { model in
-                try await model.putBack(trashed, at: path, marks: marks, answer: answer)
-            }
-        }
-    }
-
-    /// Puts `trashed` back at `path`, with what this Mac remembered of it; the step that moves it to the Trash again.
-    private func putBack(_ trashed: TrashedItem, at path: String, marks: ItemMarks, answer: StopSharingAnswer?) async throws -> FileUndoStep {
-        let url = try place(of: path)
-        let (files, reserved) = (services.files, services.iCloud.sync?.linkedNames(around: url, besides: url))
-        let restored = try await FileWork.offMain { try files.putBack(trashed, to: url, reserved: reserved) }
-        if !restored.isRewritten {
-            report(.imagesRenamed(in: url))
-        }
-        if let answer {
-            services.iCloud.keepAskingToStopSharing(answer)
-        }
-        services.summaries.itemPutBack(at: FileTreeLister.realPath(of: url))
-        await cameBack(path, marks: marks)
-        await reloadFolders(of: Array(trashed.companions.keys), beside: path)
-        let identity = FileIdentity(of: url)
-        // Its images went, so it was read.
-        return FileUndoStep(PlatformWords.trashAction, notes: trashed.companions.isEmpty ? [] : [url]) { model in
-            let sharing = model.services.iCloud
-            let again = answer.flatMap(sharing.letTrashStopSharing(again:))
-            let step: FileUndoStep?
-            do {
-                step = try await model.trashItem(path, expecting: identity, answering: again)
-            } catch {
-                again.map(sharing.keepAskingToStopSharing)
-                throw error
-            }
-            guard let step else {
-                again.map(sharing.keepAskingToStopSharing)
-                throw FileUndoReported()
-            }
-            if let again {
-                await sharing.trashed(answering: again)
-            }
-            return step
-        }
-    }
-
     /// Lists again each folder down to the note at `path` and its `companions`, by their paths from its folder, which
     /// went or came back with it: the sidebar lets go of those they emptied, and shows those made for them. Paths, not
     /// URLs, which `itemPath(of:)` resolves out of a folder linked in.
@@ -374,8 +305,7 @@ extension WorkspaceWindowModel {
         do {
             unrestored = try await putBack(undo)
         } catch {
-            // Refused, everything stays where it is.
-            await reopen(closing)
+            await undoFailed(of: landed, reopening: closing)
             throw error
         }
         switch (undo.mode, landed) {

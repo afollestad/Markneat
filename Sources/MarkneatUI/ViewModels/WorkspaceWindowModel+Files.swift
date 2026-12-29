@@ -179,39 +179,6 @@ extension WorkspaceWindowModel {
         openFile.map { $0 == path || $0.hasPrefix(path + "/") } ?? false
     }
 
-    /// Moves `path` to the Trash, letting go of the open file first when it's inside, and leaving the notes in it other
-    /// people share with this account.
-    package func moveToTrash(_ path: String) async {
-        guard await unlocksToTrash(path) else {
-            return
-        }
-        // Its confirmation asked whether to stop sharing what it holds.
-        let answer = trashStopsSharing(path) == nil ? nil : services.iCloud.letTrashStopSharing(at: path, in: workspace)
-        var trashed = false
-        await undoably(PlatformWords.trashAction) { [self] in
-            do {
-                // Edits that won't save keep the open file: discarding them, should the person choose to, goes on to
-                // trash it (`trashItem`).
-                guard await leaveSharedNotes(at: path) else {
-                    return nil
-                }
-                let step = try await trashItem(path, answering: answer)
-                trashed = step != nil
-                if let answer, trashed {
-                    // Here, in the operation, so an Undo queues behind it.
-                    await services.iCloud.trashed(answering: answer)
-                }
-                return step
-            } catch {
-                show(WorkspaceError(PlatformWords.trashFailure((path as NSString).lastPathComponent), error))
-                return nil
-            }
-        }
-        if let answer, !trashed {
-            services.iCloud.keepAskingToStopSharing(answer)
-        }
-    }
-
     package var canReveal: Bool {
         internalID == nil || PlatformWords.showsAppFolders
     }
@@ -285,8 +252,7 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Puts away the question the window asked, unanswered, and resumes the naming `confirmMoveToTrash(_:)` held. Only
-    /// here: once the trash is confirmed, the file goes.
+    /// Puts away the question the window asked, and resumes the naming it held (`asksAboutOpenFile`).
     package func cancelConfirmation() {
         confirmation = nil
         documentTextChanged()
@@ -294,13 +260,15 @@ extension WorkspaceWindowModel {
 
     var asksAboutOpenFile: Bool {
         switch confirmation {
-        case .moveToTrash(let path), .lockNote(let path, _, _): holdsOpenFile(path)
+        case .moveToTrash(let path), .deleteForGood(let path, _), .lockNote(let path, _, _): holdsOpenFile(path)
+        // Which may be of the open note, whose name the undo goes by.
+        case .undoForGood: true
         default: false
         }
     }
 
-    /// Whether the open file isn't named for now: it's being renamed by hand, asked to go to the Trash
-    /// (`confirmMoveToTrash(_:)`) or to be locked, something under way goes by its name (`holdNaming()`), or it's locked,
+    /// Whether the open file isn't named for now: it's being renamed by hand, a question goes by its
+    /// name (`asksAboutOpenFile`), something under way goes by its name (`holdNaming()`), or it's locked,
     /// and its name would tell its text. Remembers that a hold kept it, for `releaseNaming()`.
     private func keepsOpenFileName() -> Bool {
         if naming.holds > 0 {

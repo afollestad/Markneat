@@ -32,6 +32,11 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
     case discardUnsavedEdits(file: String, then: String?, trashing: String?)
     /// A sidebar item, sent to the Trash once confirmed.
     case moveToTrash(String)
+    /// A sidebar item to delete instead, as the volume it's on has no Trash; `withImages` when a note may take some along.
+    case deleteForGood(String, withImages: Bool)
+    /// The file undo by this name, put back on the undo manager as `registered` (`FileUndoStep.registeredAt`): there's no
+    /// Trash for what it would send there, so it deletes that instead.
+    case undoForGood(String, registered: Int)
     /// A link whose scheme could open any app, ⌘-clicked.
     case openLink(URL)
     /// Locking a note, and how many of its images stay readable; `fromRow` to ask from its sidebar row, which must be on screen.
@@ -45,6 +50,10 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
         switch self {
         case .moveToTrash(let path):
             "trash-\(path)"
+        case .deleteForGood(let path, _):
+            "delete-item-\(path)"
+        case .undoForGood(_, let registered):
+            "undo-\(registered)"
         case .openLink(let url):
             "link-\(url.absoluteString)"
         case .lockNote(let path, _, _):
@@ -72,10 +81,10 @@ package enum WorkspaceConfirmation: Identifiable, Equatable {
 
     package var anchor: Anchor {
         switch self {
-        case .moveToTrash(let path), .lockNote(let path, _, fromRow: true): .row(path)
+        case .moveToTrash(let path), .deleteForGood(let path, _), .lockNote(let path, _, fromRow: true): .row(path)
         case .shareLockedNote: .shareButton
         case .deleteICloudWorkspace: .workspacesMenu
-        case .lockNote, .openLink, .discardUnsavedEdits, .resumeSketch: .window
+        case .lockNote, .openLink, .discardUnsavedEdits, .undoForGood, .resumeSketch: .window
         }
     }
 }
