@@ -43,6 +43,8 @@ struct HTMLBlockBuilder {
         case quote
         case list
         case item(leaves: Int)
+        /// The item before a list written straight in another list, open again to hold it.
+        case itemAgain
         case heading
         case pre
         /// A style from `start` in the inline text being built; a block ending inside it carries it on to the next.
@@ -79,6 +81,8 @@ struct HTMLBlockBuilder {
         let ordered: Bool
         let start: Int
         var next: Int
+        /// The last item to close, and how many leaves there were then.
+        var closed: (item: ContainerFrame, leaves: Int)?
     }
 
     static let blockElements: Set<String> = [
@@ -232,11 +236,12 @@ struct HTMLBlockBuilder {
             return [.quote]
         case "ul", "ol":
             flushBlock()
+            let effects: [Effect] = reopenItem() ? [.itemAgain, .list] : [.list]
             // CommonMark's list numbers have at most nine digits; anything else wouldn't read back as a list.
             let written = name == "ol" ? tag.value(of: "start").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 1 : 1
             let start = min(max(written, 0), 999_999_000)
             lists.append(ListState(id: document.makeIdentifier(), ordered: name == "ol", start: start, next: start))
-            return [.list]
+            return effects
         case "li":
             return [openItem()]
         case "h1", "h2", "h3", "h4", "h5", "h6":
@@ -261,59 +266,6 @@ struct HTMLBlockBuilder {
         return []
     }
 
-    /// The style an inline element stands for.
-    private static func inlineStyle(of tag: HTMLTag) -> InlineStyle? {
-        switch tag.name {
-        case "a":
-            guard let href = tag.value(of: "href"), !href.isEmpty else {
-                return nil
-            }
-            return .link(LinkSpec(destination: href, title: tag.value(of: "title")))
-        case "b", "strong":
-            // Google Docs wraps every copy in a `<b>` styled not to be bold.
-            if let weight = tag.value(of: "style").map(declarations)?["font-weight"], !isBold(weight) {
-                return nil
-            }
-            return .strong(.asterisk)
-        case "i", "em":
-            return .emphasis(.asterisk)
-        case "u", "ins":
-            return .underline(tag: "u")
-        case "s", "strike", "del":
-            return .strikethrough(.tilde(count: 2))
-        case "code", "kbd", "samp", "tt":
-            return .code(backticks: 1)
-        default:
-            return nil
-        }
-    }
-
-    /// The styles a `style` attribute adds to an element that doesn't already mean them: bold, italic, underline,
-    /// strikethrough.
-    func styleEffects(of tag: HTMLTag, declarations: [String: String]) -> [Effect] {
-        var effects: [Effect] = []
-        let name = tag.name
-        let isHeading = name.count == 2 && name.first == "h" && name.last?.isNumber == true
-        if let weight = declarations["font-weight"], Self.isBold(weight), !["b", "strong", "th"].contains(name), !isHeading {
-            effects.append(.style(.strong(.asterisk), start: inline.length))
-        }
-        if let style = declarations["font-style"], style.hasPrefix("italic") || style.hasPrefix("oblique"), name != "i", name != "em" {
-            effects.append(.style(.emphasis(.asterisk), start: inline.length))
-        }
-        let decoration = (declarations["text-decoration"] ?? "") + " " + (declarations["text-decoration-line"] ?? "")
-        if decoration.contains("underline"), !["u", "ins", "a"].contains(name) {
-            effects.append(.style(.underline(tag: "u"), start: inline.length))
-        }
-        if decoration.contains("line-through"), !["s", "del", "strike"].contains(name) {
-            effects.append(.style(.strikethrough(.tilde(count: 2)), start: inline.length))
-        }
-        return effects
-    }
-
-    private static func isBold(_ weight: String) -> Bool {
-        weight.hasPrefix("bold") || (Int(weight).map { $0 >= 600 } ?? false)
-    }
-
     private mutating func undo(_ effect: Effect) {
         switch effect {
         case .block:
@@ -330,7 +282,9 @@ struct HTMLBlockBuilder {
                 // An item with nothing in it is still an item.
                 emit(.empty, .none)
             }
-            containers.removeLast()
+            closeItem()
+        case .itemAgain:
+            closeItem()
         case .heading:
             flushBlock()
             heading = nil
@@ -439,6 +393,22 @@ struct HTMLBlockBuilder {
         return .item(leaves: leafCount)
     }
 
+    private mutating func closeItem() {
+        let item = containers.removeLast()
+        lists[lists.count - 1].closed = (item, leafCount)
+    }
+
+    /// Opens the last item again for a list written straight in its list, as Google Docs nests one. Not once something came
+    /// between: an item's blocks are all in a row.
+    private mutating func reopenItem() -> Bool {
+        guard let parent = elements.last?.name, parent == "ul" || parent == "ol",
+              let closed = lists.last?.closed, closed.leaves == leafCount else {
+            return false
+        }
+        containers.append(closed.item)
+        return true
+    }
+
     /// Ends the paragraph or heading being built, as a leaf when it has any text.
     mutating func flushBlock() {
         guard table == nil else {
@@ -471,19 +441,5 @@ struct HTMLBlockBuilder {
         alignments.append(layout.alignment)
         directions.append(layout.direction)
         leafCount += 1
-    }
-
-    /// A `style` attribute's declarations, by lowercased property.
-    static func declarations(_ style: String) -> [String: String] {
-        var result: [String: String] = [:]
-        for declaration in style.split(separator: ";") {
-            let parts = declaration.split(separator: ":", maxSplits: 1)
-            guard parts.count == 2 else {
-                continue
-            }
-            let property = parts[0].trimmingCharacters(in: .whitespaces).lowercased()
-            result[property] = parts[1].trimmingCharacters(in: .whitespaces).lowercased()
-        }
-        return result
     }
 }
