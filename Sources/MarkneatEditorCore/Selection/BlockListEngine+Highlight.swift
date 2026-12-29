@@ -21,10 +21,13 @@ extension BlockListEngine {
         return .none
     }
 
-    /// The rects that highlight the text from `start` to `end`. Within one row (a match Find selects while its bar has the
-    /// keyboard), the row's own text is highlighted.
+    /// The rects that highlight what selecting from `start` to `end` takes: UIKit asks with the range it set, not the whole
+    /// rows `select` made of it. Within one row (a match Find selects while its bar has the keyboard), the row's own
+    /// text is highlighted.
     package func highlightRects(from start: DocumentPosition, to end: DocumentPosition) -> [CGRect] {
         let geometry = columnGeometry()
+        let ends = startingAboveDelimiter(anchor: start, focus: end)
+        let (start, end) = rowsWhole(anchor: ends.anchor, focus: ends.focus)
         let wholeRows = start.index != end.index
         return SelectionOverlay.textRects(
             from: caretLine(at: start, isEnd: false, wholeRows: wholeRows, geometry),

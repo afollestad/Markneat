@@ -76,6 +76,21 @@ extension BlockListEngine {
         return DocumentPosition(index: position.index, offset: length(ofLeaf: position.index))
     }
 
+    /// A selection's ends, the earlier one moved off a table's delimiter row to the header's end: a delete from that row
+    /// puts it back, as the header needs one, with the caret on it, where typing goes nowhere. The later one stays, or UIKit,
+    /// which extends a selection a position at a time, would never get past the row.
+    func startingAboveDelimiter(
+        anchor: DocumentPosition, focus: DocumentPosition
+    ) -> (anchor: DocumentPosition, focus: DocumentPosition) {
+        let start = min(anchor, focus)
+        guard let document, start.index > 0, start.index < document.leaves.count,
+              case .tableRow(let row) = document.leaves[start.index].kind, row.role == .delimiter else {
+            return (anchor, focus)
+        }
+        let header = DocumentPosition(index: start.index - 1, offset: shownLength(ofLeaf: start.index - 1))
+        return (anchor == start ? header : anchor, focus == start ? header : focus)
+    }
+
     /// A selection's ends as the list holds it across blocks: an end in a table row takes the row whole, from its start
     /// where the selection starts there and to its end where it ends there, as the highlight shows it and Delete and Copy
     /// take it. (Within one row, the selection is the row's own text view's, cell text and all.)

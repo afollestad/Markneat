@@ -2,10 +2,11 @@ import MarkneatKit
 
 /// Selecting: the list's own selection across blocks (`DocumentSelection`), and blocks selected whole.
 extension BlockListEngine {
-    /// Selects from `anchor` to `focus`, offsets in what the views show: in the block's own text view when both are in
-    /// one editable block and `natively` allows, `upstream` showing a caret or `focus` at a wrapped line's end,
-    /// otherwise as `selection`, with the canvas taking the keyboard, its ends `snapped`.
+    /// Selects from `anchor` to `focus`, offsets in what the views show, `startingAboveDelimiter`: in the block's own text
+    /// view when both are in one editable block and `natively` allows, `upstream` showing a caret or `focus` at a wrapped
+    /// line's end, otherwise as `selection`, with the canvas taking the keyboard, its ends `snapped`.
     package func select(anchor: DocumentPosition, focus: DocumentPosition, natively: Bool = true, upstream: Bool = false) {
+        let (anchor, focus) = startingAboveDelimiter(anchor: anchor, focus: focus)
         blockSelection = nil
         upstreamFocus = upstream && anchor != focus ? focus : nil
         if natively, isEditable, anchor.index == focus.index, holdsCaret(anchor.index),
@@ -31,8 +32,8 @@ extension BlockListEngine {
                 return
             }
         }
-        let (anchor, focus) = rowsWhole(anchor: snapped(anchor), focus: snapped(focus))
-        selection = DocumentSelection(anchor: anchor, focus: focus)
+        let ends = rowsWhole(anchor: snapped(anchor), focus: snapped(focus))
+        selection = DocumentSelection(anchor: ends.anchor, focus: ends.focus)
         collapseBlockSelections()
         host.giveKeyboardToCanvas()
     }

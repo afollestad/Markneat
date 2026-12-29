@@ -411,6 +411,21 @@ extension SnapshotTests {
         #expect(canvas.offset(from: end, to: next) == 2)
     }
 
+    @Test func aSelectionStepsForwardThroughATable() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n\n| a |\n| - |\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let canvas = editor.view.canvas
+
+        for _ in 0..<7 {
+            let range = try #require(canvas.selectedTextRange)
+            let end = try #require(canvas.position(from: range.end, offset: 1))
+            canvas.selectedTextRange = canvas.textRange(from: range.start, to: end)
+        }
+
+        #expect(canvas.selectedTextRange.map { Place.of($0.end) } == DocumentPosition(index: 3, offset: 1))
+    }
+
     @Test func aWordsEdgeStaysInItsBlock() throws {
         let editor = try Editor()
         defer { editor.close() }

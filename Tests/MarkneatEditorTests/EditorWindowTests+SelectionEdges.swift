@@ -6,7 +6,7 @@ import Testing
 @testable import MarkneatEditorCore
 
 /// A selection across blocks at its edges: where it starts against a block it shows nothing of, a drag from below a
-/// divider, ⌘↑ and ⌘↓ with and without Shift, and a paste over selected blocks.
+/// divider or a table, ⌘↑ and ⌘↓ with and without Shift, and a paste over selected blocks.
 extension EditorWindowTests {
     /// Each keeps what the key before it selected.
     @Test
@@ -153,10 +153,69 @@ extension EditorWindowTests {
 
     /// In the window, a point in the gap between `editing`'s divider (leaf 1) and the paragraph after it.
     private static func belowTheDivider(in editing: Editing) throws -> NSPoint {
-        let item = editing.list.engine.index.firstItem(ofLeaf: 2)
+        try gap(aboveLeaf: 2, in: editing)
+    }
+
+    /// In the window, a point in the gap above leaf `leaf`.
+    private static func gap(aboveLeaf leaf: Int, in editing: Editing) throws -> NSPoint {
+        let item = editing.list.engine.index.firstItem(ofLeaf: leaf)
         try #require(editing.list.engine.index.gap(ofItem: item) > 2)
         let top = editing.list.engine.columnGeometry().top + editing.list.engine.index.y(ofItem: item) + 1
         return editing.list.canvas.convert(NSPoint(x: editing.list.engine.columnGeometry().leading + 4, y: top), to: nil)
+    }
+
+    /// The drag takes the header whole, as one from below any other table takes its last row.
+    @Test(arguments: [false, true])
+    func typingOverADragToOrFromBelowAHeaderOnlyTableKeepsWhatsTyped(upward: Bool) throws {
+        let editing = Editing("Intro.\n\n| a |\n| - |\n\n---\n\nAfter words.\n")
+        defer { editing.close() }
+        let below = try Self.gap(aboveLeaf: 3, in: editing)
+        #expect(editing.list.engine.position(at: editing.list.canvas.convert(below, from: nil))?.index == 2)
+        let words = try editing.point(4, 5)
+        try editing.drag(from: upward ? words : below, through: [upward ? below : words])
+        #expect(editing.list.engine.selection?.start == DocumentPosition(index: 1, offset: 0))
+        #expect(editing.list.engine.selection?.end == DocumentPosition(index: 4, offset: 5))
+        editing.list.typeOverSelection("x", event: nil)
+        #expect(editing.markdown == "Intro.\n\nx words.\n")
+    }
+
+    @Test
+    func aClickBetweenAHeaderOnlyTableAndADividerGoesToTheHeadersEnd() throws {
+        let editing = Editing("Intro.\n\n| a |\n| - |\n\n---\n\nAfter words.\n")
+        defer { editing.close() }
+        try editing.click(at: try Self.gap(aboveLeaf: 3, in: editing))
+        #expect(editing.caret == DocumentPosition(index: 1, offset: 1))
+    }
+
+    /// As UIKit draws a selection whose handle was dragged below a table, or to a row's start.
+    @Test(arguments: [("| a |\n| - |\n", 2, 1), ("| a |\n| - |\n| b |\n", 3, 3)])
+    func aRangeWithAnEndAtATableHighlightsTheRowItTakes(table: String, last: Int, taken: Int) {
+        let editing = Editing("Intro.\n\n\(table)\n---\n\nAfter words.\n")
+        defer { editing.close() }
+        let engine = editing.list.engine
+        let start = DocumentPosition(index: last, offset: engine.length(ofLeaf: last))
+        let end = DocumentPosition(index: last + 2, offset: 5)
+        let rects = engine.highlightRects(from: start, to: end)
+        let geometry = engine.columnGeometry()
+        #expect(rects.first?.origin == CGPoint(x: geometry.leading, y: engine.blockTop(ofLeaf: taken, geometry)))
+        engine.select(anchor: end, focus: start)
+        #expect(engine.selection?.start == DocumentPosition(index: taken, offset: 0))
+
+        let into = engine.highlightRects(from: DocumentPosition(index: 0, offset: 0), to: DocumentPosition(index: taken, offset: 0))
+        #expect(into.last?.maxY == engine.blockBottom(ofLeaf: taken, geometry))
+    }
+
+    /// ⇧Page Up, or a selection handle on iPhone, can leave either end there.
+    @Test
+    func onlyASelectionsStartMovesOffADelimiterRow() {
+        let editing = Editing("Intro.\n\n| a |\n| - |\n\nAfter words.\n")
+        defer { editing.close() }
+        let engine = editing.list.engine
+        let delimiter = DocumentPosition(index: 2, offset: 0)
+        engine.select(anchor: DocumentPosition(index: 3, offset: 5), focus: delimiter)
+        #expect(engine.selection?.focus == DocumentPosition(index: 1, offset: 0))
+        engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: delimiter)
+        #expect(engine.selection?.focus == delimiter)
     }
 
     /// A paste over a selection from a divider to the end of a table with no body rows, the document's last, lands in
