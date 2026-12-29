@@ -60,6 +60,15 @@ extension DocumentEditTests {
         #expect(written(quoted) == "> Quoted[^1]\n>\n>\n\n[^1]: \n")
     }
 
+    @Test
+    func aMarkerInsertedAfterATypedAddressLeavesItALink() {
+        var document = MarkdownParser.parse(SourceBuffer("See\n"))
+        document.replaceText(in: 3..<3, ofLeaf: 0, with: " https://x.example")
+        insertFootnote(at: 21, inLeaf: 0, of: &document)
+        expectReadsAsSaved(document)
+        #expect(written(document) == "See <https://x.example>[^1]\n\n[^1]: \n")
+    }
+
     /// A marker parts the code, bold or link it lands in, and goes in a row's cell.
     @Test
     func anInsertedMarkerPartsTheRunItLandsIn() {

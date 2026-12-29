@@ -87,6 +87,43 @@ extension MarkdownSerializerTests {
         #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == "www.x.example<br>\n")
     }
 
+    @Test(arguments: [
+        ("https://x.example/~a", "<https://x.example/~a>"), ("https://x.example", "<https://x.example>"),
+        ("www.x.example/~a", "[www.x.example/\\~a](http://www.x.example/~a)"), ("www.x.example", "[www.x.example](http://www.x.example)"),
+        ("(https://x.example/a).", "(<https://x.example/a>)."),
+        // No address after an open bracket.
+        ("[see https://x.example/~a", "[see https://x.example/\\~a")
+    ], [
+        (InlineContent(text: "\u{FFFC}", spans: [InlineSpan(0..<1, .footnoteReference(label: "1"))]), "[^1]"),
+        (InlineContent(text: "\u{FFFC}", spans: [InlineSpan(0..<1, .image(ImageSpec(source: "b.png", alt: "a")))]), "![a](b.png)"),
+        (InlineContent(text: "a", spans: [InlineSpan(0..<1, .link(LinkSpec(destination: "/b")))]), "[a](/b)"),
+        (InlineContent(text: "a", spans: [InlineSpan(0..<1, .code(backticks: 1))]), "`a`")
+    ])
+    func aTypedAddressEndsWhereAnotherRunStarts(address: (typed: String, written: String), run: (content: InlineContent, written: String)) {
+        var document = MarkdownParser.parse(SourceBuffer("Old\n\n[^1]: Note\n"))
+        let content = InlineContent(text: address.typed).appending(run.content).appending(InlineContent(text: " on"))
+        document.replaceContent(at: 0, with: .inline(content))
+        let saved = MarkdownSerializer.serialize(document)
+        #expect(String(utf8: saved.bytes) == address.written + run.written + " on\n\n[^1]: Note\n")
+        #expect(!saved.isReparsed)
+    }
+
+    @Test
+    func aTypedAddressStaysBareBetweenCodeAndATag() {
+        var document = MarkdownParser.parse(SourceBuffer("Old\n"))
+        let spans = [InlineSpan(0..<1, .code(backticks: 1)), InlineSpan(21..<26, .raw)]
+        document.replaceContent(at: 0, with: .inline(InlineContent(text: "ahttps://x.example/~a<kbd>k", spans: spans)))
+        #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == "`a`https://x.example/~a<kbd>k\n")
+    }
+
+    @Test
+    func aTypedAddressInAStyleEndsBeforeARunAfterIt() {
+        var document = MarkdownParser.parse(SourceBuffer("Old\n\n[^1]: Note\n"))
+        let spans = [InlineSpan(0..<17, .strong(.asterisk)), InlineSpan(17..<18, .footnoteReference(label: "1"))]
+        document.replaceContent(at: 0, with: .inline(InlineContent(text: "https://x.example\u{FFFC}", spans: spans)))
+        #expect(String(utf8: MarkdownSerializer.serialize(document).bytes) == "**<https://x.example>**[^1]\n\n[^1]: Note\n")
+    }
+
     /// Saved at each pause, as a second without a key does.
     @Test(arguments: [
         [" https://x.example/", "~", "me"], [" https://x.example/a_", "b"], [" www.x.example/~", "a"],
