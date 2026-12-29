@@ -234,7 +234,7 @@ extension BlockListEngine {
             joined = document.mergeWithPrevious(at: leafIndex)
         }
         if landed, let joined {
-            placeCaret(at: joined)
+            placeCaret(nearest: joined, backward: true)
         }
     }
 

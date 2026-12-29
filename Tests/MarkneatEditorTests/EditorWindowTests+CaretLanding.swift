@@ -25,6 +25,22 @@ extension EditorWindowTests {
         #expect(editing.text(0) == "Introx")
     }
 
+    /// Return at the end of an item's text makes the new item after the divider ending it, so Backspace there joins at the
+    /// divider.
+    @Test(arguments: ["- Intro\n\n  ---\n", "1. Intro\n\n   ---\n2. Next\n", "- Intro\n\n  ---\n\n  ---\n"])
+    func backspaceInANewItemAfterADividerPutsTheCaretBack(_ markdown: String) {
+        let editing = Editing(markdown)
+        defer { editing.close() }
+        editing.place(0, 5)
+        editing.press(#selector(NSResponder.insertNewline(_:)))
+        #expect(editing.document.leaves.map(\.kind).prefix(editing.caret?.index ?? 0).last == .thematicBreak)
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.markdown == markdown)
+        #expect(editing.caret == DocumentPosition(index: 0, offset: 5))
+        editing.type("x")
+        #expect(editing.text(0) == "Introx")
+    }
+
     /// With no block before the divider, the caret goes on past it.
     @Test
     func forwardDeleteBeforeADividerStartingTheDocumentGoesPastIt() {
