@@ -233,6 +233,7 @@ extension MarkdownDocument {
         let ownList = ownList(of: unit)
         let itemsEnd = itemsEnd(of: unit, in: ownList)
         let partedList = listRunningOn(pastEndOf: unit, besides: ownList)
+        let unchangedLists = listsWhole(in: unit, besides: [ownList, partedList]).subtracting(restructuredLists)
         removeLeaves(range, rereadingDefinitions: false)
         joinAdjacentLists(at: range.lowerBound)
         let destination = slot >= range.upperBound ? slot - range.count : slot
@@ -250,9 +251,8 @@ extension MarkdownDocument {
             return leaves[leaf].containers.frames[depth].listItem
         }
         // Past blocks that write nothing (the empty paragraphs Return leaves), which don't part lists.
-        let aboveIndex = destination > 0 ? visibleLeaf(from: destination - 1, step: -1) : nil
+        let above = (destination > 0 ? visibleLeaf(from: destination - 1, step: -1) : nil).flatMap(item)
         let belowIndex = visibleLeaf(from: destination, step: 1)
-        let above = aboveIndex.flatMap(item)
         let below = belowIndex.flatMap(item)
         // A block that isn't an item, landing between two items of one list, cuts it. So do the blocks after the unit's
         // own items, which part them from the list below.
@@ -264,6 +264,8 @@ extension MarkdownDocument {
             landed[index].body = Self.reprefixed(landed[index].body, from: moved[index].containers)
         }
         insertLeaves(landed, at: destination, rereadingDefinitions: false)
+        // Taken out and put back with every item, they keep their numbers, unless a join after this renumbers them.
+        restructuredLists.subtract(unchangedLists)
         // A footnote's label is defined wherever its leaf is; a link's definition, only the first of a label's.
         if moved.contains(where: { $0.kind == .raw(.referenceDefinition) }) {
             definitionsChanged(readingFootnotes: false)
@@ -324,6 +326,19 @@ extension MarkdownDocument {
             return nil
         }
         return taken
+    }
+
+    /// The ordered lists `unit` takes every item of: all it holds but `others`, the only ones that can run on past it.
+    private func listsWhole(in unit: MoveUnit, besides others: [UInt64?]) -> Set<UInt64> {
+        var lists: Set<UInt64> = []
+        var last: ContainerPath?
+        for leaf in leaves.elements(in: unit.range) where leaf.containers !== last {
+            last = leaf.containers
+            for case .listItem(let item) in leaf.containers.frames.dropFirst(unit.depth) where item.marker.isOrdered {
+                lists.insert(item.listID)
+            }
+        }
+        return lists.subtracting(others.compactMap(\.self))
     }
 
     /// `frames` with each one `leaf` is in (the same container at the same depth) as it holds it now.

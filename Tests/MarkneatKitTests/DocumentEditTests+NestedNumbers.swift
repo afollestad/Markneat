@@ -53,4 +53,51 @@ extension DocumentEditTests {
         #expect(readsBack(document))
         #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(written(document)))))
     }
+
+    @Test(arguments: [
+        ("- a\n- c\n  1. m\n  3. n\n", 1..<2, 0, 0, "- c\n  1. m\n  3. n\n- a\n"),
+        ("- a\n- c\n  1. m\n  3. n\n- e\n", 1..<2, 1, 1, "- a\n  - c\n    1. m\n    3. n\n- e\n"),
+        ("- a\n  - c\n    1. m\n    3. n\n- e\n", 1..<2, 5, 0, "- a\n- e\n- c\n  1. m\n  3. n\n"),
+        ("1. a\n3. c\n   1. m\n   3. n\n5. e\n", 1..<2, 0, 0, "1. c\n   1. m\n   3. n\n2. a\n3. e\n"),
+        ("p\n\n> 1. m\n> 3. n\n", 1..<3, 0, 0, "> 1. m\n> 3. n\n\np\n"),
+        ("x\n\np\n\n1. m\n3. n\n", 1..<4, 0, 0, "p\n\n1. m\n3. n\n\nx\n")
+    ])
+    func aListInAUnitThatMovesKeepsItsNumbers(markdown: String, blocks: Range<Int>, slot: Int, depth: Int, expected: String) throws {
+        try checkNumbers(moving: blocks, to: slot, depth: depth, in: markdown, expected: expected)
+    }
+
+    @Test(arguments: [
+        // The list an item leaves, and the one it joins.
+        ("1. a\n3. b\n5. c\n\np\n", 1..<2, 4, 0, "1. a\n2. c\n\np\n\n1. b\n"),
+        ("1. a\n3. b\n\np\n\n4. x\n8. y\n", 1..<2, 4, 0, "1. a\n\np\n\n4. x\n5. b\n6. y\n"),
+        // A list cut in two, and lists that meet: where the unit was, and above and below a list it takes whole.
+        ("p\n\n1. a\n3. b\n7. c\n", 0..<1, 2, 0, "1. a\n\np\n\n2. b\n3. c\n"),
+        ("1. a\n3. b\n\np\n\n5. c\n9. d\n", 2..<3, 5, 0, "1. a\n2. b\n3. c\n4. d\n\np\n"),
+        ("1. a\n2. b\n3. c\n\n- x\n- y\n\n5. d\n9. e\n", 4..<7, 3, 0, "1. a\n2. b\n3. c\n4. y\n5. d\n6. e\n\n- x\n"),
+        ("x\n\np\n\n1. m\n3. n\n\ny\n\n2. q\n6. r\n", 1..<4, 5, 0, "x\n\ny\n\np\n\n1. m\n2. n\n3. q\n4. r\n"),
+        // One it takes only the first item of.
+        ("q\n\n3. c\n7. d\n9. e\n\nz\n", 0..<2, 5, 0, "3. d\n4. e\n\nz\n\nq\n\n3. c\n")
+    ])
+    func aListAUnitChangesRenumbers(markdown: String, blocks: Range<Int>, slot: Int, depth: Int, expected: String) throws {
+        try checkNumbers(moving: blocks, to: slot, depth: depth, in: markdown, expected: expected)
+    }
+
+    @Test
+    func aListStillToBeRenumberedRenumbersOnceMoved() {
+        var document = MarkdownParser.parse(SourceBuffer("- a\n- c\n  1. m\n  2. x\n  3. n\n"))
+        document.deleteBlocks(3..<4)
+        document.move(document.moveUnit(at: 1), to: 0, in: [])
+        #expect(written(document) == "- c\n  1. m\n  2. n\n- a\n")
+    }
+
+    /// Moves `blocks`, widened to a unit, to before leaf `slot`, inside the first `depth` containers open there.
+    private func checkNumbers(moving blocks: Range<Int>, to slot: Int, depth: Int, in markdown: String, expected: String) throws {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        let unit = document.moveUnit(covering: blocks)
+        let parent = try #require(document.dropParents(at: slot, for: unit).first { $0.count == depth })
+        document.move(unit, to: slot, in: parent)
+        #expect(written(document) == expected)
+        #expect(readsBack(document))
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(written(document)))))
+    }
 }
