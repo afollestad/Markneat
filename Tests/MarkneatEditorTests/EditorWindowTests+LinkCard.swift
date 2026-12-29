@@ -1,5 +1,6 @@
 import AppKit
 import MarkneatKit
+import MarkneatTestSupport
 import SwiftUI
 import Testing
 
@@ -157,6 +158,10 @@ extension EditorWindowTests {
         let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
         host.rootView.onApply("the docs", "https://a.example")
         #expect(editing.markdown == "See [the docs][d] here.\n\n[d]: https://a.example\n")
+        editing.list.engine.editLink()
+        let retyped = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
+        retyped.rootView.onApply("the docs", "a.example")
+        #expect(editing.markdown == "See [the docs][d] here.\n\n[d]: https://a.example\n")
 
         // Remove Link takes off a link with no address too.
         let empty = Editing("See [the docs]() here.\n")
@@ -201,6 +206,32 @@ extension EditorWindowTests {
         #expect(editing.markdown == "Saw [the docs](https://a.example) here.\n")
         #expect(editing.list.engine.linkCard == nil)
         #expect(editing.window.firstResponder === editing.list.canvas)
+    }
+
+    /// The address alone gains `https://`, not the text it shows as; a file beside the note, and an address the card left
+    /// as it was, stay.
+    @Test
+    func anAddressTypedWithoutItsSchemeLinksToTheWeb() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try folder.write("Plan", to: "plan.com")
+        let editing = Editing("Start\n\nSee [old](b.example) here.\n")
+        defer { editing.close() }
+        editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
+        let apply = { (leaf: Int, offset: Int, text: String, address: String) in
+            editing.place(leaf, offset)
+            editing.list.engine.editLink()
+            let host = try #require(editing.list.engine.linkCard?.overlay as? NSHostingView<LinkCard>)
+            host.rootView.onApply(text, address)
+        }
+        try apply(0, 0, "", " www.apple.com\n")
+        #expect(editing.markdown.hasPrefix("[www.apple.com](https://www.apple.com)Start\n"))
+        try apply(0, 2, "www.apple.com", "apple.com/mac")
+        #expect(editing.markdown.hasPrefix("[www.apple.com](https://apple.com/mac)Start\n"))
+        try apply(0, 2, "Plan", "plan.com")
+        #expect(editing.markdown.hasPrefix("[Plan](plan.com)Start\n"))
+        try apply(1, 5, "new", "b.example")
+        #expect(editing.markdown.hasSuffix("See [new](b.example) here.\n"))
     }
 }
 

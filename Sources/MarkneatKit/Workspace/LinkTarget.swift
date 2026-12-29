@@ -16,7 +16,7 @@ public enum LinkTarget: Equatable, Sendable {
     private static let openSchemes: Set<String> = ["http", "https", "mailto"]
     /// Extensions of documents that open in a viewer or editor, running nothing. Never one a browser may open and run
     /// script from (`xml`, `svg`, `html`).
-    private static let documents: Set<String> = [
+    static let documents: Set<String> = [
         "pdf", "png", "jpg", "jpeg", "gif", "heic", "heif", "tif", "tiff", "webp", "txt", "rtf", "csv", "json", "yaml",
         "yml", "toml", "log", "mov", "mp4", "m4v", "mp3", "m4a", "wav", "aiff", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
         "pages", "numbers", "key"

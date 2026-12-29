@@ -1,3 +1,4 @@
+import Foundation
 import MarkneatKit
 
 /// Links: ⌘K (Insert ▸ Link…) edits the link at the caret or selection, or makes one, in a card over the document
@@ -323,9 +324,10 @@ extension BlockListEngine {
         let units = Array(content.text.utf16)
         let original = String(decoding: units[local.clamped(to: 0..<units.count)], as: UTF16.self)
         var caret = card.range.upperBound
+        let linked = linkedDestination(for: address, existing: card.existing)
         // Done with nothing changed changes nothing: setting the link would write it afresh, a reference or `<…>` one
         // as an inline link.
-        if destination != nil, let existing = card.existing, existing.destination == address, (text ?? "").isEmpty || text == original {
+        if destination != nil, let existing = card.existing, existing.destination == linked, (text ?? "").isEmpty || text == original {
             placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
             return
         }
@@ -338,13 +340,24 @@ extension BlockListEngine {
             }
             let shown = (text ?? "").isEmpty ? original : text ?? original
             if shown != original || card.range.isEmpty {
-                let linked = shown.isEmpty ? address : shown
-                caret = document.insertLink(text: linked, destination: address, replacing: card.range, in: card.leaf).upperBound
+                let label = shown.isEmpty ? address : shown
+                caret = document.insertLink(text: label, destination: linked, replacing: card.range, in: card.leaf).upperBound
             } else {
-                document.setLink(address, in: card.range, at: card.leaf)
+                document.setLink(linked, in: card.range, at: card.leaf)
             }
         }
         placeCaret(at: DocumentPosition(index: card.leaf, offset: caret))
+    }
+
+    /// The destination to save for the card's `address`. One left as it was stays: it may be a path that only looks like a
+    /// web address.
+    private func linkedDestination(for address: String, existing: LinkSpec?) -> String {
+        guard address != existing?.destination else {
+            return address
+        }
+        return LinkTarget.destination(typed: address) { name in
+            imageDirectory.map { FileManager.default.fileExists(atPath: $0.appending(path: name).path) } ?? false
+        }
     }
 }
 
