@@ -22,7 +22,8 @@ extension MarkdownDocument {
         leaf.containers = containers
         // The items it leaves, and the ones it joins, gain or lose a block; either can appear or disappear.
         markRestructuredLists(changing: old, besides: [previous, next, containers])
-        markRestructuredLists(changing: containers, besides: [previous, next])
+        // An item it was in already, one nested in what moves, is no new item of its list.
+        markRestructuredLists(changing: containers, besides: [previous, next, old])
         // A separator ending in the marker of an item the leaf no longer opens would write that marker again.
         fitSeparator(of: &leaf)
         return leaf

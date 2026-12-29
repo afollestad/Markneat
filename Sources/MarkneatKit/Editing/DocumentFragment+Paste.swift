@@ -200,8 +200,7 @@ extension MarkdownDocument {
     /// Lets the lists made for pasted ones (`lists`, in `range`) keep the numbers they were copied with: each starts at
     /// its first item's number there, as Markdown reads it, and isn't renumbered unless it joins another or is split.
     private mutating func keepNumbers(ofNewLists lists: Set<UInt64>, in range: Range<Int>) {
-        // Unmarked last: giving a list its start marks it again.
-        defer { restructuredLists.subtract(lists) }
+        restructuredLists.subtract(lists)
         var starts: [UInt64: Int] = [:]
         for index in range {
             for case .listItem(let item) in leaves[index].containers.frames where lists.contains(item.listID) && starts[item.listID] == nil {

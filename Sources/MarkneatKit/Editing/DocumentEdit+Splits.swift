@@ -186,9 +186,9 @@ extension MarkdownDocument {
     private mutating func joinIntoEmptyBlock(at index: Int) -> Int? {
         let (opened, opener, target) = (itemOpened(at: index), leaves[index].containers, leaves[index - 1].containers)
         let nested = nestedItemOpened(at: index)
-        // While the empty block still holds its item: gone, the item would count as new, and its whole list be renumbered.
         let end = nested.map { liftRest(of: $0, from: index, depth: target.depth) - 1 }
         if nested == nil {
+            // While the empty block still holds its item: gone, the item would count as new, and its whole list be renumbered.
             setContainers(at: index, target)
         }
         removeLeaves((index - 1)..<index)
