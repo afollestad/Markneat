@@ -66,6 +66,7 @@ extension WorkspaceSyncTests {
         await macA.sync()
         // As `CKSyncEngine` sends on its own: nothing goes ahead of the fetch.
         await macB.transport.sendChanges()
+        #expect(cloud.folders(in: .notes) == ["Folder"], "Waits for the fetch")
         await macB.sync.syncNow()
         #expect(cloud.folders(in: .notes) == folders, "Each folder the note is in goes out with it")
         await syncBoth()
@@ -94,6 +95,7 @@ extension WorkspaceSyncTests {
         await macA.sync()
         // As `CKSyncEngine` sends on its own.
         await macB.transport.sendChanges()
+        #expect(cloud.folders(in: .notes) == ["Folder"], "Waits for the fetch")
         await macB.sync.syncNow()
         await syncBoth()
 
@@ -125,8 +127,7 @@ extension WorkspaceSyncTests {
     }
 
     /// A rename's changes, queued by its compare, wait once the folder is renamed again before they go: built as they go
-    /// out, from entries that followed the second rename, the folder's move would go ahead of the fetch, and another Mac's
-    /// rename of a note in it, met as a conflict, would be taken for the note moving here.
+    /// out, from entries that followed the second rename, the folder's move would go ahead of the fetch (`itemMoved`).
     @Test
     func changesQueuedBeforeAMoveWaitForTheCompare() async throws {
         try macA.write("draft\n", "Folder/Draft.md")
@@ -145,6 +146,7 @@ extension WorkspaceSyncTests {
         await macA.sync()
         // As `CKSyncEngine` sends on its own, before the fetch.
         await macB.transport.sendChanges()
+        #expect(cloud.folders(in: .notes) == ["Folder"], "Waits for the fetch")
         await macB.sync.syncNow()
         await syncBoth()
 

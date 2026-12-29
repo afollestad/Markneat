@@ -372,6 +372,14 @@ extension SyncSendResult {
         default: self
         }
     }
+
+    /// The result with a conflict's server version downloaded into `staging`, as CloudKit's is.
+    func staged(in staging: URL) -> SyncSendResult {
+        if case .conflict(let id, let server) = self {
+            return .conflict(id, server: server.staged(in: staging))
+        }
+        return self
+    }
 }
 
 private extension SyncSendResult {

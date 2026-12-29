@@ -41,8 +41,8 @@ extension WorkspaceSync {
     ///
     /// It queues nothing, and the zone's changes queued before wait (`Records.followedMoves`, `mayGoOut`), until the next
     /// compare, or the listing before a fetch applies (`followMovesSinceCompare`), so what moved goes out after a fetch, as
-    /// before. Sent sooner, as `CKSyncEngine` sends on its own, a folder's move could go ahead of the fetch, and another
-    /// Mac's rename of a note in it, then met as a conflict, would be taken for the note moving here.
+    /// before. Sent sooner, as `CKSyncEngine` sends on its own, a folder's move could go ahead of the fetch, and what
+    /// another Mac changed in it be met as conflicts, each apart from the rest of that Mac's changes.
     ///
     /// The app tells its own moves as it makes them, as which notes its link follows leave as written goes by where shared
     /// files are; the presenter's later hearing then finds nothing left at `old`.

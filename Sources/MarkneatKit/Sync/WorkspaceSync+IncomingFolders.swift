@@ -3,9 +3,9 @@ import Foundation
 /// Another Mac's folders as they arrive: made, moved with what they hold, and settled when two records claim one.
 extension WorkspaceSync {
     /// Applies another Mac's version of a folder. Callers follow what moved here since the last compare first
-    /// (`followMovesSinceCompare`); `folders` is `folderPlaces(in:)` (`.none` when nothing is new here and no folder moved
-    /// here), and `arriving` the fetch's folders' paths, lowercased (`placement`). `true` when it moved the folder or
-    /// changed where it's agreed to be, which changes `folderPlaces` for what applies after it.
+    /// (`followMovesSinceCompare`); `folders` is `folderPlaces(in:)` (`.none` when nothing needs it), and `arriving` the
+    /// fetch's folders' paths, lowercased (`placement`). `true` when it moved the folder or changed where it's agreed to be,
+    /// which changes `folderPlaces` for what applies after it.
     @discardableResult
     func applyFolder(_ record: SyncRecord, _ payload: SyncPayloads.Folder, root: URL, folders: FolderPlaces, arriving: Set<String>) -> Bool {
         let before = store?.base(record.id)
@@ -65,6 +65,9 @@ extension WorkspaceSync {
                     return false
                 }
                 moveEntries(at: entry.path, to: path, in: id.zone)
+                if entry.path != base?.path {
+                    sendCarried(in: path, of: id.zone)
+                }
                 moved = true
             } else if FileManager.default.fileExists(atPath: current.path), isUnrecordedFolder(at: path, for: id, root: root) {
                 merge(entry.path, into: path, root: root, in: id.zone)
@@ -134,8 +137,7 @@ extension WorkspaceSync {
     }
 
     /// Whether a folder is at `path` that no synced record here holds but `id`'s, as one made by a file of `id`'s folder
-    /// that another Mac's version moved there before the folder's own move arrived (a conflict's, in `handleSent`); a
-    /// compare since records it as new, which `claimFolder` lets go.
+    /// that another Mac sent ahead of the folder's own move; a compare since records it as new, which `claimFolder` lets go.
     private func isUnrecordedFolder(at path: String, for id: SyncRecordID, root: URL) -> Bool {
         guard let store, Self.isFolder(root.appendingPathComponent(path)), let path = SyncFileWriter.onDisk(path, in: root) else {
             return false
@@ -197,6 +199,23 @@ extension WorkspaceSync {
             return true
         }
         return failed
+    }
+
+    /// Sends again, from where it is now, what the folder now at `path` carried: only this Mac had the folder at its last
+    /// place, so no other Mac can tell where what was sent from there belongs.
+    private func sendCarried(in path: String, of zone: SyncZone) {
+        guard let store else {
+            return
+        }
+        for (id, entry) in store.entries(in: zone) where entry.path.hasPrefix(path + "/") {
+            guard var base = store.base(id), let sent = base.movedFrom else {
+                continue
+            }
+            base.path = sent
+            base.movedFrom = nil
+            store.setBase(id, base)
+            queueIfDiffering(id)
+        }
     }
 
     /// Follows an item's move with everything it holds: its entry and theirs, and what's agreed of them, since the Mac that

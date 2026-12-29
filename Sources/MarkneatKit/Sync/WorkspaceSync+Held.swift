@@ -22,11 +22,12 @@ extension WorkspaceSync {
             }
             appliedGeneration[id.zone, default: 0] += 1
             // Saved and compared, then renamed before the next compare: it applies where the file is now.
-            let needsPlaces = { self.store?.entry(id) == nil || self.queuesFolderChange(in: id.zone) }
-            var places = needsPlaces() ? folderPlaces(in: id.zone) : .none
+            let paths = placedPaths(of: [record])
+            let placesNow = { self.folderPlaces(in: id.zone, for: paths, placingNew: self.store?.entry(id) == nil) }
+            var places = placesNow()
             let moved = places.moved + places.earlier
-            if followMovesSinceCompare([record], deletions: [], in: id.zone, root: root, moved: moved), needsPlaces() {
-                places = folderPlaces(in: id.zone)
+            if followMovesSinceCompare([record], deletions: [], in: id.zone, root: root, moved: moved) {
+                places = placesNow()
             }
             applyFile(record, root: root, folders: places)
             if record.shareName != nil {

@@ -86,16 +86,15 @@ extension WorkspaceSync {
         guard let store else {
             return
         }
-        // Items are placed by the zone's folders (`placement`) when one is new here or a folder moved here, so only then
-        // are they worked out, and again only once something here moved since.
         let placesNew = changed.contains { ($0.type == .file || $0.type == .folder) && store.entry($0.id) == nil }
-        let needsPlaces = { placesNew || self.queuesFolderChange(in: fetched.zone) }
-        var places = needsPlaces() ? folderPlaces(in: fetched.zone) : .none
+        let paths = placedPaths(of: changed)
+        let placesNow = { self.folderPlaces(in: fetched.zone, for: paths, placingNew: placesNew) }
+        var places = placesNow()
         let listed = followMovesSinceCompare(
             changed, deletions: deletions(in: fetched, present: present), in: fetched.zone, root: root, moved: places.moved + places.earlier
         )
-        if listed, needsPlaces() {
-            places = folderPlaces(in: fetched.zone)
+        if listed {
+            places = placesNow()
         }
         let folders = changed.filter { $0.type == .folder }.compactMap { record in
             SyncPayloads.decode(SyncPayloads.Folder.self, from: record.payload).map { (record, $0) }
@@ -110,13 +109,13 @@ extension WorkspaceSync {
         let files = changed.filter { $0.type == .file }
         let leaving = filesLeaving(files, from: arriving)
         for record in movingAwayFirst(files.filter { leaving.contains($0.id) }) {
-            applyFile(record, root: root, folders: places)
+            applyFile(record, root: root, folders: places, arriving: arriving)
         }
-        applyFolders(folders, in: fetched.zone, root: root, places: &places, needsPlaces: needsPlaces)
+        applyFolders(folders, in: fetched.zone, root: root, places: &places, placesNow: placesNow)
         // Files here before new ones, so one moving away leaves its place to one made there since.
         let rest = files.filter { !leaving.contains($0.id) }
-        if !folders.isEmpty, !rest.isEmpty, needsPlaces() {
-            places = folderPlaces(in: fetched.zone)
+        if !folders.isEmpty, !rest.isEmpty {
+            places = placesNow()
         }
         for record in movingAwayFirst(rest.filter { store.entry($0.id) != nil }) + rest.filter({ store.entry($0.id) == nil }) {
             applyFile(record, root: root, folders: places)
@@ -134,7 +133,7 @@ extension WorkspaceSync {
         in zone: SyncZone,
         root: URL,
         places: inout FolderPlaces,
-        needsPlaces: () -> Bool
+        placesNow: () -> FolderPlaces
     ) {
         guard let store else {
             return
@@ -163,8 +162,8 @@ extension WorkspaceSync {
         }
         for record in movingAwayFirst(byDepth.map(\.0).filter({ store.entry($0.id) != nil && !atLinks.contains($0.id) })) {
             let changed = applyFolder(record, payloads[record.id] ?? .init(path: ""), root: root, folders: places, arriving: arriving)
-            if changed, needsPlaces() {
-                places = folderPlaces(in: zone)
+            if changed {
+                places = placesNow()
             }
         }
         for (record, payload) in new where !atLinks.contains(record.id) {
@@ -284,8 +283,8 @@ extension WorkspaceSync {
 
     /// Applies another Mac's version of a file. Callers follow what moved here since the last compare first
     /// (`followMovesSinceCompare`), so the version finds the file where it is now; `folders` is `folderPlaces(in:)` as it
-    /// is now, or `.none` when nothing the fetch brings is new here and no folder moved here (`queuesFolderChange`).
-    func applyFile(_ record: SyncRecord, root: URL, folders: FolderPlaces) {
+    /// is now, or `.none` when nothing needs it, and `arriving` the folders still to come (`placement`).
+    func applyFile(_ record: SyncRecord, root: URL, folders: FolderPlaces, arriving: Set<String> = []) {
         guard let store else {
             return
         }
@@ -299,7 +298,7 @@ extension WorkspaceSync {
             return
         }
         let entry = store.entry(id)
-        let placement = placement(of: payload.path, for: id, folders: folders, root: root)
+        let placement = placement(of: payload.path, for: id, folders: folders, root: root, arriving: arriving)
         let open = [entry.map { root.appendingPathComponent($0.path) }, root.appendingPathComponent(placement.target)].compactMap { $0 }
         if open.contains(where: { host?.hasUnsavedEdits(at: $0) == true }) {
             SyncLog.logger.info("Held a file's change until its unsaved edits are saved")

@@ -141,7 +141,7 @@ extension SyncBaseStore {
         /// The record each of those files was, by the same path (`SyncBaseStore.wasAgreed`).
         var priorNames: [String: String] = [:]
         /// Folders by where they were before a move of them, or of a folder holding them, agreed here, by lowercased path,
-        /// which a Mac that hadn't seen the move still names for an item it adds there (`WorkspaceSync.placement`): one
+        /// which a Mac that hadn't seen the move still names for an item it puts there (`WorkspaceSync.placement`): one
         /// folder's each, the last to move from it, until that one moves again or goes, or another is agreed there.
         var earlierFolders: [String: String] = [:]
         /// Whether entries followed a move heard here since the zone was last compared (`WorkspaceSync.itemMoved`):

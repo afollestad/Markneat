@@ -6,11 +6,11 @@ import Testing
 /// Another Mac's folder moves arriving together, or with versions from a Mac that hadn't seen them: what moved, moved
 /// back, or was made at a name another left ends where the Mac that made it put it, with nothing left behind.
 extension WorkspaceSyncTests {
-    /// C's edit goes out before C fetches A's move of its folder, and conflicts: applied first, A's version moves the note
-    /// into a new folder at the moved one's place, and the folder's own move then brings the rest, leaving nothing behind,
-    /// whether the note is in the folder or a folder inside it.
+    /// One file of a folder A moved goes out ahead of the folder's own move, so C moves it into a new folder at the moved
+    /// one's place; the folder's move then brings the rest, leaving nothing behind, whether the file is in the folder or a
+    /// folder inside it.
     @Test(arguments: ["Note.md", "Sub/x.md"])
-    func aFolderMoveArrivingAfterAConflictMovedOneOfItsFilesLeavesNothingBehind(edited: String) async throws {
+    func aFolderMoveArrivingAfterOneOfItsFilesLeavesNothingBehind(edited: String) async throws {
         let macC = SyncTestMac(cloud: cloud, name: "Mac C")
         defer { macC.cleanUp() }
         await macC.start()
@@ -23,11 +23,11 @@ extension WorkspaceSyncTests {
 
         try macC.write("C's own\n", "Folder/.hidden")
         try macA.move("Folder", to: "Moved")
-        await macA.sync()
+        try await sendOnly("Moved/\(edited)", from: macA)
         try macC.write("v2\n", "Folder/\(edited)")
-        await macC.sync.reconcile(.notes)
-        macC.transport.sendBatch()
-        #expect(macC.read("Moved/\(edited)") == "v2\n", "Moved by A's version, which conflicted")
+        await macC.sync()
+        #expect(macC.read("Moved/\(edited)") == "v2\n", "Moved ahead of its folder")
+        await macA.sync()
         for _ in 0..<2 {
             await macC.sync()
             await macA.sync()
@@ -274,10 +274,10 @@ extension WorkspaceSyncTests {
         }
     }
 
-    /// As above, but C renamed the note in place: A's own place for it wins, as a move made on both Macs does, and the
-    /// old folder isn't made again on the way.
+    /// A's move of a folder conflicts with C's rename of a note in it: A only carried the note, so both stand, and the old
+    /// folder isn't made again on the way.
     @Test
-    func aFolderMoveArrivingWithARenameInItsOldPlaceKeepsTheMove() async throws {
+    func aFolderMoveArrivingWithARenameInItsOldPlaceKeepsBoth() async throws {
         let macC = SyncTestMac(cloud: cloud, name: "Mac C")
         defer { macC.cleanUp() }
         await macC.start()
@@ -299,7 +299,7 @@ extension WorkspaceSyncTests {
             await macC.sync()
         }
         for mac in [macA, macB, macC] {
-            #expect(mac.files() == ["Welcome.md": WelcomeTemplate.markdown, "Moved/Note.md": "v1\n"], "\(mac.name)")
+            #expect(mac.files() == ["Welcome.md": WelcomeTemplate.markdown, "Moved/Other.md": "v1\n"], "\(mac.name)")
             #expect(mac.folders() == ["Moved"], "\(mac.name)")
         }
     }

@@ -35,10 +35,10 @@ extension WorkspaceSync {
         // still differs here goes out again over it (`queueIfDiffering`).
         var fetchesAgain = false
         for (zone, records) in conflicts.sorted(by: { $0.key.name < $1.key.name }) {
-            // A large file's server version can come without its asset; the next fetch brings it whole.
-            let complete = records.filter { $0.type != .file || $0.content != nil || $0.isNewer }
-            fetchesAgain = fetchesAgain || complete.count < records.count
-            apply(SyncFetchedZone(zone: zone, changed: complete, deleted: []))
+            let waiting = records.filter(waitsForFetch)
+            fetchesAgain = fetchesAgain || !waiting.isEmpty
+            held.discardStaged(waiting)
+            apply(SyncFetchedZone(zone: zone, changed: records.filter { !waiting.contains($0) }, deleted: []))
         }
         if fetchesAgain {
             Task { await self.syncNow() }
@@ -55,6 +55,22 @@ extension WorkspaceSync {
         offerWithdrawals()
         store.save()
         publishChoices()
+    }
+
+    /// Whether `record`, a conflict's server version, is left for the next fetch: a large file's can come without its asset;
+    /// and one in another folder than agreed doesn't tell whether that folder is new or renamed, which the fetch does. With
+    /// a version held here already it isn't left for that, as a fetch may not bring it again.
+    private func waitsForFetch(_ record: SyncRecord) -> Bool {
+        guard !record.isNewer else {
+            return false
+        }
+        if record.type == .file, record.content == nil {
+            return true
+        }
+        guard held[record.id] == nil, let agreed = store?.base(record.id)?.path, let path = Self.path(of: record) else {
+            return false
+        }
+        return (agreed as NSString).deletingLastPathComponent != (path as NSString).deletingLastPathComponent
     }
 
     /// What one result means for what's agreed, but for a conflict over a record, which `handleSent` merges.

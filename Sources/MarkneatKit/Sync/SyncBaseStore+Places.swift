@@ -45,4 +45,20 @@ extension SyncBaseStore {
         base.placedAt = record.serverModifiedAt
         return base
     }
+
+    /// The folders by where they were before a move of them agreed here (`Records.earlierFolders`).
+    func earlierFolders(in zone: SyncZone) -> [String: SyncRecordID] {
+        (zones[zone]?.earlierFolders ?? [:]).mapValues { SyncRecordID(zone: zone, name: $0) }
+    }
+
+    /// The folders whose place before an agreed move held `path`.
+    func earlierFolders(holding path: String, in zone: SyncZone) -> [SyncRecordID] {
+        guard let earlier = zones[zone]?.earlierFolders, !earlier.isEmpty else {
+            return []
+        }
+        let components = path.lowercased().split(separator: "/")
+        return components.indices.dropFirst().compactMap { count in
+            earlier[components[..<count].joined(separator: "/")].map { SyncRecordID(zone: zone, name: $0) }
+        }
+    }
 }

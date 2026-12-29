@@ -147,11 +147,6 @@ final class SyncBaseStore {
         changeRecords(in: zone) { $0.followedMoves = followed }
     }
 
-    /// The folders by where they were before a move of them agreed here (`Records.earlierFolders`).
-    func earlierFolders(in zone: SyncZone) -> [String: SyncRecordID] {
-        (zones[zone]?.earlierFolders ?? [:]).mapValues { SyncRecordID(zone: zone, name: $0) }
-    }
-
     /// Notes that the folder `id` moved from `path`, a move now agreed, and from wherever it was before no longer; unless
     /// another folder is agreed at `path`, whose it is, as it would be had that one been agreed after (`setBase`).
     func setEarlierPath(_ path: String, of id: SyncRecordID) {

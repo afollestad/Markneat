@@ -83,8 +83,9 @@ extension WorkspaceSync {
     ///   in this fetch, as one another Mac made there. One this Mac made or moved there since doesn't count: the item
     ///   follows the folder the other Mac put it in.
     /// - One placed inside a folder by where it was before a move agreed here (`SyncBaseStore.earlierFolders`), as a Mac
-    ///   that hadn't seen the move adds one, goes where the folder is here, agreed where the version named it; unless a
-    ///   folder is at that place here, or arrives there in this fetch, as one made there since.
+    ///   that hadn't seen the move adds or moves one there, goes where the folder is here, agreed where the version named it;
+    ///   unless a folder is at that place here, or arrives there in this fetch, as one made there since, or that Mac had
+    ///   seen the move (`isMovedBack`). When a folder moved here held that place too, the deeper of the two decides.
     func placement(of path: String, for id: SyncRecordID, folders: FolderPlaces, root: URL, arriving: Set<String> = []) -> Placement {
         let asNamed = Placement(target: path, agreed: path)
         guard let store else {
@@ -103,11 +104,12 @@ extension WorkspaceSync {
             let here = folders.movedHere(holding: target)?.new ?? target
             return placeTaken ? asNamed : Placement(target: here, agreed: target, movedFrom: path)
         }
-        guard let (old, new) = folders.movedHere(holding: path) else {
-            if let (old, new) = folders.movedEarlier(holding: path), !folders.here.contains(old.lowercased()),
-               !arriving.contains(old.lowercased()) {
-                return Placement(target: new, agreed: path)
-            }
+        let movedHere = folders.movedHere(holding: path)
+        if let (old, new) = folders.movedEarlier(holding: path), old.count > movedHere?.old.count ?? 0,
+           !folders.here.contains(old.lowercased()), !arriving.contains(old.lowercased()), !isMovedBack(id, to: path) {
+            return Placement(target: new, agreed: path)
+        }
+        guard let (old, new) = movedHere else {
             return asNamed
         }
         // Not a link to one, which this folder went beside (`besideAFile`).
@@ -118,10 +120,31 @@ extension WorkspaceSync {
         return Placement(target: new, agreed: path)
     }
 
-    /// Whether the zone has a folder's change queued, as a folder moved here has until it's agreed, so placing even items
-    /// held here already needs `folderPlaces`.
-    func queuesFolderChange(in zone: SyncZone) -> Bool {
-        store?.pendingIDs(in: zone).contains { $0.name.hasPrefix(SyncRecordID.folderPrefix) } ?? false
+    /// Whether a version placing `id` at `path`, in a folder by where it was before a move, was made knowing the move: the
+    /// server already had `id` where the folder went, so the folder named is another, still to arrive.
+    private func isMovedBack(_ id: SyncRecordID, to path: String) -> Bool {
+        guard let store, let base = store.base(id), base.movedFrom == nil, let agreed = base.path?.lowercased() else {
+            return false
+        }
+        return store.earlierFolders(holding: path, in: id.zone).contains { folder in
+            store.base(folder)?.path.map { agreed.hasPrefix($0.lowercased() + "/") } ?? false
+        }
+    }
+
+    /// Where `records` place their items, and where each was agreed to be (`folderPlaces(in:for:placingNew:)`).
+    func placedPaths(of records: [SyncRecord]) -> [String] {
+        records.compactMap(Self.path) + records.compactMap { store?.base($0.id)?.path }
+    }
+
+    /// `folderPlaces(in:)`, or `.none` when nothing needs it, as most fetches don't. A folder moved here has a change queued
+    /// until it's agreed. Ask again after each change, which can alter the answer.
+    func folderPlaces(in zone: SyncZone, for paths: [String], placingNew new: Bool) -> FolderPlaces {
+        guard let store else {
+            return .none
+        }
+        let needed = new || store.pendingIDs(in: zone).contains { $0.name.hasPrefix(SyncRecordID.folderPrefix) }
+            || paths.contains { !store.earlierFolders(holding: $0, in: zone).isEmpty }
+        return needed ? folderPlaces(in: zone) : .none
     }
 
     /// The zone's folders as `placement` places items by them, and `carried` reads them, worked out once for all the items
@@ -185,9 +208,20 @@ extension WorkspaceSync {
             return (components.prefix(folder.agreed.count).joined(separator: "/"), folder.path + "/" + rest)
         }
 
-        /// Whether `entry` is only where its folder's move here carried `base`, rather than moved here itself.
+        /// Whether `entry` is only where its folder's move here carried `base`, rather than moved here itself. The move may be
+        /// agreed ahead of what it carried. Once the folder moves again, or another takes its old place, though, what it holds
+        /// stays with it.
         func carried(_ base: String?, to entry: String) -> Bool {
-            base.flatMap { movedHere(holding: $0)?.new } == entry
+            guard let base else {
+                return false
+            }
+            if movedHere(holding: base)?.new == entry {
+                return true
+            }
+            guard let (old, new) = movedEarlier(holding: base), new == entry else {
+                return false
+            }
+            return !here.contains(old.lowercased()) && !moved.contains { entry.hasPrefix($0.path + "/") }
         }
     }
 

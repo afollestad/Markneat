@@ -30,6 +30,8 @@ final class SyncTestTransport: SyncTransport {
     var failsSends = false
     /// Whether that's the whole send throwing, reported once and for no record, rather than each change failing.
     var failsSendsWhole = false
+    /// Which of the changes ready to go get sent, the rest waiting, as when the network is lost partway through a send.
+    var sendsOnly: ((SyncPendingChange) -> Bool)?
     /// Whether a whole fetch is cut short partway, as when the network is lost during one: the engine's tokens moved past
     /// what it fetched undelivered, so only a whole fetch brings that back. Other fetches go as usual.
     var cutsWholeFetches = false
@@ -102,7 +104,7 @@ final class SyncTestTransport: SyncTransport {
     /// sending failed.
     @discardableResult
     func sendBatch() -> Bool {
-        let ready = pending.filter { delegate?.shouldSend($0) ?? false }
+        let ready = pending.filter { sendsOnly?($0) ?? true && delegate?.shouldSend($0) ?? false }
         guard !ready.isEmpty else {
             return false
         }
@@ -131,7 +133,7 @@ final class SyncTestTransport: SyncTransport {
                 results.append(cloud.saveZone(zone))
             case .save(let id):
                 if let record = delegate?.record(for: id) {
-                    results.append(cloud.save(record).seen(by: cloud.ownerName))
+                    results.append(cloud.save(record).seen(by: cloud.ownerName).staged(in: staging))
                 }
             case .delete(let id):
                 results.append(cloud.delete(id))
