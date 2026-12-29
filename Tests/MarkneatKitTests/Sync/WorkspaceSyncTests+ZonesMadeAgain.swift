@@ -163,6 +163,20 @@ extension WorkspaceSyncTests {
         #expect(cloud.files(in: work.id) == ["X.md": "x\n"])
     }
 
+    /// Agreed after the failure that has the zone forgotten, the folder would pass for one deleted here since.
+    @Test
+    func aFolderSavedAlongsideARenameIntoAZoneMadeAgainIsForgottenWithTheRest() async throws {
+        let work = try macA.registry.create(named: "Work")
+        await syncBoth()
+        try FileManager.default.createDirectory(at: macB.folder(work.id).appendingPathComponent("New"), withIntermediateDirectories: false)
+        await macB.sync.reconcile(work.id)
+        let zone = SyncZone.workspace(work.id)
+        let folder = try #require(macB.sync.store?.entries(in: zone).first { $0.value.path == "New" }?.key)
+        let record = SyncRecord(id: folder, type: .folder, payload: SyncPayloads.encode(SyncPayloads.Folder(path: "New")))
+        macB.sync.transport(didSend: [.saved(record), .missingOnServer(.workspace(work.id))])
+        #expect(macB.sync.store?.baseIDs(in: zone).isEmpty == true)
+    }
+
     /// The server check reads a zone it saw deleted from the start, listing what this Mac synced and the zone lacks as
     /// deleted (`CloudKitServerCheck.completing`): the workspace's own record among them says the zone was made again.
     @Test

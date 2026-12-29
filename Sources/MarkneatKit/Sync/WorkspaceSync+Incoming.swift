@@ -160,7 +160,8 @@ extension WorkspaceSync {
         for (record, payload) in new where atLinks.contains(record.id) {
             applyNew(record, payload)
         }
-        for record in movingAwayFirst(byDepth.map(\.0).filter({ store.entry($0.id) != nil && !atLinks.contains($0.id) })) {
+        let known = byDepth.map(\.0).filter { store.entry($0.id) != nil && !atLinks.contains($0.id) }
+        for record in foldersMovingAwayFirst(known, folders: places) {
             let changed = applyFolder(record, payloads[record.id] ?? .init(path: ""), root: root, folders: places, arriving: arriving)
             if changed {
                 places = placesNow()
@@ -387,7 +388,7 @@ extension WorkspaceSync {
         // Nothing agreed since this Mac forgot the zone: the file as last agreed before says whether it changed here.
         let agreedHere = base?.digest ?? store.priorDigest(of: entry.path, in: place.id.zone)
         // Not where its folder's move here carried it: theirs, as a rename inside the folder, applies.
-        let movedHere = base != nil && entry.path != base?.path && !place.folders.carried(base?.path, to: entry.path)
+        let movedHere = movedItself(place.id, to: entry.path, folders: place.folders)
         var finalPath = entry.path
         if !movedHere, entry.path != path {
             guard makeRoom(at: path, for: place.id, agreed: place.agreed, files: place.files),

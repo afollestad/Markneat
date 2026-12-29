@@ -32,6 +32,8 @@ final class SyncBaseStore {
     /// Each zone's folders by where they're agreed to be, lowercased: worked out when first asked for and kept up to date,
     /// so noting a folder's earlier place (`setEarlierPath`) needn't visit every base.
     private var agreedFolders: [SyncZone: [String: Set<String>]] = [:]
+    /// The folder `folder(holding:in:)` last found: what a large one holds is asked about in a row, and each search visits every entry.
+    var lastHolding: SyncRecordID?
     /// The choices `choices.json` holds.
     private var savedChoices: State?
     /// Hears a file's entry go from one path to another in a zone.

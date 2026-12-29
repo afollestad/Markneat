@@ -7,7 +7,7 @@ extension WorkspaceSync {
             return
         }
         var conflicts: [SyncZone: [SyncRecord]] = [:]
-        for result in results {
+        for result in asOthersMoveFolders(results) {
             if let id = result.recordID {
                 if case .tooLarge = result {
                     refusedAsTooLarge(id)
@@ -55,6 +55,22 @@ extension WorkspaceSync {
         offerWithdrawals()
         store.save()
         publishChoices()
+    }
+
+    /// `results` with each saved folder ahead of every saved file, in the order other Macs move them: taken as saved, what
+    /// came with a folder given another's old name, or was saved in it, could count as gone with that one
+    /// (`noteCarriedOff`). Never after a result it came before, as one that has the zone forgotten (`forgetToMerge`).
+    private func asOthersMoveFolders(_ results: [SyncSendResult]) -> [SyncSendResult] {
+        let saved = { (result: SyncSendResult, type: SyncRecordType) -> SyncRecord? in
+            if case .saved(let record) = result, record.type == type {
+                return record
+            }
+            return nil
+        }
+        let folders = movingAwayFirst(results.compactMap { saved($0, .folder) }, from: placeElsewhere)
+        let rest = results.filter { saved($0, .folder) == nil }
+        let first = results.firstIndex { saved($0, .folder) != nil || saved($0, .file) != nil } ?? rest.endIndex
+        return rest[..<first] + folders.map(SyncSendResult.saved) + rest[first...]
     }
 
     /// Whether `record`, a conflict's server version, is left for the next fetch: a large file's can come without its asset;
@@ -178,6 +194,7 @@ extension WorkspaceSync {
         }
         if record.type == .folder {
             noteMove(of: id, from: before)
+            noteCarriedOff(by: id, from: before)
         }
         if record.type == .file, !keptFields {
             store.setBaseContent(outgoing?.baseContent, for: id)

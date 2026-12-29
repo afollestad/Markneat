@@ -261,6 +261,44 @@ extension WorkspaceSyncTests {
         #expect(macB.transport.fetches == fetches + 1)
     }
 
+    /// A gave another folder the name B gives this one, so B's rename finds it taken on A: what stays behind there didn't
+    /// move back. Which folder keeps the name goes by their random IDs, hence the repeats.
+    @Test(arguments: 0..<6)
+    func aRenameToANameTakenHereLeavesEveryMacAlike(_: Int) async throws {
+        let macC = SyncTestMac(cloud: cloud, name: "Mac C")
+        defer { macC.cleanUp() }
+        await macC.start()
+        try await writeHome()
+        await macC.sync()
+        try move("Home/Sub", to: "Trip", on: macA)
+        try macB.move("Home", to: "Trip")
+        await macB.sync.reconcile(.notes)
+        macB.transport.sendBatch()
+        for _ in 0..<3 {
+            await macA.sync()
+            await macB.sync()
+            await macC.sync()
+        }
+        for mac in [macB, macC] {
+            #expect(mac.files() == macA.files(), "\(mac.name)")
+            #expect(mac.folders() == macA.folders(), "\(mac.name)")
+        }
+        #expect(macA.files().count == 4, "Nothing is lost or doubled")
+    }
+
+    @Test
+    func aFileICloudRefusedStaysRefusedAsItsFolderMoves() async throws {
+        try await writeHome()
+        cloud.contentLimit = 20
+        try macA.write(String(repeating: "long ", count: 10), "Home/Note.md")
+        await macA.sync()
+        let note = try #require(cloud.fileID("Home/Note.md"))
+        #expect(macA.sync.store?.tooLarge(note) != nil)
+        try move("Home", to: "Trip", on: macA)
+        await macA.sync()
+        #expect(macA.sync.store?.tooLarge(note) != nil)
+    }
+
     /// C renames a folder to the name of one it hasn't heard of, and B renames it otherwise. Which record keeps the shared name
     /// goes by their IDs, so each round's Macs may settle on either; but always alike.
     @Test
@@ -347,7 +385,7 @@ extension WorkspaceSyncTests {
         mac.transport.sendsOnly = nil
     }
 
-    private static func isFolder(_ change: SyncPendingChange) -> Bool {
+    static func isFolder(_ change: SyncPendingChange) -> Bool {
         if case .save(let id) = change {
             return id.name.hasPrefix(SyncRecordID.folderPrefix)
         }
@@ -356,7 +394,7 @@ extension WorkspaceSyncTests {
 
     /// Syncs `macs` until each has the others' changes, and expects them all, and a Mac set up now, to hold `files` (and
     /// Welcome) and `folders`.
-    private func settle(_ macs: [SyncTestMac], on files: [String: String], folders: Set<String>) async throws {
+    func settle(_ macs: [SyncTestMac], on files: [String: String], folders: Set<String>) async throws {
         for _ in 0..<3 {
             for mac in macs {
                 await mac.sync.reconcile(.notes)

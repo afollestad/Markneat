@@ -191,8 +191,8 @@ extension WorkspaceSyncTests {
         }
     }
 
-    /// As above, on the Mac that made both: its move of `Inbox` and a new `Inbox` go out together, the new one confirmed
-    /// first, and the name is the new one's all the same, as on the Macs applying them; after another move, too.
+    /// As above, on the Mac that made both: a new `Inbox` goes out in a send ahead of the old one's move, and the name is the
+    /// new one's all the same, as on the Macs applying them; after another move, too.
     @Test
     func aMovedFoldersOldNameIsTheNewFoldersWhicheverSaveIsConfirmedFirst() async throws {
         try macA.write("v1\n", "Inbox/Note.md")
@@ -204,6 +204,7 @@ extension WorkspaceSyncTests {
         try macA.move("Inbox", to: "Archive/Inbox")
         await macA.sync.reconcile(.notes)
         try macA.write("other\n", "Inbox/Other.md")
+        try await send(["Inbox"], from: macA)
         await macA.sync()
         await macB.sync()
 

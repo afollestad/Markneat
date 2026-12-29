@@ -9,8 +9,16 @@ extension WorkspaceSync {
     @discardableResult
     func applyFolder(_ record: SyncRecord, _ payload: SyncPayloads.Folder, root: URL, folders: FolderPlaces, arriving: Set<String>) -> Bool {
         let before = store?.base(record.id)
+        // Back at its agreed path out of a folder that moved is moved here as well.
+        let movedHere = store?.entry(record.id).map {
+            $0.path != before?.path || before?.carriedTo != nil || folders.movedHere(holding: $0.path) != nil
+        } ?? false
         let moved = placeFolder(record, payload, root: root, folders: folders, arriving: arriving)
         noteMove(of: record.id, from: before)
+        // Not where only another Mac moved it: what it left behind here, its new name taken, didn't move back.
+        if movedHere {
+            noteCarriedOff(by: record.id, from: before)
+        }
         return moved || store?.base(record.id)?.path != before?.path
     }
 
@@ -22,7 +30,9 @@ extension WorkspaceSync {
         guard let earlier else {
             return
         }
-        noteMove(of: id, from: earlier.movedFrom ?? earlier.path)
+        let before = earlier.movedFrom ?? earlier.path
+        // Back where it was, it left the place other Macs had it at meanwhile.
+        noteMove(of: id, from: before == store?.base(id)?.path ? earlier.carriedTo ?? earlier.path : before)
     }
 
     private func noteMove(of id: SyncRecordID, from before: String?) {
@@ -30,6 +40,26 @@ extension WorkspaceSync {
             return
         }
         store.setEarlierPath(before, of: id)
+    }
+
+    /// Follows other Macs as they take what they have in the folder `id` along (`moveEntries`), a move of it agreed now
+    /// (`Base.carriedTo`). An item back at its agreed path here, as in a new folder given the old name, differs in nothing
+    /// else, so it's queued here.
+    func noteCarriedOff(by id: SyncRecordID, from earlier: SyncBaseStore.Base?) {
+        guard let store, let old = earlier?.carriedTo ?? earlier?.path, let base = store.base(id),
+              let new = base.carriedTo ?? base.path, old != new else {
+            return
+        }
+        for item in store.baseIDs(in: id.zone).sorted() {
+            guard let base = store.base(item), let path = base.path, let theirs = base.carriedTo ?? base.path,
+                  theirs.hasPrefix(old + "/") else {
+                continue
+            }
+            store.setBroughtTo(new + theirs.dropFirst(old.count), of: item)
+            if store.entry(item)?.path == path {
+                queueIfDiffering(item)
+            }
+        }
     }
 
     /// `applyFolder`'s work; `true` when it moved the folder here, and with it what it holds.
@@ -45,12 +75,12 @@ extension WorkspaceSync {
         var moved = false
         let placement = placement(of: payload.path, for: id, folders: folders, root: root, arriving: arriving)
         let path = besideAFile(placement.target, for: id, root: root, arriving: arriving)
-        let agreed = SyncBaseStore.Base(path: placement.agreed, movedFrom: placement.movedFrom).agreeing(with: record)
+        var agreed = SyncBaseStore.Base(path: placement.agreed, movedFrom: placement.movedFrom).agreeing(with: record)
+        agreed.broughtTo = store.carriedTo(id, from: placement.agreed)
         let target = root.appendingPathComponent(path, isDirectory: true)
         if let entry = store.entry(id), entry.path != path {
             let base = store.base(id)
-            // Moved here itself, not only with the folder holding it: this Mac's place wins.
-            if let base, entry.path != base.path, !folders.carried(base.path, to: entry.path) {
+            if movedItself(id, to: entry.path, folders: folders) {
                 // Moved here too: this Mac's place goes out over the other's.
                 store.setBase(id, agreed)
                 transport.enqueue([.save(id)])
@@ -218,9 +248,9 @@ extension WorkspaceSync {
         }
     }
 
-    /// Follows an item's move with everything it holds: its entry and theirs, and what's agreed of them, since the Mac that
-    /// moved it sends them at their new paths too; until it does, a version from a Mac that hadn't seen the move still
-    /// names the old place (`Base.movedFrom`). It moves the entry and base at exactly `old` too, and without `contents`
+    /// Follows an item's move with everything it holds: its entry and theirs, and what's agreed of them, since every Mac
+    /// takes them along; until a version names the new path, one from a Mac that hadn't seen the move still names the old
+    /// place (`Base.movedFrom`). It moves the entry and base at exactly `old` too, and without `contents`
     /// only those; for a folder's own move, `applyFolder` sets its entry and base after. The workspace's own record,
     /// whose entry holds its name, never moves.
     private func moveEntries(at old: String, to new: String, in zone: SyncZone, contents: Bool = true) {
@@ -247,10 +277,17 @@ extension WorkspaceSync {
                 base.leftFrom = left
                 store.setBase(id, base)
             }
+            // Every Mac takes the item along from where the others have it, which its path need not be.
+            let carried = base.carriedTo.map { moved($0) ?? $0 }
             guard let path = base.path, let new = moved(path) else {
+                if let carried, carried != base.carriedTo {
+                    store.setBroughtTo(carried, of: id)
+                }
                 continue
             }
             base.movedFrom = base.movedFrom ?? path
+            // One that names the old path, the item brought back there, would read as `carriedTo` now.
+            base.broughtTo = carried
             base.path = new
             store.setBase(id, base)
             if id.name.hasPrefix(SyncRecordID.folderPrefix) {

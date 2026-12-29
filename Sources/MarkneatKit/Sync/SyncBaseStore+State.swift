@@ -25,6 +25,10 @@ extension SyncBaseStore {
         /// version placing the item in the same folder again, as it was or renamed, comes from a Mac that hadn't seen the
         /// move.
         var movedFrom: String?
+        /// Where other Macs have the item since they took it from `path` with a folder this Mac moved
+        /// (`WorkspaceSync.noteCarriedOff`): `path` itself once they brought it back, which the server's version, from before
+        /// all of it, doesn't tell.
+        var broughtTo: String?
         /// When the server first saved a workspace's record (`SyncRecord.serverCreatedAt`), which tells the zone this Mac
         /// agreed from one deleted and made again under its name (`WorkspaceSync.isMadeAgain`); kept for that record alone.
         var createdAt: Date?
@@ -45,6 +49,11 @@ extension SyncBaseStore {
         func share(after earlier: Base?) -> String? {
             let known = earlier?.lastShare
             return shareName ?? (digest == earlier?.digest ? known ?? lastShare : lastShare ?? known)
+        }
+
+        /// `broughtTo` when that isn't `path`: back at `path` here, the item may have to go out again (`isOwedBack`).
+        var carriedTo: String? {
+            broughtTo == path ? nil : broughtTo
         }
 
         /// This base as the server's version of `record`.

@@ -307,7 +307,7 @@ extension WorkspaceSync {
         return .make(item.isFolder ? .folder : .file, in: zone)
     }
 
-    /// Queues every folder and file whose entry differs from its base, and a deletion for each base with no entry.
+    /// Queues every folder and file with something to send (`differs`), and a deletion for each base with no entry.
     func queueDifferences(in zone: SyncZone) {
         guard let store, case .workspace(let id) = zone else {
             return
@@ -332,9 +332,7 @@ extension WorkspaceSync {
                     continue
                 }
             }
-            let base = store.base(id)
-            let differs = base == nil || base?.path != entry.path || (!entry.isFolder && (base?.digest != entry.digest || changesShare(id)))
-            guard differs else {
+            guard differs(id, entry) else {
                 store.clearPending(id)
                 continue
             }
@@ -368,7 +366,7 @@ extension WorkspaceSync {
     // MARK: - Building records
 
     /// The record to send for `id`, built from what this Mac holds now, or `nil` to drop the change: one that no longer
-    /// exists, or holds only what the server has. Its `editedAt` reads on the server's clock (`clockSkew`).
+    /// exists, or holds only what the server has and isn't owed back. Its `editedAt` reads on the server's clock (`clockSkew`).
     func outgoingRecord(for id: SyncRecordID) -> SyncRecord? {
         guard let store else {
             return nil
@@ -381,7 +379,7 @@ extension WorkspaceSync {
         let base = store.base(id)
         let parent = shareParent(of: id)
         let holdsTheServers = base?.systemFields != nil && outgoing.base.path == base?.path && outgoing.base.digest == base?.digest
-        if let base, holdsTheServers, outgoing.base.name == base.name, parent == base.parent, id.tombstonedWorkspace == nil {
+        if let base, holdsTheServers, !store.isOwedBack(id), outgoing.base.name == base.name, parent == base.parent, id.tombstonedWorkspace == nil {
             if let staged = outgoing.staged {
                 try? FileManager.default.removeItem(at: staged)
             }
@@ -397,7 +395,7 @@ extension WorkspaceSync {
             if isShared(id) {
                 record.schemaVersion = SyncPayloads.sharedSchemaVersion
             }
-            // Only its share changed: the server keeps the content a save leaves out (`CloudKitRecords.ckRecord`).
+            // Only its share changed, or it's owed back: the server keeps the content a save leaves out (`CloudKitRecords.ckRecord`).
             if holdsTheServers {
                 record.content = nil
             }

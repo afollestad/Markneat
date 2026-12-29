@@ -130,7 +130,7 @@ extension WorkspaceSync {
         scheduleLocalSync()
     }
 
-    /// Queues `id` when this Mac holds it differently from what was agreed, and otherwise forgets any edit queued.
+    /// Queues `id` when it has something to send (`differs`), and otherwise forgets any edit queued.
     func queueIfDiffering(_ id: SyncRecordID) {
         guard let store else {
             return
@@ -146,9 +146,7 @@ extension WorkspaceSync {
             }
             return
         }
-        let base = store.base(id)
-        let differs = base == nil || base?.path != entry.path || (!entry.isFolder && (base?.digest != entry.digest || changesShare(id)))
-        if differs {
+        if differs(id, entry) {
             store.notePending(id, fingerprint: fingerprint(of: id, entry), at: now())
             transport.enqueue([.save(id)])
         } else {
@@ -160,6 +158,14 @@ extension WorkspaceSync {
         }
     }
 
+    /// Whether `id`, here as `entry`, has something to send, as far as it alone tells (`SyncBaseStore.isOwedBack`).
+    func differs(_ id: SyncRecordID, _ entry: SyncBaseStore.Entry) -> Bool {
+        guard let base = store?.base(id), base.path == entry.path, base.carriedTo == nil else {
+            return true
+        }
+        return !entry.isFolder && (base.digest != entry.digest || changesShare(id))
+    }
+
     static func depth(_ path: String) -> Int {
         path.split(separator: "/").count
     }
@@ -169,7 +175,8 @@ extension WorkspaceSync {
         guard let store else {
             return
         }
-        let base = store.base(id)
+        // One moved back to its agreed path here since another Mac took it along was moved here, as anywhere else.
+        let base = store.wasMovedBack(id) ? nil : store.base(id)
         store.removeBase(id)
         store.clearPending(id)
         held.drop(id)
