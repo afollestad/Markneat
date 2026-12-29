@@ -7,11 +7,17 @@ extension HTMLBlockBuilder {
     /// line; inline styles work as anywhere.
     mutating func openInTable(_ tag: HTMLTag, declarations: [String: String]) -> [Effect] {
         // A table inside a cell is that cell's text: its rows and cells only separate words.
-        if table?.inCell == true, ["table", "thead", "tbody", "tfoot", "tr", "td", "th"].contains(tag.name) {
+        if table?.inCell == true, ["table", "caption", "thead", "tbody", "tfoot", "tr", "td", "th"].contains(tag.name) {
             inline.appendCollapsed(" ")
             return [.wordBreak]
         }
         switch tag.name {
+        case "caption":
+            guard let waiting = table else {
+                return []
+            }
+            table = nil
+            return [.caption(before: waiting)] + styleEffects(of: tag, declarations: declarations)
         case "thead":
             table?.beginRowGroup()
             return [.rowGroup]

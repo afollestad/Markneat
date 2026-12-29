@@ -59,6 +59,10 @@ struct HTMLBlockBuilder {
         case alignment(previous: WrittenAlignment)
         /// A `dir` attribute or `direction` style, likewise.
         case direction(previous: WrittenDirection?)
+        /// A `white-space` style, likewise.
+        case lines(previous: Bool)
+        /// A table's caption, read as the blocks before the table, which waits here for its end.
+        case caption(before: TableBuilder)
 
         var style: InlineStyle? {
             if case .style(let style, _) = self {
@@ -117,6 +121,8 @@ struct HTMLBlockBuilder {
     var direction: WrittenDirection?
     private(set) var alignments: [HTMLDisplay.Alignment] = []
     private(set) var directions: [HTMLDisplay.Direction] = []
+    /// Whether a line ending in the text breaks the line, as the `white-space` styles open around it say.
+    private var keepsLines = false
 
     // MARK: Tags
 
@@ -129,12 +135,13 @@ struct HTMLBlockBuilder {
         }
         closeImplied(by: name)
         let declarations = tag.value(of: "style").map(Self.declarations) ?? [:]
+        let whiteSpace = declarations["white-space"].map(WrittenAlignment.declared)
         var effects: [Effect] = []
         if preDepth > 0 {
             openInPre(tag)
         } else if table != nil {
             effects = openInTable(tag, declarations: declarations)
-        } else if declarations["white-space"]?.hasPrefix("pre") == true, Self.blockElements.contains(name) {
+        } else if whiteSpace == "pre", Self.blockElements.contains(name) {
             beginPre(language: nil)
             effects = [.pre]
         } else {
@@ -153,6 +160,10 @@ struct HTMLBlockBuilder {
         }
         guard !Self.voidElements.contains(name) else {
             return
+        }
+        if let whiteSpace, whiteSpace != "inherit" {
+            effects.append(.lines(previous: keepsLines))
+            keepsLines = ["pre", "pre-wrap", "pre-line", "break-spaces"].contains(whiteSpace)
         }
         elements.append(Element(name: name, effects: effects))
         // A self-closing element that isn't void (`<td/>`, `<table/>`) is an empty one, as XHTML writes it: left open, it
@@ -198,9 +209,11 @@ struct HTMLBlockBuilder {
         case "dt", "dd":
             (ends, within) = (["dt", "dd"], ["dl"])
         case "tr":
-            (ends, within) = (["tr"], ["table", "thead", "tbody", "tfoot"])
+            (ends, within) = (["tr", "caption"], ["table", "thead", "tbody", "tfoot"])
         case "td", "th":
-            (ends, within) = (["td", "th"], ["tr", "table"])
+            (ends, within) = (["td", "th", "caption"], ["tr", "table"])
+        case "thead", "tbody", "tfoot":
+            (ends, within) = (["caption"], ["table"])
         default:
             return
         }
@@ -311,6 +324,11 @@ struct HTMLBlockBuilder {
             alignment = previous
         case .direction(let previous):
             direction = previous
+        case .lines(let previous):
+            keepsLines = previous
+        case .caption(let table):
+            flushBlock()
+            self.table = table
         }
     }
 
@@ -327,7 +345,7 @@ struct HTMLBlockBuilder {
             }
             return
         }
-        inline.appendCollapsed(text)
+        inline.appendCollapsed(text, keepingLines: keepsLines)
     }
 
     private mutating func lineBreak() {
@@ -415,6 +433,7 @@ struct HTMLBlockBuilder {
             return
         }
         carryOpenStyles()
+        let keptBreaks = inline.keptBreaks
         guard let content = inline.finish(asCell: false) else {
             heading = nil
             return
@@ -423,7 +442,8 @@ struct HTMLBlockBuilder {
             isStyled = true
             emit(.heading(level: heading, style: .atx(closed: false)), .inline(content))
         } else {
-            if !content.spans.isEmpty {
+            // The plain text has the breaks its own lines make, and may be Markdown.
+            if content.spans.contains(where: { $0.style != .hardBreak(.backslash) || !keptBreaks.contains($0.range.lowerBound) }) {
                 isStyled = true
             }
             emit(.paragraph, .inline(content))

@@ -25,6 +25,13 @@ struct HTMLDisplayTests {
         #expect(right.spans.map(\.style) == [.strong(.asterisk)])
     }
 
+    @Test
+    func textThatKeepsItsLinesShowsAsParagraphs() throws {
+        let display = try #require(HTMLDisplay(html: "<div style=\"white-space: pre-wrap\">\n<p>a\nb</p>\n<p>c</p>\n</div>"))
+        #expect(display.document.leaves.map(\.kind) == [.paragraph, .paragraph])
+        #expect(display.document.content(at: 0).asInline.text == "a\u{2028}b")
+    }
+
     /// Anything the view wouldn't show leaves the block as its source: a comment, a script, a tag it doesn't render, or
     /// no tags at all.
     @Test(arguments: [

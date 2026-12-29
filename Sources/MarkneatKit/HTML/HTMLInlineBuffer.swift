@@ -4,13 +4,18 @@ import Foundation
 struct InlineBuffer {
     private var units: [UInt16] = []
     private var spans: [InlineSpan] = []
+    /// Where the breaks are that line endings in the text made.
+    private(set) var keptBreaks: Set<Int> = []
 
     var length: Int { units.count }
 
-    /// Appends `text` with each run of whitespace one space, and none at the start of a line.
-    mutating func appendCollapsed(_ text: String) {
+    /// Appends `text` with each run of whitespace one space, and none at the start of a line. `keepingLines` makes each line
+    /// ending a hard break.
+    mutating func appendCollapsed(_ text: String, keepingLines: Bool = false) {
         for unit in text.utf16 {
-            if unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D || unit == 0x0C {
+            if keepingLines, unit == 0x0A || unit == 0x0D {
+                appendBreak(kept: true)
+            } else if unit == 0x20 || unit == 0x09 || unit == 0x0A || unit == 0x0D || unit == 0x0C {
                 if let last = units.last, last != 0x20, last != 0x2028 {
                     units.append(0x20)
                 }
@@ -20,13 +25,16 @@ struct InlineBuffer {
         }
     }
 
-    /// A hard break, unless nothing's written yet on this line.
-    mutating func appendBreak() {
+    /// A hard break, unless nothing's written yet on this line. `kept`: a line ending in the text made it.
+    mutating func appendBreak(kept: Bool = false) {
         guard let last = units.last, last != 0x2028 else {
             return
         }
         if last == 0x20 {
             units.removeLast()
+        }
+        if kept {
+            keptBreaks.insert(units.count)
         }
         spans.append(InlineSpan(units.count..<(units.count + 1), .hardBreak(.backslash)))
         units.append(0x2028)
