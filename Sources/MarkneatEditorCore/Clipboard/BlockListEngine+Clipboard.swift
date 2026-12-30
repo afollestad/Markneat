@@ -211,7 +211,7 @@ extension BlockListEngine {
             reconcile([target.start.index, target.end.index], in: &document)
             // A deletion that took the document's last blocks whole (a table, a divider) leaves an empty paragraph there.
             let position = target.start < target.end
-                ? document.delete(from: target.start, to: target.end, whole: whole, replacing: true)
+                ? document.delete(from: target.start, to: target.end, whole: whole, for: .blocks)
                 : target.start
             let pasted = document.paste(fragment, at: position)
             finish?(&document, pasted)

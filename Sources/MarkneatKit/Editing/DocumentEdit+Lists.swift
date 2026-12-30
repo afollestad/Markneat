@@ -107,7 +107,7 @@ extension MarkdownDocument {
             // Nothing to settle otherwise, and the caller's lines may go past an item's nested blocks.
             ended = hasRest(of: containers, after: index) ? containers : nil
         } else {
-            settleItems(of: containers, joinedInto: index, keepingText: keepingText, beforeText: settling == .beforeText)
+            settleItems(of: containers, joinedInto: index, keepingText: keepingText, beforeText: settling == .beforeText || settling == .beforeBlocks)
         }
     }
 
@@ -125,6 +125,16 @@ extension MarkdownDocument {
     func containersOpened(before index: Int) -> ContainerPath {
         let frames = leaves[index].containers.frames
         return ContainerPath(zip(frames, leaves[index - 1].containers.frames).prefix { $0.id == $1.id }.map(\.0))
+    }
+
+    /// Whether what goes in for blocks deleted whole, of which only the leaf at `index` is left, needs a block of its own:
+    /// a divider comes next, past a delimiter row its table's repair takes away.
+    func needsBlock(at index: Int, _ settling: ItemSettling) -> Bool {
+        guard settling == .beforeText || settling == .beforeKey else {
+            return false
+        }
+        let next = index + (tableRowInfo(at: index + 1)?.role == .delimiter ? 2 : 1)
+        return next < leaves.count && leaves[next].kind == .thematicBreak
     }
 
     /// Deletes blocks, as Delete and Cut do: what's left of an item whose first block went settles as after a join into
@@ -217,10 +227,29 @@ extension MarkdownDocument {
     }
 }
 
+/// What goes in where a range is deleted (`MarkdownDocument.delete(from:to:whole:for:)`).
+public enum DeletionReplacement: Sendable {
+    /// Text: an item left empty there takes what's left of the last item deleted.
+    case text
+    /// Pasted blocks: as for text, but they go in beside a divider without a block to land in.
+    case blocks
+    /// A key's own edit (Return, Tab), or several lines, which that item's rest isn't to follow.
+    case key
+}
+
 /// When what's left of a deleted range's last items settles (`MarkdownDocument.settleItems(of:joinedInto:)`).
 enum ItemSettling {
     case now
-    /// Now, with text about to go in where the range was.
-    case beforeText
+    /// Now, with a `DeletionReplacement` about to go in where the range was.
+    case beforeText, beforeBlocks, beforeKey
     case byCaller
+
+    init(_ replacement: DeletionReplacement?) {
+        self = switch replacement {
+        case .text: .beforeText
+        case .blocks: .beforeBlocks
+        case .key: .beforeKey
+        case nil: .now
+        }
+    }
 }

@@ -208,7 +208,7 @@ extension MarkdownDocument {
         }
     }
 
-    private func tableRowInfo(at index: Int) -> TableRowInfo? {
+    func tableRowInfo(at index: Int) -> TableRowInfo? {
         guard leaves.indices.contains(index), case .tableRow(let row) = leaves[index].kind else {
             return nil
         }

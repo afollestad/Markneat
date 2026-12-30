@@ -190,14 +190,14 @@ extension MarkdownDocument {
     /// offsets count in text nobody sees: an end in one joins nothing, as a divider's doesn't, so its source never becomes
     /// another block's text, nor another block's text its source.
     ///
-    /// `replacing`, where text or blocks go in at the position returned: an item left empty there then takes what's left of
-    /// the last item deleted.
+    /// `replacement`, what goes in at the position returned: for text or a key, blocks taken whole right before a divider
+    /// leave an empty paragraph too. Otherwise the position is the divider's, which takes no caret.
     @discardableResult
     public mutating func delete(
-        from start: DocumentPosition, to end: DocumentPosition, whole: Set<Int> = [], replacing: Bool = false
+        from start: DocumentPosition, to end: DocumentPosition, whole: Set<Int> = [], for replacement: DeletionReplacement? = nil
     ) -> DocumentPosition {
         var ended: ContainerPath?
-        return delete(from: start, to: end, whole: whole, settling: replacing ? .beforeText : .now, ended: &ended)
+        return delete(from: start, to: end, whole: whole, settling: ItemSettling(replacement), ended: &ended)
     }
 
     /// `delete(from:to:whole:)`, which settles what's left of the items the end was in (`settleItems`) and joins
@@ -259,7 +259,7 @@ extension MarkdownDocument {
             let removesStart = apart ? head.length == 0 : !joinsStart && start.offset == 0
             let cut = removesEnd ? endContainers : containersOpened(before: end.index)
             removeLeaves((start.index + 1)..<(removesEnd ? end.index + 1 : end.index))
-            let isGone = removesStart && !(removesEnd && (whole.contains(start.index) || whole.contains(end.index)))
+            let isGone = removesStart && !(removesEnd && (!whole.isDisjoint(with: [start.index, end.index]) || needsBlock(at: start.index, settling)))
             defer { settle(cut, joinedInto: isGone ? start.index - 1 : start.index, keepingText: removesStart, settling, ended: &ended) }
             if removesStart {
                 if isGone {

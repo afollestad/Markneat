@@ -64,6 +64,84 @@ extension EditorWindowTests {
         #expect(editing.caret == DocumentPosition(index: 0, offset: 6))
     }
 
+    nonisolated private static let aboveADivider = "Intro.\n\n| a |\n| - |\n| b |\n| c |\n\n---\n\nAfter.\n"
+
+    /// `rows`: only the table's body rows.
+    @Test(arguments: [(false, false), (false, true), (true, false)])
+    func deletingATableAboveADividerWithTheListsSelectionLeavesTheCaretAboveIt(rows: Bool, cuts: Bool) {
+        let editing = Editing(Self.aboveADivider)
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        let undoManager = editing.controller.undoManager
+        editing.list.engine.select(anchor: DocumentPosition(index: rows ? 3 : 1, offset: 0), focus: DocumentPosition(index: 4, offset: 1))
+        if cuts {
+            editing.list.engine.cutSelection()
+        } else {
+            editing.list.canvas.doCommand(by: #selector(NSResponder.deleteBackward(_:)))
+        }
+        let markdown = rows ? "Intro.\n\n| a |\n| - |\n\n---\n\nAfter.\n" : "Intro.\n\n---\n\nAfter.\n"
+        let caret = rows ? DocumentPosition(index: 1, offset: 1) : DocumentPosition(index: 0, offset: 6)
+        #expect(editing.markdown == markdown)
+        #expect(editing.caret == caret)
+
+        undoManager.undo()
+        #expect(editing.markdown == Self.aboveADivider)
+        #expect(editing.list.engine.selection != nil)
+        undoManager.redo()
+        #expect(editing.markdown == markdown)
+        #expect(editing.caret == caret)
+    }
+
+    @Test
+    func deletingATableAboveTheOnlyDividerGivesTheCanvasTheKeyboard() {
+        let editing = Editing("| a |\n| - |\n| b |\n\n---\n")
+        defer { editing.close() }
+        editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 2, offset: 1))
+        editing.list.window?.makeFirstResponder(nil)
+        editing.list.engine.deleteSelection(named: "Delete")
+        #expect(editing.caret == nil)
+        #expect(editing.list.window?.firstResponder === editing.list.canvas)
+    }
+
+    enum Replacing: CaseIterable {
+        case typing, pastingText, pressingReturn
+    }
+
+    /// What replaces a table above a divider goes in where it was, not in the block above, as one undo step.
+    @Test(arguments: Replacing.allCases)
+    func replacingATableAboveADividerGoesInWhereItWas(_ replacing: Replacing) {
+        let editing = Editing(Self.aboveADivider)
+        defer { editing.close() }
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 4, offset: 1))
+        switch replacing {
+        case .typing:
+            editing.list.typeOverSelection("x", event: nil)
+        case .pastingText:
+            let board = TestPasteboard()
+            editing.list.pasteboard = board.pasteboard
+            board.pasteboard.clearContents()
+            board.pasteboard.setString("x", forType: .string)
+            editing.list.engine.paste(asPlainText: true)
+        case .pressingReturn:
+            editing.list.canvas.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        }
+        let isReturn = replacing == .pressingReturn
+        #expect(editing.markdown == "Intro.\n\n\(isReturn ? "\n\n" : "x")\n\n---\n\nAfter.\n")
+        #expect(editing.caret == (isReturn ? DocumentPosition(index: 2, offset: 0) : DocumentPosition(index: 1, offset: 1)))
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == Self.aboveADivider)
+    }
+
+    @Test
+    func itemsPastedOverATableAboveADividerLeaveItInItsItem() {
+        let editing = Editing("- a\n\n  | b |\n  | - |\n  | c |\n\n  ---\n- d\n")
+        defer { editing.close() }
+        editing.list.engine.select(anchor: DocumentPosition(index: 1, offset: 0), focus: DocumentPosition(index: 3, offset: 1))
+        editing.list.engine.pasteFragment(DocumentFragment(markdown: "- p\n- q\n"), named: "Paste")
+        #expect(editing.markdown == "- a\n\n  - p\n  - q\n\n  ---\n- d\n")
+    }
+
     /// ← or → over a selection Shift took into rendered HTML or a divider puts the caret at that end: in the HTML, which
     /// shows its source, or at the near end of the block beside the divider.
     @Test(arguments: [

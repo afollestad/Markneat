@@ -367,10 +367,10 @@ extension BlockListEngine {
         return onlyTheBreak && document.keepsNextApart(after: start) ? nil : range
     }
 
-    /// Deletes the list's selection as one undo step (`name`), and puts the caret where it was. Returns the caret, or
-    /// `nil` when nothing could be deleted.
+    /// Deletes the list's selection as one undo step (`name`), and puts the caret where it was, or beside a divider there
+    /// (`placeCaret(nearest:backward:)`). Returns the caret, or `nil` without one.
     @discardableResult
-    package func deleteSelection(named name: String, replacing: Bool = false) -> DocumentPosition? {
+    package func deleteSelection(named name: String, for replacement: DeletionReplacement? = nil) -> DocumentPosition? {
         guard isEditable, let selection = selection, let document = document else {
             return nil
         }
@@ -388,15 +388,17 @@ extension BlockListEngine {
         let whole = shownWhole(range)
         let committed = commitStructural(touching: range.start.index, named: name, selection: selection, span: ends) { document in
             reconcile([range.start.index, range.end.index], in: &document)
-            caret = document.delete(from: range.start, to: range.end, whole: whole, replacing: replacing)
+            caret = document.delete(from: range.start, to: range.end, whole: whole, for: replacement)
         }
         guard committed, let caret else {
             return nil
         }
         self.selection = nil
         ensureABlock()
-        // Blocks taken whole to the document's end leave an empty paragraph where they started (`delete(from:to:whole:)`).
-        placeCaretOrTakeKeyboard(at: caret)
+        placeCaret(nearest: caret, backward: true)
+        if !documentHasKeyboard {
+            host.giveKeyboardToCanvas()
+        }
         return caretPosition()
     }
 
@@ -406,7 +408,8 @@ extension BlockListEngine {
     /// line goes in there: that line's item would take what's nested, and the rest go in after it.
     package func replaceSelection(withText: Bool = true) -> DocumentPosition? {
         let deletes = selection.flatMap { selection in document.flatMap { deletedRange(of: selection, in: $0) } } != nil
-        guard let caret = deleteSelection(named: "Typing", replacing: withText), let document = document, caret.index < document.leaves.count else {
+        guard let caret = deleteSelection(named: "Typing", for: withText ? .text : .key),
+              let document = document, caret.index < document.leaves.count else {
             return nil
         }
         if deletes {

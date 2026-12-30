@@ -77,7 +77,7 @@ extension BlockListEngine {
     }
 
     /// A selection's ends, the earlier one moved off a table's delimiter row to the header's end: a delete from that row
-    /// puts it back, as the header needs one, with the caret on it, where typing goes nowhere. The later one stays, or UIKit,
+    /// puts it back, as the header needs one, and says to type there, where no text goes. The later one stays, or UIKit,
     /// which extends a selection a position at a time, would never get past the row.
     func startingAboveDelimiter(
         anchor: DocumentPosition, focus: DocumentPosition
