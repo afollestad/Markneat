@@ -311,9 +311,7 @@ enum CoordinatedFiles {
             try data.write(to: url, options: .atomic)
             return
         }
-        let scratch = try fileManager.url(
-            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url.deletingLastPathComponent(), create: true
-        )
+        let scratch = try ReplacementFolder.make(for: url)
         defer { try? fileManager.removeItem(at: scratch) }
         let replacement = scratch.appendingPathComponent(url.lastPathComponent)
         try data.write(to: replacement)
