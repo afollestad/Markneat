@@ -48,4 +48,17 @@ extension DocumentEditTests {
             #expect(readsBack(document))
         }
     }
+
+    /// With no blank line above it, a `---` left as written would make the text a heading; any other divider keeps its
+    /// bytes.
+    @Test(arguments: [("---", "***"), (" ----- ", "***"), ("- - -", "- - -"), ("* * *", "* * *"), ("___", "___")])
+    func textTypedAfterASaveAboveADividerStaysAParagraph(divider: String, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer("- a\n  | b |\n  | - |\n  | c |\n  \(divider)\n- d\n"))
+        let end = DocumentPosition(index: 3, offset: 1)
+        let caret = document.delete(from: DocumentPosition(index: 1, offset: 0), to: end, for: .key)
+        document = MarkdownSerializer.serialize(document).document
+        document.replaceText(from: caret, to: caret, with: "x")
+        #expect(written(document) == "- a\n\n  x\n  \(expected)\n- d\n")
+        #expect(readsBack(document))
+    }
 }

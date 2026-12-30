@@ -380,21 +380,15 @@ extension MarkdownDocument {
     /// item right after an empty first paragraph of its own, so nothing else changes; one emptied by an edit since keeps
     /// what the file had.
     ///
-    /// Any other paragraph written as blank lines is one a save kept. The block after it with no line of its own between
-    /// them (in a tight item, the empty paragraph's lines stood for one), when it would read otherwise under text
-    /// (`readsOtherwiseUnderText`), is written afresh from its lines, keeping its separator, so its first line gets the
-    /// blank line it needs there (`needsBlankLineBefore`). Any other block keeps its bytes.
+    /// Any other paragraph written as blank lines is one a save kept: in a tight item, its lines stood for one between it
+    /// and the block after it (`separateFromText`).
     mutating func separateFromEmptiedItem(after index: Int) {
         let next = index + 1
         guard next < leaves.count else {
             return
         }
         guard let item = itemOpened(at: index) else {
-            if !separatorHoldsALine(at: next), readsOtherwiseUnderText(next, after: index) {
-                var leaf = leaves[next]
-                leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
-                leaves[next] = leaf
-            }
+            separateFromText(after: index)
             return
         }
         let depth = leaves[index].containers.depth
@@ -404,12 +398,37 @@ extension MarkdownDocument {
         predecessorChanged(at: next)
     }
 
+    /// The separators on either side of the leaf at `index`, now another kind: a heading turned paragraph would run into
+    /// a paragraph next to it unless something separates them.
+    mutating func kindChanged(at index: Int) {
+        separatorMayChange(at: index)
+        // Outside a tight item, the save puts a blank line between them.
+        if leaves[index].kind == .paragraph, leaves[index].containers.listItem?.isTight == true {
+            separateFromText(after: index)
+        }
+        separatorMayChange(at: index + 1)
+    }
+
+    /// The block after the paragraph at `index`, which stood under no text before: with no line of its own between them,
+    /// when it would read otherwise under text (`readsOtherwiseUnderText`, `underlinesText`), it's written afresh from its
+    /// lines, keeping its separator, so an item gets the blank line it needs there (`needsBlankLineBefore`), and a divider
+    /// is spelled `***`. Any other block keeps its bytes.
+    mutating func separateFromText(after index: Int) {
+        let next = index + 1
+        guard next < leaves.count, !separatorHoldsALine(at: next),
+              readsOtherwiseUnderText(next, after: index) || underlinesText(next, after: index) else {
+            return
+        }
+        var leaf = leaves[next]
+        leaf.body = Self.reprefixed(leaf.body, from: leaf.containers)
+        leaves[next] = leaf
+    }
+
     /// Whether the leaf at `next`, right under the paragraph at `index` and in every container of it, would read
     /// otherwise under text there: an item opening on its first line that can't interrupt a paragraph, numbered past 1
-    /// or empty (`Writer.needsBlankLineBefore`, which then writes the blank line). Anything else interrupts the paragraph
-    /// as written, and is copied as it was: written afresh, its first line would be spelled anew (`>` as `> `, a tab as
-    /// spaces, `01.` as `1.`). A `---` divider would underline the text, but gets there only typed right under the empty
-    /// paragraph, which the save check catches.
+    /// or empty (`Writer.needsBlankLineBefore`, which then writes the blank line). Anything else but a `---` divider
+    /// (`underlinesText`) interrupts the paragraph as written, and is copied as it was: written afresh, its first line
+    /// would be spelled anew (`>` as `> `, a tab as spaces, `01.` as `1.`).
     func readsOtherwiseUnderText(_ next: Int, after index: Int) -> Bool {
         let paragraph = leaves[index].containers
         let frames = leaves[next].containers.frames
@@ -421,6 +440,18 @@ extension MarkdownDocument {
             return true
         }
         return paragraph.depth == frames.count - 1 && item.task == nil && (leaves[next].kind == .empty || writesBlankLines(leaves[next]))
+    }
+
+    /// Whether the divider at `next`, right under the block at `index` and in its containers, would make text there a
+    /// heading: a run of `-` alone, not `- - -`.
+    func underlinesText(_ next: Int, after index: Int) -> Bool {
+        let (containers, below) = (leaves[index].containers, leaves[next].containers)
+        guard leaves[next].kind == .thematicBreak, containers.depth == below.depth,
+              ContainerPrefixes.sharedDepth(containers, below) == below.depth, let line = writtenLines(of: leaves[next])?.first else {
+            return false
+        }
+        let runs = line.text.split { $0 == 32 || $0 == 9 }
+        return runs.count == 1 && runs[0].first == UInt8(ascii: "-")
     }
 
     /// Whether the separator before the leaf at `index` holds a line break of its own: written so, not left for a save

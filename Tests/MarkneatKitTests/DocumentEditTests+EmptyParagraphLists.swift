@@ -226,12 +226,12 @@ extension DocumentEditTests {
         #expect(document.shownNumber(ofItemAt: 0, around: last) == 2)
     }
 
-    /// The empty paragraph Return in an empty heading leaves, right under a paragraph's line (or an item's text) or
-    /// right over a block of its item, gets separators of its own: text typed into it, before a save or after one,
-    /// stays a paragraph of its own.
+    /// Return in an empty heading leaves an empty paragraph right under a paragraph's line (or an item's text) or right
+    /// over a block of its item, and text is typed into it before a save or after one.
     @Test(arguments: [
         ("para\n##\n", 1), ("1. a\n   ##\n2. b\n", 1), ("> q\n> ##\n", 1),
-        ("1. a\n   ##\n   more\n2. b\n", 1), ("1. ##\n   text\n2. b\n", 0)
+        ("1. a\n   ##\n   more\n2. b\n", 1), ("1. ##\n   text\n2. b\n", 0),
+        ("1. a\n   ##\n   ---\n2. b\n", 1), ("1. ##\n   5. e\n2. b\n", 0)
     ])
     func textTypedWhereAnEmptyHeadingWasStaysItsOwnParagraph(markdown: String, heading: Int) {
         for saving in [false, true] {

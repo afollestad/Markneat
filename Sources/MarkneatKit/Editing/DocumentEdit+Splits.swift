@@ -80,11 +80,9 @@ extension MarkdownDocument {
         if case .heading = leaf.kind, offset == 0 {
             // Return at a heading's start pushes the heading down, leaving an empty paragraph above it. A heading can
             // sit right under a paragraph's line, and right over one (in an item, whose new item goes after its later
-            // blocks), where text typed into the paragraph would join them: both get separators of their own, as
-            // `changeKind` gives them.
+            // blocks), where text typed into the paragraph would join them.
             setKind(at: index, .paragraph)
-            separatorMayChange(at: index)
-            separatorMayChange(at: index + 1)
+            kindChanged(at: index)
         }
         var containers = leaf.containers
         var target = index + 1

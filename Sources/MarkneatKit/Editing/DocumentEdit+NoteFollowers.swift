@@ -87,7 +87,7 @@ extension MarkdownDocument {
 
     /// The lines of `leaf` copied from the file, past the prefixes they were written with, its lazy ones as they were;
     /// `nil` for an edited one, which counts as taken (`BlockWalker.takesIn`).
-    private func writtenLines(of leaf: Leaf) -> [Line]? {
+    func writtenLines(of leaf: Leaf) -> [Line]? {
         let range: Range<Int>
         let containers: ContainerPath
         switch leaf.body {

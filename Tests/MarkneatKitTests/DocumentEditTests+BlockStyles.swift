@@ -6,6 +6,33 @@ import Testing
 /// Format ▸ Block Style, the list and quote commands, and Insert ▸ (`BlockStyle`, `InsertCommand`).
 extension DocumentEditTests {
     @Test(arguments: [
+        ("- a\n  # h\n  ---\n- d\n", 1, "- a\n\n  h\n  ***\n- d\n"),
+        ("- # h\n  ---\n- d\n", 0, "- h\n  ***\n- d\n"),
+        ("- > # h\n  > ---\n- d\n", 0, "- > h\n  > ***\n- d\n"),
+        ("- ```\n  h\n  ```\n  ---\n- d\n", 0, "- h\n  ***\n- d\n"),
+        ("- # h\n  5. e\n- d\n", 0, "- h\n\n  5. e\n- d\n"),
+        ("- # h\n  - - -\n- d\n", 0, "- h\n  - - -\n- d\n"),
+        // Outside the paragraph's containers, `---` can't underline it.
+        ("- > # h\n  ---\n- d\n", 0, "- > h\n  ---\n- d\n"),
+        ("1. # h\n2. ---\n", 0, "1. h\n2. ---\n"),
+        // Outside a tight item, a blank line parts them.
+        (">## h\n>02. e\n", 0, ">h\n>\n>02. e\n")
+    ])
+    func aBlockTurnedParagraphKeepsTheBlockBelowIt(markdown: String, block: Int, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        document.changeKind(at: block, to: .paragraph)
+        #expect(written(document) == expected)
+        #expect(readsBack(document))
+    }
+
+    @Test
+    func aHeadingsLevelChangedLeavesTheDividerBelowIt() {
+        var document = MarkdownParser.parse(SourceBuffer("- # h\n  ---\n- d\n"))
+        document.changeKind(at: 0, to: .heading(level: 2, style: .atx(closed: false)))
+        #expect(written(document) == "- ## h\n  ---\n- d\n")
+    }
+
+    @Test(arguments: [
         ("# Title\n", BlockStyle.paragraph, 0..<1, "Title\n"),
         ("Some *text*\n", .heading(2), 0..<1, "## Some *text*\n"),
         ("### T\n", .heading(1), 0..<1, "# T\n"),

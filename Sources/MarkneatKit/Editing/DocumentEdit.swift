@@ -174,9 +174,7 @@ extension MarkdownDocument {
         let keepsPrefixes = leaves[index].kind.keepsLinePrefixes && kind.keepsLinePrefixes
         setKind(at: index, kind)
         replaceContent(at: index, with: content, keepingPrefixes: keepsPrefixes)
-        // A heading turned paragraph merges into an adjacent paragraph unless something separates them.
-        separatorMayChange(at: index)
-        separatorMayChange(at: index + 1)
+        kindChanged(at: index)
     }
 
     /// Deletes the text from `start` to `end`. Leaves strictly between go, and the two ends join, the first's kind
