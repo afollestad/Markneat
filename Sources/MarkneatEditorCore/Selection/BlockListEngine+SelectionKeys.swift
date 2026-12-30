@@ -215,10 +215,10 @@ extension BlockListEngine {
             || holdsCaret(selection.focus.index) && selection.anchor.index == selection.focus.index
     }
 
-    /// Where `view`'s text ends: a table row's before its last cell's break, where the caret can't go.
+    /// Where `view`'s text ends: a table row's before its last cell's break, where the caret can't go, and an empty
+    /// block's before its placeholder.
     private func textEnd(in view: any BlockTextHosting) -> Int {
-        let length = (view.string as NSString).length
-        return view.tableLook == nil ? length : modelOffset(length, in: view)
+        viewLocation(modelOffset((view.string as NSString).length, in: view), in: view)
     }
 
     /// Whether a move brings `selection`'s focus nearer its anchor's block. From a block taken whole it then leaves the

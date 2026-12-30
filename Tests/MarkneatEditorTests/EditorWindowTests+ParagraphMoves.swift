@@ -69,6 +69,27 @@ extension EditorWindowTests {
         #expect((engine.selection?.focus.offset ?? 0) > end.offset)
     }
 
+    @Test(arguments: [false, true])
+    func shiftMovesGoOnPastAnEmptyBlock(readOnly: Bool) {
+        for selector in [
+            #selector(NSResponder.moveRightAndModifySelection(_:)), #selector(NSResponder.moveWordRightAndModifySelection(_:)),
+            #selector(NSResponder.moveParagraphForwardAndModifySelection(_:))
+        ] {
+            let editing = Editing("- a\n-\n- c\n")
+            defer { editing.close() }
+            editing.list.isEditable = !readOnly
+            editing.list.engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 1, offset: 0))
+            editing.list.canvas.doCommand(by: selector)
+            #expect(editing.list.engine.selection?.focus.index == 2)
+
+            // From the empty block itself.
+            let caret = DocumentPosition(index: 1, offset: 0)
+            editing.list.engine.select(anchor: caret, focus: caret)
+            (editing.focused ?? editing.list.canvas).doCommand(by: selector)
+            #expect(editing.list.engine.selection?.focus.index == 2)
+        }
+    }
+
     @Test
     func optionDownOverASelectionAcrossBlocksGoesToTheParagraphsEnd() throws {
         let editing = Editing("Alpha one.\n\nBravo two.\n")
