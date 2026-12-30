@@ -12,9 +12,7 @@ extension BlockListEngine {
         let range = view.textSelection
         let anchorLocation = view.anchorLocation
         let focusLocation = anchorLocation == range.location ? NSMaxRange(range) : range.location
-        // A table row's text ends before its last cell's break, where the caret can't go.
-        let textLength = (view.string as NSString).length
-        let length = view.tableLook == nil ? textLength : modelOffset(textLength, in: view)
+        let length = textEnd(in: view)
         let leafIndex = index.leaf(ofItem: item)
         let anchor = DocumentPosition(index: leafIndex, offset: modelOffset(anchorLocation, in: view))
         let focus = DocumentPosition(index: leafIndex, offset: modelOffset(focusLocation, in: view))
@@ -44,8 +42,7 @@ extension BlockListEngine {
         case .lineEdge:
             false
         default:
-            // A table row's cells: the list moves across them whole.
-            view.anchorIsUnknownToView && view.tableLook == nil && range.length > 0
+            view.anchorIsUnknownToView && range.length > 0
         }
         guard leaves || fromAnchor else {
             return false
@@ -65,17 +62,18 @@ extension BlockListEngine {
         default:
             stickyX = nil
         }
-        let (focus, upstream) = movedFocus(from: selection.focus, by: move)
+        let (focus, upstream) = movedFocus(of: selection, by: move)
         let anchor = move.anchor(selection.anchor, movingFocus: selection.focus, to: focus)
         select(anchor: anchor, focus: focus, upstream: upstream)
-        revealLine(at: focus, isEnd: focus > anchor)
+        revealLine(at: focus, isEnd: focus > anchor, wholeRow: focus.index != anchor.index)
         host.updateSelectionOverlay()
     }
 
-    /// Where `focus` goes by `move`: within its block as its text view would move a caret, and on into the next or
-    /// previous block at its edge. A block that can't hold a caret is crossed in one step, taking it whole. And whether
-    /// it shows at a wrapped line's end.
-    private func movedFocus(from focus: DocumentPosition, by move: SelectionMove) -> (position: DocumentPosition, upstream: Bool) {
+    /// Where `selection`'s focus goes by `move`: within its block as its text view would move a caret, and on into the
+    /// next or previous block at its edge. A block that can't hold a caret is crossed in one step, taking it whole. And
+    /// whether it shows at a wrapped line's end.
+    private func movedFocus(of selection: DocumentSelection, by move: SelectionMove) -> (position: DocumentPosition, upstream: Bool) {
+        let focus = selection.focus
         guard let document = document, !document.leaves.isEmpty else {
             return (focus, false)
         }
@@ -100,12 +98,12 @@ extension BlockListEngine {
             }
             return (landed, false)
         case .line(let forward):
-            return movedVertically(from: focus, forward: forward)
-        case .lineEdge(let forward) where holdsSelectionEnd(focus.index):
+            return movedVertically(selection, forward: forward)
+        case .lineEdge(let forward) where movesInText(selection):
             return lineEdge(from: focus, forward: forward)
         case .character(let forward), .word(let forward), .paragraph(let forward), .lineEdge(let forward),
              .paragraphEdge(let forward):
-            return (movedAlongText(from: focus, by: move, forward: forward, lastLeaf: lastLeaf), false)
+            return (movedAlongText(selection, by: move, forward: forward, lastLeaf: lastLeaf), false)
         }
     }
 
@@ -126,12 +124,13 @@ extension BlockListEngine {
         return (DocumentPosition(index: focus.index, offset: modelOffset(edge, in: view)), upstream)
     }
 
-    /// Where `focus` goes by a sideways `move` (all but `.line`, `.page`, and `.document`), `forward` or back.
-    private func movedAlongText(from focus: DocumentPosition, by move: SelectionMove, forward: Bool, lastLeaf: Int) -> DocumentPosition {
+    /// Where `selection`'s focus goes by a sideways `move` (all but `.line`, `.page`, and `.document`), `forward` or back.
+    private func movedAlongText(_ selection: DocumentSelection, by move: SelectionMove, forward: Bool, lastLeaf: Int) -> DocumentPosition {
+        let focus = selection.focus
         let focusLength = length(ofLeaf: focus.index)
         let staysInBlock = move == .lineEdge(forward: forward) || move == .paragraphEdge(forward: forward)
         // Where a paragraph's segments meet, the one the move goes on in.
-        if holdsSelectionEnd(focus.index), let view = revealedView(holding: focus, upstream: !forward) {
+        if movesInText(selection), let view = revealedView(holding: focus, upstream: !forward) {
             let location = viewLocation(focus.offset, in: view)
             if case .word = move, let landed = wordAcrossSegments(from: location, in: view, forward: forward) {
                 return landed.position
@@ -140,44 +139,46 @@ extension BlockListEngine {
                let edge = paragraphEdgeAcrossSegments(from: location, in: view, forward: forward, step: move == .paragraph(forward: forward)) {
                 return edge
             }
-            let atEdge = forward ? location >= (view.string as NSString).length : location == 0
+            let atEdge = forward ? location >= textEnd(in: view) : location == 0
             if !atEdge || staysInBlock {
                 return DocumentPosition(index: focus.index, offset: modelOffset(view.location(location, movedBy: move), in: view))
             }
             if let (_, crossed) = segmentEdge(of: view, forward: forward, at: location) {
                 return DocumentPosition(index: focus.index, offset: forward ? crossed.upperBound : crossed.lowerBound)
             }
-        } else if forward ? focus.offset < focusLength : focus.offset > 0 {
+        } else if staysInBlock || !goesBack(selection, forward: forward), forward ? focus.offset < focusLength : focus.offset > 0 {
             return DocumentPosition(index: focus.index, offset: forward ? focusLength : 0)
         }
         let next = stepOverDelimiter(focus.index + (forward ? 1 : -1), forward: forward)
         guard !staysInBlock, next >= 0, next <= lastLeaf else {
             return focus
         }
-        // Into a text block, its start (or end): the break between the two is what's crossed. Into one that can't
-        // hold a caret, past it: it's taken whole.
+        // Into a text block, its start (or end): the break between the two is what's crossed.
         if holdsSelectionEnd(next) {
             return DocumentPosition(index: next, offset: forward ? 0 : revealedEnd(ofLeaf: next))
         }
-        return DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0)
+        return edge(ofLeaf: next, movingFocusOf: selection, forward: forward)
     }
 
-    /// `focus` a line up or down, at the column the moves started at (`stickyX`), into the next block at its edge; and
-    /// whether it lands at the end of a wrapped line, past which the column was, rather than the next line's start.
-    private func movedVertically(from focus: DocumentPosition, forward: Bool) -> (position: DocumentPosition, upstream: Bool) {
+    /// `selection`'s focus a line up or down, at the column the moves started at (`stickyX`), into the next block at its
+    /// edge; and whether it lands at the end of a wrapped line, past which the column was, rather than the next line's
+    /// start.
+    private func movedVertically(_ selection: DocumentSelection, forward: Bool) -> (position: DocumentPosition, upstream: Bool) {
+        let focus = selection.focus
         guard let document = document else {
             return (focus, false)
         }
         let geometry = columnGeometry()
         // Where a paragraph's segments meet, the list's selection shows its end in the one it covers there.
-        let coversBefore = selection.map { $0.focus > $0.anchor }
-        var column = stickyX ?? caretLine(at: focus, isEnd: coversBefore ?? false, geometry).caretX
+        let coversBefore = self.selection.map { $0.focus > $0.anchor }
+        let wholeRow = !movesInText(selection)
+        var column = stickyX ?? caretLine(at: focus, isEnd: coversBefore ?? false, wholeRows: wholeRow, geometry).caretX
         if stickyX == nil, let view = mounted[item(holding: focus, upstream: true)]?.view, showsUpstream(focus, in: view) {
             column = caretX(in: view, at: viewLocation(focus.offset, in: view), upstream: true)
         }
         stickyX = column
         let focusLength = length(ofLeaf: focus.index)
-        if holdsSelectionEnd(focus.index),
+        if movesInText(selection),
            let view = keyboardView(holding: focus) ?? revealedView(holding: focus, upstream: coversBefore ?? forward) {
             let location = viewLocation(focus.offset, in: view)
             let upstream = showsUpstream(focus, in: view)
@@ -192,7 +193,9 @@ extension BlockListEngine {
                 let landed = nearLineInsertion(in: view, column: column, forward: forward)
                 return (DocumentPosition(index: focus.index, offset: modelOffset(landed.location, in: view)), landed.upstream)
             }
-        } else if !holdsSelectionEnd(focus.index), forward ? focus.offset < focusLength : focus.offset > 0 {
+        }
+        if !holdsSelectionEnd(focus.index), !goesBack(selection, forward: forward),
+           forward ? focus.offset < focusLength : focus.offset > 0 {
             return (DocumentPosition(index: focus.index, offset: forward ? focusLength : 0), false)
         }
         let next = stepOverDelimiter(focus.index + (forward ? 1 : -1), forward: forward)
@@ -203,7 +206,31 @@ extension BlockListEngine {
             let landed = nearLineInsertion(in: view, column: column, forward: forward)
             return (DocumentPosition(index: next, offset: modelOffset(landed.location, in: view)), landed.upstream)
         }
-        return (DocumentPosition(index: next, offset: forward ? length(ofLeaf: next) : 0), false)
+        return (edge(ofLeaf: next, movingFocusOf: selection, forward: forward), false)
+    }
+
+    /// Whether `selection`'s focus moves through its block's text: a table row's only while the anchor is in the row too.
+    private func movesInText(_ selection: DocumentSelection) -> Bool {
+        holdsSelectionEnd(selection.focus.index)
+            || holdsCaret(selection.focus.index) && selection.anchor.index == selection.focus.index
+    }
+
+    /// Where `view`'s text ends: a table row's before its last cell's break, where the caret can't go.
+    private func textEnd(in view: any BlockTextHosting) -> Int {
+        let length = (view.string as NSString).length
+        return view.tableLook == nil ? length : modelOffset(length, in: view)
+    }
+
+    /// Whether a move brings `selection`'s focus nearer its anchor's block. From a block taken whole it then leaves the
+    /// block: at a table row's other edge, `rowsWhole` would take the row again.
+    private func goesBack(_ selection: DocumentSelection, forward: Bool) -> Bool {
+        selection.anchor.index != selection.focus.index && (selection.focus < selection.anchor) == forward
+    }
+
+    /// Where a move into leaf `next` puts the focus when it can't end inside it: past it, taking it whole, or, going back,
+    /// at the edge that keeps it taken.
+    private func edge(ofLeaf next: Int, movingFocusOf selection: DocumentSelection, forward: Bool) -> DocumentPosition {
+        DocumentPosition(index: next, offset: forward == goesBack(selection, forward: forward) ? 0 : shownLength(ofLeaf: next))
     }
 
     /// Where a line move into `view` lands, at `column`: on its first line, or its last coming up; and whether at that

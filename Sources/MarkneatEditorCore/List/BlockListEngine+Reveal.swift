@@ -15,20 +15,20 @@ extension BlockListEngine {
     }
 
     /// Scrolls the least distance that shows the line at `position`, mounting its view first where it isn't: a block
-    /// taller than the view, revealed whole, would show its top instead.
-    package func revealLine(at position: DocumentPosition, isEnd: Bool) {
+    /// taller than the view, revealed whole, would show its top instead. All of a table row, where `wholeRow`.
+    package func revealLine(at position: DocumentPosition, isEnd: Bool, wholeRow: Bool) {
         let item = item(holding: position, upstream: isEnd)
         if mounted[item] == nil {
             reveal(item)
         }
-        var line = caretLine(at: position, isEnd: isEnd, columnGeometry())
+        var line = caretLine(at: position, isEnd: isEnd, wholeRows: wholeRow, columnGeometry())
         if let view = mounted[item]?.view, showsUpstream(position, in: view) {
             line = caretLine(at: lineLocation(viewLocation(position.offset, in: view), in: view, upstream: true), in: view)
         }
         pendingPlace = nil
         _ = scrollToShow(top: line.top, bottom: line.bottom)
         // Sideways too, in code or a row's own selection; a row the list's selection takes whole has no end to show.
-        if let view = mounted[item]?.view, view.sidewaysHostFrame != nil, view.tableLook == nil || selection == nil {
+        if let view = mounted[item]?.view, view.sidewaysHostFrame != nil, view.tableLook == nil || !wholeRow {
             let before = view.canvasRect(fromView: .zero).minX
             view.scrollListToShow(NSRange(location: viewLocation(position.offset, in: view), length: 0))
             // The column ⇧↑/⇧↓ keep to is a place in the canvas, which the text just moved under.

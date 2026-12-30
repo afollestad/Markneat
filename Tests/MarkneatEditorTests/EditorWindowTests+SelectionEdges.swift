@@ -6,7 +6,7 @@ import Testing
 @testable import MarkneatEditorCore
 
 /// A selection across blocks at its edges: where it starts against a block it shows nothing of, a drag from below a
-/// divider or a table, ⌘↑ and ⌘↓ with and without Shift, and a paste over selected blocks.
+/// divider or a table, blocks given back, ⌘↑ and ⌘↓ with and without Shift, and a paste over selected blocks.
 extension EditorWindowTests {
     /// Each keeps what the key before it selected.
     @Test
@@ -328,5 +328,142 @@ extension EditorWindowTests {
         }
         #expect(editing.list.insertOverSelection("zz\nyy"))
         #expect(editing.markdown == "- zz\n  - d\n- yy\n- e\n")
+    }
+
+    /// From the paragraph above the blocks or the one below them, to the other and back.
+    @Test(
+        arguments: [
+            "| a |\n| - |\n", "| a |\n| - |\n| b |\n", "| a |\n| - |\n| b |\n| c |\n", "<div>x</div>\n\n| a |\n| - |\n",
+            "| a |\n| - |\n\n<div>x</div>\n"
+        ],
+        [(false, false), (false, true), (true, false), (true, true)]
+    )
+    func shiftArrowsGiveBackEachBlockTheyTookWhole(blocks: String, move: (upward: Bool, sideways: Bool)) {
+        let (upward, sideways) = move
+        let editing = Editing("Intro words.\n\n\(blocks)\nAfter words.\n")
+        defer { editing.close() }
+        let last = editing.list.engine.index.leafCount - 1
+        if sideways {
+            editing.place(upward ? last : 0, upward ? 0 : 12)
+        } else {
+            editing.place(upward ? last : 0, 3)
+        }
+        let next = sideways ? #selector(NSResponder.moveRightAndModifySelection(_:)) : #selector(NSResponder.moveDownAndModifySelection(_:))
+        let previous = sideways ? #selector(NSResponder.moveLeftAndModifySelection(_:)) : #selector(NSResponder.moveUpAndModifySelection(_:))
+        var taken = [editing.ends]
+        // The delimiter row isn't a step.
+        for _ in 1..<last {
+            editing.extend(upward ? previous : next)
+            taken.append(editing.ends)
+        }
+        #expect(Set(taken.map(\.?.focus)).count == last)
+        #expect(taken.last??.focus.index == (upward ? 0 : last))
+        for before in taken.dropLast().reversed() {
+            editing.extend(upward ? next : previous)
+            #expect(editing.ends == before)
+        }
+    }
+
+    @Test
+    func commandShiftLeftFromPastRenderedHTMLGoesToItsStart() {
+        let editing = Editing("Intro words.\n\n<div>x</div>\n\nAfter words.\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        editing.extend(#selector(NSResponder.moveDownAndModifySelection(_:)))
+        #expect(editing.ends?.focus.offset != 0)
+        editing.extend(#selector(NSResponder.moveToBeginningOfLineAndModifySelection(_:)))
+        #expect(editing.ends?.focus == DocumentPosition(index: 1, offset: 0))
+    }
+
+    @Test(arguments: [false, true])
+    func shiftArrowsBackToTheRowTheyStartedInKeepItSelected(upward: Bool) {
+        let editing = Editing("Intro words.\n\n| apple |\n| - |\n| berry |\n\nAfter words.\n")
+        defer { editing.close() }
+        let previous = #selector(NSResponder.moveUpAndModifySelection(_:)), next = #selector(NSResponder.moveDownAndModifySelection(_:))
+        // The first press only reaches the row's edge.
+        for steps in [1, 2] {
+            editing.place(upward ? 3 : 1, 2)
+            for _ in 0...steps {
+                editing.extend(upward ? previous : next)
+            }
+            for _ in 0..<steps {
+                editing.extend(upward ? next : previous)
+            }
+            #expect(editing.list.engine.selection == nil)
+            #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 5))
+            #expect(editing.list.engine.selectionIsBackward() == upward)
+        }
+    }
+
+    /// AppKit's own Shift-moves would pull at the anchor, already at the row's edge.
+    @Test(arguments: [(false, false, 0..<11), (false, true, 0..<14), (true, false, 4..<15), (true, true, 1..<15)])
+    func shiftArrowsGoOnThroughTheRowTheyCameBackTo(upward: Bool, sideways: Bool, left: Range<Int>) {
+        let editing = Editing("Intro words.\n\n| one<br>two | one<br>two |\n| - | - |\n\nAfter words.\n")
+        defer { editing.close() }
+        let next = sideways ? #selector(NSResponder.moveRightAndModifySelection(_:)) : #selector(NSResponder.moveDownAndModifySelection(_:))
+        let previous = sideways ? #selector(NSResponder.moveLeftAndModifySelection(_:)) : #selector(NSResponder.moveUpAndModifySelection(_:))
+        editing.place(1, upward ? 0 : 15)
+        editing.extend(upward ? previous : next)
+        #expect(editing.list.engine.selection != nil)
+        editing.extend(upward ? next : previous)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 15))
+        editing.extend(upward ? next : previous)
+        #expect(editing.focused?.selectedRange() == NSRange(left))
+    }
+
+    /// Where the list moves the selection itself, not the row's view.
+    @Test
+    func shiftUpInAReadOnlyRowStaysInItsCell() {
+        let editing = Editing("| one<br>two | one<br>two |\n| - | - |\n")
+        defer { editing.close() }
+        editing.list.isEditable = false
+        let caret = DocumentPosition(index: 0, offset: 5)
+        editing.list.engine.select(anchor: caret, focus: caret)
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveUpAndModifySelection(_:)))
+        #expect(editing.list.engine.selection == DocumentSelection(anchor: caret, focus: DocumentPosition(index: 0, offset: 1)))
+    }
+
+    @Test(arguments: [false, true])
+    func aShiftMoveInARowTallerThanTheWindowKeepsItsPlace(readOnly: Bool) {
+        let cell = (0..<60).map(String.init).joined(separator: "<br>")
+        let editing = Editing("| a |\n| - |\n| \(cell) |\n", height: 200)
+        defer { editing.close() }
+        let engine = editing.list.engine
+        editing.list.isEditable = !readOnly
+        let end = DocumentPosition(index: 2, offset: engine.length(ofLeaf: 2))
+        engine.select(anchor: DocumentPosition(index: 2, offset: 0), focus: end)
+        engine.revealLine(at: end, isEnd: true, wholeRow: false)
+        let top = engine.visibleTop
+        #expect(top > 200)
+        editing.extend(#selector(NSResponder.moveLeftAndModifySelection(_:)))
+        #expect(editing.ends?.focus == DocumentPosition(index: 2, offset: end.offset - 1))
+        #expect(engine.visibleTop == top)
+    }
+
+    @Test
+    func aShiftMoveFromACellTabbedToKeepsItsStart() {
+        let editing = Editing("| one | two |\n| - | - |\n")
+        defer { editing.close() }
+        editing.place(0, 0)
+        editing.press(#selector(NSResponder.insertTab(_:)))
+        #expect(editing.focused?.selectedRange() == NSRange(location: 4, length: 3))
+        editing.press(#selector(NSResponder.moveLeftAndModifySelection(_:)))
+        #expect(editing.focused?.selectedRange() == NSRange(location: 4, length: 2))
+    }
+}
+
+private extension EditorWindowTests.Editing {
+    /// The selection's ends, the list's own or the focused block's, a caret's too.
+    var ends: DocumentSelection? {
+        list.engine.selection ?? list.engine.keyboardBlockSelection() ?? caret.map { DocumentSelection(anchor: $0, focus: $0) }
+    }
+
+    /// Presses `selector` where the keyboard is: in a block, or on the canvas once the list holds the selection.
+    func extend(_ selector: Selector) {
+        if let focused {
+            focused.doCommand(by: selector)
+        } else {
+            list.canvas.doCommand(by: selector)
+        }
     }
 }

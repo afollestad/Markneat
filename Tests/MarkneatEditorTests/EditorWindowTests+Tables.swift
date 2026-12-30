@@ -121,7 +121,8 @@ extension EditorWindowTests {
         #expect(linked.markdown == "| **APPLES** | [THREE](https://example.com) |\n| - | - |\n")
     }
 
-    /// Shift-→ at a row's end goes on into the next block, the row selected whole; Shift-← comes back over it whole.
+    /// Shift-→ at a row's end goes on into the next block, the row selected whole; Shift-← comes back
+    /// into it, and on through its text.
     @Test
     func shiftArrowsLeaveARowWhole() throws {
         let editing = Editing(Self.tableMarkdown)
@@ -134,9 +135,14 @@ extension EditorWindowTests {
         #expect(selection.end == DocumentPosition(index: 5, offset: 1))
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveLeftAndModifySelection(_:)))
         #expect(editing.list.engine.selection?.end == DocumentPosition(index: 5, offset: 0))
-        // Back over the row, which was taken whole from its start: nothing's left selected.
+        // Back in the row, still selected from its start.
         editing.list.canvas.doCommand(by: #selector(NSResponder.moveLeftAndModifySelection(_:)))
         #expect(editing.list.engine.selection == nil)
+        #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 8))
+        editing.press(#selector(NSResponder.moveLeftAndModifySelection(_:)))
+        #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 7))
+        editing.press(#selector(NSResponder.moveWordLeftAndModifySelection(_:)))
+        #expect(editing.focused?.selectedRange() == NSRange(location: 0, length: 6))
         // Up through the table, row by row, past the delimiter row, which shows nothing to stop on.
         editing.place(5, 0)
         editing.press(#selector(NSResponder.moveUpAndModifySelection(_:)))
