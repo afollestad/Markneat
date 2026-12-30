@@ -450,9 +450,6 @@ private struct FrameMapper {
             let sibling = siblings[pasted.itemID] ?? document.newItem(after: current ?? item.frame, near: targetIndex, task: pasted.task)
             siblings[pasted.itemID] = sibling
             current = sibling
-            if item.frame.marker.isOrdered {
-                document.restructuredLists.insert(item.frame.listID)
-            }
             return ContainerPath(Array(target.frames.prefix(item.depth)) + [.listItem(sibling)] + frames.dropFirst().map { remap($0, &document) })
         }
         if let item, current.map({ $0.itemID == item.frame.itemID }) ?? true {

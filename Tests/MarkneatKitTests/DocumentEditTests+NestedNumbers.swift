@@ -99,6 +99,23 @@ extension DocumentEditTests {
         #expect(written(document) == "- c\n  1. m\n  2. n\n- a\n")
     }
 
+    @Test(arguments: [
+        ("1. a\n3. b\n", "- x\n", 0, 1, "1. ax\n3. b\n"),
+        ("1. ab\n3. c\n", "- x\n", 0, 1, "1. axb\n3. c\n"),
+        ("1. a\n3. b\n", "- x\n", 1, 0, "1. a\n3. xb\n"),
+        ("1. a\n3. b\n", "- x\n  1. m\n  3. n\n", 0, 1, "1. ax\n   1. m\n   3. n\n3. b\n"),
+        // A paste that adds an item.
+        ("1. a\n5. b\n", "- x\n- y\n", 0, 1, "1. ax\n2. y\n3. b\n"),
+        ("1. a\n3. ***\n5. b\n", "- x\n", 1, 1, "1. a\n2. ___\n3. x\n4. b\n")
+    ])
+    func aListRenumbersOnlyWhenAPasteAddsAnItem(markdown: String, pasted: String, index: Int, offset: Int, expected: String) {
+        var document = MarkdownParser.parse(SourceBuffer(markdown))
+        document.paste(DocumentFragment(markdown: pasted), at: DocumentPosition(index: index, offset: offset))
+        #expect(written(document) == expected)
+        #expect(readsBack(document))
+        #expect(Self.lists(of: document) == Self.lists(of: MarkdownParser.parse(SourceBuffer(written(document)))))
+    }
+
     @Test(arguments: [(0, 1), (2, 0)])
     func anItemMovedOutOfAListRunningOnPastAnEmptyParagraphStartsAnother(index: Int, left: Int) {
         var document = MarkdownParser.parse(SourceBuffer("1. a\n2. b\n\nz\n"))
