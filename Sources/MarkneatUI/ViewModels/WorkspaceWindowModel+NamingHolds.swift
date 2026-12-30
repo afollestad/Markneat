@@ -14,6 +14,11 @@ extension WorkspaceWindowModel {
         }
     }
 
+    /// Whether the field of a rename in place is open on the open note or a folder holding it.
+    var renamesOpenFile: Bool {
+        renaming.map(holdsOpenFile) ?? false
+    }
+
     /// Does `work` with the open note's name held, if it's one of `paths` or inside one: a long move of anything else
     /// leaves it to be named.
     func holdingNaming(of paths: [String], _ work: () async -> Void) async {
@@ -25,11 +30,16 @@ extension WorkspaceWindowModel {
         await work()
     }
 
-    /// Ends a hold. A note it kept from being named is named a pause later; any other is left alone, or it would lose the
-    /// name an undo just gave back, which its redo goes by.
+    /// Ends a hold.
     package func releaseNaming() {
         naming.holds -= 1
-        guard naming.holds == 0, naming.isHeldBack else {
+        resumeNaming()
+    }
+
+    /// Names a note kept from it a pause later, once nothing goes by its path; any other is left alone, or it would lose
+    /// the name an undo just gave back, which its redo goes by.
+    func resumeNaming() {
+        guard naming.holds == 0, !renamesOpenFile, naming.isHeldBack else {
             return
         }
         naming.isHeldBack = false
@@ -55,7 +65,8 @@ extension WorkspaceWindowModel {
 struct OpenNoteNaming {
     /// How many things under way go by the open note's path (`WorkspaceWindowModel.holdNaming()`).
     var holds = 0
-    /// Whether one kept the open note from being named, which its end does. Not by its session: a move may open it anew.
+    /// Whether one, or a rename's field, kept the open note from being named, which its end does. Not by its session: a
+    /// move may open it anew.
     var isHeldBack = false
     /// The last rename in the window, by the path before and after, for `followingNaming(_:)`.
     var lastRename: (from: String, to: String)?

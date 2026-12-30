@@ -104,8 +104,9 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Starts renaming `path` in place. Auto-naming waits: it would rename the file out from under the field. The tag
-    /// filters go when they don't list it, which would leave the field nowhere to show.
+    /// Starts renaming `path` in place. Naming the open note waits for the field to close if it goes by the note's path:
+    /// it would rename the file out from under the field. The tag filters go when they don't list it, which would leave
+    /// the field nowhere to show.
     package func beginRename(_ path: String) {
         guard !refusesRenamingReceived(path) else {
             return
@@ -113,9 +114,10 @@ extension WorkspaceWindowModel {
         if searchQuery.isEmpty, !tagFilters.isEmpty, filteredFile(at: path) == nil {
             clearTagFilters()
         }
-        autoNameTimer?.cancel()
         renameSession += 1
         renaming = path
+        // The field this one replaced may have held it.
+        resumeNaming()
     }
 
     /// Ends an in-place rename; `name` is `nil` when it was cancelled, and one empty or unchanged once trimmed keeps the
@@ -128,6 +130,8 @@ extension WorkspaceWindowModel {
         }
         if !isReplaced {
             renaming = nil
+            // Before the rename, which holds it in turn: one refused or cancelled leaves it to go on.
+            resumeNaming()
         }
         let name = name?.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let name, !name.isEmpty, name != (path as NSString).lastPathComponent, !refusesRenaming(path) else {
@@ -160,11 +164,12 @@ extension WorkspaceWindowModel {
     /// Asks whether to move `path` to the Trash; confirming calls `moveToTrash(_:)`. Naming the open file waits for the
     /// answer when it would go too: a pause between confirming and the trash would rename it out from under the trash.
     package func confirmMoveToTrash(_ path: String) {
+        // Asking can take the keyboard from the field, which commits.
+        cancelRename(within: path)
+        // After the field, whose end resumes it.
         if holdsOpenFile(path) {
             autoNameTimer?.cancel()
         }
-        // Asking can take the keyboard from the field, which commits.
-        cancelRename(within: path)
         confirmation = .moveToTrash(path)
     }
 
@@ -173,6 +178,7 @@ extension WorkspaceWindowModel {
     func cancelRename(within path: String) {
         if let renaming, renaming == path || renaming.hasPrefix(path + "/") {
             self.renaming = nil
+            resumeNaming()
         }
     }
 
@@ -283,14 +289,14 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Whether the open file isn't named for now: it's being renamed by hand, a question goes by its
-    /// name (`asksAboutOpenFile`), something under way goes by its name (`holdNaming()`), or it's locked,
-    /// and its name would tell its text. Remembers that a hold kept it, for `releaseNaming()`.
+    /// Whether the open file isn't named for now. A locked one never is: its name would tell its text. Remembers that a
+    /// hold or a field kept it, for `resumeNaming()`.
     private func keepsOpenFileName() -> Bool {
-        if naming.holds > 0 {
+        let isHeld = naming.holds > 0 || renamesOpenFile
+        if isHeld {
             naming.isHeldBack = true
         }
-        return renaming != nil || asksAboutOpenFile || naming.holds > 0 || document?.session?.isProtected == true
+        return isHeld || asksAboutOpenFile || document?.session?.isProtected == true
     }
 
     /// Renames the open file after its first line, if it's still auto-named, nothing keeps its name

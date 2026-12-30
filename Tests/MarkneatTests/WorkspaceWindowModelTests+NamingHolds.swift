@@ -224,6 +224,87 @@ extension WorkspaceWindowModelTests {
         await window.deactivate()
     }
 
+    /// A field open on another item, as New Folder opens one, stays open while the open note takes its name.
+    @Test(arguments: [true, false])
+    func renamingAnotherItemLeavesTheOpenNoteToBeNamed(isNew: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        _ = try Self.notes(in: app, files: ["Plan.md": "# Plan\n"])
+        let window = await app.window(.internal(.notes))
+        await window.newFile()
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+
+        type("# Trip\n", into: document)
+        if isNew {
+            await window.newFolder(in: "")
+        } else {
+            window.beginRename("Plan.md")
+        }
+        let renaming = try #require(window.renaming)
+        try await pauses(in: app) { window.openFile == "Trip.md" }
+        #expect(window.renaming == renaming)
+        await window.endRename(renaming, to: "Later")
+        #expect(window.error == nil)
+        #expect(window.openFile == "Trip.md")
+        await window.deactivate()
+    }
+
+    enum RenameEnd: CaseIterable {
+        case cancelled, unchanged, folderRenamed, replaced, trashAsked
+
+        var path: String {
+            self == .folderRenamed ? "Trips" : "Trips/Untitled.md"
+        }
+
+        var named: String {
+            self == .folderRenamed ? "Travel/Kyoto.md" : "Trips/Kyoto.md"
+        }
+
+        @MainActor
+        func end(_ window: WorkspaceWindowModel) async {
+            switch self {
+            case .cancelled: await window.endRename(path, to: nil)
+            case .unchanged: await window.endRename(path, to: "Untitled.md")
+            case .folderRenamed: await window.endRename(path, to: "Travel")
+            case .replaced: window.beginRename("Trips/Log.md")
+            case .trashAsked:
+                window.confirmMoveToTrash(path)
+                #expect(window.autoNameTimer == nil || window.autoNameTimer?.isCancelled == true)
+                #expect(!window.naming.isHeldBack)
+                window.cancelConfirmation()
+            }
+        }
+    }
+
+    /// With no more typing.
+    @Test(arguments: RenameEnd.allCases, [true, false])
+    func aNoteIsNamedOnceItsRenameEnds(_ end: RenameEnd, typedFirst: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        _ = try Self.notes(in: app, files: ["Trips/Log.md": "# Log\n"])
+        let window = await app.window(.internal(.notes))
+        await window.newFile(in: "Trips")
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+
+        if typedFirst {
+            type("# Kyoto\n", into: document)
+        }
+        window.beginRename(end.path)
+        // Typed first, its pause is still under way as the field closes.
+        if !typedFirst {
+            type("# Kyoto\n", into: document)
+            await (try pause(window)).value
+        }
+        #expect(window.openFile == "Trips/Untitled.md")
+        await end.end(window)
+        try await reread(window)
+        try await pauses(in: app) { window.openFile == end.named }
+        #expect(window.error == nil)
+        await window.deactivate()
+    }
+
     /// An undo that nothing was typed under leaves the name it gave back, which the redo goes by, though the note's
     /// first line has moved on from it.
     @Test
