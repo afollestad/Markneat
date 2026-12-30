@@ -22,6 +22,96 @@ extension WorkspaceSync {
         return moved || store?.base(record.id)?.path != before?.path
     }
 
+    /// Applies another Mac's versions of folders here, each once its place is free (`foldersToMove`).
+    func moveFolders(
+        _ folders: [(SyncRecord, SyncPayloads.Folder)],
+        root: URL,
+        places: inout FolderPlaces,
+        placesNow: () -> FolderPlaces,
+        arriving: Set<String>
+    ) {
+        var remaining = folders
+        // Each folder put aside, with those in it.
+        var aside: [SyncRecordID: Set<SyncRecordID>] = [:]
+        while !remaining.isEmpty {
+            let ready: [Int]
+            switch foldersToMove(remaining.map(\.0), folders: places, root: root, arriving: arriving) {
+            case .ready(let free):
+                ready = free
+            case .aside(let index) where aside[remaining[index].0.id] == nil:
+                let id = remaining[index].0.id
+                guard let held = putAside(id, root: root, arriving: arriving) else {
+                    // Moved on regardless, others would join what's in it.
+                    refetchAfterFailure()
+                    places = placesNow()
+                    return
+                }
+                aside[id] = held
+                places = self.places(placesNow(), aside: aside)
+                continue
+            case .aside:
+                ready = Array(remaining.indices)
+            }
+            var applied: Set<Int> = []
+            var moved: [String] = []
+            for index in ready {
+                let (record, payload) = remaining[index]
+                let left = store?.entry(record.id)?.path
+                // What a folder moved just now took along may no longer be ready.
+                guard !moved.contains(where: { left?.hasPrefix($0 + "/") == true }) else {
+                    continue
+                }
+                applied.insert(index)
+                let changed = applyFolder(record, payload, root: root, folders: places, arriving: arriving)
+                guard aside.removeValue(forKey: record.id) != nil || changed else {
+                    continue
+                }
+                places = self.places(placesNow(), aside: aside)
+                guard let place = store?.entry(record.id)?.path else {
+                    break
+                }
+                moved.append(place)
+                // Nor may one that goes into it, where another it took along may be still to leave.
+                let isEntered = remaining.indices.contains { other in
+                    !applied.contains(other) && remaining[other].1.path.hasPrefix(payload.path + "/")
+                        && store?.entry(remaining[other].0.id)?.path.hasPrefix(place + "/") != true
+                }
+                if isEntered {
+                    break
+                }
+            }
+            remaining = remaining.indices.filter { !applied.contains($0) }.map { remaining[$0] }
+        }
+    }
+
+    /// `places` while folders are put aside: where one is then is no place another Mac's version means.
+    private func places(_ places: FolderPlaces, aside: [SyncRecordID: Set<SyncRecordID>]) -> FolderPlaces {
+        guard let store, !aside.isEmpty else {
+            return places
+        }
+        var places = places
+        places.aside = aside.values.reduce(into: []) { $0.formUnion($1) }
+        let paths = Set(places.aside.compactMap { store.entry($0)?.path })
+        places.moved.removeAll { paths.contains($0.path) }
+        return places
+    }
+
+    /// Moves the folder `id` to a free name beside its place, for others to go there before it goes on itself: it and the
+    /// folders in it, or `nil` when it couldn't. Not to a hidden name: should Markneat end before it goes on, its notes would
+    /// be out of sight.
+    private func putAside(_ id: SyncRecordID, root: URL, arriving: Set<String>) -> Set<SyncRecordID>? {
+        guard let store, let path = store.entry(id)?.path else {
+            return nil
+        }
+        let files = files(store, in: root)
+        guard let aside = files.move(path, to: files.freePath(beside: path, avoiding: arriving)) else {
+            return nil
+        }
+        let held = store.entries(in: id.zone).filter { $0.value.isFolder && $0.value.path.hasPrefix(path + "/") }
+        moveEntries(at: path, to: aside, in: id.zone)
+        return Set(held.keys).union([id])
+    }
+
     /// Notes where the folder `id` was agreed to be before a move of it agreed now, more than a change of case, for what
     /// another Mac still sends there (`SyncBaseStore.setEarlierPath`): where the server's version last put it, which a
     /// folder carried with the one holding it keeps (`Base.movedFrom`), so every Mac notes the place the Mac that moved
@@ -50,12 +140,16 @@ extension WorkspaceSync {
               let new = base.carriedTo ?? base.path, old != new else {
             return
         }
+        // As where two folders swap names: what another folder brought there goes on with that one.
+        let isTaken = !store.folders(agreedAt: old, in: id.zone).subtracting([id.name]).isEmpty
         for item in store.baseIDs(in: id.zone).sorted() {
             guard let base = store.base(item), let path = base.path, let theirs = base.carriedTo ?? base.path,
                   theirs.hasPrefix(old + "/") else {
                 continue
             }
-            store.setBroughtTo(new + theirs.dropFirst(old.count), of: item)
+            if !isTaken || base.carriedTo == nil {
+                store.setBroughtTo(new + theirs.dropFirst(old.count), of: item)
+            }
             if store.entry(item)?.path == path {
                 queueIfDiffering(item)
             }
@@ -99,7 +193,7 @@ extension WorkspaceSync {
                     sendCarried(in: path, of: id.zone)
                 }
                 moved = true
-            } else if FileManager.default.fileExists(atPath: current.path), isUnrecordedFolder(at: path, for: id, root: root) {
+            } else if FileManager.default.fileExists(atPath: current.path), takesIn(path, for: id, root: root, folders: folders) {
                 merge(entry.path, into: path, root: root, in: id.zone)
                 moved = true
             }
@@ -135,6 +229,22 @@ extension WorkspaceSync {
         return files(store, in: root).freePath(beside: path, excluding: current, avoiding: arriving)
     }
 
+    /// Whether a folder at `path` takes in what `id`'s holds: one no synced record here holds but `id`'s, as one made by a
+    /// file of `id`'s folder that another Mac sent ahead of the folder's own move, which a compare since records as new; or
+    /// one this Mac put there, unheard by the Mac that moved `id`'s, since only one of the two stays (`claimFolder`). Another
+    /// Mac's may still be to leave, as when it swapped the two and only one move is here yet.
+    func takesIn(_ path: String, for id: SyncRecordID, root: URL, folders: FolderPlaces) -> Bool {
+        guard let store, Self.isFolder(root.appendingPathComponent(path)), let path = SyncFileWriter.onDisk(path, in: root) else {
+            return false
+        }
+        return !store.entries(in: id.zone).contains { other, entry in
+            guard other != id, entry.isFolder, entry.path.lowercased() == path.lowercased(), let base = store.base(other) else {
+                return false
+            }
+            return base.isSavedHere != true && !movedItself(other, to: entry.path, folders: folders)
+        }
+    }
+
     /// Settles which record holds the folder at `path` when another here claims it too, as when two Macs each made it
     /// before syncing: one never synced becomes this record's; of two synced, the lesser ID keeps it, as every Mac decides
     /// alike, and the other record goes (`applyDeletion` then leaves the folder to the one that kept it). `false` when
@@ -166,18 +276,7 @@ extension WorkspaceSync {
         return true
     }
 
-    /// Whether a folder is at `path` that no synced record here holds but `id`'s, as one made by a file of `id`'s folder
-    /// that another Mac sent ahead of the folder's own move; a compare since records it as new, which `claimFolder` lets go.
-    private func isUnrecordedFolder(at path: String, for id: SyncRecordID, root: URL) -> Bool {
-        guard let store, Self.isFolder(root.appendingPathComponent(path)), let path = SyncFileWriter.onDisk(path, in: root) else {
-            return false
-        }
-        return !store.entries(in: id.zone).contains { other, entry in
-            other != id && entry.isFolder && entry.path.lowercased() == path.lowercased() && store.base(other) != nil
-        }
-    }
-
-    /// Moves what the folder at `old` holds into the one at `new` (`isUnrecordedFolder`), then removes it, not to the Trash,
+    /// Moves what the folder at `old` holds into the one at `new`, then removes it, not to the Trash,
     /// which would gain one at every such move, once it holds no file: left behind, it would sync as a folder of its own.
     /// What can't move, its name taken there, keeps it.
     private func merge(_ old: String, into new: String, root: URL, in zone: SyncZone) {
@@ -210,7 +309,7 @@ extension WorkspaceSync {
     }
 
     /// Whether `url` is a folder itself, not a link to one, which a merge must never walk into.
-    private static func isFolder(_ url: URL) -> Bool {
+    static func isFolder(_ url: URL) -> Bool {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.type] as? FileAttributeType == .typeDirectory
     }
 

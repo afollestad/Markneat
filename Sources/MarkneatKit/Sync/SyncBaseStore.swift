@@ -164,7 +164,7 @@ final class SyncBaseStore {
     }
 
     /// The folders agreed at `path` in `zone` (`agreedFolders`).
-    private func folders(agreedAt path: String, in zone: SyncZone) -> Set<String> {
+    func folders(agreedAt path: String, in zone: SyncZone) -> Set<String> {
         if agreedFolders[zone] == nil {
             var folders: [String: Set<String>] = [:]
             for (name, base) in zones[zone]?.bases ?? [:] where name.hasPrefix(SyncRecordID.folderPrefix) {

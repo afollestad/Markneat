@@ -87,7 +87,8 @@ extension WorkspaceSync {
     /// - One placed inside a folder by where it was before a move agreed here (`SyncBaseStore.earlierFolders`), as a Mac
     ///   that hadn't seen the move adds or moves one there, goes where the folder is here, agreed where the version named it;
     ///   unless a folder is at that place here, or arrives there in this fetch, as one made there since, or that Mac had
-    ///   seen the move (`isMovedBack`). When a folder moved here held that place too, the deeper of the two decides.
+    ///   seen the move (`isMovedBack`). When a folder moved here held that place too, the deeper of the two decides. For an
+    ///   item the folder took along, one other Macs don't know of there doesn't count (`placeCarried`).
     func placement(of path: String, for id: SyncRecordID, folders: FolderPlaces, root: URL, arriving: Set<String> = []) -> Placement {
         let asNamed = Placement(target: path, agreed: path)
         guard let store else {
@@ -111,6 +112,9 @@ extension WorkspaceSync {
             let holdsSaved = store.folder(holding: here, in: id.zone).flatMap(store.base)?.isSavedHere
             return placeTaken ? asNamed : Placement(target: here, agreed: target, movedFrom: path, isSentAgain: holdsSaved)
         }
+        if let target = placeCarried(path, for: id, folders: folders, arriving: arriving) {
+            return Placement(target: target, agreed: path)
+        }
         if let (old, new) = folders.movedEarlier(holding: path), old.count > movedHere?.old.count ?? 0,
            !folders.here.contains(old.lowercased()), !arriving.contains(old.lowercased()), !isMovedBack(id, to: path) {
             return Placement(target: new, agreed: path)
@@ -124,6 +128,22 @@ extension WorkspaceSync {
             return asNamed
         }
         return Placement(target: new, agreed: path)
+    }
+
+    /// Where an item goes that a folder this Mac moved, a move now agreed, took along (`Base.carriedTo`), when a version still
+    /// places it in the folder's old place: along with the folder, since only a Mac that hadn't heard says so while the
+    /// others know of no folder there.
+    private func placeCarried(_ path: String, for id: SyncRecordID, folders: FolderPlaces, arriving: Set<String>) -> String? {
+        guard let store, let base = store.base(id), let agreed = base.path, let carried = base.carriedTo, store.entry(id)?.path != agreed else {
+            return nil
+        }
+        let (parent, name) = ((path as NSString).deletingLastPathComponent.lowercased(), (path as NSString).lastPathComponent)
+        guard parent == (agreed as NSString).deletingLastPathComponent.lowercased(), !arriving.contains(parent),
+              store.folders(agreedAt: parent, in: id.zone).isEmpty else {
+            return nil
+        }
+        let target = ((carried as NSString).deletingLastPathComponent as NSString).appendingPathComponent(name)
+        return folders.movedHere(holding: target)?.new ?? target
     }
 
     /// Whether a version placing `id` at `path`, in a folder by where it was before a move, was made knowing the move: the
@@ -157,13 +177,16 @@ extension WorkspaceSync {
     /// Whether `id` was moved to `entry` here itself, not only with its folder; or back to where it's agreed, out of a folder
     /// that moved.
     func movedItself(_ id: SyncRecordID, to entry: String, folders: FolderPlaces) -> Bool {
-        guard let store, let base = store.base(id) else {
+        guard let store, let base = store.base(id), !folders.aside.contains(id) else {
             return false
         }
         guard entry == base.path else {
-            // Moved back into a new folder that was then renamed, it reads as carried from `path`, but not from `carriedTo`.
-            let elsewhere = base.carriedTo.map { $0 != entry && !folders.carried($0, to: entry) } ?? false
-            return elsewhere || !folders.carried(base.path, to: entry)
+            guard let theirs = base.carriedTo else {
+                return !folders.carried(base.path, to: entry)
+            }
+            // Moved back into a new folder that was then renamed, it reads as carried from `path`, but not from `theirs`.
+            return entry != theirs && !(folders.carried(theirs, to: entry)
+                && (folders.carried(base.path, to: entry) || folders.carried(theirs, agreedAt: base.path, to: entry)))
         }
         return base.carriedTo == nil ? folders.movedHere(holding: entry) != nil : store.isOwedBack(id)
     }
@@ -210,6 +233,8 @@ extension WorkspaceSync {
         var earlier: [MovedFolder] = []
         /// Where folders are here, lowercased.
         var here: Set<String> = []
+        /// Folders put aside for the moment (`putAside`), and those in them, which would read as moved here themselves.
+        var aside: Set<SyncRecordID> = []
 
         /// The deepest folder moved here that holds `path` by its place in `moved`: that place, as `path` names it, and `path`
         /// under where the folder is now; `nil` when a deeper one that holds it is where it was agreed, as one moved back there.
@@ -253,6 +278,16 @@ extension WorkspaceSync {
             }
             return !here.contains(old.lowercased()) && !moved.contains { entry.hasPrefix($0.path + "/") }
         }
+
+        /// Whether a folder moved here carried an item to `entry` from `theirs`, where others took it within that folder from
+        /// `path`. One they took into it from outside, as when this Mac renamed the same folder as they did, is this Mac's move.
+        func carried(_ theirs: String, agreedAt path: String?, to entry: String) -> Bool {
+            moved.contains { folder in
+                let old = folder.agreed.joined(separator: "/") + "/"
+                return path?.lowercased().hasPrefix(old) == true && theirs.lowercased().hasPrefix(old)
+                    && folder.path + "/" + theirs.split(separator: "/").dropFirst(folder.agreed.count).joined(separator: "/") == entry
+            }
+        }
     }
 
     /// A folder by a place other Macs know it at, or did, and where it is here.
@@ -278,21 +313,29 @@ extension WorkspaceSync {
     /// `records`, each with an entry here, ordered so one moving onto or into a path another is moving away from comes
     /// after it, as a chain of renames makes (`Draft` to `Final`, then `Draft 2` to `Draft`): applied first, it would
     /// find its place taken, and go beside it or take it from the other, or go into the folder leaving and along with
-    /// it. A cycle, as two swapping names, goes as it comes.
-    func movingAwayFirst(_ records: [SyncRecord]) -> [SyncRecord] {
-        movingAwayFirst(records) { store?.entry($0.id)?.path }
+    /// it. A cycle, as two swapping names, goes as it comes. Each goes where `placement` puts it, which for one from a Mac
+    /// that hasn't heard of a folder's move here isn't where it says.
+    func movingAwayFirst(_ records: [SyncRecord], folders: FolderPlaces, root: URL, arriving: Set<String> = []) -> [SyncRecord] {
+        movingAwayFirst(records, from: { store?.entry($0.id)?.path }, to: {
+            placement(of: $1, for: $0.id, folders: folders, root: root, arriving: arriving).target
+        })
     }
 
-    /// The same for `records` each moving from `place`.
-    func movingAwayFirst(_ records: [SyncRecord], from place: (SyncRecord) -> String?) -> [SyncRecord] {
+    /// The same for `records` each moving from `place` to `destination`, given the path its version names.
+    func movingAwayFirst(
+        _ records: [SyncRecord], from place: (SyncRecord) -> String?, to destination: (SyncRecord, String) -> String = { $1 }
+    ) -> [SyncRecord] {
         guard records.count > 1 else {
             return records
         }
-        // A path that can't be used, however long someone's client made it, goes nowhere.
         return Self.movingAwayFirst(records.map { record in
-            let path = Self.path(of: record).flatMap { SyncFileWriter.isValidPath($0) ? $0 : nil }
-            return (from: place(record)?.lowercased(), to: path?.lowercased())
+            (from: place(record)?.lowercased(), to: Self.usablePath(of: record).map { destination(record, $0).lowercased() })
         }).map { records[$0] }
+    }
+
+    /// Where a record places its item; `nil` for a path that can't be used, however long someone's client made it.
+    private static func usablePath(of record: SyncRecord) -> String? {
+        path(of: record).flatMap { SyncFileWriter.isValidPath($0) ? $0 : nil }
     }
 
     /// The order of `moves` for the same, by index; paths are lowercased.
@@ -300,29 +343,34 @@ extension WorkspaceSync {
         var remaining = Array(moves.indices)
         var ordered: [Int] = []
         while !remaining.isEmpty {
-            let leaving = Set(remaining.compactMap { moves[$0].from != moves[$0].to ? moves[$0].from : nil })
-            let blocked = remaining.filter { index in
-                guard let target = moves[index].to else {
-                    return false
-                }
-                let components = target.split(separator: "/")
-                return (1...max(components.count, 1)).contains { count in
-                    let place = components.prefix(count).joined(separator: "/")
-                    return place != moves[index].from && leaving.contains(place)
-                }
-            }
-            // What a waiting folder holds waits with it, so it moves inside it rather than ahead of it.
-            let waiting = blocked.compactMap { moves[$0].from.map { $0 + "/" } }
-            var ready = Set(remaining).subtracting(blocked).filter { index in
-                !(moves[index].from.map { from in waiting.contains(where: from.hasPrefix) } ?? false)
-            }
+            var ready = freeToMove(remaining, of: moves)
             if ready.isEmpty {
-                ready = Set(remaining)
+                ready = remaining
             }
-            ordered += remaining.filter(ready.contains)
-            remaining.removeAll(where: ready.contains)
+            ordered += ready
+            remaining.removeAll(where: Set(ready).contains)
         }
         return ordered
+    }
+
+    /// Those of `moves` at `remaining` that go onto or into no place another there is still to leave, `waiting` aside.
+    private static func freeToMove(_ remaining: [Int], of moves: [(from: String?, to: String?)], but waiting: Set<Int> = []) -> [Int] {
+        let leaving = Set(remaining.compactMap { moves[$0].from != moves[$0].to ? moves[$0].from : nil })
+        let blocked = Set(remaining.filter { index in
+            guard let target = moves[index].to else {
+                return false
+            }
+            let components = target.split(separator: "/")
+            return (1...max(components.count, 1)).contains { count in
+                let place = components.prefix(count).joined(separator: "/")
+                return place != moves[index].from && leaving.contains(place)
+            }
+        }).union(waiting)
+        // What a waiting folder holds waits with it, so it moves inside it rather than ahead of it.
+        let held = blocked.compactMap { moves[$0].from.map { $0 + "/" } }
+        return remaining.filter { index in
+            !blocked.contains(index) && !(moves[index].from.map { from in held.contains(where: from.hasPrefix) } ?? false)
+        }
     }
 
     /// `entries` in the order they go out: folders before what they hold, so another Mac makes each before filling it, and
@@ -337,15 +385,50 @@ extension WorkspaceSync {
         return Self.movingAwayFirst(moves).map { folders[$0] } + byDepth.filter { !$0.value.isFolder }
     }
 
-    /// `movingAwayFirst` for folders. One moved here stays where it is, so it comes in the order other Macs move it, as in
-    /// `asOthersMoveFolders`.
-    func foldersMovingAwayFirst(_ records: [SyncRecord], folders: FolderPlaces) -> [SyncRecord] {
-        movingAwayFirst(records) { record in
-            guard let entry = store?.entry(record.id)?.path else {
-                return nil
+    /// Which of `records`, folders here, can move next, as `movingAwayFirst` has it; or when none can, as where two swap
+    /// names, or one goes into another that takes its name, the one to put aside, if any here is in the way.
+    func foldersToMove(_ records: [SyncRecord], folders: FolderPlaces, root: URL, arriving: Set<String>) -> NextFolders {
+        var here: Set<Int> = []
+        var intoThemselves: Set<Int> = []
+        let moves = records.indices.map { index -> (from: String?, to: String?) in
+            let id = records[index].id
+            guard let path = Self.usablePath(of: records[index]), let entry = store?.entry(id)?.path else {
+                return (nil, nil)
             }
-            return movedItself(record.id, to: entry, folders: folders) ? placeElsewhere(of: record.id) ?? entry : entry
+            // One moved here stays where it is, so it comes in the order other Macs move it, as in `asOthersMoveFolders`.
+            guard !movedItself(id, to: entry, folders: folders) else {
+                return ((placeElsewhere(of: id) ?? entry).lowercased(), path.lowercased())
+            }
+            let target = placement(of: path, for: id, folders: folders, root: root, arriving: arriving).target
+            let move = (from: entry.lowercased(), to: target.lowercased())
+            if Self.isFolder(root.appendingPathComponent(entry)) {
+                here.insert(index)
+                if move.to.hasPrefix(move.from + "/"), !takesIn(target, for: id, root: root, folders: folders) {
+                    intoThemselves.insert(index)
+                }
+            }
+            return move
         }
+        let ready = Self.freeToMove(Array(moves.indices), of: moves, but: intoThemselves)
+        guard ready.isEmpty else {
+            return .ready(ready)
+        }
+        let inTheWay = here.filter { index in
+            guard let from = moves[index].from, from != moves[index].to else {
+                return false
+            }
+            return moves.contains { $0.to == from || $0.to?.hasPrefix(from + "/") == true }
+        }
+        // The outermost, which takes any it holds along.
+        let outermost = inTheWay.min { (moves[$0].from?.count ?? 0, $0) < (moves[$1].from?.count ?? 0, $1) }
+        return outermost.map(NextFolders.aside) ?? .ready(Array(moves.indices))
+    }
+
+    /// By index in the records asked about (`foldersToMove`).
+    enum NextFolders {
+        case ready([Int])
+        /// None is ready until this one makes way.
+        case aside(Int)
     }
 
     /// Where other Macs have an item until they hear of its move here.

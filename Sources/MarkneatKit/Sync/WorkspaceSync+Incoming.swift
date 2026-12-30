@@ -108,7 +108,7 @@ extension WorkspaceSync {
         deleted.forEach { applyDeletion($0, root: root) }
         let files = changed.filter { $0.type == .file }
         let leaving = filesLeaving(files, from: arriving)
-        for record in movingAwayFirst(files.filter { leaving.contains($0.id) }) {
+        for record in movingAwayFirst(files.filter { leaving.contains($0.id) }, folders: places, root: root, arriving: arriving) {
             applyFile(record, root: root, folders: places, arriving: arriving)
         }
         applyFolders(folders, in: fetched.zone, root: root, places: &places, placesNow: placesNow)
@@ -117,7 +117,8 @@ extension WorkspaceSync {
         if !folders.isEmpty, !rest.isEmpty {
             places = placesNow()
         }
-        for record in movingAwayFirst(rest.filter { store.entry($0.id) != nil }) + rest.filter({ store.entry($0.id) == nil }) {
+        let known = movingAwayFirst(rest.filter { store.entry($0.id) != nil }, folders: places, root: root)
+        for record in known + rest.filter({ store.entry($0.id) == nil }) {
             applyFile(record, root: root, folders: places)
         }
         for id in deletions(in: fetched, present: present) where store.entry(id)?.isFolder == true || store.base(id) != nil {
@@ -141,7 +142,6 @@ extension WorkspaceSync {
         }
         let byDepth = folders.sorted { Self.depth($0.1.path) < Self.depth($1.1.path) }
         let new = byDepth.filter { store.entry($0.0.id) == nil }
-        let payloads = Dictionary(folders.map { ($0.0.id, $0.1) }) { first, _ in first }
         let arriving = Set(folders.map { $0.1.path.lowercased() })
         func applyNew(_ record: SyncRecord, _ payload: SyncPayloads.Folder) {
             applyFolder(record, payload, root: root, folders: places, arriving: arriving)
@@ -161,13 +161,10 @@ extension WorkspaceSync {
         for (record, payload) in new where atLinks.contains(record.id) {
             applyNew(record, payload)
         }
-        let known = byDepth.map(\.0).filter { store.entry($0.id) != nil && !atLinks.contains($0.id) }
-        for record in foldersMovingAwayFirst(known, folders: places) {
-            let changed = applyFolder(record, payloads[record.id] ?? .init(path: ""), root: root, folders: places, arriving: arriving)
-            if changed {
-                places = placesNow()
-            }
-        }
+        moveFolders(
+            byDepth.filter { store.entry($0.0.id) != nil && !atLinks.contains($0.0.id) }, root: root, places: &places, placesNow: placesNow,
+            arriving: arriving
+        )
         for (record, payload) in new where !atLinks.contains(record.id) {
             applyNew(record, payload)
         }
