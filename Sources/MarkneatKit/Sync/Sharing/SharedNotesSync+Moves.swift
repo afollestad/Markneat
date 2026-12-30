@@ -154,11 +154,12 @@ extension SharedNotesSync {
 
     /// Another of the account's Macs put `root` elsewhere: its files here follow when that workspace syncs here.
     func follow(_ root: SyncRecordID) {
+        // First: a folder it finds renamed here takes the account's placement along.
+        followReplaced(of: root)
         guard let agreed = sync.placement(of: root), let placed = placed(root), placed != agreed, sync.isSyncable(agreed.workspace),
               let folder = sync.registry.intactDirectory(for: agreed.workspace), let notePath = store?.base(root)?.path else {
             return
         }
-        followReplaced(of: root)
         // Beside what they'd land on, here alone: the account's placement stays the one the person chose.
         claimsChanged(in: relocate(root, to: freePlacement(for: root, notePath: notePath, at: agreed, folder: folder), following: true))
     }
@@ -237,11 +238,11 @@ extension SharedNotesSync {
         return stem.isEmpty ? "Note" : stem.precomposedStringWithCanonicalMapping
     }
 
-    /// Finds where the person moved those of `root`'s files that `records` bring, before they apply, when another file is at
-    /// the place of one; `false` when it can't look.
+    /// Finds where the person moved `files`, of `root`'s share, before a change to them applies, when one is elsewhere in its
+    /// workspace or another file is at its place; `false` when it can't look.
     func followReplaced(_ files: [SyncRecordID], of root: SyncRecordID) -> Bool {
         guard let store, let workspace = placed(root)?.workspace, files.contains(where: { id in
-            store.entry(id).map { sync.isReplaced($0, of: id, in: workspace) } == true
+            store.entry(id).map { hasMoved($0, in: workspace) || sync.isReplaced($0, of: id, in: workspace) } == true
         }) else {
             return true
         }
@@ -251,10 +252,31 @@ extension SharedNotesSync {
         return sync.listAgain(.workspace(workspace), root: folder)
     }
 
-    /// The same for all of `root`'s files, before they move: another file is left where it is even when it can't look, but one
+    /// The same for all of `root`'s files, before they move or go: another file is left where it is even when it can't look, but one
     /// of theirs that was only saved anew would be too.
     func followReplaced(of root: SyncRecordID) {
         _ = followReplaced(Array(members(of: root)), of: root)
+    }
+
+    /// Whether the file of `entry` left its place for another in `workspace`. One gone from there, as to the Trash, just comes
+    /// back: listing the folder for it would warn the person of that for nothing.
+    private func hasMoved(_ entry: SyncBaseStore.Entry, in workspace: WorkspaceID) -> Bool {
+        guard let folder = sync.registry.intactDirectory(for: workspace),
+              WorkspaceScanner.item(at: folder.appendingPathComponent(entry.path), path: entry.path) == nil else {
+            return false
+        }
+        return pathNow(of: entry, in: folder) != nil
+    }
+
+    /// Where the file of `entry` is in its workspace's `folder` now, by its identifier, which on a restored disk may be
+    /// another file's; `nil` when it's gone from there.
+    func pathNow(of entry: SyncBaseStore.Entry, in folder: URL) -> String? {
+        guard let fileID = entry.fileID, let path = WorkspaceScanner.path(ofFile: fileID, in: folder),
+              let item = WorkspaceScanner.item(at: folder.appendingPathComponent(path), path: path), !item.isFolder,
+              entry.created == nil || item.created == entry.created else {
+            return nil
+        }
+        return path
     }
 
     /// Each of `root`'s files' path relative to its note's folder, as `ownerPath` names it, so a rename made here and

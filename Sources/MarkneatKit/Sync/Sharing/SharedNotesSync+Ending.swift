@@ -163,6 +163,7 @@ extension SharedNotesSync {
     /// The owner stopped sharing `root` with this account, or deleted it: it goes, telling the person why, unless another
     /// of the account's Macs ended it (left or lost it), which took its placement.
     func loseShare(of root: SyncRecordID) -> Set<WorkspaceID> {
+        followReplaced(of: root)
         let placement = placed(root)
         let path = store?.entry(root)?.path
         let tells = sync.placement(of: root) != nil
@@ -188,22 +189,19 @@ extension SharedNotesSync {
         leaveLinksUnread(of: members(of: root), in: root)
         if let placement, let folder = sync.registry.intactDirectory(for: placement.workspace) {
             let files = sync.files(store, in: folder)
-            let unsaved = { (url: URL) in self.sync.host?.hasUnsavedEdits(at: url) == true }
             var trashed: [String] = []
             for id in [root] + members(of: root).filter({ $0 != root }) {
                 // Past a link, what's there is the person's own.
                 guard let entry = store.entry(id), let base = store.base(id), !SyncFileWriter.isPastLink(entry.path, in: folder) else {
                     continue
                 }
-                let url = folder.appendingPathComponent(entry.path)
                 let gone = if keepingChanges {
                     trashUnchanged(id, entry: entry, base: base, files: files)
-                } else if sync.isReplaced(entry, of: id, in: placement.workspace) {
-                    true
                 } else {
-                    !unsaved(url) && (!FileManager.default.fileExists(atPath: url.path) || (try? sync.trash.trash(url)) != nil)
+                    trash(entry, of: id, in: placement.workspace, folder: folder)
                 }
                 if gone {
+                    // Not where the person moved it since: that folder is theirs.
                     trashed.append(entry.path)
                 } else if id == root {
                     break
@@ -240,6 +238,7 @@ extension SharedNotesSync {
         guard let store, let base = store.base(id) else {
             return []
         }
+        root(of: id).map { _ = followReplaced([id], of: $0) }
         let placement = root(of: id).flatMap(placed)
         root(of: id).map { leaveLinksUnread(of: [id], in: $0) }
         held.drop(id)
@@ -268,6 +267,19 @@ extension SharedNotesSync {
         for path in folders.sorted(by: { $0.count > $1.count }) where !sync.holdsItem(at: path, in: workspace) {
             CoordinatedFiles.removeIfEmpty(folder.appendingPathComponent(path))
         }
+    }
+
+    /// Moves the file of `entry` to the Trash, changed or not, from where it is now in its workspace, as no compare may have
+    /// seen it move; whether it's gone, as one open with unsaved edits isn't.
+    private func trash(_ entry: SyncBaseStore.Entry, of id: SyncRecordID, in workspace: WorkspaceID, folder: URL) -> Bool {
+        let isReplaced = sync.isReplaced(entry, of: id, in: workspace)
+        let isHere = !isReplaced && FileManager.default.fileExists(atPath: folder.appendingPathComponent(entry.path).path)
+        let path = isHere ? entry.path : pathNow(of: entry, in: folder)
+        let url = folder.appendingPathComponent(path ?? entry.path)
+        guard path != nil else {
+            return isReplaced || sync.host?.hasUnsavedEdits(at: url) != true
+        }
+        return sync.host?.hasUnsavedEdits(at: url) != true && (try? sync.trash.trash(url)) != nil
     }
 
     /// Moves `id`'s file to the Trash unless it changed since agreed or is open with unsaved edits; whether it's gone.

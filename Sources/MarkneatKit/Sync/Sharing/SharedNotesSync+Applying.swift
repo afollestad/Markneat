@@ -106,7 +106,7 @@ extension SharedNotesSync {
         guard let store else {
             return []
         }
-        let isListed = followReplaced(records.map(\.id), of: root)
+        let isListed = followReplaced(records.map(\.id) + [root], of: root)
         let note = records.first { $0.id == root }
         let base = store.base(root)
         // Records naming a medium as their parent.
