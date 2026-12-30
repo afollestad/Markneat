@@ -175,7 +175,8 @@ extension WorkspaceWindowModel {
     }
 
     /// The open file's editor takes the keyboard, with the caret at its start once the file has loaded, if nothing else
-    /// has it by then; for a file another window has, the sidebar's list does, as when the file is picked there.
+    /// has it by then; with no editor to show (another window has the file, or it can't be opened), the sidebar's list
+    /// does, as when the file is picked there.
     func focusOpenFileIfFree() {
         guard let document else {
             return
@@ -183,11 +184,17 @@ extension WorkspaceWindowModel {
         switch document.content {
         case .elsewhere:
             wantsListFocus = .ifFree
-        case .session:
+        case .session(let session):
             if showsSource {
                 document.editor.focusIfFree()
             } else {
                 document.renderedEditor.focus(at: DocumentPosition(index: 0, offset: 0))
+            }
+            Task { [weak self] in
+                await session.open()
+                if let self, case .failed = session.phase, self.document === document {
+                    wantsListFocus = .ifFree
+                }
             }
         }
     }

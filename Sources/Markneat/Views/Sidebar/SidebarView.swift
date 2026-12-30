@@ -147,9 +147,9 @@ struct SidebarView: View {
     }
 
     /// Gives the list the keyboard as `wantsListFocus` asks, unless the list isn't showing (the sidebar hidden, search
-    /// results in its place): for a Quick Open pick that shows a file another window has, as picking it here would,
-    /// only if nothing has it; for another window's drop, from the editor too, but never from a rename or Quick Open,
-    /// whose field would end with what's typed so far.
+    /// results in its place): for a Quick Open pick with no editor to show, as picking it here would, only if nothing has
+    /// it; for another window's drop, from the editor too, but never from a rename or Quick Open, whose field would end
+    /// with what's typed so far.
     private func takeListFocus() {
         guard let request = model.wantsListFocus else {
             return

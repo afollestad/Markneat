@@ -253,6 +253,39 @@ extension SnapshotTests {
         await hosted.window.deactivate()
     }
 
+    /// A pick that can't be read, or isn't text, leaves the sidebar's list the keyboard, to go on to another file. Where
+    /// the person put it while the file loaded, it stays.
+    @Test(arguments: [false, true], [false, true])
+    @MainActor
+    func aQuickOpenPickThatCannotOpenGivesTheSidebarTheKeyboard(isBinary: Bool, movingKeyboard: Bool) async throws {
+        let hosted = try await HostedWorkspace(files: ["A.md": "Alpha.\n", "B.md": isBinary ? "\0" : "Beta.\n"], open: "A.md")
+        defer { hosted.close() }
+        if !isBinary {
+            try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: hosted.notes.appendingPathComponent("B.md").path)
+        }
+        let list = try await hosted.list()
+        list.engine.placeCaret(at: DocumentPosition(index: 0, offset: 2))
+        hosted.window.showQuickOpen()
+        #expect(await hosted.settle { hosted.quickOpenHasKeyboard })
+
+        hosted.window.openQuickly("B.md")
+        if movingKeyboard {
+            let search = try #require(hosted.host.contentView.flatMap { HostedWorkspace.find(NSSearchField.self, in: $0) })
+            #expect(hosted.host.makeFirstResponder(search))
+        }
+        try await waitUntil {
+            if case .failed = hosted.window.document?.session?.phase { true } else { false }
+        }
+        if movingKeyboard {
+            _ = await hosted.settle { false }
+            #expect(hosted.searchFieldHasKeyboard)
+        } else {
+            #expect(await hosted.settle { hosted.host.firstResponder is NSTableView })
+        }
+        #expect(hosted.window.openFile == "B.md" && hosted.window.selectedPath == "B.md")
+        await hosted.window.deactivate()
+    }
+
     /// The list takes the keyboard as asked: for Quick Open's pick only if nothing has it, for another window's drop of
     /// its item from the editor too, so Edit ▸ Undo reaches the move; but never from a rename or Quick Open.
     @Test
