@@ -123,6 +123,7 @@ extension WorkspaceSync {
         for id in deletions(in: fetched, present: present) where store.entry(id)?.isFolder == true || store.base(id) != nil {
             applyDeletion(id, root: root)
         }
+        sendCarriedOff(from: arriving, in: fetched.zone)
     }
 
     /// Applies a fetch's folders. Folders here go before new ones, so a folder moving away, at any depth, leaves its place
@@ -170,23 +171,6 @@ extension WorkspaceSync {
         for (record, payload) in new where !atLinks.contains(record.id) {
             applyNew(record, payload)
         }
-    }
-
-    /// The files here that `files`, another Mac's versions, move away from where a folder arrives (`arriving`, lowercased);
-    /// not into that folder, as one put in a folder then given its name, which can't be made while the file holds its place:
-    /// the folder goes beside it, and the file follows.
-    private func filesLeaving(_ files: [SyncRecord], from arriving: Set<String>) -> Set<SyncRecordID> {
-        guard let store, !arriving.isEmpty else {
-            return []
-        }
-        return Set(files.filter { record in
-            guard let entry = store.entry(record.id), arriving.contains(entry.path.lowercased()),
-                  let path = Self.path(of: record)?.lowercased() else {
-                return false
-            }
-            let current = entry.path.lowercased()
-            return path != current && !path.hasPrefix(current + "/")
-        }.map(\.id))
     }
 
     /// Whether the workspace takes another Mac's changes now: it syncs here, and isn't kept apart, on its way out, asked
@@ -311,9 +295,9 @@ extension WorkspaceSync {
             refetchAfterFailure()
             return
         }
-        let agreed = store.placed(SyncBaseStore.Base(
-            path: placement.agreed, digest: SyncDigest.of(incoming), origin: payload.origin, movedFrom: placement.movedFrom
-        ).agreeing(with: record), by: record)
+        let agreed = store.placed(
+            placement.base(digest: SyncDigest.of(incoming), origin: payload.origin).agreeing(with: record), by: record
+        )
         var place = FilePlacement(
             id: id, files: files(store, in: root, of: record), target: placement.target, folders: folders, incoming: incoming, agreed: agreed,
             editedOn: Self.conflictName(of: record, editedOn: payload.editedOn), basedOn: payload.basedOn, isOthers: !record.isOwn

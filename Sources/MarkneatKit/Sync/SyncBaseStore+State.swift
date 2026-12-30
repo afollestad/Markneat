@@ -29,6 +29,12 @@ extension SyncBaseStore {
         /// (`WorkspaceSync.noteCarriedOff`): `path` itself once they brought it back, which the server's version, from before
         /// all of it, doesn't tell.
         var broughtTo: String?
+        /// Whether this Mac saved the server's version, so it alone, not every Mac that has the item, sends again the item
+        /// (`WorkspaceSync.sendCarriedOff`), or for a folder what others put in it (`WorkspaceSync.placement`).
+        var isSavedHere: Bool?
+        /// Whether the item goes out though nothing of it changed here, for the server's version to name `path`. A move made
+        /// here would win over another Mac's; this doesn't.
+        var isSentAgain: Bool?
         /// When the server first saved a workspace's record (`SyncRecord.serverCreatedAt`), which tells the zone this Mac
         /// agreed from one deleted and made again under its name (`WorkspaceSync.isMadeAgain`); kept for that record alone.
         var createdAt: Date?

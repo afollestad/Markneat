@@ -78,7 +78,7 @@ extension SyncBaseStore {
         return isOwedBack(id) || folder(holding: path, in: id.zone).map(wasMovedBack) ?? false
     }
 
-    private func folder(holding path: String, in zone: SyncZone) -> SyncRecordID? {
+    func folder(holding path: String, in zone: SyncZone) -> SyncRecordID? {
         let folder = (path as NSString).deletingLastPathComponent
         let holds = { (entry: Entry?) in entry?.isFolder == true && entry?.path == folder }
         if lastHolding?.zone != zone || !holds(lastHolding.flatMap(entry)) {

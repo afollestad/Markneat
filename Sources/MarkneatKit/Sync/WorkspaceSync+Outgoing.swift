@@ -322,8 +322,8 @@ extension WorkspaceSync {
         let leaving = newerLeaving(in: zone)
         keepNewerStaying(in: zone, but: leaving)
         let entries = store.entries(in: zone).filter { $0.key.name != SyncRecordID.workspaceName && !leaving.contains($0.key) }
-        // Folders before what they hold, so another Mac makes each before filling it.
-        for (id, entry) in entries.sorted(by: { (Self.depth($0.value.path), $0.key) < (Self.depth($1.value.path), $1.key) }) {
+        sendCarriedOff(from: Set(entries.filter { $1.isFolder && store.base($0)?.path != $1.path }.map { $1.path.lowercased() }), in: zone)
+        for (id, entry) in inSendingOrder(entries) {
             // A file whose content can't go still lets go of a leaving note, whose deletion waits for it (`leavingRecord`).
             let leaves = !entry.isFolder && leavesShare(id)
             if !entry.isFolder, entry.digest == nil {
@@ -366,7 +366,7 @@ extension WorkspaceSync {
     // MARK: - Building records
 
     /// The record to send for `id`, built from what this Mac holds now, or `nil` to drop the change: one that no longer
-    /// exists, or holds only what the server has and isn't owed back. Its `editedAt` reads on the server's clock (`clockSkew`).
+    /// exists, or holds only what the server has and needn't go again. Its `editedAt` reads on the server's clock (`clockSkew`).
     func outgoingRecord(for id: SyncRecordID) -> SyncRecord? {
         guard let store else {
             return nil
@@ -379,7 +379,8 @@ extension WorkspaceSync {
         let base = store.base(id)
         let parent = shareParent(of: id)
         let holdsTheServers = base?.systemFields != nil && outgoing.base.path == base?.path && outgoing.base.digest == base?.digest
-        if let base, holdsTheServers, !store.isOwedBack(id), outgoing.base.name == base.name, parent == base.parent, id.tombstonedWorkspace == nil {
+        let goesAgain = store.isOwedBack(id) || base?.isSentAgain == true
+        if let base, holdsTheServers, !goesAgain, outgoing.base.name == base.name, parent == base.parent, id.tombstonedWorkspace == nil {
             if let staged = outgoing.staged {
                 try? FileManager.default.removeItem(at: staged)
             }
@@ -395,7 +396,7 @@ extension WorkspaceSync {
             if isShared(id) {
                 record.schemaVersion = SyncPayloads.sharedSchemaVersion
             }
-            // Only its share changed, or it's owed back: the server keeps the content a save leaves out (`CloudKitRecords.ckRecord`).
+            // Its content didn't change: the server keeps what a save leaves out (`CloudKitRecords.ckRecord`).
             if holdsTheServers {
                 record.content = nil
             }

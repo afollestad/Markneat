@@ -67,7 +67,7 @@ extension WorkspaceSync {
             }
             return nil
         }
-        let folders = movingAwayFirst(results.compactMap { saved($0, .folder) }, from: placeElsewhere)
+        let folders = movingAwayFirst(results.compactMap { saved($0, .folder) }, from: { placeElsewhere(of: $0.id) })
         let rest = results.filter { saved($0, .folder) == nil }
         let first = results.firstIndex { saved($0, .folder) != nil || saved($0, .file) != nil } ?? rest.endIndex
         return rest[..<first] + folders.map(SyncSendResult.saved) + rest[first...]
@@ -185,7 +185,8 @@ extension WorkspaceSync {
         let before = store.base(id)
         // A save that left the server's fields as they were (`leavingRecord`) may come back without them.
         let keptFields = record.payload.isEmpty
-        let base = (keptFields ? before ?? .init() : Self.agreedBase(of: record)).agreeing(with: record)
+        var base = (keptFields ? before ?? .init() : Self.agreedBase(of: record)).agreeing(with: record)
+        base.isSavedHere = true
         let refused = keptFields ? store.tooLarge(id) : nil
         store.setBase(id, base)
         // The content iCloud refused still differs from what it agreed, and would only be refused again.
@@ -356,13 +357,11 @@ extension WorkspaceSync {
         let isDeletion = { (id: SyncRecordID) in
             store.pending(id)?.isDeletion == true || id.tombstonedWorkspace.map(store.state.outgoingWithdrawals.contains) == true
         }
-        let rank = { (id: SyncRecordID) -> Int in
-            if isDeletion(id) {
-                return .max
-            }
-            return id.name == SyncRecordID.workspaceName ? -1 : store.entry(id).map { Self.depth($0.path) } ?? 0
-        }
-        transport.enqueue(ids.sorted { (rank($0), $0) < (rank($1), $1) }.map { isDeletion($0) ? .delete($0) : .save($0) })
+        let saves = ids.filter { !isDeletion($0) }
+        let entries = saves.filter { $0.name != SyncRecordID.workspaceName }.reduce(into: [:]) { $0[$1] = store.entry($1) }
+        let first = saves.filter { entries[$0] == nil }.sorted()
+        transport.enqueue((first + inSendingOrder(entries).map(\.key)).map { .save($0) })
+        transport.enqueue(ids.subtracting(saves).sorted().map { .delete($0) })
     }
 }
 

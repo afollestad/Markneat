@@ -160,7 +160,7 @@ extension WorkspaceSync {
 
     /// Whether `id`, here as `entry`, has something to send, as far as it alone tells (`SyncBaseStore.isOwedBack`).
     func differs(_ id: SyncRecordID, _ entry: SyncBaseStore.Entry) -> Bool {
-        guard let base = store?.base(id), base.path == entry.path, base.carriedTo == nil else {
+        guard let base = store?.base(id), base.path == entry.path, base.carriedTo == nil, base.isSentAgain != true else {
             return true
         }
         return !entry.isFolder && (base.digest != entry.digest || changesShare(id))

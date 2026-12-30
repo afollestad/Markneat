@@ -75,7 +75,7 @@ extension WorkspaceSync {
         var moved = false
         let placement = placement(of: payload.path, for: id, folders: folders, root: root, arriving: arriving)
         let path = besideAFile(placement.target, for: id, root: root, arriving: arriving)
-        var agreed = SyncBaseStore.Base(path: placement.agreed, movedFrom: placement.movedFrom).agreeing(with: record)
+        var agreed = placement.base().agreeing(with: record)
         agreed.broughtTo = store.carriedTo(id, from: placement.agreed)
         let target = root.appendingPathComponent(path, isDirectory: true)
         if let entry = store.entry(id), entry.path != path {
@@ -243,6 +243,24 @@ extension WorkspaceSync {
             }
             base.path = sent
             base.movedFrom = nil
+            store.setBase(id, base)
+            queueIfDiffering(id)
+        }
+    }
+
+    /// Sends again, from where it is now, what this Mac last saved in a folder another Mac then moved, once one of `folders`
+    /// (lowercased paths), just made or moved there, takes the old place: a Mac hearing of it only now would put it in that
+    /// one (`placement`), and the Mac that moved the folder may not have known of it.
+    func sendCarriedOff(from folders: Set<String>, in zone: SyncZone) {
+        guard let store, !folders.isEmpty else {
+            return
+        }
+        for id in store.baseIDs(in: zone) {
+            guard var base = store.base(id), base.isSavedHere == true, base.isSentAgain != true, let sent = base.movedFrom,
+                  store.entry(id)?.path == base.path, folders.contains(where: { sent.lowercased().hasPrefix($0 + "/") }) else {
+                continue
+            }
+            base.isSentAgain = true
             store.setBase(id, base)
             queueIfDiffering(id)
         }
