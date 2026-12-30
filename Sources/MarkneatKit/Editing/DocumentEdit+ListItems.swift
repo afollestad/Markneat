@@ -84,10 +84,11 @@ extension MarkdownDocument {
             return false
         }
         // The list the item before ends with, past blocks that write nothing (an emptied paragraph after it).
-        let before = leaves[visibleLeaf(from: range.lowerBound - 1, step: -1) ?? range.lowerBound - 1].containers.frames
+        let beforeIndex = visibleLeaf(from: range.lowerBound - 1, step: -1) ?? range.lowerBound - 1
+        let before = leaves[beforeIndex].containers.frames
         let moved: ListItemFrame
         if before.count > depth + 1, let last = before[depth + 1].listItem {
-            moved = last.nextSibling(itemID: makeIdentifier(), task: item.task)
+            moved = newItem(after: last, near: beforeIndex, task: item.task)
         } else {
             let marker = item.marker.startingList
             moved = ListItemFrame(
@@ -139,7 +140,7 @@ extension MarkdownDocument {
         }
         if let parent {
             let parentEnd = extent(ofFrameAt: depth - 1, around: range.lowerBound).upperBound
-            let lifted = parent.nextSibling(itemID: makeIdentifier(), task: item.task)
+            let lifted = newItem(after: parent, near: range.lowerBound, task: item.task)
             rewriteContainers(in: range.lowerBound..<parentEnd) { frames in
                 let isItem = frames.count > depth && frames[depth].id == item.itemID
                 return Array(frames[..<(depth - 1)]) + [.listItem(lifted)] + frames[(isItem ? depth + 1 : depth)...]
@@ -321,7 +322,7 @@ extension MarkdownDocument {
         return LineClassifier.isMarkerOnly(lastLine)
     }
 
-    /// A new item after `item` (in the leaf at `index`): it repeats the number when the list repeats one (`1.` on every
+    /// A new item after `item` (in or by the leaf at `index`): it repeats the number when the list repeats one (`1.` on every
     /// item), and counts on otherwise.
     mutating func newItem(after item: ListItemFrame, near index: Int, task: Bool?) -> ListItemFrame {
         var sibling = item.nextSibling(itemID: makeIdentifier(), task: task)

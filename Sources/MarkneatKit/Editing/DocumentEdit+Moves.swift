@@ -241,24 +241,13 @@ extension MarkdownDocument {
         // the slot, which they're read from (`dropParents`, `step`), now holds them.
         let parent = destination > 0 ? Self.containers(parent, asNow: leaves[destination - 1]) : parent
         let depth = parent.count
-        let parentPath = ContainerPath(parent)
-        // The items of a list on either side of the slot, at the depth the unit lands at.
-        func item(at leaf: Int) -> ListItemFrame? {
-            guard leaves.indices.contains(leaf), leaves[leaf].containers.depth > depth,
-                  ContainerPrefixes.sharedDepth(leaves[leaf].containers, parentPath) == depth else {
-                return nil
-            }
-            return leaves[leaf].containers.frames[depth].listItem
-        }
-        // Past blocks that write nothing (the empty paragraphs Return leaves), which don't part lists.
-        let above = (destination > 0 ? visibleLeaf(from: destination - 1, step: -1) : nil).flatMap(item)
-        let belowIndex = visibleLeaf(from: destination, step: 1)
-        let below = belowIndex.flatMap(item)
+        let above = neighborItem(from: destination - 1, step: -1, in: parent)
+        let below = neighborItem(from: destination, step: 1, in: parent)
         // A block that isn't an item, landing between two items of one list, cuts it. So do the blocks after the unit's
         // own items, which part them from the list below.
-        let cut = itemsEnd < moved.count ? listCut(between: above, and: below, at: belowIndex, depth: depth) : nil
-        let beside = [above, itemsEnd == moved.count ? below : nil]
-        var landed = relocated(moved, from: unit.depth, into: parent, lists: (ownList, partedList), beside: beside)
+        let cut = itemsEnd < moved.count ? listCut(between: above, and: below, depth: depth) : nil
+        let joining = itemJoining([above, itemsEnd == moved.count ? below : nil], from: moved, in: ownList, atDepth: unit.depth)
+        var landed = relocated(moved, from: unit.depth, into: parent, lists: (ownList, partedList), as: joining)
         for index in landed.indices {
             landed[index].trivia = .automatic
             landed[index].body = Self.reprefixed(landed[index].body, from: moved[index].containers)
@@ -286,14 +275,47 @@ extension MarkdownDocument {
         return destination..<end
     }
 
-    /// Where a block landing between items `above` and `below` (at leaf `index`, both at `depth`) cuts their list when
-    /// they're of one: the item after it starts a list at the number it shows now, while the list still runs on to it.
-    private func listCut(between above: ListItemFrame?, and below: ListItemFrame?, at index: Int?, depth: Int) -> ListCut? {
-        guard let above, let below, let index, above.listID == below.listID else {
+    /// The item a unit landing in `parent` would be beside, past blocks that write nothing (the empty paragraphs Return
+    /// leaves), which don't part lists.
+    private func neighborItem(from index: Int, step: Int, in parent: [ContainerFrame]) -> NeighborItem? {
+        guard let leaf = visibleLeaf(from: index, step: step) else {
             return nil
         }
-        let number = shownNumber(ofItemAt: depth, around: index)
-        return ListCut(list: below.listID, index: index, number: number)
+        let containers = leaves[leaf].containers
+        guard containers.depth > parent.count, ContainerPrefixes.sharedDepth(containers, ContainerPath(parent)) == parent.count else {
+            return nil
+        }
+        return containers.frames[parent.count].listItem.map { NeighborItem(frame: $0, leaf: leaf) }
+    }
+
+    /// Where a block landing between items `above` and `below` (both at `depth`) cuts their list when they're of one: the
+    /// item after it starts a list at the number it shows now, while the list still runs on to it.
+    private func listCut(between above: NeighborItem?, and below: NeighborItem?, depth: Int) -> ListCut? {
+        guard let above, let below, above.frame.listID == below.frame.listID else {
+            return nil
+        }
+        return ListCut(list: below.frame.listID, index: below.leaf, number: shownNumber(ofItemAt: depth, around: below.leaf))
+    }
+
+    /// The item `moved`'s items of `ownList`, at `depth`, become more of in the list of one of `neighbors` (`ownList`
+    /// itself when it's there), or `nil` when they land beside none.
+    private mutating func itemJoining(
+        _ neighbors: [NeighborItem?],
+        from moved: [Leaf],
+        in ownList: UInt64?,
+        atDepth depth: Int
+    ) -> ListItemFrame? {
+        let own = moved.lazy.compactMap { $0.containers.frames.dropFirst(depth).first?.listItem }.filter { $0.listID == ownList }
+        let neighbors = neighbors.compactMap(\.self)
+        guard !own.isEmpty, let target = neighbors.first(where: { $0.frame.listID == ownList }) ?? neighbors.first else {
+            return nil
+        }
+        guard target.frame.listID == ownList else {
+            return newItem(after: target.frame, near: target.leaf, task: nil)
+        }
+        // What the unit left of its list may no longer show whether the list repeats a number: the items moved do.
+        let repeats = own.allSatisfy { $0.marker == target.frame.marker }
+        return repeats ? target.frame : target.frame.nextSibling(itemID: makeIdentifier(), task: nil)
     }
 
     /// How many of `unit`'s leaves, from its first, its items of list `ownList` take, with any after them that write
@@ -352,17 +374,15 @@ extension MarkdownDocument {
     }
 
     /// `moved` with their outer `depth` frames replaced by `parent`: the items of `lists.own` at the top of the unit
-    /// become items of a list beside the slot (`lists.own` itself when it's there), or of a new one; those of
-    /// `lists.parted` (`listRunningOn(pastEndOf:besides:)`), of a new one, keeping their numbers.
+    /// become items like `joining`, of a list beside the slot, or of a new one; those of `lists.parted`
+    /// (`listRunningOn(pastEndOf:besides:)`), of a new one, keeping their numbers.
     private mutating func relocated(
         _ moved: [Leaf],
         from depth: Int,
         into parent: [ContainerFrame],
         lists: (own: UInt64?, parted: UInt64?),
-        beside neighbors: [ListItemFrame?]
+        as joining: ListItemFrame?
     ) -> [Leaf] {
-        let ownList = lists.own
-        let target = neighbors.first { $0?.listID == ownList && ownList != nil } ?? neighbors.compactMap { $0 }.first
         let newList = makeIdentifier()
         let partedList = makeIdentifier()
         var items: [UInt64: ListItemFrame] = [:]
@@ -374,8 +394,8 @@ extension MarkdownDocument {
                 return leaf
             }
             var own = Array(leaf.containers.frames.dropFirst(depth))
-            if let item = own.first?.listItem, item.listID == ownList {
-                let joined = items[item.itemID] ?? target.map { $0.nextSibling(itemID: makeIdentifier(), task: item.task) }
+            if let item = own.first?.listItem, item.listID == lists.own {
+                let joined = items[item.itemID] ?? joining.map { $0.joining(itemID: makeIdentifier(), task: item.task) }
                     ?? item.relisted(newList, start: 1).reidentified(itemID: makeIdentifier(), listID: newList)
                 items[item.itemID] = joined
                 own[0] = .listItem(joined)
@@ -390,6 +410,12 @@ extension MarkdownDocument {
             return leaf
         }
     }
+}
+
+/// An item beside the slot a unit lands at, and the leaf of it nearest the slot.
+private struct NeighborItem {
+    var frame: ListItemFrame
+    var leaf: Int
 }
 
 /// Where a block landing between two items of list `list` cuts it: before leaf `index` (before the landing), whose item

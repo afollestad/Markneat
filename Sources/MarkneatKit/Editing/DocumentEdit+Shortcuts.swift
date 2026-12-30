@@ -136,7 +136,7 @@ extension MarkdownDocument {
         let containers = leaves[index].containers
         let item: ListItemFrame
         if let before = itemBeside(index, step: -1), before.marker.readsAsSameList(as: marker) {
-            item = before.nextSibling(itemID: makeIdentifier(), task: task)
+            item = newItem(after: before, near: index, task: task)
         } else if let after = itemBeside(index, step: 1), after.marker.readsAsSameList(as: marker) {
             item = after.joining(itemID: makeIdentifier(), task: task)
         } else {
@@ -172,7 +172,7 @@ extension MarkdownDocument {
 }
 
 extension ListItemFrame {
-    /// A new item of this one's list, right before it: its marker kind and indent, with its list's start.
+    /// A new item of this one's list with its marker, number included, and its indent.
     func joining(itemID: UInt64, task: Bool?) -> ListItemFrame {
         ListItemFrame(itemID: itemID, listID: listID, marker: marker, task: task, contentIndent: contentIndent, isTight: isTight)
     }

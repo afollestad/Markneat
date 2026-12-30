@@ -38,7 +38,7 @@ extension DocumentEditTests {
         checkNumbers(after: edit, at: index, in: markdown, expected: expected)
     }
 
-    private func checkNumbers(after edit: ItemEdit, at index: Int, in markdown: String, expected: String) {
+    func checkNumbers(after edit: ItemEdit, at index: Int, in markdown: String, expected: String) {
         var document = MarkdownParser.parse(SourceBuffer(markdown))
         let done = switch edit {
         case .indent: document.indentItem(at: index)
@@ -91,7 +91,7 @@ extension DocumentEditTests {
     }
 
     /// Moves `blocks`, widened to a unit, to before leaf `slot`, inside the first `depth` containers open there.
-    private func checkNumbers(moving blocks: Range<Int>, to slot: Int, depth: Int, in markdown: String, expected: String) throws {
+    func checkNumbers(moving blocks: Range<Int>, to slot: Int, depth: Int, in markdown: String, expected: String) throws {
         var document = MarkdownParser.parse(SourceBuffer(markdown))
         let unit = document.moveUnit(covering: blocks)
         let parent = try #require(document.dropParents(at: slot, for: unit).first { $0.count == depth })
