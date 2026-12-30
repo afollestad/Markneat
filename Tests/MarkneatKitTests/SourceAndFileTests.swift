@@ -121,6 +121,41 @@ struct MarkdownFileStoreTests {
         #expect(try MarkdownFileStore.read(url).readOnlyReason == .notWritable)
     }
 
+    /// On threads of their own, as each waits for the other. A read that comes too late finds nothing, and goes again.
+    @Test
+    func aFileRenamedAsItsReadStaysWritable() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (old, new) = (folder.appendingPathComponent("old.md"), folder.appendingPathComponent("new.md"))
+        var read: LoadedMarkdownFile?
+        for _ in 0..<20 where read == nil {
+            try? FileManager.default.removeItem(at: new)
+            try Data("# Note\n".utf8).write(to: old)
+            read = await withCheckedContinuation { continuation in
+                Thread.detachNewThread {
+                    let coordinator = NSFileCoordinator()
+                    var error: NSError?
+                    coordinator.coordinate(
+                        writingItemAt: old, options: .forMoving, writingItemAt: new, options: .forReplacing, error: &error
+                    ) { old, new in
+                        let asks = DispatchSemaphore(value: 0)
+                        Thread.detachNewThread {
+                            asks.signal()
+                            continuation.resume(returning: try? MarkdownFileStore.read(old))
+                        }
+                        asks.wait()
+                        coordinator.item(at: old, willMoveTo: new)
+                        try? FileManager.default.moveItem(at: old, to: new)
+                        coordinator.item(at: old, didMoveTo: new)
+                    }
+                    if error != nil {
+                        continuation.resume(returning: nil)
+                    }
+                }
+            }
+        }
+        #expect(try #require(read).readOnlyReason == nil)
+    }
+
     /// The stamp a write returns is the file's own, for a new file and a replaced one alike, so the next save's check
     /// passes without reading the file again.
     @Test

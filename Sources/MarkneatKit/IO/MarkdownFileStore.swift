@@ -109,13 +109,13 @@ public enum MarkdownFileStore {
     /// Reads `url` through a coordinated read, which also downloads an iCloud Drive placeholder before reading it. A
     /// locked note opens with its key in `keys`, and throws `MarkdownFileError.locked` when that isn't there.
     public static func read(_ url: URL, keys: NoteKeyring? = nil, filePresenter: (any NSFilePresenter)? = nil) throws -> LoadedMarkdownFile {
-        let (data, stamp) = try coordinatedRead(url, filePresenter: filePresenter)
-        let (contents, key) = try opened(data, with: keys)
+        let found = try coordinatedRead(url, filePresenter: filePresenter)
+        let (contents, key) = try opened(found.data, with: keys)
         let decoded = try TextDecoder.decode(contents)
         let readOnlyReason: ReadOnlyReason?
         if decoded.isLossy {
             readOnlyReason = .undecodable
-        } else if !FileManager.default.isWritableFile(atPath: url.resolvingSymlinksInPath().path) {
+        } else if !found.isWritable {
             readOnlyReason = .notWritable
         } else {
             readOnlyReason = nil
@@ -124,7 +124,7 @@ public enum MarkdownFileStore {
             source: SourceBuffer(bytes: decoded.utf8),
             form: MarkdownFileForm(encoding: decoded.encoding, key: key),
             readOnlyReason: readOnlyReason,
-            stamp: stamp
+            stamp: found.stamp
         )
     }
 
@@ -202,12 +202,18 @@ public enum MarkdownFileStore {
         return digest(ofText: decoded.utf8) == content
     }
 
-    private static func coordinatedRead(_ url: URL, filePresenter: (any NSFilePresenter)?) throws -> (Data, FileStamp?) {
+    /// Everything asked of the file is asked where the coordinator says it is: a rename it waited for leaves nothing at
+    /// `url`.
+    private static func coordinatedRead(_ url: URL, filePresenter: (any NSFilePresenter)?) throws -> FoundFile {
         let coordinator = NSFileCoordinator(filePresenter: filePresenter)
         var coordinationError: NSError?
-        var result: Result<(Data, FileStamp?), any Error> = .failure(CocoaError(.fileReadUnknown))
+        var result: Result<FoundFile, any Error> = .failure(CocoaError(.fileReadUnknown))
         coordinator.coordinate(readingItemAt: url, options: [], error: &coordinationError) { readURL in
-            result = Result { try stableContents(of: readURL) { try Data(contentsOf: $0) } }
+            result = Result {
+                let (data, stamp) = try stableContents(of: readURL) { try Data(contentsOf: $0) }
+                let isWritable = FileManager.default.isWritableFile(atPath: readURL.resolvingSymlinksInPath().path)
+                return FoundFile(data: data, stamp: stamp, isWritable: isWritable)
+            }
         }
         if let coordinationError {
             throw coordinationError
@@ -272,4 +278,11 @@ public enum MarkdownFileStore {
         }
         return written
     }
+}
+
+/// A file as a coordinated read found it.
+private struct FoundFile {
+    let data: Data
+    let stamp: FileStamp?
+    let isWritable: Bool
 }

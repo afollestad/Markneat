@@ -48,7 +48,7 @@ final class FileUndoStep {
     }
 }
 
-/// A step that failed with its alert already shown, which undoing doesn't show again.
+/// A file operation that failed having already said why, or asked what to do, so nothing more is shown.
 struct FileUndoReported: Error {}
 
 /// Undo and redo for the sidebar's file operations, on the window's undo manager: Edit ▸ Undo reaches it while the
@@ -240,7 +240,7 @@ extension WorkspaceWindowModel {
 
     /// Lists again each folder down to the note at `path` and its `companions`, by their paths from its folder, which
     /// went or came back with it: the sidebar lets go of those they emptied, and shows those made for them. Paths, not
-    /// URLs, which `itemPath(of:)` resolves out of a folder linked in.
+    /// URLs, which may name a folder linked in by where it leads.
     package func reloadFolders(of companions: [String], beside path: String) async {
         let paths = [path] + companions.map { Self.join(WorkspacePaths.parent(of: path), $0) }
         for folder in [""] + Set(paths.flatMap(WorkspacePaths.ancestors(of:))).sorted() {
@@ -291,9 +291,7 @@ extension WorkspaceWindowModel {
         if let landed {
             cancelRename(within: landed)
         }
-        let isLink = (try? undo.destination.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
-        let reopening = isLink && undo.mode == .move
-            ? openFile.flatMap { open in landed.flatMap { open == $0 || open.hasPrefix($0 + "/") ? open : nil } } : nil
+        let reopening = undo.mode == .move ? landed.flatMap(noteOpen(throughLinkAt:)) : nil
         let leaving = undo.mode == .copy || reopening != nil
         let closing = leaving ? openFile.flatMap { open in landed.flatMap { open == $0 || open.hasPrefix($0 + "/") ? open : nil } } : nil
         if let landed, !(await settleOpenFile(within: landed, leaving: leaving)) {

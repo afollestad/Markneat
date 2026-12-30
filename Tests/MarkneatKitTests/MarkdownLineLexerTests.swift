@@ -132,6 +132,24 @@ struct MarkdownLineLexerTests {
 
 struct WorkspacePathsTests {
     @Test
+    func linkedPathsGoByTheLinkNotWhereItLeads() throws {
+        let (folder, outside) = try (TemporaryFolder(), TemporaryFolder())
+        defer {
+            folder.cleanUp()
+            outside.cleanUp()
+        }
+        try outside.write("", to: "b/c.md")
+        let link = folder.url.appendingPathComponent("a")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside.url)
+        let privateSpelling = URL(fileURLWithPath: "/private" + folder.url.resolvingSymlinksInPath().path)
+
+        #expect(WorkspacePaths.relativePath(of: link.appendingPathComponent("b"), in: folder.url) == nil)
+        #expect(WorkspacePaths.linkedPath(of: link.appendingPathComponent("b"), in: folder.url) == "a/b")
+        #expect(WorkspacePaths.linkedPath(of: privateSpelling.appendingPathComponent("a"), in: folder.url) == "a")
+        #expect(WorkspacePaths.linkedPath(of: outside.url.appendingPathComponent("b"), in: folder.url) == nil)
+    }
+
+    @Test
     func relativePathsMatchCanonicalSpellings() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

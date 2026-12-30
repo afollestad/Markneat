@@ -17,6 +17,21 @@ public enum WorkspacePaths {
         return String(path.dropFirst(prefix.count))
     }
 
+    /// The path below `root` of a folder reached through a symbolic link that leads out of it, as `folder` spells it;
+    /// `nil` where it isn't spelled by way of `root`.
+    public static func linkedPath(of folder: URL, in root: URL) -> String? {
+        let base = root.canonicalFilePath
+        var (above, names) = (folder.standardizedFileURL, [String]())
+        while above.pathComponents.count > 1 {
+            if above.canonicalFilePath == base {
+                return names.reversed().joined(separator: "/")
+            }
+            names.append(above.lastPathComponent)
+            above.deleteLastPathComponent()
+        }
+        return nil
+    }
+
     /// The URL of `relativePath` inside `root`.
     public static func url(of relativePath: String, in root: URL) -> URL {
         relativePath.isEmpty ? root : root.appendingPathComponent(relativePath)

@@ -81,7 +81,7 @@ extension WorkspaceWindowModel {
             return nil
         }
         let otherRoots = services.windows.windowModels.filter { $0 !== self && $0.isActive }.compactMap(\.root)
-        // An item a window of this run dragged, by the path it has there, which a file's URL can't give for one inside a
+        // An item a window of this run dragged, by the path it has there, which a file's URL may not give for one inside a
         // folder linked in; unless that window has gone since.
         if let item = payload.item, item.launch == SidebarDraggedItem.thisLaunch {
             if item.workspace == workspace {

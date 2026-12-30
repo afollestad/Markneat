@@ -147,6 +147,8 @@ extension WorkspaceWindowModel {
                     let follow = await followLinks(from: old, to: try place(of: newPath), carried: false)
                     reportUnrewritten([], linking: follow.unrewritten, to: (path as NSString).lastPathComponent)
                     return renameStep(newPath, back: (path as NSString).lastPathComponent, autoNamed: wasAutoNamed, followed: follow.followed)
+                } catch is FileUndoReported {
+                    return nil
                 } catch {
                     show(WorkspaceError("Couldn't Rename “\((path as NSString).lastPathComponent)”", error))
                     return nil
@@ -190,7 +192,8 @@ extension WorkspaceWindowModel {
         services.system.reveal([WorkspacePaths.url(of: path, in: root)])
     }
 
-    /// Renames `path` in place and carries everything that refers to it over; returns its new path.
+    /// Renames `path` in place and carries everything that refers to it over; returns its new path. Throws
+    /// `FileUndoReported` when a note open through a link can't close for it.
     @discardableResult
     func rename(_ path: String, to name: String) async throws -> String {
         guard let root else {
@@ -198,12 +201,21 @@ extension WorkspaceWindowModel {
         }
         let files = services.files
         let url = WorkspacePaths.url(of: path, in: root)
+        let isLink = isLink(path)
+        let closed = isLink ? try await closeNotes(throughLinkAt: path) : nil
         renamingFrom.insert(path)
         defer { renamingFrom.remove(path) }
         let realPath = FileTreeLister.realPath(of: url)
-        let renamed = try await FileWork.offMain { try files.rename(url, to: name) }
+        let renamed: URL
+        do {
+            renamed = try await FileWork.offMain { try files.rename(url, to: name) }
+        } catch {
+            await reopenIfKept(closed)
+            throw error
+        }
         let newPath = Self.join(WorkspacePaths.parent(of: path), renamed.lastPathComponent)
         guard newPath != path else {
+            await reopenIfKept(closed)
             return path
         }
         naming.lastRename = (path, newPath)
@@ -220,6 +232,10 @@ extension WorkspaceWindowModel {
         await loadMoved(from: path, to: newPath)
         // A renamed folder's open subfolders are listed under their new paths.
         await loadTree()
+        if isLink {
+            await reopenIfKept(closed.map { Self.moved($0, from: path, to: newPath) })
+            await reopenIfLeftBehind()
+        }
         return newPath
     }
 
@@ -373,9 +389,11 @@ extension WorkspaceWindowModel {
     }
 
     /// `url`'s path in the workspace, from the folder it's in by its own name, or `nil` outside it. The relative path
-    /// of the item itself would follow a symbolic link to wherever it leads, naming a moved `Link.md` by its target.
+    /// of the item itself would follow a symbolic link to wherever it leads, naming a moved `Link.md` by its target. In a
+    /// folder linked in from outside, it's the one the sidebar shows, if `url` goes by way of the link.
     func itemPath(of url: URL) -> String? {
-        guard let root, let folder = WorkspacePaths.relativePath(of: url.deletingLastPathComponent(), in: root) else {
+        let parent = url.deletingLastPathComponent()
+        guard let root, let folder = WorkspacePaths.relativePath(of: parent, in: root) ?? WorkspacePaths.linkedPath(of: parent, in: root) else {
             return nil
         }
         return Self.join(folder, url.lastPathComponent)

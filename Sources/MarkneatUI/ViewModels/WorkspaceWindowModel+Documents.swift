@@ -458,7 +458,6 @@ extension WorkspaceWindowModel {
         guard let copies = document?.session?.keptCopies, let root, let openFile else {
             return
         }
-        // Beside the note by its sidebar path: where a folder is a link, a copy's own URL leads out of the workspace.
         let folder = WorkspacePaths.parent(of: openFile)
         let paths = copies.flatMap { [Self.join(folder, $0.lastPathComponent), itemPath(of: $0)] }.compactMap(\.self)
         guard let path = paths.first(where: { FileManager.default.fileExists(atPath: WorkspacePaths.url(of: $0, in: root).path) }) else {

@@ -159,8 +159,7 @@ extension WorkspaceWindowModelTests {
         #expect(window.openFile == "Archive/Linked/Untitled.md")
         #expect(window.document !== document)
         try await reread(window)
-        // On disk: the window may take a linked note's rename for a move out of the workspace, and close it.
-        try await pauses(in: app) { FileManager.default.fileExists(atPath: outside.url.appendingPathComponent("Trip.md").path) }
+        try await pauses(in: app) { window.openFile == "Archive/Linked/Trip.md" }
         await window.deactivate()
     }
 

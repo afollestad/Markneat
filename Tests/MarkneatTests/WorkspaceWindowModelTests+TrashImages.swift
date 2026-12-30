@@ -9,7 +9,7 @@ import Testing
 /// A note moved to the Trash through the window taking the images only it shows (`FileOperations.moveToTrash`), and
 /// bringing them back on Undo.
 extension WorkspaceWindowModelTests {
-    /// Also in a folder linked into the workspace, whose items the window doesn't reach by their URLs.
+    /// Also in a folder linked into the workspace.
     @Test(arguments: ["", "Linked"])
     func aNotesImagesGoToTheTrashWithItAndComeBackOnUndo(_ place: String) async throws {
         let app = TestApp()

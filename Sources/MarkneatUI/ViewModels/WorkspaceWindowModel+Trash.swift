@@ -185,7 +185,7 @@ extension WorkspaceWindowModel {
         await reopenIfKept(closed)
     }
 
-    /// Opens `closed` again, closed for a removal, if that left it.
+    /// Opens `closed` again, if what it closed for left it there. The sidebar's selection stays.
     func reopenIfKept(_ closed: String?) async {
         if let closed, openFile == nil, (try? place(of: closed).checkResourceIsReachable()) == true {
             await open(closed)

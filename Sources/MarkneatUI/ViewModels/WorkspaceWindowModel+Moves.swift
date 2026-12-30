@@ -134,11 +134,7 @@ extension WorkspaceWindowModel {
         }
         let crosses = target != workspace
         let item = WorkspacePaths.url(of: path, in: root)
-        // File coordination doesn't reliably tell a session watching through a symbolic link that the link moved, which
-        // would leave it saving to the old path. So a note open through a link that moves (the link itself, or a folder
-        // link it's inside) closes first, and reopens after.
-        let isLink = (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
-        let reopening = isLink && !copying ? openFile.flatMap { $0 == path || $0.hasPrefix(path + "/") ? $0 : nil } : nil
+        let reopening = copying ? nil : noteOpen(throughLinkAt: path)
         let leavesHere = crosses && !copying || reopening != nil
         let closing = leavesHere ? openFile.flatMap { $0 == path || $0.hasPrefix(path + "/") ? $0 : nil } : nil
         guard !refusesMoving(item, copying: copying, crosses: crosses), await settleOpenFile(within: path, leaving: leavesHere) else {
@@ -177,6 +173,32 @@ extension WorkspaceWindowModel {
         return outcome.undo.map {
             transferUndoStep($0, of: path, to: destination, marks: marks, followed: follow.followed, leaving: leaving, landings: landings)
         }
+    }
+
+    /// The open note, when it's open through the symbolic link at `path`: the link itself, or a folder link it's inside.
+    /// It closes before the link moves, and reopens after: file coordination doesn't reliably tell a session watching
+    /// through a link that the link moved, which would leave it saving to the old path.
+    func noteOpen(throughLinkAt path: String) -> String? {
+        holdsOpenFile(path) && isLink(path) ? openFile : nil
+    }
+
+    func isLink(_ path: String) -> Bool {
+        let values = try? place(of: path).resourceValues(forKeys: [.isSymbolicLinkKey])
+        return values?.isSymbolicLink == true
+    }
+
+    /// Closes the note open through the link at `path`, and any picked there meanwhile, before the link is renamed;
+    /// returns the last, to open again. Throws `FileUndoReported` when one's edits won't save.
+    func closeNotes(throughLinkAt path: String) async throws -> String? {
+        await settleSwitching()
+        var closed: String?
+        while let open = noteOpen(throughLinkAt: path) {
+            if await !settleOpenFile(within: path, leaving: true), openFile == open {
+                throw FileUndoReported()
+            }
+            closed = open
+        }
+        return closed
     }
 
     /// The sidebar follows `path`, transferred to `destination`: there, when it's in this workspace, the note open
@@ -367,7 +389,7 @@ extension WorkspaceWindowModel {
 
     /// A file opened at its old path once the move had left it there (picked mid-move, while a big folder's notes were
     /// still being rewritten) has a session that failed, or never followed: it opens again where it is now.
-    private func reopenIfLeftBehind() async {
+    func reopenIfLeftBehind() async {
         guard let root, let openFile, let session = document?.session,
               session.url.canonicalFilePath != WorkspacePaths.url(of: openFile, in: root).canonicalFilePath else {
             return
