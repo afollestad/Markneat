@@ -114,8 +114,19 @@ extension TextBlockView {
         }
         let saved = selectedRange()
         isTryingMove = true
-        defer { isTryingMove = false }
-        setSelectedRange(NSRange(location: location, length: 0))
+        // AppKit moves no caret in text it can't select, a read-only note's.
+        let selects = isSelectable
+        if !selects {
+            isSelectable = true
+        }
+        defer {
+            if !selects {
+                isSelectable = false
+            }
+            isTryingMove = false
+        }
+        // On the line it starts: AppKit's own default, where a line wraps, is the end of the one before.
+        setSelectedRange(NSRange(location: location, length: 0), affinity: .downstream, stillSelecting: false)
         // Straight to the text view's own move, past `doCommand(by:)`, which would hand it back to the list.
         perform(command, with: nil)
         let result = selectedRange().location

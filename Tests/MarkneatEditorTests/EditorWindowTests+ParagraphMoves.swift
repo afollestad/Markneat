@@ -33,6 +33,43 @@ extension EditorWindowTests {
     }
 
     @Test
+    func sidewaysShiftMovesExtendAReadOnlyNotesSelection() {
+        let editing = Editing("Alpha one two.\n")
+        defer { editing.close() }
+        editing.list.isEditable = false
+        let engine = editing.list.engine
+        engine.select(anchor: DocumentPosition(index: 0, offset: 0), focus: DocumentPosition(index: 0, offset: 8))
+        for (selector, offset) in [
+            (#selector(NSResponder.moveRightAndModifySelection(_:)), 9), (#selector(NSResponder.moveWordLeftAndModifySelection(_:)), 6),
+            (#selector(NSResponder.moveLeftAndModifySelection(_:)), 5), (#selector(NSResponder.moveToEndOfLineAndModifySelection(_:)), 14)
+        ] {
+            editing.list.canvas.doCommand(by: selector)
+            #expect(engine.selection?.focus == DocumentPosition(index: 0, offset: offset))
+        }
+    }
+
+    /// Wrapped within a word, a line's end is also the next one's start.
+    @Test(arguments: ["日本語の文章を書いています", "😀👨‍👩‍👧", "ที่นี่"])
+    func shiftMovesToAWrappedLinesEdgesStayOnItInAReadOnlyNote(_ words: String) throws {
+        let editing = Editing(String(repeating: words, count: 80) + "\n")
+        defer { editing.close() }
+        editing.list.isEditable = false
+        let engine = editing.list.engine
+        let caret = DocumentPosition(index: 0, offset: 0)
+        engine.select(anchor: caret, focus: caret)
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveToEndOfLineAndModifySelection(_:)))
+        let end = try #require(engine.selection?.focus)
+        try #require(end.offset > 0 && 2 * end.offset < engine.length(ofLeaf: 0))
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveToEndOfLineAndModifySelection(_:)))
+        #expect(engine.selection?.focus == end)
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveToBeginningOfLineAndModifySelection(_:)))
+        #expect(engine.selection?.focus.offset == 0)
+        engine.select(anchor: end, focus: end)
+        editing.list.canvas.doCommand(by: #selector(NSResponder.moveToEndOfLineAndModifySelection(_:)))
+        #expect((engine.selection?.focus.offset ?? 0) > end.offset)
+    }
+
+    @Test
     func optionDownOverASelectionAcrossBlocksGoesToTheParagraphsEnd() throws {
         let editing = Editing("Alpha one.\n\nBravo two.\n")
         defer { editing.close() }

@@ -74,7 +74,7 @@ extension BlockListEngine {
 
     /// Where `focus` goes by `move`: within its block as its text view would move a caret, and on into the next or
     /// previous block at its edge. A block that can't hold a caret is crossed in one step, taking it whole. And whether
-    /// it shows at a wrapped line's end (`movedVertically`).
+    /// it shows at a wrapped line's end.
     private func movedFocus(from focus: DocumentPosition, by move: SelectionMove) -> (position: DocumentPosition, upstream: Bool) {
         guard let document = document, !document.leaves.isEmpty else {
             return (focus, false)
@@ -101,10 +101,29 @@ extension BlockListEngine {
             return (landed, false)
         case .line(let forward):
             return movedVertically(from: focus, forward: forward)
+        case .lineEdge(let forward) where holdsSelectionEnd(focus.index):
+            return lineEdge(from: focus, forward: forward)
         case .character(let forward), .word(let forward), .paragraph(let forward), .lineEdge(let forward),
              .paragraphEdge(let forward):
             return (movedAlongText(from: focus, by: move, forward: forward, lastLeaf: lastLeaf), false)
         }
+    }
+
+    /// The edge of the line `focus` shows on, in its block's text, and whether that's a wrapped line's end, a place that
+    /// otherwise starts the next line.
+    private func lineEdge(from focus: DocumentPosition, forward: Bool) -> (position: DocumentPosition, upstream: Bool) {
+        guard let view = revealedView(holding: focus, upstream: !forward) else {
+            return (focus, false)
+        }
+        var location = viewLocation(focus.offset, in: view)
+        let onLine = lineLocation(location, in: view, upstream: showsUpstream(focus, in: view))
+        if onLine != location {
+            // Set within a character, the caret would go past it, onto the next line.
+            location = (view.string as NSString).rangeOfComposedCharacterSequence(at: onLine).location
+        }
+        let edge = view.location(location, movedBy: .lineEdge(forward: forward))
+        let upstream = forward && Self.lineFragment(startingAt: edge, in: view) != nil
+        return (DocumentPosition(index: focus.index, offset: modelOffset(edge, in: view)), upstream)
     }
 
     /// Where `focus` goes by a sideways `move` (all but `.line`, `.page`, and `.document`), `forward` or back.
