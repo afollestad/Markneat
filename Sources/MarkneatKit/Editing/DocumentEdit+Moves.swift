@@ -21,8 +21,9 @@ public struct DragFacts: Equatable, Sendable {
 }
 
 /// Moving blocks. A moved list item joins the list it lands beside (its own, when that's on either side; the one below
-/// only when nothing moves after it), or starts one; any other block landing between two items of a list cuts the list
-/// in two; and lists left or landed next to one Markdown reads as theirs join it (`joinAdjacentLists`).
+/// only when nothing moves after it), or starts one, unless its whole list moves, which stays as it was. Any other block
+/// landing between two items of a list cuts the list in two, and lists left or landed next to one Markdown reads as
+/// theirs join it (`joinAdjacentLists`).
 extension MarkdownDocument {
     /// The unit the leaf at `index` moves as.
     public func moveUnit(at index: Int) -> MoveUnit {
@@ -233,7 +234,8 @@ extension MarkdownDocument {
         let ownList = ownList(of: unit)
         let itemsEnd = itemsEnd(of: unit, in: ownList)
         let partedList = listRunningOn(pastEndOf: unit, besides: ownList)
-        let unchangedLists = listsWhole(in: unit, besides: [ownList, partedList]).subtracting(restructuredLists)
+        let wholeLists = listsWhole(in: unit)
+        let unchangedLists = wholeLists.subtracting(restructuredLists)
         removeLeaves(range, rereadingDefinitions: false)
         joinAdjacentLists(at: range.lowerBound)
         let destination = slot >= range.upperBound ? slot - range.count : slot
@@ -247,7 +249,8 @@ extension MarkdownDocument {
         // own items, which part them from the list below.
         let cut = itemsEnd < moved.count ? listCut(between: above, and: below, depth: depth) : nil
         let joining = itemJoining([above, itemsEnd == moved.count ? below : nil], from: moved, in: ownList, atDepth: unit.depth)
-        var landed = relocated(moved, from: unit.depth, into: parent, lists: (ownList, partedList), as: joining)
+        let keepsOwnList = joining == nil && ownList.map(wholeLists.contains) == true
+        var landed = relocated(moved, from: unit.depth, into: parent, lists: (keepsOwnList ? nil : ownList, partedList), as: joining)
         for index in landed.indices {
             landed[index].trivia = .automatic
             landed[index].body = Self.reprefixed(landed[index].body, from: moved[index].containers)
@@ -350,8 +353,9 @@ extension MarkdownDocument {
         return taken
     }
 
-    /// The ordered lists `unit` takes every item of: all it holds but `others`, the only ones that can run on past it.
-    private func listsWhole(in unit: MoveUnit, besides others: [UInt64?]) -> Set<UInt64> {
+    /// The ordered lists `unit` takes every item of: all it holds but those with items on either side of it, past blocks
+    /// that write nothing, which don't part them.
+    private func listsWhole(in unit: MoveUnit) -> Set<UInt64> {
         var lists: Set<UInt64> = []
         var last: ContainerPath?
         for leaf in leaves.elements(in: unit.range) where leaf.containers !== last {
@@ -360,7 +364,10 @@ extension MarkdownDocument {
                 lists.insert(item.listID)
             }
         }
-        return lists.subtracting(others.compactMap(\.self))
+        for leaf in [visibleLeaf(from: unit.range.lowerBound - 1, step: -1), visibleLeaf(from: unit.range.upperBound, step: 1)] {
+            lists.subtract(leaf.map { leaves[$0].containers.frames.compactMap { $0.listItem?.listID } } ?? [])
+        }
+        return lists
     }
 
     /// `frames` with each one `leaf` is in (the same container at the same depth) as it holds it now.

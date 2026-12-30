@@ -60,13 +60,22 @@ extension DocumentEditTests {
         ("- a\n  - c\n    1. m\n    3. n\n- e\n", 1..<2, 5, 0, "- a\n- e\n- c\n  1. m\n  3. n\n"),
         ("1. a\n3. c\n   1. m\n   3. n\n5. e\n", 1..<2, 0, 0, "1. c\n   1. m\n   3. n\n2. a\n3. e\n"),
         ("p\n\n> 1. m\n> 3. n\n", 1..<3, 0, 0, "> 1. m\n> 3. n\n\np\n"),
-        ("x\n\np\n\n1. m\n3. n\n", 1..<4, 0, 0, "p\n\n1. m\n3. n\n\nx\n")
+        ("x\n\np\n\n1. m\n3. n\n", 1..<4, 0, 0, "p\n\n1. m\n3. n\n\nx\n"),
+        // The unit's own list, joining no other.
+        ("p\n\n5. m\n6. n\n", 1..<3, 0, 0, "5. m\n6. n\n\np\n"),
+        ("p\n\n5. m\n8. n\n", 1..<3, 0, 0, "5. m\n8. n\n\np\n"),
+        ("- a\n\n5. m\n", 1..<2, 1, 1, "- a\n\n  5. m\n"),
+        ("p\n\n5. m\n8. n\n\nq\n", 1..<4, 0, 0, "5. m\n8. n\n\nq\n\np\n")
     ])
     func aListInAUnitThatMovesKeepsItsNumbers(markdown: String, blocks: Range<Int>, slot: Int, depth: Int, expected: String) throws {
         try checkNumbers(moving: blocks, to: slot, depth: depth, in: markdown, expected: expected)
     }
 
     @Test(arguments: [
+        // One it takes only some items of, or that joins another.
+        ("p\n\n5. m\n6. n\n7. o\n", 2..<4, 0, 0, "1. n\n2. o\n\np\n\n5. m\n"),
+        ("5. m\n6. n\n\np\n\n1. a\n", 0..<2, 4, 0, "p\n\n1. a\n2. m\n3. n\n"),
+        ("- a\n- b\n\n5. m\n", 2..<3, 1, 0, "- a\n- m\n- b\n"),
         // The list an item leaves, and the one it joins.
         ("1. a\n3. b\n5. c\n\np\n", 1..<2, 4, 0, "1. a\n2. c\n\np\n\n1. b\n"),
         ("1. a\n3. b\n\np\n\n4. x\n8. y\n", 1..<2, 4, 0, "1. a\n\np\n\n4. x\n5. b\n6. y\n"),
@@ -88,6 +97,18 @@ extension DocumentEditTests {
         document.deleteBlocks(3..<4)
         document.move(document.moveUnit(at: 1), to: 0, in: [])
         #expect(written(document) == "- c\n  1. m\n  2. n\n- a\n")
+    }
+
+    @Test(arguments: [(0, 1), (2, 0)])
+    func anItemMovedOutOfAListRunningOnPastAnEmptyParagraphStartsAnother(index: Int, left: Int) {
+        var document = MarkdownParser.parse(SourceBuffer("1. a\n2. b\n\nz\n"))
+        document.split(at: DocumentPosition(index: 0, offset: 1))
+        document.exitContainer(at: 1)
+        document.move(document.moveUnit(at: index), to: 4, in: [])
+        let items = [left, 3].map { document.leaves[$0].containers.listItem }
+        #expect(items[0]?.listID != items[1]?.listID)
+        #expect(document.shownNumber(ofItemAt: 0, around: 3) == 1)
+        #expect(readsBack(document))
     }
 
     /// Moves `blocks`, widened to a unit, to before leaf `slot`, inside the first `depth` containers open there.
