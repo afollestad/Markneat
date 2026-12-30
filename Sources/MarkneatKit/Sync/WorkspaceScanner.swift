@@ -110,12 +110,7 @@ enum WorkspaceScanner {
 
     /// The file with identifier `fileID`, anywhere on `root`'s volume; `nil` when it's gone, or the volume can't say.
     static func file(_ fileID: UInt64, onVolumeOf root: URL) -> URL? {
-        var system = statfs()
-        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        guard statfs(root.path, &system) == 0, fsgetpath(&path, path.count, &system.f_fsid, fileID) > 0 else {
-            return nil
-        }
-        return URL(fileURLWithFileSystemRepresentation: path, isDirectory: false, relativeTo: nil)
+        FileNode(of: root).flatMap { FileNode(device: $0.device, number: fileID).url }
     }
 
     /// Where the file with identifier `fileID` is in `root`; `nil` when it's gone, elsewhere, or its volume can't say.

@@ -87,7 +87,7 @@ struct TransferPlan {
         }
         // By the file each is, however the note spells it: one spelling moves, and the others are copies of it.
         let (owned, ownNamed) = isFolder ? ([], []) : ownedImages(of: document, reading: contents)
-        let atRootCarried = Set(owned.union(ownNamed).compactMap(AssetAwareMover.FileNode.init(of:)))
+        let atRootCarried = Set(owned.union(ownNamed).compactMap(FileNode.init(of:)))
         let destinations = owned.isEmpty ? [] : Set(MarkdownReferences.candidates(in: String(utf8: contents.bytes)).map(\.destination))
             .union(document.shownSources)
         let isAtRoot = request.root.map { document.originDirectory.canonicalFilePath == $0.canonicalFilePath } == true
@@ -102,7 +102,7 @@ struct TransferPlan {
             // pointed at where it is, rather than copied into a mirror of itself.
             let isBeside = !isFolder && AssetAwareMover.isReallyInside(image, document.originDirectory)
                 && !AssetAwareMover.isReallyInside(image, document.landingDirectory)
-            if isBeside, !isAtRoot || AssetAwareMover.FileNode(of: image).map(atRootCarried.contains) == true {
+            if isBeside, !isAtRoot || FileNode(of: image).map(atRootCarried.contains) == true {
                 guard carried[image] == nil else {
                     continue
                 }
@@ -446,9 +446,9 @@ struct TransferPlan {
     /// where the note lands: the move needs no rewrite for it, which the re-parse check could refuse, leaving a link to
     /// where the image was (one climbing out and back in, `../Notes/assets/p.png`, or a landing numbered `p-2.png`).
     private static func leadThere(_ destinations: Set<String>, to image: URL, landing: URL, for document: TravellingDocument) -> Bool {
-        let node = AssetAwareMover.FileNode(of: image)
+        let node = FileNode(of: image)
         return destinations.allSatisfy { destination in
-            guard let file = AssetAwareMover.localFile(destination, in: document.originDirectory), AssetAwareMover.FileNode(of: file) == node else {
+            guard let file = AssetAwareMover.localFile(destination, in: document.originDirectory), FileNode(of: file) == node else {
                 return true
             }
             return AssetAwareMover.localFile(destination, in: document.landingDirectory)?.standardizedFileURL.path == landing.standardizedFileURL.path

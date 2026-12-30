@@ -304,7 +304,7 @@ extension WorkspaceSync {
     private func records(_ links: Set<SharedMedia.Link>, in root: URL, files: LinkableFiles) -> [String: String] {
         var records: [String: String] = [:]
         for link in links {
-            if let path = link.path, let node = AssetAwareMover.FileNode(of: root.appendingPathComponent(path)) {
+            if let path = link.path, let node = FileNode(of: root.appendingPathComponent(path)) {
                 records[link.name] = files.names[node.number]
             }
         }

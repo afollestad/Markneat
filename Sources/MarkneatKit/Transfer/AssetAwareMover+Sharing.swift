@@ -6,22 +6,6 @@ extension AssetAwareMover {
     /// Files other than notes whose text may name an image: Obsidian canvases, and web pages.
     private static let showingExtensions: Set<String> = ["canvas", "html", "htm"]
 
-    /// A file as the disk knows it, past symbolic links, however a path spells it (in another case, or through a folder
-    /// linked in).
-    struct FileNode: Hashable {
-        let device: Int32
-        let number: UInt64
-
-        init?(of url: URL) {
-            var info = stat()
-            guard stat(url.path, &info) == 0 else {
-                return nil
-            }
-            device = info.st_dev
-            number = info.st_ino
-        }
-    }
-
     /// An image a scan looks for: the file it is, how a text may spell its name, and the bytes every spelling of its
     /// name holds one of (`LinkFollower.needles`).
     struct Sought {

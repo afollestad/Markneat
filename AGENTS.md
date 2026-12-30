@@ -28,6 +28,8 @@ Read the nearest `AGENTS.md` before editing; `find . -name AGENTS.md -not -path 
 - **Derive every path Markneat writes for itself from `AppStorageProfile`** (`Sources/MarkneatKit/Storage/`), so the dev build never touches release data.
 - **Never write a locked note's or image's contents, or text taken from them, to disk unsealed**, caches and logs included; only removing the lock and an export the person asks for may.
 - **Turn Writing Tools off in every text view or field that shows a locked note's text** (`BlockListEngine.allowsWritingTools`), one being edited as the note locks included: they can send it to Apple's servers.
+- **Update the privacy policy (`privacy.html` on `gh-pages`, with its effective date) with any change to what Markneat stores, sends, or shares.**
+- **Declare any new use of an API on Apple's required-reason list in the `PrivacyInfo.xcprivacy` of each iOS or watch target that links it.** The widget extensions have none, as they use no such API.
 - **Keep demo mode (`DemoLaunch`) debug-only and on `AppStorageProfile.demo()`.** Wrap every use outside a `Demo/` folder in `#if DEBUG`, and never let a demo launch fall back to other storage: it would show, and could change, the developer's own workspaces.
 
 ## Build And Test

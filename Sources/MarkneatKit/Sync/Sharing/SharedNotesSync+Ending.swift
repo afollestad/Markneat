@@ -360,7 +360,7 @@ extension SharedNotesSync {
             return nil
         }
         // By file, not path: on a volume that tells case apart, as an iPhone's does, this person's can differ by that alone.
-        let node = { (path: String) in AssetAwareMover.FileNode(of: folder.appendingPathComponent(path)) }
+        let node = { (path: String) in FileNode(of: folder.appendingPathComponent(path)) }
         let shared = Set(members(of: root).compactMap { store.entry($0).flatMap { node($0.path) } })
         let links = store.baseContent(id).flatMap { SharedMedia.links(in: $0, at: path, in: folder, keys: nil)?.links }
         return links?.filter { $0.path.flatMap(node).map(shared.contains) != true }
