@@ -41,9 +41,7 @@ extension WorkspaceWindowModel {
             quickOpenHandsOnKeyboard = true
             closeQuickOpen()
         }
-        if columnVisibility == .detailOnly {
-            columnVisibility = .all
-        }
+        showSidebar()
         wantsSearchFocus = true
         loadFileIndex()
     }

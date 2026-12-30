@@ -96,9 +96,10 @@ extension WorkspaceWindowModel {
         do {
             let url = try await FileWork.offMain { try files.createFolder(in: parent) }
             let path = Self.join(folder, url.lastPathComponent)
-            await reveal(folder: folder)
+            showFiles()
+            await openFolders(above: path)
             selectedPath = path
-            beginRename(path)
+            beginRenameIfListed(path)
         } catch {
             show(WorkspaceError("Couldn't Create a Folder", error))
         }

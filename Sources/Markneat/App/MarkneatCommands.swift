@@ -144,13 +144,9 @@ private struct FileCommands: View {
             .menuShortcut(.save)
             .disabled(session == nil)
         Divider()
-        Button(MenuCommand.rename.title) {
-            if let path = window?.selectedPath {
-                window?.beginRename(path)
-            }
-        }
-        .disabled(window?.selectedPath == nil)
-        .help(MenuCommand.rename.viewHandledKey ?? "")
+        Button(MenuCommand.rename.title) { Task { await window?.renameSelected() } }
+            .disabled(window?.selectedPath == nil)
+            .help(MenuCommand.rename.viewHandledKey ?? "")
         Button(MenuCommand.revealInFinder.title) {
             if let path = window?.selectedPath ?? window?.openFile {
                 window?.revealInFinder(path)

@@ -144,6 +144,7 @@ private struct FileList: View {
             }
         }
         .listStyle(.sidebar)
+        .scrollsToRenamedRow(model)
         // A list of its own for the files and each set of notes the tag filters list, starting at the top: a shared one
         // keeps the offset of the one before, and `scrollTo`, which reaches rows only, leaves the Pinned header above.
         .id(model.tagFilterKeys)

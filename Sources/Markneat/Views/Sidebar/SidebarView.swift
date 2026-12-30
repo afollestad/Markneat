@@ -81,7 +81,12 @@ struct SidebarView: View {
         .onChange(of: model.wantsSearchFocus, initial: true) { takeSearchFocus() }
         .onChange(of: model.wantsListFocus, initial: true) { takeListFocus() }
         // The files and each set of notes the tag filters list share a table, which would keep the offset of the one before.
-        .onChange(of: model.tagFilterKeys) { drag.listHost.scrollToTop() }
+        // A rename that cleared the filters scrolls to its row instead (`scrollsToRenamedRow`).
+        .onChange(of: model.tagFilterKeys) {
+            if model.renaming == nil {
+                drag.listHost.scrollToTop()
+            }
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SidebarFooter(model: model) { openWindow(id: SettingsWindow.id) }
         }
@@ -106,6 +111,7 @@ struct SidebarView: View {
     /// The drag's wiring around the list, lifted out of `body` for the type-checker.
     private func dragHost<Content: View>(_ list: Content) -> some View {
         list
+            .scrollsToRenamedRow(model)
             .background { SidebarListHostReader(host: drag.listHost) }
             .overlay { SidebarListGeometryReader(role: .visible) }
             // The list runs under the search field and footer, and its rows' frames with it, so the overlay must too:

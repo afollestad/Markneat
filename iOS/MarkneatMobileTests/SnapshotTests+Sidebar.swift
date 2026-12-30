@@ -53,6 +53,40 @@ extension SnapshotTests {
         await model.deactivate()
     }
 
+    /// New Folder's row shows with its name open for typing, though it comes in past the bottom of the screen.
+    @Test(arguments: [false, true])
+    func newFolderInALongListShowsItsNameField(isFiltering: Bool) async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let root = try #require(mobile.services.workspaces.directory(for: .notes))
+        for index in 1...60 {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent("Folder \(index)"), withIntermediateDirectories: true)
+        }
+        let model = WorkspaceWindowModel(workspace: .internal(.notes), services: mobile.services, editor: mobile.editor)
+        await model.activate()?.value
+
+        // Shown, never key (`iOS/AGENTS.md`).
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await poll { window.descendants(UICollectionView.self).contains { $0.contentSize.height > $0.bounds.height * 2 } }
+        if isFiltering {
+            model.setFiltering(true, by: "garden")
+            try await poll { !window.descendants(UICollectionView.self).contains { $0.contentSize.height > $0.bounds.height * 2 } }
+        }
+
+        await model.newFolder(in: "")
+        try await poll {
+            window.descendants(UITextField.self).contains { field in
+                field.text == "untitled folder" && window.bounds.contains(field.convert(field.bounds, to: window))
+            }
+        }
+        await model.deactivate()
+    }
+
     @Test func workspacePinnedFiles() async throws {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }

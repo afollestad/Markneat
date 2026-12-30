@@ -33,4 +33,71 @@ extension SnapshotTests {
         #expect(window.node(at: renamed) != nil, "Not saved yet")
         await window.deactivate()
     }
+
+    /// New Folder's row comes in with its name open for typing, which would go into the open note otherwise.
+    @Test(arguments: HiddenRow.allCases + [nil])
+    @MainActor
+    func newFolderOpensItsNameForTyping(hidden: HiddenRow?) async throws {
+        let hosted = try await HostedWorkspace(files: ["Note.md": "Text.\n"], open: "Note.md")
+        defer { hosted.close() }
+        #expect(hosted.host.makeFirstResponder(try await hosted.list().canvas))
+        let parent = try await hosted.hideRow("In", by: hidden)
+        await hosted.window.newFolder(in: parent)
+        #expect(await hosted.settle { hosted.renameField?.string == "untitled folder" })
+        _ = await hosted.settle { false }
+        #expect(hosted.renameField?.string == "untitled folder", "Scrolled away again")
+        await hosted.window.deactivate()
+    }
+
+    /// File ▸ Rename… brings up a row that isn't showing, whose field nothing else would open, or end.
+    @Test(arguments: HiddenRow.allCases)
+    @MainActor
+    func renamingTheSelectedItemShowsItsRow(hidden: HiddenRow) async throws {
+        let hosted = try await HostedWorkspace(files: ["Note.md": "Text.\n"], open: "Note.md")
+        defer { hosted.close() }
+        let parent = try await hosted.hideRow("Zebra", by: hidden)
+        hosted.window.selectedPath = WorkspaceWindowModel.join(parent, "Zebra")
+        _ = await hosted.settle { false }
+        await hosted.window.renameSelected()
+        #expect(await hosted.settle { hosted.renameField?.string == "Zebra" })
+        _ = await hosted.settle { false }
+        #expect(hosted.renameField?.string == "Zebra", "Scrolled away again")
+        await hosted.window.deactivate()
+    }
+}
+
+/// What keeps an item's row in the sidebar from showing.
+enum HiddenRow: CaseIterable {
+    case hiddenSidebar, search, tagFilter, closedFolder, scrolledAway
+}
+
+private extension HostedWorkspace {
+    /// The text of the rename's field that has the keyboard, if one on screen does.
+    var renameField: NSTextView? {
+        guard let editor = host.firstResponder as? NSTextView, editor.isFieldEditor,
+              editor.delegate as? NSTextField is SelfFocusingTextField, !editor.isHiddenOrHasHiddenAncestor,
+              !editor.visibleRect.isEmpty else {
+            return nil
+        }
+        return editor
+    }
+
+    /// Makes a folder called `name` whose row doesn't show, and returns the folder it's in.
+    func hideRow(_ name: String, by hidden: HiddenRow?) async throws -> String {
+        let parent = hidden == .closedFolder ? "Shut" : ""
+        // Past the bottom of the list as well, but where nothing hides it.
+        let others = hidden == nil ? [] : (0..<40).map { "Folder \($0)" }
+        for folder in others + [WorkspaceWindowModel.join(parent, name)] {
+            try FileManager.default.createDirectory(at: notes.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        await window.reveal(folder: "")
+        switch hidden {
+        case .hiddenSidebar: window.columnVisibility = .detailOnly
+        case .search: window.searchQuery = "Text"
+        case .tagFilter: window.setFiltering(true, by: "tag")
+        case .closedFolder, .scrolledAway, nil: break
+        }
+        _ = await settle { false }
+        return parent
+    }
 }

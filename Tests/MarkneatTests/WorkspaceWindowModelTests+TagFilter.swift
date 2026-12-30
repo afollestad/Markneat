@@ -90,6 +90,20 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
+    func renamingANoteTheFilterListsOpensNoFolderAndKeepsTheFilter() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let window = try await taggedWindow(app)
+        window.setFiltering(true, by: "food")
+        window.selectedPath = "Recipes/Miso.md"
+        await window.renameSelected()
+        #expect(window.renaming == "Recipes/Miso.md")
+        #expect(window.tagFilters == ["food"])
+        #expect(window.expandedFolders.isEmpty)
+        await window.deactivate()
+    }
+
+    @Test
     func theFilterListsNotesCarryingEveryTagPickedAndPersists() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

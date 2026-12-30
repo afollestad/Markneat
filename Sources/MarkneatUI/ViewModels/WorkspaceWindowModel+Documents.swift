@@ -29,16 +29,7 @@ extension WorkspaceWindowModel {
     @discardableResult
     func reveal(_ path: String) -> Task<Void, Never> {
         Task {
-            let opensFolders = !isPinned(path)
-            for folder in WorkspacePaths.ancestors(of: path) {
-                await load(WorkspacePaths.parent(of: folder))
-                // A hidden folder isn't in the sidebar to open; its file opens anyway, below.
-                if opensFolders, node(at: folder) != nil, !isExpanded(folder) {
-                    setExpanded(true, folder: folder)
-                }
-                await load(folder)
-            }
-            await load(WorkspacePaths.parent(of: path))
+            await openFolders(above: path)
             guard isActive, let root else {
                 return
             }

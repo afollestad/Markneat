@@ -49,6 +49,22 @@ extension WorkspaceWindowModelTests {
     }
 
     @Test
+    func aRenameRefusedForASharedNoteKeepsTheSearch() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let (sync, _) = try await placeSharedNote(in: app)
+        try setSharedNoteReadOnly(true, in: sync)
+        let window = await app.window(.internal(.notes))
+        window.selectedPath = "Trips/Plan.md"
+        window.searchQuery = "plan"
+        await window.renameSelected()
+        #expect(window.error?.title == "Can't Rename “Plan.md”")
+        #expect(window.searchQuery == "plan")
+        #expect(window.expandedFolders.isEmpty)
+        await window.deactivate()
+    }
+
+    @Test
     func aShareLockWaitsForUncommittedEdits() async throws {
         let app = TestApp()
         defer { app.cleanUp() }

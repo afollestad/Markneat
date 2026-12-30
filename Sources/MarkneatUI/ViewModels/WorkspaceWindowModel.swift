@@ -29,7 +29,10 @@ package final class WorkspaceWindowModel {
     package var openFile: String?
     package var document: OpenDocument?
     /// The row being renamed in place, and a count that starts each rename's field afresh.
-    package var renaming: String?
+    package var renaming: String? {
+        // Told again: SwiftUI can draw a new row as this changes, by the value before, and that row would never hear of it.
+        didSet { withMutation(keyPath: \.renaming) {} }
+    }
     package var renameSession = 0
     package var sheet: WorkspaceSheet?
     package var confirmation: WorkspaceConfirmation?
