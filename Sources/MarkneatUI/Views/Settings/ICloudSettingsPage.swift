@@ -82,7 +82,7 @@ private struct ICloudActions: View {
             }
             if PlatformWords.showsAppFolders, model.backupDirectory != nil {
                 Button("Show Backup in Finder") { model.showBackup() }
-                    .help("The copy of your iCloud workspaces made before this device first synced")
+                    .help("The copy of your iCloud workspaces made before this device first synced, kept for 30 days")
             }
             Spacer(minLength: 0)
             Button("Sync Now") { model.syncNow() }
@@ -160,7 +160,7 @@ private struct ICloudAccountChoice: View {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     Button("Start Fresh") { model.resolveAccountChange(.startFresh) }
-                        .help("Moves this device's workspaces to \(PlatformWords.trash), keeping a backup, and downloads this account's")
+                        .help("Moves this device's workspaces to \(PlatformWords.trash), keeping a backup for 30 days, and downloads this account's")
                     Button("Merge") { model.resolveAccountChange(.merge) }
                         .help("Syncs this device's workspaces into this account, with what it already holds")
                 }
@@ -170,7 +170,7 @@ private struct ICloudAccountChoice: View {
 
     static let explanation = "This device's iCloud workspaces last synced with another iCloud account. Merge them into this "
         + "one, or start fresh with only this account's: this device's go to \(PlatformWords.trash)"
-        + (PlatformWords.showsAppFolders ? ", and a backup of them stays in Settings." : ".")
+        + (PlatformWords.showsAppFolders ? ", and a backup of them stays in Settings for 30 days." : ".")
 }
 
 /// The workspaces that stay on this Mac and no longer sync, each of which can sync again.

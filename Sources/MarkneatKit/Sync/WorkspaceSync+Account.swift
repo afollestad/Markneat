@@ -113,6 +113,23 @@ extension WorkspaceSync {
         return FileManager.default.fileExists(atPath: backup.path) ? backup : nil
     }
 
+    /// Deletes every account's backup once it's older than `RecentlyDeletedTrash.keptFor`; one whose age can't be read stays.
+    /// Never while a connection may run: it could take one just made for the old one.
+    public func purgeExpiredBackups() async {
+        await Self.removeBackups(in: directory, madeBefore: now().addingTimeInterval(-RecentlyDeletedTrash.keptFor))
+    }
+
+    @concurrent
+    private static func removeBackups(in directory: URL, madeBefore cutoff: Date) async {
+        let accounts = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for account in accounts {
+            let backup = account.appendingPathComponent(SyncBaseStore.backupFolderName, isDirectory: true)
+            if let made = try? backup.resourceValues(forKeys: [.creationDateKey]).creationDate, made < cutoff {
+                try? FileManager.default.removeItem(at: backup)
+            }
+        }
+    }
+
     private var accountMarker: URL {
         directory.appendingPathComponent("account")
     }

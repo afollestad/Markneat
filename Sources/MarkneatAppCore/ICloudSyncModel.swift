@@ -24,6 +24,8 @@ package final class ICloudSyncModel {
     @ObservationIgnored package let clock: any Clock<Duration>
     /// Sync starting at launch, until its first connection and sync end.
     @ObservationIgnored package private(set) var starting: Task<Void, Never>?
+    /// Old backups going at launch, which any start of sync waits for (`WorkspaceSync.purgeExpiredBackups()`).
+    @ObservationIgnored private(set) var purging: Task<Void, Never>?
     /// Whether the sidebar shows sync at work (`busyChanged`).
     package internal(set) var showsActivity = false
     @ObservationIgnored var isBusy = false
@@ -86,7 +88,7 @@ package final class ICloudSyncModel {
 
     // MARK: - Lifecycle
 
-    /// Starts sync at launch, when Settings has it on.
+    /// Deletes old backups at launch, then starts sync if Settings has it on.
     package func start() {
         guard let sync else {
             return
@@ -94,10 +96,13 @@ package final class ICloudSyncModel {
         Task {
             await askStopSharingQuestions()
         }
+        let purging = Task { await sync.purgeExpiredBackups() }
+        self.purging = purging
         guard isOn else {
             return
         }
         starting = Task {
+            await purging.value
             // Turned off again before this ran, it stays off.
             if isOn {
                 await sync.start()
@@ -137,6 +142,7 @@ package final class ICloudSyncModel {
 
     /// Starts sync, or has it take up what a toggle changed.
     private func follow(_ sync: WorkspaceSync) async {
+        await purging?.value
         // Both toggles can change before this runs.
         guard isOn else {
             return

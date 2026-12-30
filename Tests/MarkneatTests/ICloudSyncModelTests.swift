@@ -186,6 +186,26 @@ struct ICloudSyncModelTests {
 }
 
 extension ICloudSyncModelTests {
+    @Test(arguments: [false, true])
+    func launchingDeletesAnExpiredBackup(syncs: Bool) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        app.services.settings.update { ($0.syncsWorkspaces, $0.syncsSettings) = (syncs, syncs) }
+        let backup = app.profile.syncDirectory.appendingPathComponent("other-account/Backup")
+        try FileManager.default.createDirectory(at: backup.appendingPathComponent("Workspaces/Notes"), withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.creationDate: Date.distantPast], ofItemAtPath: backup.path)
+        let sync = WorkspaceSync.stubbed(for: app)
+        let model = model(app, sync: sync)
+
+        model.start()
+        await model.purging?.value
+
+        #expect(!FileManager.default.fileExists(atPath: backup.path))
+        if syncs {
+            try await waitUntil { sync.isStarted && sync.status != .off && sync.status != .syncing }
+        }
+    }
+
     @Test
     func sharingWithPeopleSaysWhyItCant() throws {
         let app = TestApp()

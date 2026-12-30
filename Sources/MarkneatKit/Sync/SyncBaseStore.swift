@@ -17,7 +17,7 @@ final class SyncBaseStore {
     /// This version's sync schema, which a record must not exceed to be applied.
     nonisolated static let version = SyncPayloads.sharedSchemaVersion
     /// The folder in an account's that holds the copy made before its first sync (`WorkspaceSync.backUp`).
-    static let backupFolderName = "Backup"
+    nonisolated static let backupFolderName = "Backup"
 
     let directory: URL
     private(set) var state: State

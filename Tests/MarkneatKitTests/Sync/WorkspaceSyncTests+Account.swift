@@ -132,6 +132,31 @@ extension WorkspaceSyncTests {
         #expect(FileManager.default.fileExists(atPath: backup.appendingPathComponent("workspaces.json").path))
     }
 
+    /// Every account's goes, by its own age, and syncing again makes no other.
+    @Test
+    func backupsGoOnceTheyExpire() async throws {
+        let first = try #require(macA.sync.backupDirectory)
+        cloud.signIn(as: "account-b")
+        await macA.restart()
+        await macA.sync.resolveAccountChange(.merge)
+        let second = try #require(macA.sync.backupDirectory)
+        try #require(first != second)
+        let day: TimeInterval = 24 * 60 * 60
+        try FileManager.default.setAttributes([.creationDate: cloud.now().addingTimeInterval(-31 * day)], ofItemAtPath: first.path)
+        try FileManager.default.setAttributes([.creationDate: cloud.now().addingTimeInterval(-29 * day)], ofItemAtPath: second.path)
+
+        await macA.sync.purgeExpiredBackups()
+        #expect(!FileManager.default.fileExists(atPath: first.path))
+        #expect(FileManager.default.fileExists(atPath: second.path))
+
+        macA.clockOffset = 2 * day
+        await macA.sync.purgeExpiredBackups()
+        await macA.restart()
+        #expect(macA.sync.backupDirectory == nil)
+        #expect(isUpToDate(macA))
+        #expect(macA.read("Welcome.md") == WelcomeTemplate.markdown)
+    }
+
     @Test
     func anotherAccountPausesSyncUntilAChoice() async throws {
         try macA.write("mine\n", "Mine.md")
