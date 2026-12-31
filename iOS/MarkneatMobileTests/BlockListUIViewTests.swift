@@ -125,7 +125,9 @@ struct BlockListUIViewTests {
         #expect(block.animationLooks.map(\.0) == [range])
         var preview: UITargetedPreview?
         session.writingToolsCoordinator(coordinator, requestsPreviewFor: .remove, of: range, in: context) { preview = $0 }
-        #expect((preview?.view.bounds.width ?? 0) > 0)
+        let shown = try #require(preview)
+        #expect(shown.view.bounds.width > 0)
+        #expect(shown.view.center == shown.target.center)
         #expect(block.animationLooks.map(\.0) == [range])
         session.writingToolsCoordinator(coordinator, finish: .remove, for: range, in: context) {}
         #expect(block.animationLooks.isEmpty)

@@ -459,7 +459,7 @@ extension NSAttributedString.Key {
 }
 
 extension UITargetedPreview {
-    /// One preview of `pieces` in `view` (the canvas), each piece's image where it shows: UIKit takes one per animation.
+    /// One preview of `pieces` in `view` (the canvas), as UIKit takes one per animation, and places it by its view's frame.
     static func make(_ pieces: [TextImage], scale: CGFloat, in view: UIView) -> UITargetedPreview? {
         let frame = pieces.reduce(CGRect.null) { $0.union($1.frame) }
         // UIKit throws for a target outside a window.
@@ -471,7 +471,7 @@ extension UITargetedPreview {
             return nil
         }
         let shown = UIImageView(image: UIImage(cgImage: image, scale: scale, orientation: .up))
-        shown.frame = CGRect(origin: .zero, size: frame.size)
+        shown.frame = frame
         let lines = pieces.flatMap(\.lines).map { NSValue(cgRect: $0.offsetBy(dx: -frame.minX, dy: -frame.minY)) }
         let parameters = UIPreviewParameters(textLineRects: lines)
         parameters.backgroundColor = .clear
