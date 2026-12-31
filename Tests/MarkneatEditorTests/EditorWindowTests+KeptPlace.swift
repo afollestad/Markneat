@@ -3,6 +3,7 @@ import MarkneatKit
 import Testing
 
 @testable import MarkneatEditor
+@testable import MarkneatEditorCore
 
 /// The selection in the block that last had the keyboard, kept once that block's view is pooled or shown afresh: where
 /// a search from the find bar goes on from, and where the keyboard comes back to after Quick Open.
@@ -134,5 +135,29 @@ extension EditorWindowTests {
         editing.list.engine.scroll(toLeaf: 0)
         editing.list.engine.tileBlocks()
         #expect(Self.view(editing, leaf: 1)?.selectedRange() == NSRange(location: 1, length: 0))
+    }
+
+    /// What the view taking over from this one scrolls to: the caret on a line cut off at the top, not the top of a
+    /// rendered block selected whole and scrolled into.
+    @Test(arguments: [false, true])
+    func aPlaceCutOffAtTheTopIsInViewOnlyOnALine(rendered: Bool) throws {
+        let items = (0..<60).map { "<li>\($0)</li>" }.joined(separator: "\n")
+        let text = rendered ? "<ul>\n\(items)\n</ul>" : String(repeating: "wrapped words ", count: 400)
+        let editing = Editing("\(text)\n", height: 200)
+        defer { editing.close() }
+        let engine = editing.list.engine
+        let place = DocumentPosition(index: 0, offset: rendered ? 0 : 1200)
+        if rendered {
+            engine.selectBlocks(BlockSelection(anchor: 0, focus: 0))
+        } else {
+            engine.placeCaret(at: place)
+        }
+        func line() -> CaretLine {
+            engine.caretLine(at: place, isEnd: false, engine.columnGeometry())
+        }
+        editing.list.scrollViewport(toY: line().top + 4)
+        #expect(line().top < engine.visibleTop && line().bottom > engine.visibleTop)
+
+        #expect(try #require(editing.controller.caretPlace(in: engine)).isInView == !rendered)
     }
 }

@@ -368,6 +368,25 @@ extension SnapshotTests {
         editor.view.layoutIfNeeded()
         #expect(try caretShows())
     }
+
+    /// In a block of its own, or further down the caret's.
+    @Test(arguments: [false, true])
+    func aPlaceScrolledToFromTheCaretStaysAsTheKeyboardShortensTheList(inCode: Bool) throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let body = (1...200).map { "Line \($0)" }.joined(separator: inCode ? "\n" : "\n\n")
+        editor.show(inCode ? "```\n\(body)\n```\n" : "\(body)\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        editor.view.window?.makeKey()
+        editor.view.contentOffset.y = 1500
+        editor.view.layoutIfNeeded()
+        let place = editor.view.contentOffset.y
+
+        editor.view.frame.size.height = 400
+        editor.view.layoutIfNeeded()
+
+        #expect(editor.view.canvas.isFirstResponder)
+        #expect(abs(editor.view.contentOffset.y - place) < 1)
+    }
 }
 
 /// ⌘Z as UIKit sends it: to the responder it finds for `undo:` from `view`.

@@ -80,20 +80,55 @@ extension EditorController {
         return true
     }
 
-    /// Puts the caret or selection `old` had in `next`, which took over from it, with the keyboard, unless something else
-    /// has that. On the next turn, as `next` may be going too.
-    func carryCaret(from old: BlockListEngine, to next: BlockListEngine) {
-        // Not `insertPlace()`, which makes a selection the keyboard left a caret.
-        guard let document = old.document, let range = old.pasteTarget(in: document) ?? old.lastSelectedRange() else {
+    /// Takes the keyboard from the view, landing a composition, as it's about to go (⌘/ to source mode): a key handled
+    /// before SwiftUI removes it would edit the document after source mode took its text, and source mode's next commit
+    /// would replace it.
+    public func releaseKeyboard() {
+        guard let engine, engine.host.listHasKeyboard else {
             return
         }
-        let place = InsertPlace(range, in: document)
+        finishFrontMatterInput()
+        engine.host.resignKeyboard()
+    }
+
+    /// The keyboard left `engine`'s text. One already replaced is on its way out, and the view that took over is to have it.
+    package func keyboardLeft(_ engine: BlockListEngine) {
+        keyboardDeparture.note(at: caretPlace(in: engine))
+        if let next = self.engine, next !== engine {
+            carryCaret(from: engine, to: next)
+        }
+    }
+
+    /// Puts the caret or selection `old` had, or the view the keyboard just left, in `next`, which took over from it, with the
+    /// keyboard, unless something else has that. On the next turn, as `next` may be going too.
+    func carryCaret(from old: BlockListEngine?, to next: BlockListEngine) {
+        guard let place = old.flatMap(caretPlace(in:)) ?? keyboardDeparture.place else {
+            return
+        }
         Task { @MainActor [weak self, weak next] in
             if let next, self?.engine === next, next.host.isInWindow {
-                next.restoreCaret(to: place, overItsOwn: true)
+                next.restoreCaret(to: place.place, overItsOwn: true, revealing: place.isInView)
             }
         }
     }
+
+    /// Not `insertPlace()`, which makes a selection the keyboard left a caret.
+    func caretPlace(in engine: BlockListEngine) -> CaretPlace? {
+        guard let document = engine.document, let range = engine.pasteTarget(in: document) ?? engine.lastSelectedRange() else {
+            return nil
+        }
+        let line = engine.caretLine(at: range.start, isEnd: false, wholeRows: false, engine.columnGeometry())
+        // A block that holds no caret is one line, however tall: scrolled into, it isn't scrolled back to its top.
+        let shows = engine.holdsCaret(range.start.index) ? line.bottom > engine.visibleTop : line.top >= engine.visibleTop
+        return CaretPlace(place: InsertPlace(range, in: document), isInView: shows && line.top < engine.visibleBottom)
+    }
+}
+
+/// A caret or selection for the next view to take over.
+struct CaretPlace {
+    let place: InsertPlace
+    /// Whether its line showed: one scrolled away from isn't scrolled back to.
+    let isInView: Bool
 }
 
 /// A range to select once the view shows the document (`EditorController.select(from:to:in:)`), in `document` when that

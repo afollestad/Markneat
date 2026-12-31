@@ -92,6 +92,7 @@ public final class EditorController {
         /// `documentGeneration` as it was for the document it shows.
         var generation: Int?
     }
+    let keyboardDeparture = KeyboardDeparture()
     /// The views `engine` was before, oldest first, until they're dismantled (`SourceEditorController.replaced`).
     private var replaced: [Replaced] = []
     /// A caret to place once the view shows its document, or a range to select there, with the document it counts in
@@ -130,7 +131,9 @@ public final class EditorController {
             adopt(generation: generation)
         }
         // SwiftUI can make a view before it dismantles the one it replaces.
-        if let old = self.engine, old !== engine {
+        let isNew = self.engine !== engine
+        let old = isNew ? self.engine : nil
+        if let old {
             let adopted = documentGeneration
             letGo(of: old)
             // What just landed, as a new tag, came after SwiftUI handed over the document: typed into without it, the text
@@ -143,6 +146,9 @@ public final class EditorController {
         }
         self.engine = engine
         engine.controller = self
+        if isNew, keyboardDeparture.isRecent, !pendingFocus, pendingCaret == nil, pendingSelection == nil {
+            carryCaret(from: old, to: engine)
+        }
         applyPendingFocus()
         applyPendingCaret()
     }
@@ -377,17 +383,6 @@ public final class EditorController {
         }
         engine.insertBlock(command)
         return true
-    }
-
-    /// Takes the keyboard from the view, landing a composition, as it's about to go (⌘/ to source mode): a key handled
-    /// before SwiftUI removes it would edit the document after source mode took its text, and source mode's next commit
-    /// would replace it.
-    public func releaseKeyboard() {
-        guard let engine, engine.host.listHasKeyboard else {
-            return
-        }
-        finishFrontMatterInput()
-        engine.host.resignKeyboard()
     }
 
     /// Something else holding the keyboard when the view arrives may be on its way out: SwiftUI adds the new view

@@ -86,6 +86,9 @@ final class BlockListUIView: UIScrollView {
     /// UIKit lays the scroller out at each step of a scroll, as at a new size.
     override func layoutSubviews() {
         super.layoutSubviews()
+        // Before the inset and the tiling move it.
+        let top = bounds.minY + adjustedContentInset.top
+        let showedCaret = selectionShows(from: top, to: top + shownHeight)
         keyboardInset?.update()
         canvas.follow(bounds)
         engine.tileBlocks()
@@ -97,10 +100,18 @@ final class BlockListUIView: UIScrollView {
         let height = bounds.inset(by: adjustedContentInset).height
         // Shortened, it keeps the caret in view: only in the key window, as another window's keyboard may inset it too,
         // and not under a finger, which may be dragging the keyboard down.
-        if height < shownHeight, !isTracking, window?.isKeyWindow == true, let block = canvas.editedBlock {
+        if height < shownHeight, showedCaret, !isTracking, window?.isKeyWindow == true, let block = canvas.editedBlock {
             block.scrollListToShow(block.textSelection)
         }
         shownHeight = height
+    }
+
+    private func selectionShows(from top: CGFloat, to bottom: CGFloat) -> Bool {
+        guard let block = canvas.editedBlock, let rect = block.shownRect(of: block.textSelection) else {
+            return false
+        }
+        let shown = block.canvasRect(fromView: rect)
+        return shown.maxY > top && shown.minY < bottom
     }
 
     override func didMoveToWindow() {

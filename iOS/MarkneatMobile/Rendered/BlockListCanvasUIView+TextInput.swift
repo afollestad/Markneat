@@ -52,8 +52,12 @@ extension BlockListCanvasUIView: UITextInput {
     /// A composition lands as the keyboard leaves, or no key would reach it again.
     override func resignFirstResponder() -> Bool {
         list?.commitMarkedText()
+        let hadKeyboard = isFirstResponder
         guard super.resignFirstResponder() else {
             return false
+        }
+        if hadKeyboard, let list {
+            list.controller?.keyboardLeft(list.engine)
         }
         holdsSelection = false
         followSelectionDisplay()

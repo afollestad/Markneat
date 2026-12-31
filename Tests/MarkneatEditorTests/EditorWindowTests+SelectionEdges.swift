@@ -440,6 +440,20 @@ extension EditorWindowTests {
         #expect(engine.visibleTop == top)
     }
 
+    /// The blocks above it measured only as they come into view, taller than their estimates.
+    @Test
+    func aLineFarOffScreenIsRevealed() {
+        let body = Array(repeating: String(repeating: "京都の紅葉を見に行く", count: 20), count: 120).joined(separator: "\n\n")
+        let editing = Editing(body + "\n", height: 600)
+        defer { editing.close() }
+        let engine = editing.list.engine
+        let caret = DocumentPosition(index: 60, offset: 1)
+        engine.restoreCaret(at: caret)
+        engine.revealLine(at: caret, isEnd: false, wholeRow: false)
+        let line = engine.caretLine(at: caret, isEnd: false, engine.columnGeometry())
+        #expect(line.top >= engine.visibleTop && line.bottom <= engine.visibleBottom)
+    }
+
     @Test
     func aShiftMoveFromACellTabbedToKeepsItsStart() {
         let editing = Editing("| one | two |\n| - | - |\n")

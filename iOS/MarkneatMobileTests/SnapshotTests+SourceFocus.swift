@@ -376,7 +376,7 @@ extension SnapshotTests {
         await model.deactivate()
     }
 
-    private func renderedText(of document: OpenDocument) -> String? {
+    func renderedText(of document: OpenDocument) -> String? {
         document.session?.document.map { String(utf8: MarkdownSerializer.serialize($0).bytes) }
     }
 
@@ -387,47 +387,6 @@ extension SnapshotTests {
         window.rootViewController = UIViewController()
         window.isHidden = false
         return window
-    }
-}
-
-/// A workspace in an iPad window whose size class changes, at which SwiftUI makes its editors again.
-@MainActor
-private struct ResizedScreen {
-    let window: UIWindow
-    private let hosting: UIHostingController<WorkspaceScreen>
-
-    init(_ model: WorkspaceWindowModel, in window: UIWindow) {
-        self.window = window
-        hosting = UIHostingController(rootView: WorkspaceScreen(model: model))
-        window.rootViewController?.addChild(hosting)
-        window.rootViewController?.view.addSubview(hosting.view)
-        size(compact: false)
-    }
-
-    /// The view that took over from `old`.
-    func resize<V: UIView>(compact: Bool, replacing old: V) async throws -> V {
-        size(compact: compact)
-        let deadline = ContinuousClock.now + .seconds(30)
-        while old.window != nil || views(V.self).count != 1 {
-            try #require(ContinuousClock.now < deadline)
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        let view = try #require(views(V.self).first)
-        view.layoutIfNeeded()
-        return view
-    }
-
-    func views<V: UIView>(_ type: V.Type) -> [V] {
-        func found(in view: UIView) -> [V] {
-            [view as? V].compactMap(\.self) + view.subviews.flatMap(found)
-        }
-        return found(in: window)
-    }
-
-    func size(compact: Bool) {
-        hosting.traitOverrides.horizontalSizeClass = compact ? .compact : .regular
-        hosting.view.frame = CGRect(x: 0, y: 0, width: compact ? 380 : 820, height: 800)
-        hosting.view.layoutIfNeeded()
     }
 }
 

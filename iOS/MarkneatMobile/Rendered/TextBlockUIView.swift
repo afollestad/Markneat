@@ -251,16 +251,19 @@ extension TextBlockUIView: TypingBlock {
         marked ?? NSRange(location: NSNotFound, length: 0)
     }
 
-    /// In a code block or a wide table row, sideways in its host first, as the Mac's `TextBlockView.scrollToVisible`.
-    func scrollListToShow(_ range: NSRange) {
+    /// Where `range` shows, in the view: never empty, as a caret's is, which `scrollRectToVisible` passes over.
+    func shownRect(of range: NSRange) -> CGRect? {
         // A caret at a wrapped line's end shows on that line, not the next one its place starts.
         let shown = range.length == 0 && selectionEndIsUpstream(at: range.location) && range.location > 0
             ? NSRange(location: range.location - 1, length: 1) : range
-        guard let list, var rect = rect(of: shown) else {
+        return rect(of: shown)?.insetBy(dx: -0.5, dy: 0)
+    }
+
+    /// In a code block or a wide table row, sideways in its host first, as the Mac's `TextBlockView.scrollToVisible`.
+    func scrollListToShow(_ range: NSRange) {
+        guard let list, let rect = shownRect(of: range) else {
             return
         }
-        // A caret's rect is empty, which `scrollRectToVisible` passes over.
-        rect = rect.insetBy(dx: -0.5, dy: 0)
         host?.scrollRectToVisible(host.map { convert(rect, to: $0) } ?? rect, animated: false)
         list.scrollRectToVisible(canvasRect(fromView: rect), animated: false)
     }

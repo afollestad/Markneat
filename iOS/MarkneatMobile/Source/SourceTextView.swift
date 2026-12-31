@@ -120,6 +120,9 @@ final class SourceTextView: UITextView, SourceTextHosting, NSTextStorageDelegate
     /// A composition is committed as the keyboard leaves, as on the Mac (`SourceEditorController.host`).
     override func resignFirstResponder() -> Bool {
         commitComposition()
+        if isFirstResponder {
+            controller?.keyboardLeft(self)
+        }
         return super.resignFirstResponder()
     }
 

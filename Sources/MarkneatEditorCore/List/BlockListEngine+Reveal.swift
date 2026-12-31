@@ -21,12 +21,17 @@ extension BlockListEngine {
         if mounted[item] == nil {
             reveal(item)
         }
-        var line = caretLine(at: position, isEnd: isEnd, wholeRows: wholeRow, columnGeometry())
-        if let view = mounted[item]?.view, showsUpstream(position, in: view) {
-            line = caretLine(at: lineLocation(viewLocation(position.offset, in: view), in: view, upstream: true), in: view)
-        }
         pendingPlace = nil
-        _ = scrollToShow(top: line.top, bottom: line.bottom)
+        // As `reveal(_:)` looks again: a scroll measures the blocks it shows, which can move the line.
+        for _ in 0..<3 {
+            var line = caretLine(at: position, isEnd: isEnd, wholeRows: wholeRow, columnGeometry())
+            if let view = mounted[item]?.view, showsUpstream(position, in: view) {
+                line = caretLine(at: lineLocation(viewLocation(position.offset, in: view), in: view, upstream: true), in: view)
+            }
+            guard scrollToShow(top: line.top, bottom: line.bottom) else {
+                break
+            }
+        }
         // Sideways too, in code or a row's own selection; a row the list's selection takes whole has no end to show.
         if let view = mounted[item]?.view, view.sidewaysHostFrame != nil, view.tableLook == nil || !wholeRow {
             let before = view.canvasRect(fromView: .zero).minX

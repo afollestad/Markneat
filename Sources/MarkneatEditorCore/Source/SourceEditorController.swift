@@ -54,6 +54,9 @@ public final class SourceEditorController {
     /// commit it, and the app commits the text only after the view has gone.
     package weak var host: (any SourceTextHosting)? {
         didSet {
+            if let host, oldValue !== host, keyboardDeparture.isRecent {
+                handKeyboard(to: host)
+            }
             if let oldValue, oldValue !== host {
                 oldValue.commitComposition()
                 handOver(from: oldValue)
@@ -75,6 +78,7 @@ public final class SourceEditorController {
     /// The views `host` was before, oldest first, until they're dismantled: SwiftUI, making two as it animates a change of
     /// size class, can keep either.
     private var replaced: [Replaced] = []
+    private let keyboardDeparture = KeyboardDeparture()
     private var pendingText: String?
     private var pendingFocus = false
     /// Focus asked for only if nothing else has the keyboard once the view is on screen.
@@ -271,6 +275,29 @@ public final class SourceEditorController {
         host = next
         // Taken over from, not left on screen.
         replaced.removeAll { $0.view === view }
+    }
+
+    /// The keyboard is leaving `view`, as `EditorController.keyboardLeft(_:)`. Not to be handed on where the view was scrolled
+    /// away from the caret: UIKit scrolls a text view taking the keyboard to its caret.
+    package func keyboardLeft(_ view: any SourceTextHosting) {
+        let caret = NSMaxRange(view.sourceSelection)
+        guard let shown = view.shownCharacters(), shown.location <= caret, caret <= NSMaxRange(shown) else {
+            return
+        }
+        keyboardDeparture.note()
+        if let host, host !== view {
+            handKeyboard(to: host)
+        }
+    }
+
+    /// On the next turn: SwiftUI, animating a change of size class, can move `next` again in this one, which takes the
+    /// keyboard from it.
+    private func handKeyboard(to next: any SourceTextHosting) {
+        Task { @MainActor [weak self, weak next] in
+            if let next, self?.host === next, next.isInWindow, next.keyboardIsFree {
+                next.takeKeyboard()
+            }
+        }
     }
 
     /// Leaves `view`'s text and place for the next view, but for any already waiting for it.
