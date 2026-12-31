@@ -2,6 +2,7 @@ import MarkneatEditorCore
 import MarkneatKit
 import Testing
 import UIKit
+import UniformTypeIdentifiers
 
 @testable import MarkneatMobile
 
@@ -25,6 +26,129 @@ extension SnapshotTests {
         #expect(canvas.canPerformAction(#selector(UIResponderStandardEditActions.paste(_:)), withSender: nil))
         canvas.paste(nil)
         #expect(editor.markdown == "One\n\nTwo\n")
+    }
+
+    /// As a share sheet's Copy Link leaves it: a URL and no text.
+    @Test func aLinkAloneOnTheClipboardPastesAsItsAddress() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        let pasteboard = try #require(UIPasteboard(name: UIPasteboard.Name(UUID().uuidString), create: true))
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        editor.view.pasteboard = pasteboard
+        let address = "https://example.com/a?b=c%20d"
+        pasteboard.itemProviders = [NSItemProvider(object: try #require(NSURL(string: address)))]
+        #expect(!pasteboard.contains(pasteboardTypes: [UTType.utf8PlainText.identifier]))
+        editor.show("One\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 3))
+        let canvas = editor.view.canvas
+
+        for action in [#selector(UIResponderStandardEditActions.paste(_:)), #selector(UIResponderStandardEditActions.pasteAndMatchStyle(_:))] {
+            #expect(canvas.canPerformAction(action, withSender: nil))
+        }
+        canvas.paste(nil)
+        #expect(editor.markdown == "One<\(address)>\n\nTwo\n")
+
+        canvas.selectedTextRange = canvas.textRange(
+            from: Place(DocumentPosition(index: 1, offset: 0)), to: Place(DocumentPosition(index: 1, offset: 3))
+        )
+        canvas.paste(nil)
+        #expect(editor.markdown == "One<\(address)>\n\n[Two](\(address))\n")
+    }
+
+    /// `UIPasteboard.hasImages` is false for these.
+    @Test(arguments: [(UTType.heic, "heic"), (.heif, "heif"), (.webP, "webp")])
+    func anImageTypeUIKitDoesNotCountPastesAsItIs(type: UTType, pathExtension: String) throws {
+        let pasteboard = try #require(UIPasteboard(name: UIPasteboard.Name(UUID().uuidString), create: true))
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        let image = Data([1, 2, 3])
+        pasteboard.setData(image, forPasteboardType: type.identifier)
+        #expect(pasteboard.holdsImages)
+        #expect(pasteboard.images() == [.data(image, pathExtension: pathExtension)])
+    }
+
+    @Test(arguments: [UTType.gif, .tiff]) func anImageTypeNotKeptAsItIsPastesAsAPNG(type: UTType) throws {
+        let pasteboard = try #require(UIPasteboard(name: UIPasteboard.Name(UUID().uuidString), create: true))
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        let image = try #require(UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4)).image { _ in }.cgImage)
+        let data = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, image, nil)
+        #expect(CGImageDestinationFinalize(destination))
+        pasteboard.setData(data as Data, forPasteboardType: type.identifier)
+
+        #expect(pasteboard.holdsImages)
+        guard case .data(let png, pathExtension: "png")? = pasteboard.images()?.first else {
+            Issue.record("Pasted no PNG")
+            return
+        }
+        #expect(png.starts(with: [0x89, 0x50, 0x4E, 0x47]))
+    }
+
+    /// Safari's Copy puts the image before its address, and Firefox's puts them in no set order.
+    @Test(arguments: [true, false]) func anImageCopiedWithItsAddressPastesAsTheImage(imageFirst: Bool) throws {
+        let pasteboard = try #require(UIPasteboard(name: UIPasteboard.Name(UUID().uuidString), create: true))
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        let image = Data([1, 2, 3])
+        let address = try #require(NSURL(string: "https://example.com/a"))
+        let provider = NSItemProvider()
+        if !imageFirst {
+            provider.registerObject(address, visibility: .all)
+        }
+        provider.registerDataRepresentation(forTypeIdentifier: UTType.webP.identifier, visibility: .all) { completion in
+            completion(image, nil)
+            return nil
+        }
+        if imageFirst {
+            provider.registerObject(address, visibility: .all)
+        }
+        pasteboard.itemProviders = [provider]
+
+        #expect(pasteboard.holdsImages)
+        #expect(pasteboard.images() == [.data(image, pathExtension: "webp")])
+        #expect(PasteboardReader.plainText(from: pasteboard) == "https://example.com/a")
+    }
+
+    /// As a share sheet copies an image shared with a link: an item each.
+    @Test func anImageCopiedBeforeALinkPastesAsTheImage() throws {
+        let pasteboard = try #require(UIPasteboard(name: UIPasteboard.Name(UUID().uuidString), create: true))
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        let contents = Data([1, 2, 3])
+        let image = NSItemProvider(item: contents as NSData, typeIdentifier: UTType.heic.identifier)
+        let link = try NSItemProvider(object: #require(NSURL(string: "https://example.com")))
+
+        pasteboard.itemProviders = [image, link]
+        #expect(!PasteboardReader.canRead(pasteboard))
+        #expect(pasteboard.images() == [.data(contents, pathExtension: "heic")])
+
+        pasteboard.itemProviders = [link, image]
+        #expect(PasteboardReader.plainText(from: pasteboard) == "https://example.com")
+        #expect(!pasteboard.holdsImages)
+    }
+
+    /// As an app copies a file: its contents and its address.
+    @Test func aFilesAddressIsNoTextToPasteNorKeepsItsImageFromPasting() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pasteboard = try #require(UIPasteboard(name: UIPasteboard.Name(UUID().uuidString), create: true))
+        defer { UIPasteboard.remove(withName: pasteboard.name) }
+        let contents = Data([1, 2, 3])
+        func copy(_ name: String) throws {
+            let file = folder.appending(path: name)
+            try contents.write(to: file)
+            pasteboard.itemProviders = [try #require(NSItemProvider(contentsOf: file))]
+            #expect(pasteboard.hasURLs)
+        }
+
+        try copy("a.zip")
+        #expect(!PasteboardReader.canRead(pasteboard))
+        #expect(!pasteboard.holdsImages)
+
+        // Its neighbor's image, which nothing here reads, would offer a Paste that writes the file's address.
+        pasteboard.itemProviders += [NSItemProvider(item: contents as NSData, typeIdentifier: UTType.png.identifier)]
+        #expect(!pasteboard.holdsImages)
+
+        try copy("a.heic")
+        #expect(pasteboard.images() == [.data(contents, pathExtension: "heic")])
     }
 
     @Test func aReadOnlyNoteSelectsAndCopiesWithoutTyping() async throws {

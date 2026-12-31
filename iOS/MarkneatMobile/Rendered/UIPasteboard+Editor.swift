@@ -12,23 +12,35 @@ extension UIPasteboard: EditorPasteboard {
     }
 
     package func holds(anyOf types: [String]) -> Bool {
-        contains(pasteboardTypes: types)
+        contains(pasteboardTypes: types) || types.contains(PasteboardWriter.plainTextType) && holdsLink
     }
 
-    /// An image copied with an address as its text is the address's, which pastes as the address.
+    /// Whether the first item, the one text is read from, is a link: a share sheet's Copy Link puts it here with no text type
+    /// beside it, and UIKit reads it as text anyway. A file's address means nothing in a note. Not `hasURLs`, which counts
+    /// every item.
+    private var holdsLink: Bool {
+        contains(pasteboardTypes: [UTType.url.identifier]) && !contains(pasteboardTypes: [UTType.fileURL.identifier])
+    }
+
+    /// The image types kept as they are, the first found taken.
+    private static let imageTypes: [(type: UTType, pathExtension: String)] = [
+        (.png, "png"), (.jpeg, "jpg"), (.heic, "heic"), (.heif, "heif"), (.webP, "webp")
+    ]
+
+    /// An image beside its web address, as a browser's Copy leaves them, is what was copied. Not `hasImages`, which leaves
+    /// out HEIC and WebP, and counts items past the first, the only one `images()` reads.
     package var holdsImages: Bool {
-        hasImages && !hasURLs
+        contains(pasteboardTypes: (Self.imageTypes.map(\.type) + [.gif, .tiff]).map(\.identifier))
     }
 
     package func images() -> [ImageImport]? {
         guard holdsImages else {
             return nil
         }
-        if let png = data(forPasteboardType: UTType.png.identifier) {
-            return [.data(png, pathExtension: "png")]
-        }
-        if let jpeg = data(forPasteboardType: UTType.jpeg.identifier) {
-            return [.data(jpeg, pathExtension: "jpg")]
+        for (type, pathExtension) in Self.imageTypes {
+            if let data = data(forPasteboardType: type.identifier) {
+                return [.data(data, pathExtension: pathExtension)]
+            }
         }
         return image?.pngData().map { [.data($0, pathExtension: "png")] }
     }
