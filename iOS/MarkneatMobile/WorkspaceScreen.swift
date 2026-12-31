@@ -196,6 +196,7 @@ private struct DocumentDetail: View {
         .onChange(of: model.selectedNote, initial: true) { _, note in noteSelected(note) }
         .navigationTitle(model.document == nil ? "" : model.title)
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(SteadyNavigationBar())
         .modifier(OutlinePresentation(model: model))
         .toolbarRole(.editor)
         .toolbar {
@@ -247,6 +248,19 @@ private struct DocumentDetail: View {
             SourceToggle(isOn: model.showsSource) {
                 Task { await model.toggleSource() }
             }
+        }
+    }
+}
+
+/// Keeps the bar at its full height: an open iPhone Duo's shrinks as the text scrolls. The editors end at the bar, so that
+/// resizes the one scrolling, which moves the bar again, leaving it half hidden or hanging the source view.
+private struct SteadyNavigationBar: ViewModifier {
+    func body(content: Content) -> some View {
+        // Some builds of 27.0 lack the symbol, and crash; the Duo came with 27.1.
+        if #available(iOS 27.1, *) {
+            content.toolbarMinimizationBehavior(.never, for: .navigationBar)
+        } else {
+            content
         }
     }
 }

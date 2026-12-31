@@ -88,4 +88,31 @@ extension SnapshotTests {
             await model.deactivate()
         }
     }
+
+    @Test func aNotesBarNeverMinimizes() async throws {
+        // The iPhone's tests run on iOS 27.0.
+        guard #available(iOS 27.1, *) else {
+            return
+        }
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let root = try #require(mobile.services.workspaces.directory(for: .notes))
+        try Data("Text\n".utf8).write(to: root.appendingPathComponent("Plain.md"))
+        let model = WorkspaceWindowModel(workspace: .internal(.notes), services: mobile.services, editor: mobile.editor)
+        await model.activate()?.value
+        let window = try shownWindow()
+        defer { window.isHidden = true }
+        window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+        model.select("Plain.md")
+
+        var bar: UINavigationBar?
+        try await poll {
+            bar = window.first(UINavigationBar.self) { $0.topItem?.title == "Plain.md" }
+            return bar != nil && model.document?.session?.phase == .ready
+        }
+        #expect(bar?.topItem?.navigationBarMinimization.minimizationBehavior == .never)
+
+        await model.deactivate()
+    }
 }
