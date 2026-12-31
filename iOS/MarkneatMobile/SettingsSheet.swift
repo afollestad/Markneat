@@ -19,9 +19,16 @@ struct SettingsSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List(Self.pages) { page in
-                NavigationLink(value: page) {
-                    Label(page.title, systemImage: page.systemImage)
+            List {
+                Section {
+                    ForEach(Self.pages) { page in
+                        NavigationLink(value: page) {
+                            Label(page.title, systemImage: page.systemImage)
+                        }
+                    }
+                }
+                Section {
+                    PrivacyPolicyLink()
                 }
             }
             .navigationTitle("Settings")
@@ -33,6 +40,16 @@ struct SettingsSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+        }
+    }
+}
+
+struct PrivacyPolicyLink: View {
+    var body: some View {
+        if let url = MenuCommand.privacyPolicy.url {
+            Link(destination: url) {
+                Label(MenuCommand.privacyPolicy.title, systemImage: "hand.raised")
             }
         }
     }

@@ -180,7 +180,9 @@ public enum ImageReads {
     /// The body at `url`, read only while it stays within `limit` bytes: a larger one is dropped as soon as its
     /// declared length or what has arrived passes the limit, never downloaded whole into memory first.
     public static func remoteData(_ url: URL, limit: Int) async -> RemoteRead {
-        let request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 30)
+        var request = URLRequest(url: url, cachePolicy: .useProtocolCachePolicy, timeoutInterval: 30)
+        // As the privacy policy says: a cookie would let the site recognize the person each time the note opens.
+        request.httpShouldHandleCookies = false
         let read = CappedRead(url: url, limit: limit)
         // `URLSession.shared`, whose loading tests stand in for: the read is this task's own delegate.
         let task = URLSession.shared.dataTask(with: request)

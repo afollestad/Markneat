@@ -74,7 +74,7 @@ struct MarkneatCommands: Commands {
             ))
         }
         CommandGroup(replacing: .help) {
-            ForEach([MenuCommand.website, .gitHub, .reportIssue], id: \.self) { command in
+            ForEach([MenuCommand.website, .gitHub, .reportIssue, .privacyPolicy], id: \.self) { command in
                 Button(command.title) {
                     if let url = command.url {
                         services.system.openExternally(url)

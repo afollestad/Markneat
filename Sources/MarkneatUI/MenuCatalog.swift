@@ -121,6 +121,7 @@ package enum MenuCommand: CaseIterable {
     case website
     case gitHub
     case reportIssue
+    case privacyPolicy
 
     /// What the item says while its toggle is on, for commands whose title names the other state.
     package var alternateTitle: String? {
@@ -206,6 +207,7 @@ package enum MenuCommand: CaseIterable {
         case .website: "Markneat Website"
         case .gitHub: "Markneat on GitHub"
         case .reportIssue: "Report an Issue"
+        case .privacyPolicy: "Privacy Policy"
         }
     }
 
@@ -282,7 +284,7 @@ package enum MenuCommand: CaseIterable {
              .insertTags, .insertFootnote:
             .insert
         case .toggleSource, .toggleOutline, .showAllFiles, .zoomIn, .zoomOut, .actualSize: .view
-        case .website, .gitHub, .reportIssue: .help
+        case .website, .gitHub, .reportIssue, .privacyPolicy: .help
         default: .file
         }
     }
@@ -308,12 +310,13 @@ package enum MenuCommand: CaseIterable {
         }
     }
 
-    /// Where the Help menu's commands go.
+    /// Where the Help menu's commands go. App Review requires the privacy policy in the app too.
     package var url: URL? {
         switch self {
         case .website: URL(string: "https://markneat.af.codes")
         case .gitHub: URL(string: "https://github.com/afollestad/markneat")
         case .reportIssue: URL(string: "https://github.com/afollestad/markneat/issues/new")
+        case .privacyPolicy: URL(string: "https://markneat.af.codes/privacy.html")
         default: nil
         }
     }

@@ -6,7 +6,7 @@ import Synchronization
 /// they load without the network. While `holds` is set, each request waits unanswered until `release()`: a print or a
 /// screen can be caught mid-load; `holdsEnd` sends the headers (with any `headers` given) and the body at once, but not
 /// its end; `isOffline` fails each request as an unreachable server would, and `status` answers with another status.
-/// `requests` counts the requests it has seen, observably, for `waitUntil`.
+/// `requests` counts the requests it has seen, observably, for `waitUntil`; `allowedCookies` says whether any took cookies.
 @MainActor
 @Observable
 public final class TestImageHost {
@@ -30,6 +30,10 @@ public final class TestImageHost {
     public var status: Int {
         get { core.status }
         set { core.status = newValue }
+    }
+
+    public var allowedCookies: Bool {
+        core.allowedCookies
     }
 
     public init(serving data: Data, holds: Bool = false, holdsEnd: Bool = false, headers: [String: String] = [:]) {
@@ -63,6 +67,7 @@ private final class TestImageHostCore: @unchecked Sendable {
         var data: Data
         var isOffline = false
         var status = 200
+        var allowedCookies = false
         var holds: Bool
         var holdsEnd: Bool
         var held: [HeldRequest] = []
@@ -88,12 +93,19 @@ private final class TestImageHostCore: @unchecked Sendable {
         set { state.withLock { $0.status = newValue } }
     }
 
+    var allowedCookies: Bool {
+        state.withLock { $0.allowedCookies }
+    }
+
     init(data: Data, holds: Bool, holdsEnd: Bool, headers: [String: String]) {
         self.headers = headers
         state = Mutex(State(data: data, holds: holds, holdsEnd: holdsEnd))
     }
 
     func received(_ request: HeldRequest) {
+        if request.request.request.httpShouldHandleCookies {
+            state.withLock { $0.allowedCookies = true }
+        }
         onRequest()
         guard !isOffline else {
             request.fail()

@@ -54,6 +54,14 @@ struct SnapshotTests {
         try assertMobileSnapshot(RecentlyDeletedScreen(model: model))
     }
 
+    @Test func settingsList() throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let services = MobileServices(profile: profile).services
+
+        try assertMobileSnapshot(SettingsSheet(model: services.settingsWindow))
+    }
+
     @Test func appearanceSettings() throws {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }

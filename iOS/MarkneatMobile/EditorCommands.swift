@@ -201,6 +201,9 @@ struct EditorMenus: Commands {
         CommandMenu("Insert") {
             InsertMenuItems(window: window, route: .responderChain)
         }
+        CommandGroup(after: .help) {
+            PrivacyPolicyLink()
+        }
     }
 }
 
