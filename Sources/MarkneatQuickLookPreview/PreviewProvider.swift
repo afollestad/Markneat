@@ -11,6 +11,9 @@ import UIKit
 /// Quick Look's preview of a Markdown file: the note as an exported page shows it (`PreviewPage`), which Quick Look
 /// renders itself, so the extension hosts no view. `Resources/MarkneatQuickLookPreview-Info.plist` names this class
 /// for both apps' extensions: the iOS one builds this file in `iOS/project.yml`.
+///
+/// For a file Quick Look downloads itself (only in iCloud, and swiped to or opened from Files' menu), iOS never asks a
+/// data-based extension, and the spinner stays. A view controller would show the file, but can't open links or print.
 final class PreviewProvider: QLPreviewProvider, QLPreviewingController {
     func providePreview(for request: QLFilePreviewRequest) async throws -> QLPreviewReply {
         let url = request.fileURL
