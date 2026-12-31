@@ -14,6 +14,8 @@ import MarkneatKit
 /// Everything a session changes undoes as one step, recorded as it ends: when Writing Tools goes inactive, or before an
 /// edit of the person's own (typing, undo, a command), which also stops it, since its offsets would no longer fit.
 package final class WritingToolsSession: NSObject {
+    static let stepName = "Writing Tools"
+
     weak var engine: BlockListEngine?
     /// The canvas's, which the host holds (`makeCoordinator()`).
     package private(set) weak var coordinator: WritingToolsCoordinator?
@@ -166,7 +168,7 @@ package final class WritingToolsSession: NSObject {
         }
         snapshot.diffs = true
         snapshot.span = changed.clamped(to: 0..<document.leaves.count)
-        engine.history.recordStructural(snapshot, named: "Writing Tools")
+        engine.history.recordStructural(snapshot, named: Self.stepName)
     }
 
     /// Before an edit of the person's own: the session's changes become their own step, and Writing Tools stops, since

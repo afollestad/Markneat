@@ -28,6 +28,26 @@ extension BlockListEngine {
         }
     }
 
+    /// Whether `undo()` has a step to put back. A Writing Tools session's changes count before they're recorded: on iOS, its
+    /// panel's Undo button does nothing while this is false.
+    package var canUndo: Bool {
+        guard isEditable, let manager = controller?.undoManager else {
+            return false
+        }
+        return writingTools.changed != nil || manager.canUndo
+    }
+
+    /// Whether `redo()` has a step to put back. A composition's edit or a Writing Tools session's changes, once recorded,
+    /// leave none.
+    package var canRedo: Bool {
+        isEditable && !isComposing && writingTools.changed == nil && controller?.undoManager.canRedo == true
+    }
+
+    /// The name of the step `undo()` would put back, empty when there's none.
+    package var undoActionName: String {
+        writingTools.changed == nil ? controller?.undoManager.undoActionName ?? "" : WritingToolsSession.stepName
+    }
+
     /// Edit ▸ Undo. A composition is committed first rather than lost to the snapshot undo puts back: into the current
     /// run of typing when it's in that run's block (so this undo takes both), or else as a step of its own. False when
     /// the app refuses edits now, which the host answers with a beep.

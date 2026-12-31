@@ -1,3 +1,4 @@
+import MarkneatEditorCore
 import UIKit
 
 /// The canvas's undo: `EditHistory`'s steps, through the engine, which lands a composition and asks the app first.
@@ -9,31 +10,31 @@ final class HistoryUndoManager: UndoManager {
         super.init()
     }
 
-    private var history: UndoManager? {
-        canvas?.list?.controller?.undoManager
+    private var engine: BlockListEngine? {
+        canvas?.list?.engine
     }
 
     override var canUndo: Bool {
-        canvas?.list?.engine.isEditable == true && history?.canUndo == true
+        engine?.canUndo == true
     }
 
     override var canRedo: Bool {
-        canvas?.list?.engine.isEditable == true && history?.canRedo == true && canvas?.list?.engine.isComposing == false
+        engine?.canRedo == true
     }
 
     override var undoActionName: String {
-        history?.undoActionName ?? ""
+        engine?.undoActionName ?? ""
     }
 
     override var redoActionName: String {
-        history?.redoActionName ?? ""
+        engine?.controller?.undoManager.redoActionName ?? ""
     }
 
     override func undo() {
-        _ = canvas?.list?.engine.undo()
+        _ = engine?.undo()
     }
 
     override func redo() {
-        _ = canvas?.list?.engine.redo()
+        _ = engine?.redo()
     }
 }

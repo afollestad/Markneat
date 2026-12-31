@@ -22,11 +22,13 @@ extension BlockListView {
         }
         switch item.action {
         case #selector(TextBlockView.undo(_:)):
-            (item as? NSMenuItem)?.title = manager.undoMenuItemTitle
-            return isEditable && manager.canUndo
+            let name = engine.undoActionName
+            // The title made for an empty name ends in a space.
+            (item as? NSMenuItem)?.title = name.isEmpty ? manager.undoMenuItemTitle : manager.undoMenuTitle(forUndoActionName: name)
+            return engine.canUndo
         case #selector(TextBlockView.redo(_:)):
             (item as? NSMenuItem)?.title = manager.redoMenuItemTitle
-            return isEditable && manager.canRedo && !engine.isComposing
+            return engine.canRedo
         default:
             return nil
         }

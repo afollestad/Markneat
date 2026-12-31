@@ -80,6 +80,27 @@ extension EditorWindowTests {
         #expect(editing.markdown == rewritten)
     }
 
+    /// With nothing else to undo, and a step to redo, which the session's change ends.
+    @Test
+    func aSessionUnderWayCanBeUndone() throws {
+        let editing = Editing(Self.rewriteMarkdown)
+        defer { editing.close() }
+        editing.place(0, 0)
+        editing.type("X")
+        editing.list.undo()
+        let undo = NSMenuItem(title: "", action: #selector(TextBlockView.undo(_:)), keyEquivalent: "")
+        let redo = NSMenuItem(title: "", action: #selector(TextBlockView.redo(_:)), keyEquivalent: "")
+        let rewriter = try Rewriter(editing)
+        #expect(editing.list.validateUndo(undo) == false && editing.list.validateUndo(redo) == true)
+
+        #expect(rewriter.replace("One para", with: "The first paragraph"))
+        #expect(editing.list.validateUndo(undo) == true && undo.title == "Undo Writing Tools")
+        #expect(editing.list.validateUndo(redo) == false)
+        editing.list.undo()
+        #expect(editing.markdown == Self.rewriteMarkdown)
+        #expect(editing.list.validateUndo(undo) == false && undo.title == "Undo")
+    }
+
     /// A change into code is refused, and the document stays as it was.
     @Test
     func writingToolsLeavesCodeAlone() throws {

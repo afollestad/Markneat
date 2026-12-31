@@ -113,6 +113,24 @@ extension SnapshotTests {
         #expect(editor.markdown.contains("| v1! |"))
     }
 
+    /// Writing Tools' panel has an Undo button, which asks the canvas's undo manager.
+    @Test func aRewriteUnderWayCanBeUndone() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("Helo\n", caretAt: DocumentPosition(index: 0, offset: 0))
+        let session = editor.view.engine.writingTools
+        let undo = try #require(editor.view.canvas.undoManager)
+        #expect(!undo.canUndo)
+
+        let coordinator = try #require(session.coordinator)
+        session.writingToolsCoordinator(coordinator, willChangeTo: .interactiveResting) {}
+        let context = try #require(session.makeContexts(for: .fullDocument).first)
+        #expect(session.replace(NSRange(location: 0, length: 4), in: context, with: NSAttributedString(string: "Hello")) != nil)
+        #expect(undo.canUndo && undo.undoActionName == "Writing Tools")
+        undo.undo()
+        #expect(editor.markdown == "Helo\n")
+    }
+
     @Test func aReadOnlyNoteTakesNoEdits() async throws {
         let editor = try Editor()
         defer { editor.close() }
