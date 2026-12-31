@@ -89,7 +89,7 @@ extension SnapshotTests {
 }
 
 /// Counts what a text view tells the keyboard.
-private final class KeyboardStub: NSObject, UITextInputDelegate {
+final class KeyboardStub: NSObject, UITextInputDelegate {
     private(set) var calls = 0
 
     func selectionWillChange(_ textInput: (any UITextInput)?) {

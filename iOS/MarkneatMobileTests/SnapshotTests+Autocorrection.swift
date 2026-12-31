@@ -74,6 +74,25 @@ extension SnapshotTests {
         #expect(editor.markdown == "One thXe\n\nTwo\n")
     }
 
+    /// Being told of a selection change has the keyboard drop Shift.
+    @Test(arguments: [false, true]) func boldWithNoWordToCorrectTellsTheKeyboardNothing(afterASpace: Bool) throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("Two\n", caretAt: DocumentPosition(index: 0, offset: afterASpace ? 3 : 0))
+        let canvas = editor.view.canvas
+        if afterASpace {
+            canvas.insertText(" ")
+        }
+        let keyboard = KeyboardStub()
+        canvas.inputDelegate = keyboard
+
+        canvas.runEditorCommand(MenuCommand.bold.editorCommand)
+        #expect(keyboard.calls == 0)
+        canvas.insertText("A")
+
+        #expect(editor.markdown == (afterASpace ? "Two **A**\n" : "**A**Two\n"))
+    }
+
     /// As UIKit underlines an accepted correction: a line at a time, from each range's end, up to the word's end.
     @Test func anUnderlinesLineWalkStopsAtTheBlocksEnd() throws {
         let editor = try Editor()
