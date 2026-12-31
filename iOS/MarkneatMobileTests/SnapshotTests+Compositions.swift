@@ -92,6 +92,24 @@ extension SnapshotTests {
         #expect(canvas.markedTextRange != nil)
     }
 
+    /// A link in the caret's block is the list's tap's, not the text interaction's.
+    @Test func typingAfterATapOnALinkUndoesApartFromTheComposition() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One [link](https://example.com)\n", caretAt: DocumentPosition(index: 0, offset: 3))
+        let canvas = editor.view.canvas
+        let link = Place(DocumentPosition(index: 0, offset: 6))
+        let point = canvas.caretRect(for: link)
+        canvas.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
+
+        editor.view.tapped(at: CGPoint(x: point.midX, y: point.midY))
+        canvas.insertText("Z")
+        try #require(editor.markdown.contains("Z"))
+        canvas.undoManager?.undo()
+
+        #expect(editor.markdown == "Oneか [link](https://example.com)\n")
+    }
+
     @Test func theAppLandsACompositionBeforeItActs() throws {
         let editor = try Editor()
         defer { editor.close() }

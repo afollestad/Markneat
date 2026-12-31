@@ -80,6 +80,8 @@ extension BlockListEngine {
             return
         }
         host.commitMarkedText()
+        // Return goes back into the block at a caret of its own.
+        history.breakTypingRun()
         selection = nil
         blockSelection = blocks
         collapseBlockSelections()

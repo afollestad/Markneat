@@ -34,6 +34,22 @@ extension SnapshotTests {
         #expect(editor.view.canvas.editedBlock?.textSelection == NSRange(location: 3, length: 0))
     }
 
+    @Test func typingAfterAnArrowKeyUndoesApart() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n", caretAt: DocumentPosition(index: 0, offset: 3))
+        let canvas = editor.view.canvas
+        let arrow = try #require(canvas.keyCommands?.first { $0.input == UIKeyCommand.inputLeftArrow && $0.modifierFlags == .alternate })
+
+        canvas.insertText(" two")
+        _ = canvas.perform(arrow.action, with: arrow)
+        canvas.insertText("x")
+        try #require(editor.markdown == "One xtwo\n")
+        canvas.undoManager?.undo()
+
+        #expect(editor.markdown == "One two\n")
+    }
+
     /// As the software keyboard's Backspace does it: the character before the caret selected, then `deleteBackward()`.
     @Test func theKeyboardsBackspaceAtAListsStartTakesItsMarker() throws {
         let editor = try Editor()

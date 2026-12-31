@@ -22,6 +22,7 @@ extension BlockListEngine {
         guard let document, range.location != NSNotFound, !NSEqualRanges(range, selectedDocumentRange()) else {
             return
         }
+        caretMovedByHand()
         let text = DocumentText(document)
         // The string's end is the last block's end, which the break after it stands for.
         let last = max(text.length - 1, 0)

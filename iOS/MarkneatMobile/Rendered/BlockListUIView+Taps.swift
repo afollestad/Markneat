@@ -17,6 +17,7 @@ extension BlockListUIView {
             return
         }
         if point.y > engine.contentBottom {
+            canvas.settleInput()
             commitMarkedText()
             engine.clickedBelowLastBlock()
             return
@@ -24,9 +25,9 @@ extension BlockListUIView {
         guard let position = engine.position(at: point) else {
             return
         }
-        engine.caretMovedByHand()
         // A composition lands first, which can move what's after it.
         let place = engine.commitMarkedText(carrying: position).position
+        engine.caretMovedByHand()
         guard engine.takesCaret(place.index) else {
             // The gap below a divider goes to the block below, as on the Mac; the divider itself is selected whole.
             if point.y > engine.blockBottom(ofLeaf: place.index, engine.columnGeometry()) {

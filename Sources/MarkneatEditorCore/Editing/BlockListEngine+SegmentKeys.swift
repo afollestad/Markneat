@@ -19,14 +19,12 @@ extension BlockListEngine {
             guard let landed = wordAcrossSegments(from: right ? NSMaxRange(selection) : location, in: view, forward: right) else {
                 return false
             }
-            history.breakTypingRun()
             placeCaret(at: landed.position, upstream: landed.upstream)
             return true
         case .moveToParagraphStart, .moveToParagraphEnd:
             guard let edge = paragraphEdgeAcrossSegments(from: location, in: view, forward: command == .moveToParagraphEnd, step: false) else {
                 return false
             }
-            history.breakTypingRun()
             placeCaret(at: edge)
             return true
         case .moveLeft, .moveBackward, .deleteBackward:
@@ -40,7 +38,6 @@ extension BlockListEngine {
             return false
         }
         guard command.isDeletion else {
-            history.breakTypingRun()
             placeCaret(at: DocumentPosition(index: leafIndex, offset: forward ? range.upperBound : range.lowerBound), upstream: !forward)
             return true
         }

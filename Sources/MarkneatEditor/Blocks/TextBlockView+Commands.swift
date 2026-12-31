@@ -75,6 +75,9 @@ extension TextBlockView {
         if let list, list.selectionHolds(event, in: self) {
             return list.canvas.menu(for: event)
         }
+        // AppKit selects the word under the pointer, which a correction from the menu then replaces.
+        list?.commitMarkedText()
+        list?.engine.caretMovedByHand()
         let menu = super.menu(for: event) ?? NSMenu()
         var items = list?.controller?.contextMenuItems?() ?? []
         if tableLook != nil {

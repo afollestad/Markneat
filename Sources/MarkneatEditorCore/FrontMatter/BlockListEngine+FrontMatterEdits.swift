@@ -418,6 +418,7 @@ extension BlockListEngine {
     /// The keyboard goes back to the note: where a command opened the header from, else below the header; with nothing
     /// there, to the canvas.
     package func leaveFrontMatterHeader() {
+        caretMovedByHand()
         if let back = frontMatterReturnPosition() {
             placeCaretOrTakeKeyboard(at: back)
             return

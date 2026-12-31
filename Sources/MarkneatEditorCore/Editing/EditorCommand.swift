@@ -38,6 +38,18 @@ package enum EditorCommand: Hashable {
     /// (the slash menu, the caret's column for ↑ and ↓).
     case other
 
+    /// Whether it moves the caret or an end of the selection: not a page key, which only scrolls.
+    var movesCaret: Bool {
+        switch self {
+        case .moveUp, .moveDown, .moveLeft, .moveRight, .moveBackward, .moveForward, .moveWordLeft, .moveWordRight,
+             .moveToLineStart, .moveToLineEnd, .moveToParagraphStart, .moveToParagraphEnd, .moveToDocumentStart,
+             .moveToDocumentEnd, .extend:
+            true
+        default:
+            false
+        }
+    }
+
     var isDeletion: Bool {
         switch self {
         case .deleteBackward, .deleteForward, .deleteOther:

@@ -276,10 +276,12 @@ public final class EditorController {
     /// view, putting the caret at its start. Returns whether the block was found.
     @discardableResult
     public func jump(toBlock id: BlockID, near leaf: Int) -> Bool {
+        engine?.host.commitMarkedText()
         guard let engine, let document = engine.document, let found = DocumentOutline.leaf(of: id, near: leaf, in: document) else {
             return false
         }
         engine.scroll(toLeaf: found)
+        engine.caretMovedByHand()
         if engine.isEditable {
             engine.placeCaretOrTakeKeyboard(at: DocumentPosition(index: found, offset: 0))
         } else {
@@ -328,6 +330,7 @@ public final class EditorController {
                 }
                 return
             }
+            engine.caretMovedByHand()
             // Its blocks mounted first: their views can show spaces a save dropped.
             engine.placeCaret(at: start)
             engine.mountingInPlace(end, upstream: true) {

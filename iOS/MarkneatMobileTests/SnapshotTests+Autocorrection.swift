@@ -88,6 +88,22 @@ extension SnapshotTests {
         #expect(editor.markdown == "One thXe\n\nTwo\n")
     }
 
+    @Test func typingAfterATapBelowTheTextUndoesApartFromTheCorrection() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One teh two\n", caretAt: DocumentPosition(index: 0, offset: 7))
+        let canvas = editor.view.canvas
+        let input = CorrectionAccepter(replacing: 4..<7, inLeaf: 0, with: "the")
+        canvas.inputDelegate = input
+
+        editor.view.tapped(at: CGPoint(x: 100, y: editor.view.engine.contentBottom + 20))
+        canvas.insertText("Z")
+        #expect(editor.markdown == "One the twoZ\n")
+        canvas.undoManager?.undo()
+
+        #expect(editor.markdown == "One the two\n")
+    }
+
     /// Being told of a selection change has the keyboard drop Shift.
     @Test(arguments: [false, true]) func boldWithNoWordToCorrectTellsTheKeyboardNothing(afterASpace: Bool) throws {
         let editor = try Editor()

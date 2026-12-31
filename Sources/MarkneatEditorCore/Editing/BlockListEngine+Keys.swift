@@ -13,12 +13,21 @@ extension BlockListEngine {
         if performSlashMenuKey(command) {
             return true
         }
+        // Whether the list or the block then takes it.
+        if command.movesCaret {
+            history.breakTypingRun()
+        }
         guard let document = document, let item = item(of: view) else {
             return false
         }
         if case .extend(let move) = command {
             return extendSelection(move, in: view, item: item)
         }
+        return perform(command, in: view, item: item, of: document)
+    }
+
+    /// `perform(_:in:)` for a key that isn't a Shift-move, in `view`, `document`'s item `item`.
+    private func perform(_ command: EditorCommand, in view: any BlockTextHosting, item: Int, of document: MarkdownDocument) -> Bool {
         let leafIndex = index.leaf(ofItem: item)
         let kind = document.leaves[leafIndex].kind
         let selection = view.textSelection
@@ -307,7 +316,6 @@ extension BlockListEngine {
             view.selectText(NSRange(location: upward ? 0 : end, length: 0))
             return
         }
-        history.breakTypingRun()
         let point = targetView.viewPoint(fromCanvas: CGPoint(x: caretX, y: 0))
         var line = upward ? lastLineRect(in: targetView) : firstLineRect(in: targetView)
         // In a table row, the lines of the cell below or above the caret.
@@ -346,7 +354,6 @@ extension BlockListEngine {
         guard let target = editableItem(from: item, step: backward ? -1 : 1) else {
             return
         }
-        history.breakTypingRun()
         // The end as the block shows it (`BlockListEngine.placeCaret` clamps to its text), which a save may have read back shorter.
         placeCaret(at: DocumentPosition(index: index.leaf(ofItem: target), offset: backward ? Int.max : 0))
     }

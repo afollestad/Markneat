@@ -36,6 +36,7 @@ extension BlockListEngine {
     /// A click below the last block: the caret goes to its end, or, after a block that doesn't take typing at its end
     /// (code, a table, a divider, an image), to a paragraph made there (`addPlaceholder(inLastBlock:named:)`).
     package func clickedBelowLastBlock() {
+        caretMovedByHand()
         ensureABlock()
         guard let document, let last = document.leaves.last else {
             return

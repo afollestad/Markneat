@@ -234,8 +234,8 @@ extension BlockListEngine {
         view.placeCaret(atLocation: isPlaceholder ? 0 : min(max(offset, 0), length))
     }
 
-    /// The person moved the caret by clicking: the next arrow press starts from where it is, and typing starts a new
-    /// undo step.
+    /// The person moved the caret other than by a key (`perform(_:in:)`): the next arrow press starts from where it is, and
+    /// typing starts a new undo step. Commit marked text first, where there may be any: it starts a run as it lands.
     package func caretMovedByHand() {
         stickyX = nil
         history.breakTypingRun()
