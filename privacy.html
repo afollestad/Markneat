@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Markneat Privacy Policy</title>
+    <meta name="description" content="How Markneat handles your notes, iCloud sync, sharing, and data.">
+    <link rel="canonical" href="https://markneat.af.codes/privacy.html">
+
+    <meta name="theme-color" content="#fdf8f7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#150d0e" media="(prefers-color-scheme: dark)">
+
+    <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+
+    <link rel="stylesheet" href="styles/index-common.css">
+    <link rel="stylesheet" href="styles/privacy.css">
+
+    <link rel="stylesheet" href="styles/index-dark.css" id="theme-dark" media="(prefers-color-scheme: dark)">
+    <link rel="stylesheet" href="styles/index-light.css" id="theme-light"
+        media="(prefers-color-scheme: no-preference), (prefers-color-scheme: light)">
+
+    <script src="scripts/dark-mode.js"></script>
+</head>
+
+<body>
+    <div class="band" aria-hidden="true"></div>
+
+    <header class="policy-bar">
+        <a class="policy-home" href="./">
+            <picture class="policy-icon">
+                <source srcset="images/app-icon-dark.png" data-theme="dark" media="(prefers-color-scheme: dark)">
+                <img src="images/app-icon-light.png" alt="" width="256" height="256" decoding="async">
+            </picture>
+            Markneat
+        </a>
+        <button class="top-btn theme-toggle" id="theme-toggle" type="button" aria-label="Dark mode">
+            <svg class="icon-sun" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
+            </svg>
+            <svg class="icon-moon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+        </button>
+    </header>
+
+    <!-- Change the policy's text only with the apps' data handling, and update the
+         effective date with it (AGENTS.md). -->
+    <main class="policy">
+        <header>
+            <h1>Markneat Privacy Policy</h1>
+            <p class="meta">Effective <time datetime="2026-12-30">December 30, 2026</time></p>
+        </header>
+
+        <div class="summary">
+            <p><strong>The short version:</strong></p>
+            <ul>
+                <li>Markneat has no accounts, analytics, ads, or tracking, and never sends the developer your notes or anything about you.</li>
+                <li>Your notes stay in the folders you choose, or in iCloud workspaces that sync through your own iCloud account.</li>
+                <li>The text of the notes you lock, and the images only they show, are encrypted with your notes password. We don’t have it, and neither does Apple.</li>
+                <li>When you share a note, the others on it get the note, the names of the folders it’s in, and your name.</li>
+            </ul>
+        </div>
+
+        <h2>Who we are</h2>
+        <p>Markneat is a Markdown editor for the Mac, iPhone, iPad, and Apple Watch by Aidan Follestad (“we”, “us”). This policy covers all of its apps. It explains what they do with your information, where it goes, and the choices you have.</p>
+
+        <h2>What we receive</h2>
+        <p>Markneat sends us nothing, and we don’t run any servers, so your notes and settings never reach us. Three things can, which we use only to answer you and to find and fix problems in Markneat:</p>
+        <ul>
+            <li>What you send us yourself, covered under Contact below.</li>
+            <li>The diagnostics you choose to share through Apple, covered under Diagnostics below.</li>
+            <li><a href="https://developer.apple.com/icloud/logs">Logs from Apple</a> of the requests Markneat’s apps make to iCloud: when each was made, what kind it was, the type of device and its system version, and an anonymous ID. They don’t show who you are or what’s in your notes. Apple keeps them, and we don’t save copies.</li>
+        </ul>
+        <p>Beyond that:</p>
+        <ul>
+            <li>Markneat has no accounts, and never asks for your contact details.</li>
+            <li>It includes no analytics, advertising, crash-reporting, or tracking tools.</li>
+            <li>We don’t track you across other companies’ apps or websites, and we don’t sell or share your information.</li>
+        </ul>
+
+        <h2>Where your notes are kept</h2>
+        <ul>
+            <li><strong>Folders you choose.</strong> Markneat edits the files in them where they are, and doesn’t upload them. If a folder belongs to a service such as iCloud Drive or Dropbox, that service syncs it under its own privacy policy.</li>
+            <li><strong>iCloud workspaces.</strong> Markneat keeps these on your device, and syncs them through your own iCloud account to your other devices. Workspace names, pinned notes, and the settings your devices share sync too. So do your notes password’s hint and what your devices use to check that you typed the right one, but never the password itself. The name of the device you edit on goes with each note that isn’t shared.</li>
+        </ul>
+        <p>iCloud sync uses Apple’s CloudKit, in the parts of it that belong to you and the people you share with. We can’t see what’s there, and Apple handles it under <a href="https://www.apple.com/legal/privacy/">its privacy policy</a>. You can turn sync off in Markneat’s Settings, under iCloud, which leaves what’s already in iCloud there. On Apple Watch, that stops your notes from syncing, but not your settings or your notes password’s hint.</p>
+
+        <h2>How it’s encrypted</h2>
+        <p>What Markneat keeps in iCloud is always encrypted on its way there and on Apple’s servers. Who holds the keys depends on whether you’ve turned on <a href="https://support.apple.com/en-us/102651">Advanced Data Protection</a> for iCloud. Where something is end-to-end encrypted, not even Apple can read it.</p>
+        <table>
+            <thead>
+                <tr><th scope="col">In iCloud</th><th scope="col">Without Advanced Data Protection</th><th scope="col">With it</th></tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td data-label="In iCloud">Notes and their files</td>
+                    <td data-label="Without Advanced Data Protection">Encrypted, with keys Apple holds</td>
+                    <td data-label="With Advanced Data Protection">End-to-end encrypted</td>
+                </tr>
+                <tr>
+                    <td data-label="In iCloud">Notes you share, and their files</td>
+                    <td data-label="Without Advanced Data Protection">Encrypted, with keys Apple holds</td>
+                    <td data-label="With Advanced Data Protection">End-to-end encrypted only if everyone on the note has it on too, and never if anyone with the link can open it</td>
+                </tr>
+                <tr>
+                    <td data-label="In iCloud">The text of locked notes, and images only they show</td>
+                    <td data-label="Without Advanced Data Protection">End-to-end encrypted</td>
+                    <td data-label="With Advanced Data Protection">End-to-end encrypted</td>
+                </tr>
+            </tbody>
+        </table>
+        <p>Some details are never end-to-end encrypted, such as when something was last changed, and the name of a note you share.</p>
+        <p>On your device, notes that aren’t locked are ordinary files, protected as your other files are.</p>
+
+        <h2>Sharing notes</h2>
+        <p>You can share a note in an iCloud workspace with the people you invite, or with anyone who has its link. Sharing goes through iCloud, between your account and theirs.</p>
+        <ul>
+            <li><strong>What the others get:</strong> the note, the images, video, audio, and PDFs that go with it, and the names of the folders it’s in, though Markneat doesn’t show them those names. A file you take out of a shared note stays shared until you delete the file or stop sharing the note.</li>
+            <li><strong>Your name:</strong> everyone on a shared note can see who else is on it, even those who only view it, by the name iCloud gives. Your edits carry your name too. If iCloud gives none, or hasn’t yet, a Mac uses your Mac account’s full name.</li>
+            <li><strong>The note’s name</strong> goes to Apple as the share’s title, where Apple can read it, even if the note is locked.</li>
+            <li><strong>Who’s on it:</strong> Markneat keeps the names of the people on a shared note on your devices, and who edited it recently. For a note you own, it also keeps the email address or phone number each person was invited at. The list of people is deleted when sharing ends, but the names of those who edited the note can stay on your devices.</li>
+        </ul>
+        <p>You can stop sharing a note, or remove someone from it, from the same place you shared it. The others’ copies then move to their Trash or Recently Deleted, once their devices sync, but a copy with changes that hadn’t synced stays with them. Once someone has a note, they can keep copies of it. You can also send a copy of a note, or export it, to an app or person you choose, who then handles it under their own privacy policy.</p>
+
+        <h2>Locked notes</h2>
+        <p>Locking a note encrypts its text, and the images in its workspace that only locked notes show, wherever the file goes.</p>
+        <ul>
+            <li><strong>Your notes password</strong> is never stored or sent anywhere. We can’t recover it, or open your locked notes.</li>
+            <li><strong>Its hint</strong>, if you give one, goes to iCloud while workspaces or settings sync, and isn’t protected by the lock. Without Advanced Data Protection, Apple could read it, so don’t put the password in it.</li>
+            <li><strong>Face ID, Touch ID, or your passcode</strong> can open your locked notes instead. Markneat then keeps the key to them in your device’s Keychain, on that device alone. Your device does the check, and Markneat never sees your face, fingerprint, or passcode.</li>
+            <li><strong>What stays readable:</strong> the note’s name, images that a note that isn’t locked also shows or links to, images kept outside the note’s workspace, PDFs, video, and audio, any copies made before you locked it, anything you export or print from it, and changes made on another device that hadn’t synced when you locked it, which are kept beside the note in a copy that isn’t locked.</li>
+            <li><strong>Sharing a locked note</strong> means giving the others your notes password, which opens all your locked notes.</li>
+        </ul>
+
+        <h2>Apple Intelligence</h2>
+        <p>On a Mac, iPhone, or iPad with Apple Intelligence, Markneat writes a short line about each note for the sidebar and widgets. Apple’s model does this on your device, so the note’s text isn’t sent anywhere. Locked notes are left out.</p>
+        <p>Writing Tools are Apple’s, and only work on text when you ask them to. They can send that text to Apple’s servers, or to ChatGPT if you choose it. They’re off in locked notes.</p>
+
+        <h2>Images from the web</h2>
+        <p>A note can show an image that’s on a website. Markneat hides these until you choose to load them for that note, and then loads them whenever you open it. To stop that, take the image out of the note. The site can see your IP address, that you use Markneat, and its version and your system’s, much as when you visit it in a browser. Unlike a browser, Markneat takes no cookies from it. Quick Look previews and widgets never load them.</p>
+
+        <h2>Update checks on the Mac</h2>
+        <p>The Mac app asks GitHub for new versions when it opens and every 6 hours, and downloads one only when you choose to. GitHub sees your IP address and your version of Markneat, and handles them under <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">its privacy statement</a>. You can turn these checks off in Settings, under Updates. The other apps update through the App Store.</p>
+
+        <h2>What’s kept on your device</h2>
+        <p>Besides your notes, Markneat keeps what it needs to work on your device:</p>
+        <ul>
+            <li><strong>Settings and history:</strong> your settings, the files and folders you opened lately, and what was open and pinned.</li>
+            <li><strong>Summaries and tags:</strong> the lines under your notes in the sidebar, and each note’s tags.</li>
+            <li><strong>Unfinished sketches</strong> on iPhone and iPad, until you finish or discard them, or for about 30 days.</li>
+            <li><strong>Widgets:</strong> the names of your recent and pinned notes, with a summary or the start of each. A locked note shows only its name. The names show even while your device is locked. Your device’s settings decide whether the summaries do: on an iPhone, under Face ID &amp; Passcode, and on an Apple Watch, for the Always On display.</li>
+            <li><strong>Web images</strong> you loaded, for a while, so they needn’t load again. Images in locked notes aren’t kept.</li>
+            <li><strong>Sync records:</strong> what each note last synced as, and the people on shared notes, as above. For notes that aren’t locked, that includes a copy of the text, for merging edits.</li>
+            <li><strong>A backup</strong> of your iCloud workspaces, made before a device first syncs with an iCloud account. Markneat deletes it the first time it opens after 30 days.</li>
+        </ul>
+
+        <h2>Deleting your data</h2>
+        <ul>
+            <li><strong>Notes:</strong> on a Mac, deleted notes go to the Trash. On iPhone, iPad, and Apple Watch, they wait in Recently Deleted until you delete them there, or until Markneat first opens after 30 days. A note from another app’s folder may go to that app’s own trash instead.</li>
+            <li><strong>Synced notes:</strong> deleting one also deletes it from iCloud, and moves it to the Trash or Recently Deleted on your other devices, once each has synced.</li>
+            <li><strong>Shared notes:</strong> deleting a note you share ends sharing. The others’ copies move to their Trash or Recently Deleted, and a copy with changes that hadn’t synced stays with them. Deleting a note someone shared with you only takes it off your devices, and it stays in their iCloud.</li>
+            <li><strong>Everything in iCloud:</strong> you can delete all of Markneat’s iCloud data in your device’s iCloud settings, under storage. The notes on your devices stay, but notes you share stop being shared, as when you delete them.</li>
+            <li><strong>Backups:</strong> backups of your devices can include your notes and what Markneat keeps. Manage those in your backup settings.</li>
+            <li><strong>Removing the app from an iPhone, iPad, or Apple Watch</strong> deletes the iCloud workspaces and everything else Markneat keeps in its own storage there. It doesn’t delete what’s in iCloud or in folders you opened from the Files app, and the key to your locked notes may stay in the device’s Keychain, where only Markneat can use it. To remove the key first, turn off opening notes with Face ID, Touch ID, or your passcode in Settings, under Notes Password.</li>
+            <li>
+                <strong>Removing the app from a Mac</strong> leaves its data, and can leave the key to your locked notes in the Mac’s Keychain. To remove the key first, turn off opening notes with Touch ID or your Mac’s password in Settings, under Notes Password. To delete the rest, choose Go to Folder in Finder’s Go menu for each of these that’s there, and move it to the Trash:
+                <ul>
+                    <li><code>~/Library/Application Support/com.afollestad.markneat</code>, which <strong>holds the notes in your iCloud workspaces</strong></li>
+                    <li><code>~/Library/Containers/com.afollestad.markneat.widgets</code></li>
+                    <li><code>~/Library/Group Containers/DHWPN889K5.com.afollestad.markneat</code></li>
+                    <li><code>~/Library/Caches/com.afollestad.markneat</code></li>
+                    <li><code>~/Library/Caches/CloudKit/com.afollestad.markneat</code></li>
+                    <li><code>~/Library/HTTPStorages/com.afollestad.markneat</code></li>
+                    <li><code>~/Library/Preferences/com.afollestad.markneat.plist</code></li>
+                </ul>
+            </li>
+        </ul>
+
+        <h2>Diagnostics</h2>
+        <p>If you choose to share diagnostics with app developers in your device’s settings, Apple may provide us with crash reports and usage statistics that don’t identify you. Apple controls that sharing, and you can turn it off in Settings › Privacy &amp; Security › Analytics &amp; Improvements. See <a href="https://www.apple.com/legal/privacy/data/en/app-analytics/">Apple’s App Analytics &amp; Privacy information</a>.</p>
+
+        <h2>Children</h2>
+        <p>Markneat isn’t directed at children, and it doesn’t knowingly collect personal information from anyone, including children.</p>
+
+        <h2>Open source</h2>
+        <p>Markneat’s source code is public on <a href="https://github.com/afollestad/Markneat">GitHub</a>, so you can check for yourself what the apps do with your data.</p>
+
+        <h2>Changes to this policy</h2>
+        <p>If the way Markneat handles data changes, we’ll update this page and its effective date before the change reaches the apps.</p>
+
+        <h2>Contact</h2>
+        <p>If you have questions about this policy, email <a href="mailto:saffron_bond_1r@icloud.com">saffron_bond_1r@icloud.com</a> or open an issue on <a href="https://github.com/afollestad/Markneat/issues">GitHub</a>.</p>
+        <p>If you contact us, we receive the information you choose to include, and use it only to answer you and to find and fix problems in Markneat. Emails you send us are stored by Apple, our email provider. You can email us to have yours deleted. GitHub issues are public, so only include information you want to make public.</p>
+
+        <footer>© 2026 Aidan Follestad</footer>
+    </main>
+
+    <footer class="site-footer">
+        <p>
+            Built by <a href="https://af.codes">Aidan Follestad</a> &#8226;
+            <a href="https://github.com/afollestad/Markneat">Open source</a>
+            (<a href="https://github.com/afollestad/Markneat/blob/main/LICENSE.md">GPL-3.0</a>) &#8226;
+            <a href="privacy.html" aria-current="page">Privacy</a>
+        </p>
+    </footer>
+
+    <!-- Do NOT rename this to a generic "back to top" name (jump-to-top, back-to-top,
+         scroll-to-top): ad-block cosmetic filters hide those id/class names, which
+         makes the button vanish in browsers with a content blocker. -->
+    <button class="overview-return" id="overview-return" type="button" aria-label="Scroll to top">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="12" y1="19" x2="12" y2="5"/>
+            <polyline points="5 12 12 5 19 12"/>
+        </svg>
+    </button>
+
+    <script src="scripts/overview-return.js"></script>
+</body>
+
+</html>
