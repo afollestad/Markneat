@@ -134,11 +134,16 @@ extension BlockListCanvasUIView: UITextInput {
     }
 
     /// Runs `body` for the input system, which isn't told of its own changes, only of the others it brings.
-    private func takingInput(_ body: () -> Void) {
+    private func takingInput(movesSelection: Bool = false, _ body: () -> Void) {
+        let wasComposing = editedBlock?.hasMarkedText() == true
         changedUnderInput = false
         body()
         let changed = changedUnderInput == true
         changedUnderInput = nil
+        // Not as a drag of a selection's handle moves it, which that would end.
+        if !movesSelection, wasComposing || editedBlock?.hasMarkedText() == true {
+            followCompositionCaret()
+        }
         if changed {
             textDidChangeUnderInput()
         }
@@ -241,7 +246,12 @@ extension BlockListCanvasUIView: UITextInput {
             }
             caretMovedByHand(to: newValue)
             let upstream = Place.isUpstream(newValue.end)
-            takingInput {
+            // A tap inside a composition, not `takingInput`: the input method is told, and types next there.
+            if let block = editedBlock, let marked = block.marked, let range = local(newValue), marked.union(range) == marked {
+                block.selectText(range, upstream: upstream)
+                return
+            }
+            takingInput(movesSelection: true) {
                 if let block = editedBlock, let range = local(newValue) {
                     block.selectText(range, upstream: upstream)
                 } else {

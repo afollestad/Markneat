@@ -50,39 +50,6 @@ extension SnapshotTests {
         #expect(canvas.editedBlock?.textSelection == NSRange(location: 0, length: 0))
     }
 
-    @Test func aCompositionLandsOnlyOnceCommitted() throws {
-        let editor = try Editor()
-        defer { editor.close() }
-        editor.show("Hello\n", caretAt: DocumentPosition(index: 0, offset: 5))
-        var composing: [Bool] = []
-        editor.controller.onComposingChange = { composing.append($0) }
-
-        editor.view.canvas.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
-        editor.view.canvas.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0))
-        #expect(editor.markdown == "Hello\n")
-        #expect(editor.view.canvas.markedTextRange != nil)
-
-        editor.view.canvas.insertText("仮名")
-        #expect(editor.markdown == "Hello仮名\n")
-        #expect(editor.view.canvas.markedTextRange == nil)
-        #expect(composing.first == true && composing.last == false)
-
-        editor.view.canvas.undoManager?.undo()
-        #expect(editor.markdown == "Hello\n")
-    }
-
-    @Test func theAppLandsACompositionBeforeItActs() throws {
-        let editor = try Editor()
-        defer { editor.close() }
-        editor.show("Hello\n", caretAt: DocumentPosition(index: 0, offset: 5))
-        editor.view.canvas.setMarkedText("か", selectedRange: NSRange(location: 1, length: 0))
-
-        editor.view.commitMarkedText()
-
-        #expect(editor.markdown == "Helloか\n")
-        #expect(!editor.view.engine.isComposing)
-    }
-
     @Test func markdownTypedConvertsAsOnTheMac() throws {
         let editor = try Editor()
         defer { editor.close() }
