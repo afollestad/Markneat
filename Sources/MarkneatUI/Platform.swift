@@ -448,7 +448,9 @@ private struct PlaceChange: ViewModifier {
 }
 
 private struct FittedSheet: ViewModifier {
-    @State private var height: CGFloat = 0
+    /// Taller than any content until it's measured: an iPad's sheet that grows as it opens keeps a bottom inset its height
+    /// leaves out, and focusing a field scrolls the top out of view.
+    @State private var height: CGFloat = 1000
 
     func body(content: Content) -> some View {
         // A small iPhone's keyboard may leave less room than it takes.
