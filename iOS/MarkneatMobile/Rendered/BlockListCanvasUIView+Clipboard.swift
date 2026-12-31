@@ -53,7 +53,9 @@ extension BlockListCanvasUIView {
     }
 
     override func select(_ sender: Any?) {
+        settleInput()
         if let word = wordAtCaret() {
+            list?.engine.caretMovedByHand()
             list?.engine.select(anchor: word.lower, focus: word.upper)
         }
     }

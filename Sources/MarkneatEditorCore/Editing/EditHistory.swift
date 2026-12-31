@@ -5,7 +5,7 @@ import MarkneatKit
 /// Steps keep whole documents rather than inverse operations: the leaves are a persistent B-tree, so a snapshot shares
 /// every node the edits after it didn't touch, and undo restores it exactly. What steps from before a save keep alive,
 /// the controller bounds (`UndoMemory`). A run of typing ends when the caret is moved by hand, when another block is
-/// typed in, or at a structural edit.
+/// typed in, or at a structural edit, a paste, or Select All.
 @MainActor
 package final class EditHistory {
     weak var engine: BlockListEngine?

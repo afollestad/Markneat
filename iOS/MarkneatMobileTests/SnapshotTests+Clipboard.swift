@@ -8,6 +8,21 @@ import UniformTypeIdentifiers
 
 /// The canvas's Edit actions, through a pasteboard of the test's own.
 extension SnapshotTests {
+    @Test func anEditOverTheWordSelectPickedUndoesApartFromTyping() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One\n", caretAt: DocumentPosition(index: 0, offset: 3))
+        let canvas = editor.view.canvas
+
+        canvas.insertText(" two")
+        canvas.select(nil)
+        canvas.insertText("x")
+        try #require(editor.markdown == "One x\n")
+        canvas.undoManager?.undo()
+
+        #expect(editor.markdown == "One two\n")
+    }
+
     @Test func aSelectionAcrossBlocksCopiesCutsAndPastes() throws {
         let editor = try Editor()
         defer { editor.close() }

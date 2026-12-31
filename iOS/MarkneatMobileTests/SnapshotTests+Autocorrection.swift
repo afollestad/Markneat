@@ -25,6 +25,20 @@ extension SnapshotTests {
         ))
     }
 
+    @Test func selectSelectsTheCorrectedWord() throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One teh\n\nTwo\n", caretAt: DocumentPosition(index: 0, offset: 7))
+        let canvas = editor.view.canvas
+        let input = CorrectionAccepter(replacing: 4..<7, inLeaf: 0, with: "the")
+        canvas.inputDelegate = input
+
+        canvas.select(nil)
+        canvas.insertText("X")
+
+        #expect(editor.markdown == "One X\n\nTwo\n")
+    }
+
     @Test func aBlockMovedAfterACorrectionTakesItAlong() throws {
         let editor = try Editor()
         defer { editor.close() }

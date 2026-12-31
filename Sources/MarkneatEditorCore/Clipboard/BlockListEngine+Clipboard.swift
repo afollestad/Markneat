@@ -308,10 +308,13 @@ extension BlockListEngine {
             host.beep()
             return
         }
+        // An undo step of its own, apart from the typing before it and after.
+        history.breakTypingRun()
         if selection != nil, replaceSelection() == nil {
             return
         }
         typePasted(text)
+        history.breakTypingRun()
     }
 
     /// `text` less the line endings after it, unless it's nothing else: a copied line's own isn't a break of the paragraph

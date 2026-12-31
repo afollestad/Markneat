@@ -194,6 +194,40 @@ extension EditorWindowTests {
         #expect(editing.caret == DocumentPosition(index: 1, offset: 0))
     }
 
+    @Test
+    func deletingWhatSelectAllSelectedUndoesApartFromTyping() {
+        let editing = Editing("One\n")
+        defer { editing.close() }
+        editing.place(0, 3)
+        editing.type(" two")
+        editing.press(#selector(NSResponder.selectAll(_:)))
+        editing.press(#selector(NSResponder.deleteBackward(_:)))
+        #expect(editing.text(0).isEmpty)
+
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == "One two\n")
+    }
+
+    @Test
+    func pastingPlainTextUndoesApartFromTheTypingAroundIt() {
+        let editing = Editing("One\n")
+        defer { editing.close() }
+        let board = TestPasteboard()
+        editing.list.pasteboard = board.pasteboard
+        board.pasteboard.clearContents()
+        board.pasteboard.setString(" three", forType: .string)
+        editing.place(0, 3)
+        editing.type(" two")
+        editing.list.engine.paste(asPlainText: true)
+        editing.type(" four")
+        #expect(editing.markdown == "One two three four\n")
+
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == "One two three\n")
+        editing.controller.undoManager.undo()
+        #expect(editing.markdown == "One two\n")
+    }
+
     /// A run of typing undoes as one step, a Return as another, and redo brings both back.
     @Test
     func undoRestoresTypingAndStructure() {

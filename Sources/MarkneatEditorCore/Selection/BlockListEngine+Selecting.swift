@@ -65,6 +65,8 @@ extension BlockListEngine {
             return
         }
         host.commitMarkedText()
+        // An edit over the selection is an undo step apart from the typing before it.
+        history.breakTypingRun()
         let last = document.leaves.count - 1
         // Its last block mounted where it is, so the selection ends where that shows its text's end.
         mountingInPlace(DocumentPosition(index: last, offset: length(ofLeaf: last)), upstream: true) {
