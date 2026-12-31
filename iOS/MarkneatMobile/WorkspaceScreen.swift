@@ -235,9 +235,7 @@ private struct DocumentDetail: View {
     @ViewBuilder
     private func viewActions(_ document: OpenDocument, inMenu: Bool) -> some View {
         Button(MenuCommand.find.title, systemImage: "magnifyingglass") {
-            let source = (document.editor.host as? SourceTextView)?.findInteraction
-            let rendered = (document.renderedEditor.engine?.host as? BlockListUIView)?.findInteraction
-            (model.showsSource ? source : rendered)?.presentFindNavigator(showingReplace: false)
+            model.findInteraction?.presentFindNavigator(showingReplace: false)
         }
         .disabled(document.session?.isShut == true)
         if inMenu {

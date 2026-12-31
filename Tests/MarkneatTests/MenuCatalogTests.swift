@@ -15,6 +15,14 @@ struct MenuCatalogTests {
         #expect(Set(shortcuts).count == shortcuts.count)
     }
 
+    /// An iPad's menu bar drops the whole menu that repeats one (`itemTitle`).
+    @Test
+    func noTwoItemsWithoutAShortcutShareATitle() {
+        let commands = MenuCommand.allCases.filter { $0.shortcut == nil }
+        let titles = commands.map(\.itemTitle) + TableCommand.allCases.map(\.title)
+        #expect(Set(titles).count == titles.count)
+    }
+
     /// A name SF Symbols lacks shows no icon, and nothing else fails.
     @Test
     func everyFormatInsertAndTableCommandHasASymbolThatExists() {

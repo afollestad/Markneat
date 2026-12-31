@@ -15,6 +15,12 @@ extension MenuCommand {
         .insertTags, .insertFootnote
     ]
 
+    /// Its title in the menus. UIKit tells the menu bar's items with no shortcut apart by title alone and turns away a menu
+    /// that repeats one, so Insert's Task List differs from Format's by a space.
+    package var itemTitle: String {
+        self == .insertTaskList ? title + " " : title
+    }
+
     /// The SF Symbol every menu shows beside a Format or Insert command; nil for the others.
     package var symbol: String? {
         switch self {

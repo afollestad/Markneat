@@ -261,9 +261,9 @@ private struct EditorCommandButtons: View {
                 route.send(command)
             } label: {
                 if let symbol = command.symbol {
-                    Label(command.title, systemImage: symbol)
+                    Label(command.itemTitle, systemImage: symbol)
                 } else {
-                    Text(command.title)
+                    Text(command.itemTitle)
                 }
             }
             .menuShortcut(command)

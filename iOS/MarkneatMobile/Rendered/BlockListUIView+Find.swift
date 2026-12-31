@@ -318,7 +318,7 @@ struct FindHighlights: Equatable {
     }
 }
 
-/// Edit ▸ Find's items, and ⌘F and ⌘G, while the document has the keyboard.
+/// UIKit's find actions, while the document has the keyboard.
 extension BlockListCanvasUIView {
     override func find(_ sender: Any?) {
         list?.findInteraction.presentFindNavigator(showingReplace: false)

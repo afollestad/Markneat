@@ -185,14 +185,16 @@ struct EditorMenus: Commands {
                 .menuShortcut(.printDocument)
                 .disabled(window?.document?.session?.phase != .ready || window?.document?.session?.isShut == true || window?.isPrinting == true)
         }
-        CommandGroup(after: .textEditing) {
-            Button(MenuCommand.findInWorkspace.title) { window?.findInWorkspace() }
-                .menuShortcut(.findInWorkspace)
-                .disabled(window?.root == nil)
+        // Never `.textEditing`: it adds the system's Find menu, whose ⌘E (Use Selection for Find) is Inline Code's, and UIKit
+        // turns away a whole menu for one shortcut another has.
+        CommandGroup(after: .pasteboard) {
+            FindMenu(window: window)
         }
         CommandGroup(after: .sidebar) {
             ViewToggleMenuItems(window: window)
         }
+        // As the Mac's: without it iPadOS shows no Format menu.
+        TextFormattingCommands()
         CommandGroup(replacing: .textFormatting) {
             FormatMenuItems(window: window, route: .responderChain) {
                 TableMenu(window: window)
@@ -204,6 +206,53 @@ struct EditorMenus: Commands {
         CommandGroup(after: .help) {
             PrivacyPolicyLink()
         }
+    }
+}
+
+/// Edit ▸ Find.
+private struct FindMenu: View {
+    let window: WorkspaceWindowModel?
+
+    var body: some View {
+        Menu("Find") {
+            Group {
+                item(.find) { $0.presentFindNavigator(showingReplace: false) }
+                item(.findAndReplace) { $0.presentFindNavigator(showingReplace: true) }
+                    .disabled(window?.document?.session?.isEditable != true)
+                item(.findNext) { $0.findNext() }
+                item(.findPrevious) { $0.findPrevious() }
+                // The rendered view has none.
+                Button(MenuCommand.useSelectionForFind.title) {
+                    UIApplication.shared.sendAction(#selector(UIResponder.useSelectionForFind(_:)), to: nil, from: nil, for: nil)
+                }
+                .disabled(window?.showsSource != true)
+            }
+            .disabled(window?.document?.session.map(\.isShut) != false || window?.hidesEditor == true || window?.showsQuickOpen == true)
+            Divider()
+            Button(MenuCommand.findInWorkspace.title) { window?.findInWorkspace() }
+                .menuShortcut(.findInWorkspace)
+                .disabled(window?.root == nil)
+        }
+    }
+
+    /// Straight to the note's find: the responder chain misses it while the sidebar or nothing has the keyboard.
+    private func item(_ command: MenuCommand, _ act: @escaping (UIFindInteraction) -> Void) -> some View {
+        Button(command.title) {
+            guard let find = window?.findInteraction, let host = find.view?.window, host.rootViewController?.presentedViewController == nil else {
+                return
+            }
+            act(find)
+        }
+        .menuShortcut(command)
+    }
+}
+
+extension WorkspaceWindowModel {
+    /// Find over the open note, in the editor that shows it.
+    var findInteraction: UIFindInteraction? {
+        showsSource
+            ? (document?.editor.host as? SourceTextView)?.findInteraction
+            : (document?.renderedEditor.engine?.host as? BlockListUIView)?.findInteraction
     }
 }
 
