@@ -39,6 +39,15 @@ final class PlaceRange: UITextRange {
         )
     }
 
+    /// UIKit shows the edit menu for a tap on the caret only if the ranges it reads before and after are equal.
+    nonisolated override func isEqual(_ object: Any?) -> Bool {
+        (object as? PlaceRange).map { $0.lower == lower && $0.upper == upper && $0.isUpstream == isUpstream } ?? false
+    }
+
+    nonisolated override var hash: Int {
+        lower.offset
+    }
+
     override var start: UITextPosition {
         Place(lower, upstream: isUpstream)
     }

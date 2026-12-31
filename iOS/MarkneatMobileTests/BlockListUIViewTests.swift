@@ -24,6 +24,29 @@ struct BlockListUIViewTests {
         #expect(view.pool.spareCount > 0)
     }
 
+    @Test func theLoupesGestureActsAfterTheTaps() throws {
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.engine.isEditable = true
+        view.canvas.followEditability()
+
+        let names = try #require(view.canvas.gestureRecognizers).map(\.name)
+        let loupe = try #require(names.firstIndex(of: "UITextInteractionNameInteractiveRefinement"))
+        let tap = try #require(names.lastIndex(of: "UITextInteractionNameSingleTap"))
+        #expect(loupe > tap)
+        // One the swap from a read-only note's left behind would act twice.
+        #expect(names.count { $0 == "UITextInteractionNameInteractiveRefinement" } == 1)
+    }
+
+    @Test func rangesOverTheSameTextAreEqual() {
+        let start = DocumentPosition(index: 0, offset: 1)
+        let end = DocumentPosition(index: 1, offset: 2)
+
+        #expect(PlaceRange(start, start) == PlaceRange(start, start))
+        #expect(PlaceRange(start, end) == PlaceRange(start, end))
+        #expect(PlaceRange(start, start) != PlaceRange(start, end))
+        #expect(PlaceRange(start, start) != PlaceRange(start, start, upstream: true))
+    }
+
     /// A code block's lines scroll sideways in a host, which the canvas holds.
     @Test func codeScrollsSidewaysInItsHost() throws {
         let view = BlockListUIView(theme: EditorTheme(textSize: 15))

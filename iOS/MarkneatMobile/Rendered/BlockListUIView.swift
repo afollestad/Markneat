@@ -311,6 +311,12 @@ final class BlockListCanvasUIView: UIView {
         interaction.textInput = self
         interaction.delegate = self
         addInteraction(interaction)
+        // On a tap on the caret, the loupe's gesture shows the edit menu and the tap's hides it, so the loupe's must act
+        // last; UIKit puts it first.
+        for loupe in gestureRecognizers ?? [] where loupe.name == "UITextInteractionNameInteractiveRefinement" {
+            removeGestureRecognizer(loupe)
+            addGestureRecognizer(loupe)
+        }
     }
 
     /// Keeps the chrome over `viewport` and as much again around it, behind every block, drawn afresh only once the
