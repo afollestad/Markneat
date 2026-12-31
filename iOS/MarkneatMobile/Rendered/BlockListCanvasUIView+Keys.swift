@@ -161,11 +161,16 @@ extension BlockListCanvasUIView: EditorCommandTarget, TableCommandTarget {
     /// Takes `command`: the engine first, then the block, as the Mac's `TextBlockView.doCommand(by:)` does.
     func perform(_ command: EditorCommand) {
         settleInput()
+        let selected = selectedTextRange
         // ⌥↑/↓ as AppKit binds them: a character, then to the paragraph's edge, so from one they go on to the next's.
         if command == .moveToParagraphStart || command == .moveToParagraphEnd {
             performOne(command == .moveToParagraphEnd ? .moveForward : .moveBackward)
         }
         performOne(command)
+        // Not for a key the slash menu took, nor one at the document's edge.
+        if command.movesCaret, selectedTextRange != selected {
+            voiceOver.post(.caretMoved)
+        }
     }
 
     private func performOne(_ command: EditorCommand) {

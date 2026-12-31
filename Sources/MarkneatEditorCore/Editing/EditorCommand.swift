@@ -39,7 +39,7 @@ package enum EditorCommand: Hashable {
     case other
 
     /// Whether it moves the caret or an end of the selection: not a page key, which only scrolls.
-    var movesCaret: Bool {
+    package var movesCaret: Bool {
         switch self {
         case .moveUp, .moveDown, .moveLeft, .moveRight, .moveBackward, .moveForward, .moveWordLeft, .moveWordRight,
              .moveToLineStart, .moveToLineEnd, .moveToParagraphStart, .moveToParagraphEnd, .moveToDocumentStart,

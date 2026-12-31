@@ -170,6 +170,8 @@ final class BlockListCanvasUIView: UIView {
     /// selection that made (`caretMovedByHand(to:)`).
     var backwardDelete: (caret: DocumentPosition, selection: DocumentSelection?)?
     weak var inputDelegate: (any UITextInputDelegate)?
+    var voiceOver = VoiceOverLink()
+    var spokenPage: SpokenPage?
     lazy var tokenizer: any UITextInputTokenizer = BlockTokenizer(canvas: self)
     var markedTextStyle: [NSAttributedString.Key: Any]?
     /// Markdown's own quotes and dashes, as typed: a curly quote or an em dash would go into the file in their place.

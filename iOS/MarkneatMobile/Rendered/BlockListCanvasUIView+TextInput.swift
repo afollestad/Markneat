@@ -237,7 +237,7 @@ extension BlockListCanvasUIView: UITextInput {
                 return
             }
             // A read-only note's tap away from its selection, which leaves no caret.
-            guard let newValue else {
+            guard var newValue else {
                 if holdsSelection {
                     list.engine.selection = nil
                     list.engine.blockSelection = nil
@@ -248,6 +248,7 @@ extension BlockListCanvasUIView: UITextInput {
                 }
                 return
             }
+            newValue = settleInput(beforeVoiceOverSets: newValue)
             caretMovedByHand(to: newValue)
             let upstream = Place.isUpstream(newValue.end)
             // A tap inside a composition, not `takingInput`: the input method is told, and types next there.
@@ -265,6 +266,7 @@ extension BlockListCanvasUIView: UITextInput {
                 }
             }
             backwardDelete?.selection = list.engine.selection
+            followVoiceOversCaret()
         }
     }
 

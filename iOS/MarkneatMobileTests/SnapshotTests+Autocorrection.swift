@@ -88,6 +88,24 @@ extension SnapshotTests {
         #expect(editor.markdown == "One thXe\n\nTwo\n")
     }
 
+    @Test(arguments: [(2, "OnXe them two\n"), (11, "One them twoX\n")])
+    func aCaretVoiceOverSetsStaysPutAsACorrectionLands(at offset: Int, typed: String) async throws {
+        let editor = try Editor()
+        defer { editor.close() }
+        editor.show("One teh two\n", caretAt: DocumentPosition(index: 0, offset: 7))
+        let canvas = editor.view.canvas
+        canvas.voiceOver.isRunning = { true }
+        await nextMainTurn()
+        let input = CorrectionAccepter(replacing: 4..<7, inLeaf: 0, with: "them")
+        canvas.inputDelegate = input
+
+        canvas.selectedTextRange = PlaceRange(in: 0, NSRange(location: offset, length: 0))
+        await nextMainTurn()
+        canvas.insertText("X")
+
+        #expect(editor.markdown == typed)
+    }
+
     @Test func typingAfterATapBelowTheTextUndoesApartFromTheCorrection() throws {
         let editor = try Editor()
         defer { editor.close() }

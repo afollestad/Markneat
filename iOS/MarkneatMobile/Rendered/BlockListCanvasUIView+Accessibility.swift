@@ -19,7 +19,10 @@ extension BlockListCanvasUIView: UIAccessibilityReadingContent {
     }
 
     override var accessibilityValue: String? {
-        get { accessibilityPageContent() }
+        get {
+            NotesActivity.count(in: window)
+            return shownText.flatMap { documentText?.string(in: $0) }
+        }
         set {}
     }
 
@@ -90,6 +93,11 @@ extension BlockListCanvasUIView: UIAccessibilityReadingContent {
         list.map { convert($0.bounds.inset(by: $0.adjustedContentInset), from: $0) } ?? .zero
     }
 
+    /// The text of what shows, in `documentText`.
+    private var shownText: Range<Int>? {
+        list.flatMap { $0.engine.findRange(showingIn: shownRect) }.flatMap { Range($0) }
+    }
+
     /// The place where the screen starts, in the first block showing there: not the block before, as a point in the gap
     /// above a block finds, nor one showing less than half a point, a scroll's rounding (as `captureAnchor` skips).
     private var shownTop: DocumentPosition? {
@@ -103,6 +111,59 @@ extension BlockListCanvasUIView: UIAccessibilityReadingContent {
             leaf += 1
         }
         return engine.position(at: CGPoint(x: geometry.leading, y: max(top, engine.blockTop(ofLeaf: leaf, geometry))))
+    }
+
+    // MARK: Caret
+
+    /// VoiceOver sets `selectedTextRange` behind the input system, which would keep the old caret drawn, and its capitals.
+    /// Told only after UIKit's own forward Delete, which selects, then deletes, or what it selected would stay drawn.
+    func followVoiceOversCaret() {
+        guard voiceOver.isRunning() else {
+            return
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.selectionDidChange()
+        }
+    }
+
+    // MARK: Pages
+
+    /// Read All's page turn. The other directions are the scroll view's.
+    override func accessibilityScroll(_ direction: UIAccessibilityScrollDirection) -> Bool {
+        guard direction == .next, let list, let start = nextPageStart else {
+            return false
+        }
+        spokenPage = nil
+        guard list.engine.scroll(toText: start) else {
+            return false
+        }
+        list.layoutIfNeeded()
+        let end = shownText?.upperBound ?? start
+        spokenPage = list.engine.topPlace().map { SpokenPage(text: start..<max(start, end), top: $0) }
+        voiceOver.post(.pageScrolled)
+        return true
+    }
+
+    override func accessibilityElementDidLoseFocus() {
+        spokenPage = nil
+    }
+
+    /// After the page VoiceOver last took, while its end shows or the view is still in place; else after what shows.
+    private var nextPageStart: Int? {
+        guard let shown = shownText, let spokenPage else {
+            return shownText?.upperBound
+        }
+        let end = spokenPage.text.upperBound
+        let isEndShown = shown.lowerBound <= end && end <= shown.upperBound
+        return isEndShown || isInPlace(spokenPage) ? end : shown.upperBound
+    }
+
+    /// Whether the view is where it was for `page`, but for a scroll's rounding.
+    private func isInPlace(_ page: SpokenPage) -> Bool {
+        guard let top = list?.engine.topPlace() else {
+            return false
+        }
+        return top.leaf == page.top.leaf && top.segment == page.top.segment && abs(top.offset - page.top.offset) < 0.5
     }
 
     // MARK: Reading content
@@ -151,11 +212,14 @@ extension BlockListCanvasUIView: UIAccessibilityReadingContent {
 
     func accessibilityPageContent() -> String? {
         NotesActivity.count(in: window)
-        guard let list, let text = documentText,
-              let range = list.engine.findRange(showingIn: shownRect).flatMap({ Range($0) }) else {
+        guard let text = documentText, var taken = shownText, let top = list?.engine.topPlace() else {
             return nil
         }
-        return text.string(in: range)
+        if let spokenPage, isInPlace(spokenPage), taken.contains(spokenPage.text.lowerBound) {
+            taken = spokenPage.text.lowerBound..<taken.upperBound
+        }
+        spokenPage = SpokenPage(text: taken, top: top)
+        return text.string(in: taken)
     }
 
     // MARK: Headings
@@ -192,4 +256,23 @@ extension BlockListCanvasUIView: UIAccessibilityReadingContent {
         let range = PlaceRange(DocumentPosition(index: found, offset: 0), DocumentPosition(index: found, offset: length(ofLeaf: found)))
         return UIAccessibilityCustomRotorItemResult(targetElement: self, targetRange: range)
     }
+}
+
+/// The page VoiceOver last took or turned to: what shows can change while it speaks (an image loading).
+struct SpokenPage {
+    /// In `documentText`. The last page can start below `top`, where some of the one before still shows.
+    let text: Range<Int>
+    let top: BlockListPlace
+}
+
+/// VoiceOver as the canvas asks and tells it, for a test to stand in for.
+struct VoiceOverLink {
+    var isRunning = { UIAccessibility.isVoiceOverRunning }
+    var post = { UIAccessibility.post(notification: $0, argument: nil) }
+}
+
+extension UIAccessibility.Notification {
+    /// UIKit's own, without a public name, for a key moving a text view's caret: VoiceOver speaks what it passed. Posted
+    /// as a view takes the keyboard, it has VoiceOver miss that, and keep the arrow keys for itself (Quick Nav).
+    static let caretMoved = Self(rawValue: 1017)
 }

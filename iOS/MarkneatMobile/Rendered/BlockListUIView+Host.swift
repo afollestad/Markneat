@@ -171,6 +171,7 @@ extension BlockListUIView: BlockListHost {
 
     func documentDidChange() {
         find.documentDidChange()
+        canvas.spokenPage = nil
     }
 
     func listSelectionDidChange() {

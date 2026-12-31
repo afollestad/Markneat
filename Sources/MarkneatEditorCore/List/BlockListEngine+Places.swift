@@ -111,6 +111,16 @@ extension BlockListEngine {
         let end = leaf + 1 < index.leafCount ? index.firstItem(ofLeaf: leaf + 1) : index.count
         tileBlocks(keeping: Anchor(item: min(first + max(segment, 0), max(end - 1, first)), offset: offset))
     }
+
+    /// Scrolls what shows `offset` of the document's text (`DocumentText`) to the top. Returns whether there's any there.
+    package func scroll(toText offset: Int) -> Bool {
+        guard let document, index.count > 0, offset < DocumentText(document).length,
+              let (leaf, start) = DocumentText(document).leaf(containing: offset) else {
+            return false
+        }
+        scroll(toLeaf: leaf, segment: segmented[document.leaves[leaf].id]?.segment(at: offset - start) ?? 0)
+        return true
+    }
 }
 
 /// A place in a document's view to come back to (`BlockListEngine.topPlace()`): the leaf at the view's top, which of its

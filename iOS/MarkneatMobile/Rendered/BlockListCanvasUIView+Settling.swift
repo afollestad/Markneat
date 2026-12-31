@@ -1,4 +1,5 @@
 import MarkneatEditorCore
+import MarkneatKit
 import UIKit
 
 extension BlockListCanvasUIView {
@@ -11,6 +12,25 @@ extension BlockListCanvasUIView {
         }
         inputDelegate?.selectionWillChange(self)
         inputDelegate?.selectionDidChange(self)
+    }
+
+    /// `settleInput()` before VoiceOver sets the selection to `range`, returned where the correction leaves it: UIKit
+    /// accepts one itself only for the moves it makes.
+    func settleInput(beforeVoiceOverSets range: UITextRange) -> UITextRange {
+        guard voiceOver.isRunning(), let caret = (selectedTextRange?.end).map(Place.of) else {
+            return range
+        }
+        settleInput()
+        guard let settled = (selectedTextRange?.end).map(Place.of), settled.index == caret.index, settled != caret else {
+            return range
+        }
+        let places = [range.start, range.end].map(Place.of).map { place in
+            guard place.index == caret.index, place.offset >= caret.offset else {
+                return place
+            }
+            return DocumentPosition(index: place.index, offset: place.offset + settled.offset - caret.offset)
+        }
+        return PlaceRange(places[0], places[1], upstream: Place.isUpstream(range.end))
     }
 }
 
