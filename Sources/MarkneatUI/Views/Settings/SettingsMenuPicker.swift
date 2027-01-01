@@ -22,17 +22,13 @@ struct SettingsMenuPicker<Value: Hashable>: View {
 
     var body: some View {
         Menu {
-            ForEach(options, id: \.self) { option in
-                Button {
-                    selection = option
-                } label: {
-                    if option == selection {
-                        Label(label(option), systemImage: "checkmark")
-                    } else {
-                        Text(label(option))
-                    }
+            Picker(title, selection: $selection) {
+                ForEach(options, id: \.self) { option in
+                    Text(label(option)).tag(option)
                 }
             }
+            .pickerStyle(.inline)
+            .labelsHidden()
         } label: {
             HStack(spacing: 8) {
                 Text(label(selection))
