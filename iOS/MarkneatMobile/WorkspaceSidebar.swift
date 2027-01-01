@@ -298,6 +298,8 @@ private struct FileMenu: ViewModifier {
                 menu
             } preview: {
                 SidebarRowPreview(content: SidebarRowPreviewContent(name: node.name, summary: summary, tags: tags), accent: accent)
+                    // A short note's would otherwise be a bubble around its name.
+                    .frame(width: SidebarRowPreview.fullWidth, alignment: .leading)
             }
         } else {
             content.contextMenu { menu }

@@ -29,6 +29,8 @@ package struct SidebarRowPreviewContent {
 /// A note's name, its whole summary, and every tag, for a row that shows only what fits.
 package struct SidebarRowPreview: View {
     static let maxWidth: CGFloat = 280
+    private static let inset: CGFloat = 10
+    package static let fullWidth = maxWidth + 2 * inset
 
     package init(content: SidebarRowPreviewContent, accent: PlatformColor) {
         self.content = content
@@ -62,7 +64,7 @@ package struct SidebarRowPreview: View {
                 }
             }
         }
-        .padding(10)
+        .padding(Self.inset)
     }
 
     /// The row's name size, bold, as the summary's and tags' follow theirs.
