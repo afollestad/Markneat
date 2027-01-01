@@ -16,8 +16,8 @@ transparent, dark as every watch app is. watchOS takes no status bar override, s
 Each capture launches the copy run.sh --demo installs, "Markneat", over throwaway storage, so the dev build and its data
 are left as they were. A simulator the run boots, it shuts down again.
 
---app-store captures for App Store Connect instead: without transparency, in .build/screenshots/app-store/watch by
-default.
+--app-store captures for App Store Connect instead: without transparency, as <dir>/watch/<scene>.png,
+.build/screenshots/app-store by default.
 USAGE
 }
 
@@ -66,7 +66,7 @@ fi
 mask=alpha
 if $app_store; then
   mask=ignored
-  : "${output_dir:=$repo_root/.build/screenshots/app-store/watch}"
+  output_dir="${output_dir:-$repo_root/.build/screenshots/app-store}/watch"
 fi
 : "${output_dir:=$repo_root/.build/screenshots/watch}"
 xcsift_flags+=(-q)

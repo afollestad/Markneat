@@ -17,9 +17,9 @@ Each capture launches the copy run.sh --demo installs, "Markneat", over throwawa
 are left as they were. A simulator the run boots, it shuts down again, and the status bar goes back to the real one as
 the run ends.
 
---app-store captures for App Store Connect instead: in sizes it takes, without transparency, in
-.build/screenshots/app-store/ios by default. Its devices, all unless some are named, are iphone, iphone-max, ipad (the
-13-inch), and duo, whose two screens are duo-outer and duo-inner in the files' names.
+--app-store captures for App Store Connect instead: in sizes it takes, without transparency, as
+<dir>/<device>/<scene>-<theme>.png, .build/screenshots/app-store by default. Its devices, all unless some are named, are
+iphone, iphone-max, ipad (the 13-inch), and duo, whose two screens get a folder each, duo-outer and duo-inner.
 USAGE
 }
 
@@ -69,7 +69,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 if $app_store; then
-  : "${output_dir:=$repo_root/.build/screenshots/app-store/ios}"
+  : "${output_dir:=$repo_root/.build/screenshots/app-store}"
 else
   : "${output_dir:=$repo_root/.build/screenshots/ios}"
   for device in ${devices[@]+"${devices[@]}"}; do
@@ -137,13 +137,14 @@ run_filtered ios-screenshots-build xcodebuild build -project "$ios_project" -sch
 # fractional seconds, and the iPad names the wrong weekday whatever the year.
 status_time=$(python3 -I -c 'import datetime; print(datetime.datetime(2024, 1, 9, 9, 41).astimezone().isoformat(timespec="milliseconds"))')
 
-# Captures every scene on the simulator `$udid` in light and dark, as <scene>-$1-<theme>.png. For the App Store each must
-# be `$2` pixels; what follows goes to `simctl io screenshot`.
+# Captures every scene on the simulator `$udid` in light and dark, as <scene>-$1-<theme>.png, or for the App Store in a
+# folder `$1`, where each must be `$2` pixels; what follows goes to `simctl io screenshot`.
 capture_scenes() {
   local name=$1 size=$2 scene theme launched destination mask=alpha
   shift 2
   if $app_store; then
     mask=ignored
+    mkdir -p "$output_dir/$name"
   fi
   for scene in "${scenes[@]}"; do
     # Both themes are captured before either replaces the last good pair, so a scene's two captures always match.
@@ -158,7 +159,11 @@ capture_scenes() {
       fi
     done
     for theme in light dark; do
-      destination="$output_dir/$scene-$name-$theme.png"
+      if $app_store; then
+        destination="$output_dir/$name/$scene-$theme.png"
+      else
+        destination="$output_dir/$scene-$name-$theme.png"
+      fi
       mv "$work_dir/settled-$theme.png" "$destination"
       echo "Saved $destination"
     done
