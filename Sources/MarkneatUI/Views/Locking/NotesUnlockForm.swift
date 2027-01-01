@@ -115,16 +115,13 @@ struct NotesUnlockSheet: View {
                 .focused($isTyping)
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    deviceButton
-                    Spacer()
+                    // Else the two share the width evenly, which wraps its title.
+                    deviceButton.layoutPriority(1)
                     answers
                 }
                 VStack(alignment: .leading, spacing: 12) {
                     deviceButton
-                    HStack {
-                        Spacer()
-                        answers
-                    }
+                    answers
                 }
             }
             if let skip = request.skip {
@@ -143,12 +140,8 @@ struct NotesUnlockSheet: View {
         }
     }
 
-    @ViewBuilder private var answers: some View {
-        Button("Cancel", role: .cancel) { dismiss() }
-            .keyboardShortcut(.cancelAction)
-        Button("Unlock") { unlock() }
-            .keyboardShortcut(.defaultAction)
-            .disabled(!unlocking.canUnlock)
+    private var answers: some View {
+        SheetAnswers(action: "Unlock", isReady: unlocking.canUnlock, act: unlock)
     }
 
     private func unlock() {

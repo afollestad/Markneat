@@ -210,6 +210,11 @@ extension View {
         menuStyle(.borderlessButton)
     }
 
+    /// The default button already stands out.
+    func sheetAnswerStyle(isMain: Bool) -> some View {
+        self
+    }
+
     func fittedSheet(width: CGFloat = 360) -> some View {
         frame(width: width)
     }
@@ -389,6 +394,16 @@ extension View {
     /// A menu's label is already borderless.
     func borderlessMenuStyle() -> some View {
         self
+    }
+
+    /// Without a style, both of a sheet's buttons are bare text in the accent.
+    @ViewBuilder
+    func sheetAnswerStyle(isMain: Bool) -> some View {
+        if isMain {
+            buttonStyle(.borderedProminent)
+        } else {
+            buttonStyle(.bordered).tint(.primary)
+        }
     }
 
     /// Tells `changed` where the view is, in front while its scene is active: at first, its second value then `true`, and

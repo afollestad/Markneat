@@ -24,6 +24,7 @@ struct NotesPasswordSheet: View {
                     Spacer()
                     Button("Done") { dismiss() }
                         .keyboardShortcut(.defaultAction)
+                        .sheetAnswerStyle(isMain: true)
                 }
             } else {
                 fields
@@ -76,14 +77,12 @@ struct NotesPasswordSheet: View {
         ViewThatFits(in: .horizontal) {
             HStack {
                 progress
-                Spacer()
                 answers
             }
             VStack(alignment: .trailing, spacing: 12) {
                 progress
                 answers
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
@@ -111,13 +110,8 @@ struct NotesPasswordSheet: View {
         }
     }
 
-    @ViewBuilder private var answers: some View {
-        Button("Cancel", role: .cancel) { dismiss() }
-            .keyboardShortcut(.cancelAction)
-            .disabled(form.isSaving)
-        Button(form.action, action: save)
-            .keyboardShortcut(.defaultAction)
-            .disabled(!form.canSave)
+    private var answers: some View {
+        SheetAnswers(action: form.action, isReady: form.canSave, canCancel: !form.isSaving, act: save)
     }
 
     private var title: String {

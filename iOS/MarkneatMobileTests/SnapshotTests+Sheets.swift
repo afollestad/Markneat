@@ -8,6 +8,17 @@ import UIKit
 @testable import MarkneatUI
 
 extension SnapshotTests {
+    @Test(arguments: [UIContentSizeCategory.large, .accessibilityExtraExtraExtraLarge])
+    func aSheetsAnswers(contentSize: UIContentSizeCategory) throws {
+        let answers = VStack(spacing: 40) {
+            SheetAnswers(action: "Create", isReady: true) {}
+            SheetAnswers(action: "Create", isReady: false, canCancel: false) {}
+        }
+        .padding()
+
+        try assertMobileSnapshot(answers, named: contentSize == .large ? nil : "largestText", contentSize: contentSize)
+    }
+
     /// iPad only: an iPhone's sheet leaves its bottom inset room.
     @Test func aSheetFittedToItsFormOpensAtItsTop() async throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else {

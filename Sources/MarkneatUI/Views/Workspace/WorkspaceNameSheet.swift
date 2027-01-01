@@ -34,14 +34,7 @@ struct WorkspaceNameSheet: View {
                     .font(.callout)
                     .foregroundStyle(.red)
             }
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(actionTitle, action: submit)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
+            SheetAnswers(action: actionTitle, isReady: !name.trimmingCharacters(in: .whitespaces).isEmpty, act: submit)
         }
         .padding(AppMetrics.paneInset)
         .fittedSheet()
