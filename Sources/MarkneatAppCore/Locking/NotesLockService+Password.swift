@@ -114,10 +114,14 @@ extension NotesLockService {
             return leftDeleted
         }
         let folders = workspaceFolders(includingRecents: true)
+        let files = filesAlone
         var left = await FileWork.onQueue {
-            LockedFiles.Left([leftDeleted] + folders.map { LockedFiles.reseal(in: $0.root, from: earlier, with: key, keys: own) })
+            LockedFiles.Left(
+                [leftDeleted] + folders.map { LockedFiles.reseal(in: $0.root, from: earlier, with: key, keys: own) }
+                    + files.map { LockedFiles.reseal($0.file, from: earlier, with: key, keys: own) }
+            )
         }
-        withExtendedLifetime(folders) {}
+        withExtendedLifetime((folders, files)) {}
         // As on a drive that isn't connected.
         let reached = Set(folders.map(\.workspace))
         left.folders += services.recents.folders.filter { !reached.contains(.folder($0)) }.map(\.url)

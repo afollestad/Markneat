@@ -27,6 +27,7 @@ package struct RenderedPane<Editor: View>: View {
         let settings = model.editorSettings
         SessionRenderedPane(
             session: session,
+            reachesFolder: !model.isFileAlone,
             theme: model.editorTheme(accent: accent),
             allowsRemoteImages: model.allowsRemoteImages,
             checksSpelling: settings.checksSpelling,
@@ -43,6 +44,8 @@ package struct RenderedPane<Editor: View>: View {
 /// taking the generation the whole file then needed.
 private struct SessionRenderedPane<Editor: View>: View {
     let session: DocumentSession
+    /// Whether the images beside the file can be read, and new ones put there.
+    let reachesFolder: Bool
     let theme: EditorTheme
     let allowsRemoteImages: Bool
     let checksSpelling: Bool
@@ -59,7 +62,7 @@ private struct SessionRenderedPane<Editor: View>: View {
             theme: theme,
             isEditable: session.isEditable,
             allowsWritingTools: !session.isProtected,
-            imageDirectory: session.url.deletingLastPathComponent(),
+            imageDirectory: reachesFolder ? session.url.deletingLastPathComponent() : nil,
             allowsRemoteImages: allowsRemoteImages,
             showsGoneImages: session.isDeleted,
             checksSpelling: checksSpelling,

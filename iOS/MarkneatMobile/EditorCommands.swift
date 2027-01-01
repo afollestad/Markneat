@@ -165,17 +165,17 @@ struct EditorMenus: Commands {
                 Task { await window?.newFile(in: window?.selectedNote.map(WorkspacePaths.parent(of:)) ?? "") }
             }
             .menuShortcut(.newFile)
-            .disabled(window?.root == nil)
+            .disabled(window?.reachesFolder != true)
             Button(MenuCommand.newLockedNote.title) {
                 Task { await window?.newFile(in: window?.selectedNote.map(WorkspacePaths.parent(of:)) ?? "", isLocked: true) }
             }
-            .disabled(window?.root == nil)
+            .disabled(window?.reachesFolder != true)
             Button(MenuCommand.open.title) { Task { await window?.chooseAndOpen() } }
                 .menuShortcut(.open)
                 .disabled(window == nil)
             Button(MenuCommand.quickOpen.title) { window?.showQuickOpen() }
                 .menuShortcut(.quickOpen)
-                .disabled(window?.root == nil)
+                .disabled(window?.reachesFolder != true)
             Divider()
             LockMenuItems(window: window, notes: window?.services.notes)
         }
@@ -231,7 +231,7 @@ private struct FindMenu: View {
             Divider()
             Button(MenuCommand.findInWorkspace.title) { window?.findInWorkspace() }
                 .menuShortcut(.findInWorkspace)
-                .disabled(window?.root == nil)
+                .disabled(window?.reachesFolder != true)
         }
     }
 

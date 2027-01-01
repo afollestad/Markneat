@@ -42,6 +42,7 @@ extension WorkspaceWindowModel: WorkspaceWindowing {
     package func resumeWatching() {
         monitor?.resume()
         showAgain()
+        followFileAlone()
     }
 
     package func finishForQuit() async {

@@ -32,9 +32,12 @@ extension WorkspaceWindowModel {
     }
 
     /// Whether `command` reaches the editor with the keyboard. In source mode the rendered view's own are off, rather
-    /// than on with shortcuts (⌘Return) that silently reach no target.
+    /// than on with shortcuts (⌘Return) that silently reach no target. Images and sketches are kept beside the file.
     package func takes(_ command: MenuCommand) -> Bool {
-        command.reachesSource ? takesEditorCommands : takesRenderedCommands
+        guard !isFileAlone || command != .insertImage && command != .insertSketch else {
+            return false
+        }
+        return command.reachesSource ? takesEditorCommands : takesRenderedCommands
     }
 
     /// What both editors' Format and Insert commands need from the app.

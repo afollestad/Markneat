@@ -31,12 +31,12 @@ extension WorkspaceWindowModel {
         }
     }
 
-    /// Indexes the tags under `root` afresh, or none without one. Returns the index it replaces, stopped, for the new one
-    /// to wait on its writing.
+    /// Indexes the tags under `root` afresh, or none without one it can read. Returns the index it replaces, stopped, for
+    /// the new one to wait on its writing.
     func replaceTagIndex() -> WorkspaceTagIndex? {
         let previous = tagIndex
         previous?.stop()
-        tagIndex = root.map { services.tagIndex(of: workspace, at: $0) }
+        tagIndex = isFileAlone ? nil : root.map { services.tagIndex(of: workspace, at: $0) }
         return previous
     }
 

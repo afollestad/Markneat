@@ -16,6 +16,7 @@ extension WorkspaceWindowModel {
         followLock(of: document)
         followShareLock(of: document)
         followVoiceOver(in: document)
+        followDeletion(of: document)
     }
 
     func followTasks(of document: OpenDocument) {

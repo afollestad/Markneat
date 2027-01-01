@@ -46,6 +46,8 @@ final class FakeSystem: MacSystem {
         openedICloudSettings += 1
     }
 
+    var opensFilesAlone = false
+
     func chooseItemsToOpen() async -> [URL] {
         itemsToOpen
     }

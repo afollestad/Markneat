@@ -6,7 +6,9 @@ extension ICloudSyncModel {
     /// Whether the note at `path` in `workspace` can be shared with people now, or why not.
     package func sharingAvailability(ofNoteAt path: String, in workspace: WorkspaceRef) -> NoteSharingAvailability {
         guard case .internal(let id) = workspace else {
-            return .unavailable("Only notes in iCloud workspaces can be shared with people. Move this note into one to share it.")
+            // A file opened alone can't be moved.
+            let way = if case .file = workspace { "Copy" } else { "Move" }
+            return .unavailable("Only notes in iCloud workspaces can be shared with people. \(way) this note into one to share it.")
         }
         guard let sync, shareService != nil else {
             return .unavailable(SyncAvailability.unavailableReason)

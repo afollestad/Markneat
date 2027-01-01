@@ -35,6 +35,9 @@ extension WorkspaceWindowModel {
     /// `path`: never the item or anything inside it, and for a move, not the folder it's in. Every folder the index
     /// found, and any the sidebar lists that it doesn't (inside a symbolic link, or made a moment ago).
     package func folderDestinations(for path: String, copying: Bool) -> [TransferDestination] {
+        guard reachesFolder else {
+            return []
+        }
         var listed: [String] = [""]
         func collect(in folder: String) {
             for node in children(of: folder) where node.kind == .folder && node.isExpandable {
@@ -78,7 +81,7 @@ extension WorkspaceWindowModel {
         let here = root?.canonicalFilePath
         let folders = services.windows.windowModels
             .filter { other in
-                guard other !== self, other.isActive, other.internalID == nil, let otherRoot = other.root else {
+                guard other !== self, other.isActive, other.internalID == nil, other.reachesFolder, let otherRoot = other.root else {
                     return false
                 }
                 let there = otherRoot.canonicalFilePath
@@ -425,6 +428,9 @@ extension WorkspaceWindowModel {
     /// the sidebar does.
     func openFileMoved(to url: URL) {
         guard root != nil, let old = openFile else {
+            return
+        }
+        guard !isFileAlone || followedFileAlone(to: url) else {
             return
         }
         guard let path = itemPath(of: url), !path.isEmpty else {

@@ -401,6 +401,15 @@ extension WorkspaceBrowser: WorkspaceWindowing {
         }
     }
 
+    package func openedAgain(as workspace: WorkspaceRef) {
+        if root == nil {
+            rootMoved()
+        }
+    }
+
+    /// The watch opens none.
+    package func followFileAlone() {}
+
     /// Takes up the store's pins, listing the folders above them.
     package func refreshPinnedPaths() {
         let pinned = services.workspaceState.state(for: workspace).pinnedFiles

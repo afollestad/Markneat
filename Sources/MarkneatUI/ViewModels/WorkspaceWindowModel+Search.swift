@@ -15,7 +15,7 @@ extension WorkspaceWindowModel {
     }
 
     func loadFileIndex() {
-        if let root {
+        if let root, !isFileAlone {
             fileIndexQueue.load(root)
         }
     }

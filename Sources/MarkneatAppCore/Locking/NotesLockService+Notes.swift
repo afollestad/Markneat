@@ -116,6 +116,9 @@ extension NotesLockService {
             }
             await sealImages(of: notes, keys: own)
             withExtendedLifetime(folders) {}
+            let files = filesAlone
+            await FileWork.onQueue { Self.keepWebImagesPrivate(of: files.map(\.file).filter { MarkdownFileStore.isLocked($0) }, keys: own) }
+            withExtendedLifetime(files) {}
             await services.iCloud.sync?.notesLocked(notes.map(\.note), keys: own)
             services.iCloud.sync?.notesUnlocked()
             // Apart, or a server out of reach would hold the next one.
@@ -147,8 +150,12 @@ extension NotesLockService {
     /// The locked notes in `root`, the web images they show, cached here before another device locked them, kept private.
     private nonisolated static func lockedNotes(in root: URL, keys: NoteKeyring) -> [URL] {
         let found = LockedFiles.notes(in: root)
-        ImageReads.keepPrivate(found.flatMap { (try? AssetAwareMover.remoteImages(of: $0, keys: keys)) ?? [] })
+        keepWebImagesPrivate(of: found, keys: keys)
         return found
+    }
+
+    private nonisolated static func keepWebImagesPrivate(of notes: [URL], keys: NoteKeyring) {
+        ImageReads.keepPrivate(notes.flatMap { (try? AssetAwareMover.remoteImages(of: $0, keys: keys)) ?? [] })
     }
 
     private func sealImages(of notes: [(note: URL, root: URL)], keys own: NoteKeyring? = nil) async {
@@ -180,6 +187,10 @@ extension NotesLockService {
     func workspaceFolders(includingRecents: Bool = false) -> [WorkspaceFolder] {
         var workspaces = services.workspaces.workspaces.map { WorkspaceRef.internal($0.id) }
         for shown in services.windows.models.map(\.workspace) where !workspaces.contains(shown) {
+            // Nothing around a file opened alone can be read (`filesAlone`).
+            if case .file = shown {
+                continue
+            }
             workspaces.append(shown)
         }
         if includingRecents {
@@ -187,6 +198,16 @@ extension NotesLockService {
         }
         return workspaces.compactMap { workspace in
             services.open(workspace, mounting: false).map { WorkspaceFolder(workspace: workspace, root: $0.url, access: $0.access) }
+        }
+    }
+
+    /// The files windows show alone (`WorkspaceRef.file`), each with its access held.
+    var filesAlone: [(file: URL, access: FolderAccess)] {
+        services.windows.models.compactMap { model in
+            guard case .file(let location) = model.workspace, let found = services.openAlone(location, mounting: false) else {
+                return nil
+            }
+            return (URL(fileURLWithPath: found.location.path, isDirectory: false), found.access)
         }
     }
 }

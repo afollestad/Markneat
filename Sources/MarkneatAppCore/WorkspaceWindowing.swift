@@ -20,6 +20,11 @@ package protocol WorkspaceWindowing: AnyObject {
     func fileReleased(at url: URL)
     func closeOpenFile(trashing path: String?) async
     func rootMoved()
+    /// `workspace`, equal to the one shown, was just opened: takes its bookmark where the one kept may lead nowhere, and
+    /// shows a root that was missing.
+    func openedAgain(as workspace: WorkspaceRef)
+    /// Shows a file opened alone (`WorkspaceRef.file`) from where it is now: its session follows it only where it has access.
+    func followFileAlone()
     func refreshPinnedPaths()
     func suspendWatching()
     func resumeWatching()

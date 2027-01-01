@@ -24,6 +24,23 @@ struct FileTreeTests {
     }
 
     @Test
+    func aFileAloneIsListedWithoutReadingItsFolder() throws {
+        let folder = try TemporaryFolder()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.url.path)
+            folder.cleanUp()
+        }
+        try folder.write("", to: "Lone.md")
+        try folder.write("", to: "Other.md")
+        try FileManager.default.setAttributes([.posixPermissions: 0o300], ofItemAtPath: folder.url.path)
+        var tree = FileTree(root: folder.url, onlyFile: "Lone.md")
+
+        try tree.load("")
+        #expect(tree.children(of: "")?.map(\.relativePath) == ["Lone.md"])
+        #expect(tree.rootRealPath == FileTreeLister.realPath(of: folder.url))
+    }
+
+    @Test
     func loadsFoldersOnlyOnceTheirParentIsLoaded() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }

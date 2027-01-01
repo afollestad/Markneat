@@ -51,6 +51,13 @@ struct WorkspaceRefTests {
     }
 
     @Test
+    func aFileAndAFolderAtOnePathNeverCollide() {
+        let location = FolderLocation(path: "/tmp/a.md", bookmark: Data())
+        #expect(WorkspaceRef.file(location) != .folder(location))
+        #expect(WorkspaceStateStore.key(for: .file(location)) != WorkspaceStateStore.key(for: .folder(location)))
+    }
+
+    @Test
     func decodingCanonicalizesThePath() throws {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
@@ -75,6 +82,10 @@ struct WorkspaceRefTests {
         try FileManager.default.moveItem(at: original, to: moved)
 
         #expect(location.resolved() == FolderLocation(url: moved))
+        let hidden = try folder.folder(".hidden").appendingPathComponent("After", isDirectory: true)
+        try FileManager.default.moveItem(at: moved, to: hidden)
+        #expect(location.resolved() == FolderLocation(url: hidden))
+        try FileManager.default.moveItem(at: hidden, to: moved)
         let trash = try folder.folder(".Trash")
         try FileManager.default.moveItem(at: moved, to: trash.appendingPathComponent("After"))
         #expect(location.resolved() == nil, "A folder moved to the Trash was deleted, not moved")

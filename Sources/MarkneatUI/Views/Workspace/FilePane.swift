@@ -36,11 +36,13 @@ package struct FilePane<Source: View, Rendered: View>: View {
             case .session(let session):
                 SessionPane(session: session, document: document, model: model, source: source, rendered: rendered)
             }
+        } else if model.root == nil, model.isFileAlone {
+            PlaceholderPane { FileNotFound(model: model, isPane: true) }
         } else {
             PlaceholderPane {
                 EmptyState(systemImage: "doc.text", title: "No File Open", message: "Choose a file in the sidebar, or make a new one.", size: .pane) {
                     Button(MenuCommand.newFile.title) { Task { await model.newFile() } }
-                        .disabled(model.root == nil)
+                        .disabled(!model.reachesFolder)
                 }
             }
         }

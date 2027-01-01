@@ -252,6 +252,10 @@ extension WorkspaceWindowModel {
     package func documentTextChanged() {
         // Dictated text comes with no key press.
         services.notes.noteActivity()
+        if isFileAlone, let openFileRealPath {
+            // No monitor tells of its saves.
+            services.summaries.filesChanged([WorkspaceFileEvent(path: openFileRealPath, flags: .modified)])
+        }
         guard let openFile, services.workspaceState.isAutoNamed(openFile, in: workspace) else {
             return
         }

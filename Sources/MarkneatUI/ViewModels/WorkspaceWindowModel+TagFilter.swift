@@ -72,7 +72,7 @@ extension WorkspaceWindowModel {
         let isComplete = tagIndex?.isComplete == true
         // Read so the list redraws as files come and go: a kept note's may go with no tag changing anywhere.
         _ = fileIndex
-        guard let tagIndex, let revision, let root, let rootRealPath, !keys.isEmpty, isComplete else {
+        guard let tagIndex, let revision, let root, let rootRealPath = tree?.rootRealPath, !keys.isEmpty, isComplete else {
             return []
         }
         let key = FilteredFiles.Key(keys: keys, index: ObjectIdentifier(tagIndex), revision: revision, root: root)

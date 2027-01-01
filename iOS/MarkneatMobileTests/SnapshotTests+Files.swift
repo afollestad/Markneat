@@ -8,7 +8,7 @@ import UIKit
 
 @testable import MarkneatMobile
 
-/// Files that links lead to.
+/// Files that links lead to, and a file opened alone.
 extension SnapshotTests {
     /// Over the note, whose screen would close it as it left the window.
     @Test func aLinkedFileShowsInAPreview() async throws {
@@ -28,6 +28,52 @@ extension SnapshotTests {
         #expect(model.document != nil)
         preview.dismiss(animated: false)
         await model.deactivate()
+    }
+
+    @Test(arguments: [false, true])
+    func aFileOpenedAloneHidesTheSidebarAndTakesNoImagesOrSketches(inSource: Bool) async throws {
+        let profile = AppStorageProfile.test()
+        defer { profile.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let file = try folder.write("One\n", to: "Lone.md")
+        let mobile = MobileServices(profile: profile, summarizer: UnavailableSummarizer())
+        let window = try shownWindow()
+        defer { window.isHidden = true }
+
+        // The same file in its folder, which takes both.
+        for workspace in [WorkspaceRef.folder(at: folder.url), .file(at: file)] {
+            mobile.services.router.show(workspace, selecting: "Lone.md")
+            let model = WorkspaceWindowModel(workspace: workspace, services: mobile.services, editor: mobile.editor)
+            await model.activate()?.value
+            if inSource != model.showsSource {
+                await model.toggleSource()
+            }
+            window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
+            if window.traitCollection.horizontalSizeClass == .regular {
+                var split: UISplitViewController? { window.rootViewController?.children.lazy.compactMap { $0 as? UISplitViewController }.first }
+                try await poll { split != nil }
+                #expect((split?.displayMode == .secondaryOnly) == model.isFileAlone)
+            }
+            let document = try #require(model.document)
+            var directory: URL?? {
+                inSource ? document.editor.shownHost.map(\.imageDirectory) : document.renderedEditor.engine.map(\.imageDirectory)
+            }
+            try await poll { directory != nil }
+            #expect((directory == .some(nil)) == model.isFileAlone)
+
+            // For the keyboard bar's Insert menu.
+            window.makeKey()
+            if inSource {
+                document.editor.focus()
+            } else {
+                document.renderedEditor.focus()
+            }
+            try await poll { model.takes(.insertTable) }
+            #expect(model.takes(.insertImage) == !model.isFileAlone)
+            #expect(model.takes(.insertSketch) == !model.isFileAlone)
+            await model.deactivate()
+        }
     }
 
     /// The read ends, or is cancelled, while the wait is still coming up.

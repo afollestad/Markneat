@@ -34,6 +34,8 @@ final class WatchSystem: AppSystem {
 
     let deviceCheck = DeviceCheck.passcode
 
+    let opensFilesAlone = false
+
     func chooseItemsToOpen() async -> [URL] {
         []
     }

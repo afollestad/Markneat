@@ -12,10 +12,14 @@ import SwiftUI
 @MainActor
 @Observable
 package final class WorkspaceWindowModel {
-    /// The workspace shown, which changes only in `followedMovedFolder()`.
-    package private(set) var workspace: WorkspaceRef
+    /// The workspace shown: only ever the same one, from where it is now or by a newer bookmark.
+    package internal(set) var workspace: WorkspaceRef {
+        didSet { onWorkspaceChange?(workspace) }
+    }
+    /// Told of every change to `workspace`, a new bookmark included, which leaves it equal.
+    @ObservationIgnored package var onWorkspaceChange: ((WorkspaceRef) -> Void)?
     package let owner = SessionOwner()
-    /// The folder shown, `nil` when a folder workspace's folder can't be found.
+    /// The folder shown, or around a file opened alone, out of reach (`reachesFolder`); `nil` when either can't be found.
     package private(set) var root: URL?
     package private(set) var tree: FileTree?
     /// Set when the root couldn't be listed, as when macOS hasn't given Markneat access to it.
@@ -234,10 +238,8 @@ package final class WorkspaceWindowModel {
     @ObservationIgnored var filteredFilesCache: FilteredFiles?
     /// The open note, listed under the tag filters while its tags are edited away (`filteredFiles()`).
     @ObservationIgnored var keptOpenFile: String?
-    /// The root's canonical path, which the files the tag filters list are named under.
-    @ObservationIgnored var rootRealPath: String?
-    /// A folder workspace's access (`AppServices.open(_:)`), held while the window shows it.
-    @ObservationIgnored private var rootAccess: FolderAccess?
+    /// The workspace's access (`AppServices.open(_:)`), held while the window shows it.
+    @ObservationIgnored var rootAccess: FolderAccess?
     /// Each folder's visible rows, kept until the tree, Show All Files, or the pins change.
     @ObservationIgnored private var childrenCache: [String: CachedRows] = [:]
     /// The Pinned section's rows, kept until the tree or the pins change (`pinnedFiles()`).
@@ -305,7 +307,8 @@ package final class WorkspaceWindowModel {
             return nil
         }
         isActive = true
-        workspace = followedMovedFolder()
+        let restored = workspace
+        workspace = services.router.asOpened(workspace) ?? followedMove()
         services.windows.register(self)
         services.restoreSet.windowOpened(workspace)
         services.recents.noteOpened(workspace)
@@ -315,18 +318,15 @@ package final class WorkspaceWindowModel {
         let state = services.workspaceState.state(for: workspace)
         expandedFolders = state.expandedFolders
         pinnedPaths = state.pinnedFiles
-        columnVisibility = state.showsSidebar ? .all : .detailOnly
         showsSource = state.showsSource
         showsOutline = state.showsOutline
         tagFilters = state.tagFilters
-        let request = services.router.takePendingRequest(for: workspace)
-        if case .openAlone = request {
-            columnVisibility = .detailOnly
-        }
+        columnVisibility = state.showsSidebar && !services.router.showsFileOnly(workspace) ? .all : .detailOnly
+        let request = services.router.takePendingRequest(for: restored) ?? services.router.takePendingRequest(for: workspace)
         let opensLastNote = request == nil || request == .newICloudWorkspace
         // One still closing has it.
         reopensLastNote = opensLastNote && !services.windows.closingModels(for: workspace).isEmpty
-        startShowingRoot(selecting: opensLastNote && !reopensLastNote ? state.lastNote : nil)
+        startShowingRoot(selecting: opensLastNote && !reopensLastNote ? lastNote(in: state) : nil)
         return request.map(carryOut) ?? showing
     }
 
@@ -397,7 +397,7 @@ package final class WorkspaceWindowModel {
 
     /// Lists the root, watches it, and reveals `file`. Unless `keepingSearch` (the same folder, moved), the search field
     /// empties: results found under another folder name paths that may not be there.
-    private func startShowingRoot(selecting file: String?, keepingSearch: Bool = false) {
+    func startShowingRoot(selecting file: String?, keepingSearch: Bool = false) {
         monitor?.stop()
         monitor = nil
         forgetFileIndex()
@@ -406,7 +406,6 @@ package final class WorkspaceWindowModel {
         }
         let opened = services.open(workspace)
         (root, rootAccess) = (opened?.url, opened?.access)
-        rootRealPath = root.map(FileTreeLister.realPath(of:))
         let previousTags = replaceTagIndex()
         guard let root else {
             tree = nil
@@ -414,9 +413,10 @@ package final class WorkspaceWindowModel {
             Task { await previousTags?.flush() }
             return
         }
-        tree = FileTree(root: root)
+        tree = FileTree(root: root, onlyFile: fileAlone)
         treeRevision += 1
-        monitor = services.monitor(root) { [weak self] events in
+        // A file alone can't have its folder watched; its session hears of its changes.
+        monitor = isFileAlone ? nil : services.monitor(root) { [weak self] events in
             self?.filesChanged(events)
         }
         // Files gone while no window watched.

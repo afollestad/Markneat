@@ -20,6 +20,23 @@ package struct SidebarItemMenu: View {
     }
 
     package var body: some View {
+        if model.isFileAlone {
+            Button(MenuCommand.revealInFinder.title) { model.revealInFinder(path) }
+            SidebarTransferMenu(path: node.relativePath, copying: true, model: model)
+            lockNow
+        } else {
+            commands
+        }
+    }
+
+    /// An iPhone has no menu bar for it.
+    @ViewBuilder private var lockNow: some View {
+        if model.isLocked(node.relativePath), model.services.notes.holdsKeys {
+            LockNowItem(notes: model.services.notes)
+        }
+    }
+
+    @ViewBuilder private var commands: some View {
         if let folder {
             SidebarCreateMenu(folder: folder, model: model)
             Divider()
@@ -38,10 +55,7 @@ package struct SidebarItemMenu: View {
                     Task { await model.changeLock(of: path, fromRow: true) }
                 }
             }
-            // An iPhone has no menu bar for it.
-            if model.isLocked(node.relativePath), model.services.notes.holdsKeys {
-                LockNowItem(notes: model.services.notes)
-            }
+            lockNow
         }
         Divider()
         SidebarTransferMenu(path: node.relativePath, copying: false, model: model)

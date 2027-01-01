@@ -60,10 +60,12 @@ final class MobileSystem: WindowSystem {
 
     var editorsBeep: Bool { false }
 
-    /// Folders only: a file picked alone opens in its folder, which Files gives no access to. One at a time on iPhone,
-    /// whose one scene shows one workspace.
+    var opensFilesAlone: Bool { true }
+
+    /// One at a time on iPhone, whose one scene shows one workspace.
     func chooseItemsToOpen() async -> [URL] {
-        await pick([.folder], allowsMultiple: UIApplication.shared.supportsMultipleScenes)
+        let markdown = UTType(importedAs: MarkdownFileTypes.typeIdentifier)
+        return await pick([.folder, markdown], allowsMultiple: UIApplication.shared.supportsMultipleScenes)
     }
 
     /// From Photos, which needs no permission, or from Files. Either picker hands over copies, which must not outlive the

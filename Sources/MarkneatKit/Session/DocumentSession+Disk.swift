@@ -51,8 +51,7 @@ extension DocumentSession {
         }
         if let found = moved {
             let isTrashed = trashDirectory.flatMap { WorkspacePaths.relativePath(of: found, in: $0) } != nil
-            // Put by as an earlier version, as a sync app may (`.stversions`), it's not the note even with none in its place.
-            if isTrashed && FileManager.default.fileExists(atPath: home.path) || Self.hiddenFolders(of: found) > Self.hiddenFolders(of: home) {
+            if isTrashed && FileManager.default.fileExists(atPath: home.path) || found.isEarlierVersion(of: home) {
                 moved = home
             }
         }
@@ -61,10 +60,6 @@ extension DocumentSession {
         }
         NSFileCoordinator.addFilePresenter(presenter)
         requestDiskCheck()
-    }
-
-    private static func hiddenFolders(of file: URL) -> Int {
-        file.deletingLastPathComponent().pathComponents.count { $0.hasPrefix(".") }
     }
 
     /// Discards the change on disk and saves the open document over it. Over a file that was deleted meanwhile, it
@@ -114,7 +109,7 @@ extension DocumentSession {
         await performSave(.recreating)
     }
 
-    /// Has a deleted file go back to `new`, its workspace's folder having moved: a deletion once announced, the presenter
+    /// Has a deleted file go back to `new`, where its workspace's folder, or it, moved: a deletion once announced, the presenter
     /// follows nothing, and the old folder would be made again.
     public func restore(to new: URL) {
         guard isDeleted, phase != .closed else {
@@ -172,7 +167,7 @@ extension DocumentSession {
     /// sequence). A request made while an earlier one waits for the agent to start it joins that one, which reads the
     /// disk after both were made.
     @discardableResult
-    func requestDiskCheck() -> Task<Int, Never>? {
+    package func requestDiskCheck() -> Task<Int, Never>? {
         guard phase == .ready || phase == .locked else {
             return nil
         }

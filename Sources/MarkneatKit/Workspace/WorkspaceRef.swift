@@ -1,20 +1,29 @@
 import Foundation
 
-/// What a workspace window shows: an iCloud workspace stored inside Markneat, or a regular folder on disk.
+/// What a workspace window shows: an iCloud workspace stored inside Markneat, a regular folder on disk, or one file.
 ///
 /// Equality and hashing use only the workspace's identity, never the bookmark bytes (`FolderLocation`), so SwiftUI's
 /// `openWindow(value:)` brings an existing window forward instead of opening a second one onto the same folder.
 public enum WorkspaceRef: Codable, Hashable, Sendable {
     case `internal`(WorkspaceID)
     case folder(FolderLocation)
+    /// A Markdown file whose folder is out of reach, as iOS hands one over: nothing can be listed, read, or put beside it,
+    /// and it can't be renamed, moved, or deleted.
+    case file(FolderLocation)
 
     /// A folder workspace for `url`.
     public static func folder(at url: URL) -> WorkspaceRef {
         .folder(FolderLocation(url: url))
     }
+
+    /// A workspace of the file at `url` alone.
+    public static func file(at url: URL) -> WorkspaceRef {
+        .file(FolderLocation(url: url))
+    }
 }
 
-/// A folder on disk: its canonical path, plus a bookmark that finds it again after it's renamed or moved.
+/// A folder on disk, or `WorkspaceRef.file`'s file: its canonical path, plus a bookmark that finds it again after it's
+/// renamed or moved.
 ///
 /// The path is canonicalized once, when the location is made or decoded, so comparing and hashing locations (which
 /// SwiftUI does for every window value) never touches the disk.
@@ -51,14 +60,16 @@ public struct FolderLocation: Codable, Hashable, Sendable {
     /// Where the folder is now, and its access held: wherever the bookmark leads, then its path, which an iOS build can
     /// reach only through the bookmark's scope. `nil` when the folder can't be found, or only inside a Trash: a folder
     /// moved there was deleted, not moved, and reopening it would edit files in the Trash. Without `mounting`, a folder
-    /// on a server that isn't mounted isn't found either, rather than the server mounted for it.
-    public func open(mounting: Bool = true) -> (location: FolderLocation, access: FolderAccess)? {
+    /// on a server that isn't mounted isn't found either, rather than the server mounted for it. `trash`: another Trash, of
+    /// the app's own.
+    public func open(mounting: Bool = true, trash: URL? = nil) -> (location: FolderLocation, access: FolderAccess)? {
         var isStale = false
         let options: URL.BookmarkResolutionOptions = mounting ? [.withoutUI] : [.withoutUI, .withoutMounting]
         if !bookmark.isEmpty,
            let url = try? URL(resolvingBookmarkData: bookmark, options: options, relativeTo: nil, bookmarkDataIsStale: &isStale) {
             let access = FolderAccess(url)
-            if FileManager.default.fileExists(atPath: url.path), !url.isInTrash {
+            let isTrashed = url.isInTrash || trash.flatMap { WorkspacePaths.relativePath(of: url, in: $0) } != nil
+            if FileManager.default.fileExists(atPath: url.path), !isTrashed, !url.isEarlierVersion(of: self.url) {
                 let canonical = url.canonicalFilePath
                 if canonical == path, !isStale {
                     return (self, access)
@@ -72,6 +83,13 @@ public struct FolderLocation: Codable, Hashable, Sendable {
             return nil
         }
         return (self, FolderAccess(url))
+    }
+
+    /// Whether the bookmark leads to `path`. One made before a file was deleted and put back there leads nowhere.
+    public var isBookmarkCurrent: Bool {
+        var isStale = false
+        let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &isStale)
+        return url?.canonicalFilePath == path
     }
 
     /// `open()`'s location, its access let go at once; for a Mac, where nothing needs it held.
@@ -115,6 +133,16 @@ extension URL {
     /// In a Trash, where something is deleted, not moved: following it there would edit files in the Trash.
     public var isInTrash: Bool {
         pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
+    }
+
+    /// Whether this is a file that was at `home`, put by as an earlier version, as a sync app may (`.stversions`): it's not
+    /// the note even with none in its place. A folder moved into a hidden one is still that folder.
+    func isEarlierVersion(of home: URL) -> Bool {
+        hiddenFolders > home.hiddenFolders && (try? resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false
+    }
+
+    private var hiddenFolders: Int {
+        deletingLastPathComponent().pathComponents.count { $0.hasPrefix(".") }
     }
 
     /// The path with symlinks resolved and `.`/`..` removed: one string per file or folder however it was reached, for

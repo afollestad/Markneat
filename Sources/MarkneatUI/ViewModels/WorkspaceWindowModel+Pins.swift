@@ -8,9 +8,9 @@ extension WorkspaceWindowModel {
         pinnedPaths.contains(path)
     }
 
-    /// Whether `path` is a note, the only kind that pins.
+    /// Whether `path` is a note, the only kind that pins, and not one opened alone.
     package func canPin(_ path: String) -> Bool {
-        path == openFile || (node(at: path) ?? filteredFile(at: path))?.kind == .markdown
+        !isFileAlone && (path == openFile || (node(at: path) ?? filteredFile(at: path))?.kind == .markdown)
     }
 
     /// File ▸ Pin Note's note: the selected one, or the open one while nothing is selected.

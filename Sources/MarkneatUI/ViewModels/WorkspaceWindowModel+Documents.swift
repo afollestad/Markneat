@@ -440,6 +440,7 @@ extension WorkspaceWindowModel {
         await document.commitPendingText()
         await session.recreate()
         if let openFile, !session.isDeleted {
+            fileAloneRestored()
             await reloadFolders(of: [], beside: openFile)
         }
     }
@@ -468,6 +469,9 @@ extension WorkspaceWindowModel {
     /// Closes a deleted file, letting its edits go.
     package func closeDeletedFile() async {
         await discardUnsavedEdits(then: nil)
+        if isFileAlone {
+            startShowingRoot(selecting: nil)
+        }
     }
 
     /// Why the open file's edits couldn't be saved, for the question about discarding them.

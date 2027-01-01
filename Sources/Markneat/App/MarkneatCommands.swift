@@ -92,19 +92,19 @@ private struct FileCreationCommands: View {
     var body: some View {
         Button(MenuCommand.newFile.title) { Task { await window?.newFile() } }
             .menuShortcut(.newFile)
-            .disabled(window?.root == nil)
+            .disabled(window?.reachesFolder != true)
         Button(MenuCommand.newLockedNote.title) { Task { await window?.newFile(isLocked: true) } }
-            .disabled(window?.root == nil)
+            .disabled(window?.reachesFolder != true)
         Button(MenuCommand.newFolder.title) { Task { await window?.newFolder() } }
             .menuShortcut(.newFolder)
-            .disabled(window?.root == nil)
+            .disabled(window?.reachesFolder != true)
         Button(MenuCommand.newICloudWorkspace.title) { newICloudWorkspace() }
         Divider()
         Button(MenuCommand.open.title) { Task { await services.router.chooseAndOpen() } }
             .menuShortcut(.open)
         Button(MenuCommand.quickOpen.title) { window?.showQuickOpen() }
             .menuShortcut(.quickOpen)
-            .disabled(window?.root == nil)
+            .disabled(window?.reachesFolder != true)
         Menu("Open Recent") {
             ForEach(services.recents.folders, id: \.path) { folder in
                 Button(folder.url.lastPathComponent) { services.router.open(folder) }
@@ -263,7 +263,7 @@ private struct EditCommands: View {
             Divider()
             Button(MenuCommand.findInWorkspace.title) { window?.findInWorkspace() }
                 .menuShortcut(.findInWorkspace)
-                .disabled(window?.root == nil)
+                .disabled(window?.reachesFolder != true)
         }
     }
 }

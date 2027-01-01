@@ -3,7 +3,7 @@ import MarkneatKit
 import MarkneatUI
 import SwiftUI
 
-/// The workspace's folders and files, in the Mac sidebar's rows.
+/// The workspace's folders and files, in the Mac sidebar's rows; of a file opened alone, only what works without its folder.
 struct WorkspaceSidebar: View {
     @Bindable var model: WorkspaceWindowModel
     @Binding var selection: String?
@@ -20,10 +20,7 @@ struct WorkspaceSidebar: View {
                 SidebarSearchResults(model: model)
             }
         }
-        .searchable(text: $model.searchQuery, isPresented: $isSearchPresented, prompt: "Search Workspace")
-        .searchFocused(isSearchFocused)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
+        .modifier(SidebarSearchField(model: model, isPresented: $isSearchPresented, isFocused: isSearchFocused))
         .safeAreaBar(edge: .top, spacing: 0) {
             if !model.tagFilters.isEmpty {
                 SidebarFilterChips(model: model)
@@ -45,18 +42,20 @@ struct WorkspaceSidebar: View {
             .presentationDetents([.medium, .large])
         }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                TagFilterButton(model: model)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    // Beside the highlighted note: on iPhone, going back clears it while its file stays open, whose
-                    // folder `targetFolder` would choose out of sight.
-                    SidebarCreateMenu(folder: model.selectedNote.map(WorkspacePaths.parent(of:)) ?? "", model: model)
-                } label: {
-                    Label("New", systemImage: "plus")
+            if !model.isFileAlone {
+                ToolbarItem(placement: .primaryAction) {
+                    TagFilterButton(model: model)
                 }
-                .disabled(model.root == nil)
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        // Beside the highlighted note: on iPhone, going back clears it while its file stays open, whose
+                        // folder `targetFolder` would choose out of sight.
+                        SidebarCreateMenu(folder: model.selectedNote.map(WorkspacePaths.parent(of:)) ?? "", model: model)
+                    } label: {
+                        Label("New", systemImage: "plus")
+                    }
+                    .disabled(!model.reachesFolder)
+                }
             }
             // The Mac's sidebar footer.
             ToolbarItem(placement: .bottomBar) {
@@ -97,27 +96,6 @@ struct WorkspaceSidebar: View {
             ToolbarItem(placement: .bottomBar) {
                 Button("Settings", systemImage: "gearshape") { settings.open() }
             }
-        }
-    }
-}
-
-/// The Mac's tag filter button (`SidebarTagFilterButton`), in a toolbar's style.
-private struct TagFilterButton: View {
-    @Bindable var model: WorkspaceWindowModel
-    @Environment(\.appAccent) private var accent
-
-    var body: some View {
-        let isFiltering = !model.tagFilters.isEmpty
-        Button("Filter by Tags", systemImage: "line.3.horizontal.decrease") {
-            model.showsTagPicker.toggle()
-        }
-        .tint(isFiltering ? Color(accent) : nil)
-        .accessibilityValue(isFiltering ? model.tagFilters.joined(separator: ", ") : "Off")
-        .popover(isPresented: $model.showsTagPicker) {
-            SidebarTagPicker(model: model)
-                .tint(Color(accent))
-                // Not a sheet over the whole screen for a few tags.
-                .presentationCompactAdaptation(.popover)
         }
     }
 }
@@ -438,7 +416,7 @@ private let iconInset: CGFloat = 11
 extension View {
     fileprivate func pinSwipeAction(_ node: FileTreeNode, model: WorkspaceWindowModel) -> some View {
         swipeActions(edge: .leading) {
-            if node.kind == .markdown {
+            if node.kind == .markdown, !model.isFileAlone {
                 let isPinned = model.isPinned(node.relativePath)
                 Button {
                     model.setPinned(!isPinned, node.relativePath)
@@ -464,19 +442,21 @@ extension View {
     /// Delete isn't `.destructive`: that role animates the row away before the question it asks is answered.
     fileprivate func itemSwipeActions(_ path: String, model: WorkspaceWindowModel) -> some View {
         swipeActions {
-            Button {
-                model.confirmMoveToTrash(path)
-            } label: {
-                Label(model.trashTitle(for: path), systemImage: "trash")
+            if !model.isFileAlone {
+                Button {
+                    model.confirmMoveToTrash(path)
+                } label: {
+                    Label(model.trashTitle(for: path), systemImage: "trash")
+                }
+                .tint(.red)
+                Button {
+                    model.beginRename(path)
+                } label: {
+                    Label(MenuCommand.rename.title, systemImage: "pencil")
+                }
+                // Not the list's lighter tint, under the white label.
+                .tint(.gray)
             }
-            .tint(.red)
-            Button {
-                model.beginRename(path)
-            } label: {
-                Label(MenuCommand.rename.title, systemImage: "pencil")
-            }
-            // Not the list's lighter tint, under the white label.
-            .tint(.gray)
         }
     }
 }

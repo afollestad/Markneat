@@ -9,7 +9,9 @@ package struct SidebarEmptyStates: View {
     }
 
     package var body: some View {
-        if model.root == nil {
+        if model.root == nil, model.isFileAlone {
+            FileNotFound(model: model)
+        } else if model.root == nil {
             EmptyState(
                 systemImage: "questionmark.folder",
                 title: "Folder Not Found",
@@ -31,6 +33,23 @@ package struct SidebarEmptyStates: View {
             ) {
                 Button(MenuCommand.newFile.title) { Task { await model.newFile() } }
             }
+        }
+    }
+}
+
+/// A file opened alone that's gone, in the sidebar and, as that starts hidden, the editor's place.
+struct FileNotFound: View {
+    let model: WorkspaceWindowModel
+    var isPane = false
+
+    var body: some View {
+        EmptyState(
+            systemImage: "questionmark.folder",
+            title: "File Not Found",
+            message: "This file was moved or deleted.",
+            size: isPane ? .pane : .compact
+        ) {
+            Button(MenuCommand.open.title) { Task { await model.chooseAndOpen() } }
         }
     }
 }

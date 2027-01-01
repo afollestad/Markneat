@@ -63,39 +63,54 @@ public enum LockedFiles {
         var readsAll = files.isComplete
         left.evicted = files.evicted
         left.failed = files.here.filter { url in
-            guard let isLocked = isLocked(url) else {
+            guard let isSealed = reseals(url, from: earlier, with: key, keys: keys) else {
                 readsAll = false
                 return false
             }
-            guard isLocked, let start = LockHeader.start(of: url, count: 1_024), mayBeSealed(start, underOneOf: earlier) else {
-                return false
-            }
-            do {
-                if MarkdownFileTypes.isMarkdown(url) {
-                    try MarkdownFileStore.convert(url) { data in
-                        guard LockedNoteEnvelope.isLocked(data), earlier.contains(try LockedNoteEnvelope.parameters(of: data)) else {
-                            return nil
-                        }
-                        return try LockedNoteEnvelope.seal(try MarkdownFileStore.opened(data, with: keys).contents, with: key)
-                    }
-                } else {
-                    try MarkdownFileStore.convert(url) { data in
-                        guard LockedImageEnvelope.isLocked(data), earlier.contains(try LockedImageEnvelope.parameters(of: data)) else {
-                            return nil
-                        }
-                        return try LockedImageEnvelope.seal(try LockedImageEnvelope.opened(data, with: keys).contents, with: key)
-                    }
-                }
-                return false
-            } catch NoteLockError.damaged, NoteLockError.newerVersion, NoteLockError.cannotOpen {
-                // No password opens it here, the old one either, and trying again won't help.
-                return false
-            } catch {
-                return true
-            }
+            return !isSealed
         }
         left.folders = readsAll ? [] : [root]
         return left
+    }
+
+    /// As `reseal(in:from:with:keys:)`, for a file whose folder can't be listed.
+    public static func reseal(_ file: URL, from earlier: Set<NoteKeyParameters>, with key: NoteKey, keys: NoteKeyring) -> Left {
+        var left = Left()
+        left.failed = reseals(file, from: earlier, with: key, keys: keys) == true ? [] : [file]
+        return left
+    }
+
+    /// Whether nothing more is to be done for `url`; `nil` when it can't be read.
+    private static func reseals(_ url: URL, from earlier: Set<NoteKeyParameters>, with key: NoteKey, keys: NoteKeyring) -> Bool? {
+        guard let isLocked = isLocked(url) else {
+            return nil
+        }
+        guard isLocked, let start = LockHeader.start(of: url, count: 1_024), mayBeSealed(start, underOneOf: earlier) else {
+            return true
+        }
+        do {
+            if MarkdownFileTypes.isMarkdown(url) {
+                try MarkdownFileStore.convert(url) { data in
+                    guard LockedNoteEnvelope.isLocked(data), earlier.contains(try LockedNoteEnvelope.parameters(of: data)) else {
+                        return nil
+                    }
+                    return try LockedNoteEnvelope.seal(try MarkdownFileStore.opened(data, with: keys).contents, with: key)
+                }
+            } else {
+                try MarkdownFileStore.convert(url) { data in
+                    guard LockedImageEnvelope.isLocked(data), earlier.contains(try LockedImageEnvelope.parameters(of: data)) else {
+                        return nil
+                    }
+                    return try LockedImageEnvelope.seal(try LockedImageEnvelope.opened(data, with: keys).contents, with: key)
+                }
+            }
+            return true
+        } catch NoteLockError.damaged, NoteLockError.newerVersion, NoteLockError.cannotOpen {
+            // No password opens it here, the old one either, and trying again won't help.
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// By a file's `start`, which holds its header: at each unlock, most are under the password already, and large.

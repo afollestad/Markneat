@@ -35,7 +35,15 @@ package struct DocumentBanners: View {
                     Button("Try Again") { Task { await model.retrySaving() } }
                 }
             }
-            if let failure = session.versionFailure {
+            if session.versionFailure != nil, model.isFileAlone {
+                DocumentBanner(
+                    systemImage: "exclamationmark.triangle",
+                    tint: .red,
+                    message: "This note has another version. Open its folder in Markneat to keep both."
+                ) {
+                    EmptyView()
+                }
+            } else if let failure = session.versionFailure {
                 DocumentBanner(
                     systemImage: "exclamationmark.triangle",
                     tint: .red,

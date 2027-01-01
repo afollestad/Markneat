@@ -194,6 +194,10 @@ extension WorkspaceWindowModel {
         if !copying, !isImport, services.iCloud.sync?.isSharedNote(item) == true {
             return true
         }
+        // Its images stay behind unlocked too, out of reach.
+        guard !isFileAlone else {
+            return true
+        }
         return await unlocks(
             item,
             to: "Unlock this note so its images and links go with it.",

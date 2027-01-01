@@ -8,8 +8,8 @@ import SwiftUI
 struct WorkspaceScreen: View {
     @State private var model: WorkspaceWindowModel
     /// Not the model's `columnVisibility`, which the Mac keeps: dismissing an iPad's portrait overlay would save the
-    /// sidebar hidden for every launch after.
-    @State private var columns = NavigationSplitViewVisibility.all
+    /// sidebar hidden for every launch after. Set as the screen is made: a split ignores a change as it appears.
+    @State private var columns: NavigationSplitViewVisibility
     /// The column a collapsed split shows: the editor whenever a note is picked, not only from the files' list.
     @State private var compactColumn = NavigationSplitViewColumn.sidebar
     /// Whether a picked note's editor waits for a transition over the split to end (`openEditor()`).
@@ -24,13 +24,16 @@ struct WorkspaceScreen: View {
     @State private var cover = NotesCover()
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    init(workspace: WorkspaceRef, services: AppServices, editor: EditorServices) {
-        _model = State(initialValue: WorkspaceWindowModel(workspace: workspace, services: services, editor: editor))
+    init(workspace: WorkspaceRef, services: AppServices, editor: EditorServices, onChange: @escaping (WorkspaceRef) -> Void) {
+        let model = WorkspaceWindowModel(workspace: workspace, services: services, editor: editor)
+        model.onWorkspaceChange = onChange
+        self.init(model: model)
     }
 
     /// A screen over a model already made, as tests render one.
     init(model: WorkspaceWindowModel) {
         _model = State(initialValue: model)
+        _columns = State(initialValue: model.services.router.showsFileOnly(model.workspace) ? .detailOnly : .all)
     }
 
     var body: some View {
@@ -276,7 +279,7 @@ private struct SourcePane: View {
             controller: document.editor,
             isEditable: session.isEditable,
             allowsWritingTools: !session.isProtected,
-            imageDirectory: session.url.deletingLastPathComponent(),
+            imageDirectory: model.isFileAlone ? nil : session.url.deletingLastPathComponent(),
             fontSize: model.editorSettings.textSize,
             checksSpelling: model.editorSettings.checksSpelling,
             theme: SourceTheme(accent: accent),

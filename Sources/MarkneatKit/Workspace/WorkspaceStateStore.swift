@@ -295,6 +295,8 @@ public final class WorkspaceStateStore {
             "internal:\(id.rawValue)"
         case .folder(let location):
             "folder:\(location.path)"
+        case .file(let location):
+            "file:\(location.path)"
         }
     }
 

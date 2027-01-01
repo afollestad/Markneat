@@ -75,20 +75,25 @@ final class MobileSceneDelegate: NSObject, UIWindowSceneDelegate {
 
 /// A scene's workspace: the router opens others beside it on iPad, and in its place on iPhone, which has one scene.
 private struct WorkspaceScene: View {
+    /// What iOS restores the scene with, and finds it by: kept to where the workspace is now, or the scene would answer for
+    /// a file put in its old place.
     @Binding var workspace: WorkspaceRef?
     let services: AppServices
     let editor: EditorServices
-    /// Whether `workspace` was checked against the workspaces there are, before a screen shows it.
-    @State private var isChecked = false
+    /// Set once `workspace` was checked against the workspaces there are.
+    @State private var opened: OpenedWorkspace?
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
-            if isChecked, let workspace {
-                WorkspaceScreen(workspace: workspace, services: services, editor: editor)
-                    .id(workspace)
+            if let opened {
+                WorkspaceScreen(workspace: opened.workspace, services: services, editor: editor) {
+                    workspace = $0
+                    self.opened?.workspace = $0
+                }
+                .id(opened.id)
             } else {
                 Color.clear
                     .onAppear(perform: check)
@@ -97,7 +102,7 @@ private struct WorkspaceScene: View {
         .background { WindowTheme(theme: services.settings.settings.theme) }
         // Any open scene takes a link, as the router picks its window: otherwise iPadOS opens a new scene for each.
         .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
-        .onOpenURL { services.router.openLink($0) }
+        .onOpenURL(perform: open)
         // The scene in front opens what the router asks for.
         .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {
@@ -111,9 +116,20 @@ private struct WorkspaceScene: View {
         }
     }
 
+    /// An app that can't share its own file, as Mail can't, has iOS put a copy in the Inbox, where nobody would find what's
+    /// written in it again.
+    private func open(_ url: URL) {
+        let inbox = URL.documentsDirectory.appending(path: "Inbox")
+        if url.isFileURL, WorkspacePaths.relativePath(of: url, in: inbox) != nil {
+            Task { await services.router.openCopy(url) }
+        } else {
+            services.router.open([url])
+        }
+    }
+
     private func check() {
         // Launched by a push before the device's first unlock, which workspace to show isn't known yet.
-        guard !isChecked, services.readAgain() || scenePhase == .active else {
+        guard opened == nil, services.readAgain() || scenePhase == .active else {
             return
         }
         guard let shown = services.router.workspace(forWindow: workspace) else {
@@ -123,26 +139,37 @@ private struct WorkspaceScene: View {
             return
         }
         workspace = shown
-        isChecked = true
+        opened = OpenedWorkspace(workspace: shown)
     }
 
     private func attachOpener() {
-        let binding = $workspace
+        let (kept, shown) = ($workspace, $opened)
         services.router.attach { [openWindow] workspace in
             if UIApplication.shared.supportsMultipleScenes {
                 openWindow(value: workspace)
             } else {
+                // Asked for before its screen came up, which takes the request itself.
+                guard shown.wrappedValue?.workspace != workspace else {
+                    return
+                }
                 // Immediate: with no sketch open, the workspace opens at once.
                 Task.immediate {
                     // Not looked up by the workspace shown, whose folder may have moved since.
                     for model in services.windows.models {
                         await (model as? WorkspaceWindowModel)?.finishSketch()
                     }
-                    binding.wrappedValue = workspace
+                    kept.wrappedValue = workspace
+                    shown.wrappedValue = OpenedWorkspace(workspace: workspace)
                 }
             }
         }
     }
+}
+
+/// A workspace as opened, whose screen stays as the workspace moves.
+private struct OpenedWorkspace {
+    let id = UUID()
+    var workspace: WorkspaceRef
 }
 
 /// Sets the theme on the window, not through `preferredColorScheme`: a sheet open as that turns back to `nil` stays in

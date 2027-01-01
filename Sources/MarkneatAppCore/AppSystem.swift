@@ -10,6 +10,8 @@ package protocol AppSystem: AnyObject {
     func openICloudSettings()
     /// What the device's own check asks for.
     var deviceCheck: DeviceCheck { get }
+    /// Whether the system hands over a file without access to its folder, which then opens alone (`WorkspaceRef.file`).
+    var opensFilesAlone: Bool { get }
     /// The files and folders the person picks in an Open panel, or none when they cancel.
     func chooseItemsToOpen() async -> [URL]
     /// Asks what to do with edits to `fileName` that couldn't be saved as its window closed: `true` does what

@@ -42,6 +42,7 @@ package final class WorkspaceRouter {
 
     private func show(_ workspace: WorkspaceRef, then request: WindowRequest?) {
         if let model = services.windows.model(for: workspace) {
+            model.openedAgain(as: workspace)
             if let request {
                 model.carryOut(request)
             }
@@ -49,6 +50,8 @@ package final class WorkspaceRouter {
             return
         }
         if let request {
+            // Removed first, or the key stays the one before, with its bookmark (`asOpened(_:)`).
+            pending.removeValue(forKey: workspace)
             pending[workspace] = request
         }
         if let opener {
@@ -56,6 +59,20 @@ package final class WorkspaceRouter {
         } else if !queued.contains(workspace) {
             queued.append(workspace)
         }
+    }
+
+    /// Whether a new window for `workspace` comes up for one file, its sidebar hidden. Ask before it takes its request.
+    package func showsFileOnly(_ workspace: WorkspaceRef) -> Bool {
+        if case .file = workspace {
+            return true
+        }
+        return if case .openAlone = pending[workspace] { true } else { false }
+    }
+
+    /// `workspace` by the bookmark it was just opened with, for a window restored at the same path: its own bookmark may
+    /// lead to what was there before. Ask before the window takes its request.
+    package func asOpened(_ workspace: WorkspaceRef) -> WorkspaceRef? {
+        pending.index(forKey: workspace).map { pending[$0].key }
     }
 
     /// What a new window for `workspace` should do, handed over once as the window comes up.
@@ -66,18 +83,52 @@ package final class WorkspaceRouter {
 
     /// Opens what Finder, the Open panel, or a drop on the Dock icon hands over. Anything inside a workspace with an open
     /// window, or inside an iCloud workspace, is revealed there; any other folder opens as a workspace, and any other
-    /// Markdown file opens its folder with the file selected (`WindowRequest.openAlone`). Other URLs are links
-    /// (`openLink(_:)`).
+    /// Markdown file opens its folder with the file selected (`WindowRequest.openAlone`), or alone where the folder is out
+    /// of reach (`WorkspaceRef.file`). Other URLs are links (`openLink(_:)`).
     package func open(_ urls: [URL]) {
         for url in urls {
             if url.isFileURL {
-                receivedOpenRequest = true
-                let (workspace, file) = destination(for: url)
-                let request = if case .folder = workspace { WindowRequest.openAlone } else { WindowRequest.select }
-                show(workspace, then: file.map(request))
+                openItem(url)
             } else {
                 openLink(url)
             }
+        }
+    }
+
+    private func openItem(_ url: URL) {
+        receivedOpenRequest = true
+        // As for a link (`follow(_:)`).
+        services.readAgain()
+        // Nor may the windows have heard yet that the app is in front again.
+        services.windows.models.forEach { $0.followFileAlone() }
+        // What iOS hands over is reachable, and its bookmark keeps that, only while its scope is held.
+        let access = FolderAccess(url)
+        defer { withExtendedLifetime(access) {} }
+        let (workspace, file) = destination(for: url)
+        // As a note a file opened alone links to.
+        if case .file = workspace, !FileManager.default.isReadableFile(atPath: url.path) {
+            services.system.showNotice(
+                "Couldn't Open “\(url.lastPathComponent)”",
+                detail: "Markneat can't reach this file. Choose it, or the folder it's in, with Open in the sidebar."
+            )
+            return
+        }
+        let request = if case .internal = workspace { WindowRequest.select } else { WindowRequest.openAlone }
+        show(workspace, then: file.map(request))
+    }
+
+    /// Moves `copy`, which another app made for Markneat, into the last-used iCloud workspace, and opens it there.
+    package func openCopy(_ copy: URL) async {
+        services.readAgain()
+        guard let folder = services.workspaces.directory(for: services.workspaces.lastUsedID) else {
+            return
+        }
+        do {
+            let note = try await FileWork.offMain { [files = services.files] in try files.move(copy, into: folder) }
+            services.summaries.fileCreated(at: note)
+            open([note])
+        } catch {
+            services.system.showNotice("Couldn't Open “\(copy.lastPathComponent)”", detail: error.localizedDescription)
         }
     }
 
@@ -119,23 +170,18 @@ package final class WorkspaceRouter {
 
     /// Shows the Open panel and opens what's chosen.
     package func chooseAndOpen() async {
-        let urls = await services.system.chooseItemsToOpen()
-        // An iOS picker's folder is reachable, and its bookmark keeps that, only while its scope is held.
-        let access = urls.map(FolderAccess.init)
-        if !urls.isEmpty {
-            open(urls)
-        }
-        withExtendedLifetime(access) {}
+        open(await services.system.chooseItemsToOpen())
     }
 
     /// What a window asked for `requested`, or for nothing, shows: else the first iCloud workspace no window shows or is
-    /// about to, last-used first; `nil` when there's none. A folder stays even if unreachable: its provider may be slow.
+    /// about to, last-used first; `nil` when there's none. A folder or file stays even if unreachable: its provider may be
+    /// slow.
     package func workspace(forWindow requested: WorkspaceRef?) -> WorkspaceRef? {
         let isFree = { [services, arriving] (workspace: WorkspaceRef) in
             services.windows.model(for: workspace) == nil && !arriving.contains(workspace)
         }
         let exists = switch requested {
-        case .folder: true
+        case .folder, .file: true
         case .internal(let id): services.workspaces.directory(for: id) != nil
         case nil: false
         }
@@ -195,7 +241,11 @@ package final class WorkspaceRouter {
     func destination(for url: URL) -> (WorkspaceRef, String?) {
         let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         for model in services.windows.models {
-            if let root = model.root, let path = WorkspacePaths.relativePath(of: url, in: root) {
+            if case .file(let location) = model.workspace {
+                if location.path == url.canonicalFilePath {
+                    return (.file(at: url), url.lastPathComponent)
+                }
+            } else if let root = model.root, let path = WorkspacePaths.relativePath(of: url, in: root) {
                 return (model.workspace, path.isEmpty ? nil : path)
             }
         }
@@ -207,14 +257,23 @@ package final class WorkspaceRouter {
         if isFolder {
             return (.folder(at: url), nil)
         }
-        return (.folder(at: url.deletingLastPathComponent()), url.lastPathComponent)
+        guard services.system.opensFilesAlone else {
+            return (.folder(at: url.deletingLastPathComponent()), url.lastPathComponent)
+        }
+        // A folder opened before is still reachable.
+        for recent in services.recents.folders {
+            if let path = WorkspacePaths.relativePath(of: url, in: recent.url), let folder = recent.resolved(), folder == recent {
+                return (.folder(folder), path)
+            }
+        }
+        return (.file(at: url), url.lastPathComponent)
     }
 }
 
 /// What a workspace's window does once the router opens or brings it forward.
 package enum WindowRequest: Equatable {
     case select(String)
-    /// A Markdown file opened by itself, which a new window shows with its sidebar collapsed.
+    /// A Markdown file opened by itself, which a new window shows with its sidebar hidden.
     case openAlone(String)
     /// A new note at the workspace's root, as ⌘N makes.
     case newNote

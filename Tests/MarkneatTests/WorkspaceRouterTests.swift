@@ -32,6 +32,70 @@ struct WorkspaceRouterTests {
     }
 
     @Test
+    func aMissingFolderOpenedAgainShowsInItsWindow() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let parent = try TemporaryFolder()
+        defer { parent.cleanUp() }
+        let missing = parent.url.appendingPathComponent("Docs", isDirectory: true)
+        let window = await app.window(.folder(at: missing))
+        #expect(window.root == nil)
+        var kept: WorkspaceRef?
+        window.onWorkspaceChange = { kept = $0 }
+
+        let file = try parent.write("# A\n", to: "Docs/a.md")
+        app.services.router.open([file])
+
+        try await waitUntil { window.openFile == "a.md" }
+        #expect(app.opened.workspaces.isEmpty)
+        // Equal to the one before, but for the bookmark.
+        guard case .folder(let location) = kept else {
+            Issue.record("The window told nobody of the new bookmark")
+            return
+        }
+        #expect(!location.bookmark.isEmpty)
+        #expect(app.services.recents.folders.map(\.bookmark) == [location.bookmark])
+        await window.deactivate()
+    }
+
+    @Test
+    func theOldPlaceOfAWindowsFolderIsFreeOnceItFollowed() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let parent = try TemporaryFolder()
+        defer { parent.cleanUp() }
+        let old = WorkspaceRef.folder(at: try parent.folder("Docs"))
+        let router = app.services.router
+        #expect(router.workspace(forWindow: old) == old)
+        try FileManager.default.moveItem(at: parent.url.appendingPathComponent("Docs"), to: parent.url.appendingPathComponent("Moved"))
+
+        let window = await app.window(old)
+        #expect(window.workspace != old)
+
+        #expect(router.workspace(forWindow: old) == old)
+        await window.deactivate()
+    }
+
+    /// It may be back since, and nothing lists it again until something is made in it.
+    @Test
+    func aFolderThatCouldNotBeListedStillTakesNewNotes() async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        try FileManager.default.setAttributes([.posixPermissions: 0o300], ofItemAtPath: folder.url.path)
+        let window = await app.window(.folder(at: folder.url))
+        #expect(window.rootUnreadable)
+        #expect(window.reachesFolder)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.url.path)
+
+        await window.newFile()
+
+        #expect(!window.rootUnreadable)
+        await window.deactivate()
+    }
+
+    @Test
     func requestsWaitForTheWindowOpener() {
         let profile = AppStorageProfile.test()
         defer { profile.cleanUp() }

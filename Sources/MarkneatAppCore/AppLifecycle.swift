@@ -60,6 +60,7 @@ package final class AppLifecycle {
     package func enterForeground() {
         isInBackground = false
         services.readAgain()
+        // First: the session of a file opened alone has no access to where it moved until its window follows it.
         services.windows.models.forEach { $0.resumeWatching() }
         services.sessions.resumePresenting()
         services.iCloud.enterForeground()

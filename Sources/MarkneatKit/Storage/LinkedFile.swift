@@ -16,7 +16,7 @@ public enum LinkedFileError: Error, Equatable, Sendable, LocalizedError {
         case .locked:
             "It's locked, so only the notes that show it can open it."
         case .notAllowed:
-            "Markneat isn't allowed to read it. It may be outside the folder you opened."
+            "Markneat isn't allowed to read it. It may be in a folder you haven't opened."
         }
     }
 }

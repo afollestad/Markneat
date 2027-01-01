@@ -94,7 +94,7 @@ private struct NewFileToolbarButton: ToolbarContent {
                 }
                 .help(MenuCommand.newFile.title)
                 .accessibilityLabel(MenuCommand.newFile.title)
-                .disabled(model.root == nil)
+                .disabled(!model.reachesFolder)
             }
         }
     }

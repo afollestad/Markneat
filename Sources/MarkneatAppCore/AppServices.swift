@@ -136,19 +136,27 @@ package final class AppServices {
         }
     }
 
-    /// The folder a workspace shows: an iCloud workspace's own folder, or where a folder workspace is now.
+    /// The folder a workspace shows: an iCloud workspace's own folder, where a folder workspace is now, or the one a file
+    /// opened alone is in.
     package func root(of workspace: WorkspaceRef) -> URL? {
         open(workspace)?.url
     }
 
-    /// `root(of:)`, with a folder workspace's access, which an iOS build must hold to reach it (`FolderAccess`).
+    /// `root(of:)`, with a folder's or file's access, which an iOS build must hold to reach it (`FolderAccess`).
     package func open(_ workspace: WorkspaceRef, mounting: Bool = true) -> (url: URL, access: FolderAccess?)? {
         switch workspace {
         case .internal(let id):
             workspaces.directory(for: id).map { ($0, nil) }
         case .folder(let location):
             location.open(mounting: mounting).map { ($0.location.url, $0.access) }
+        case .file(let location):
+            openAlone(location, mounting: mounting).map { ($0.location.url.deletingLastPathComponent(), $0.access) }
         }
+    }
+
+    /// Where a file opened alone is now, with its access: not in Recently Deleted, where another window may have put it.
+    package func openAlone(_ location: FolderLocation, mounting: Bool = true) -> (location: FolderLocation, access: FolderAccess)? {
+        location.open(mounting: mounting, trash: profile.trashDirectory)
     }
 
     /// Watches `root`, suspended while the app is in the background until it comes back (`AppLifecycle`), as when sync
@@ -174,7 +182,7 @@ package final class AppServices {
         switch workspace {
         case .internal(let id):
             workspaces.workspace(id)?.name ?? "iCloud Workspace"
-        case .folder(let location):
+        case .folder(let location), .file(let location):
             location.url.lastPathComponent
         }
     }

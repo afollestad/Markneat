@@ -124,6 +124,8 @@ final class LiveSystem: MacSystem {
         }
     }
 
+    var opensFilesAlone: Bool { false }
+
     func chooseItemsToOpen() async -> [URL] {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true

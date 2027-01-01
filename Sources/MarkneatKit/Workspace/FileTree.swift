@@ -57,12 +57,18 @@ public struct FileTree: Sendable {
     /// Whether files other than Markdown show. Dotfiles never do.
     public var showsAllFiles: Bool
     private var listings: [String: FileTreeListing] = [:]
-    private let rootRealPath: String
+    private let onlyFile: String?
+    public let rootRealPath: String
 
-    public init(root: URL, showsAllFiles: Bool = false) {
+    /// With `onlyFile`, the tree lists that file and never reads `root`, which is out of reach (`WorkspaceRef.file`).
+    public init(root: URL, onlyFile: String? = nil, showsAllFiles: Bool = false) {
         self.root = root
+        self.onlyFile = onlyFile
         self.showsAllFiles = showsAllFiles
-        rootRealPath = FileTreeLister.realPath(of: root)
+        // The real path of a folder out of reach reads only through its file's.
+        rootRealPath = onlyFile.map { file in
+            (FileTreeLister.realPath(of: root.appendingPathComponent(file)) as NSString).deletingLastPathComponent
+        } ?? FileTreeLister.realPath(of: root)
     }
 
     /// `folder`'s visible children, or `nil` until it's loaded.
@@ -78,7 +84,7 @@ public struct FileTree: Sendable {
     /// expandable folder there.
     public func request(for folder: String) -> FileTreeLister.Request? {
         if folder.isEmpty {
-            return FileTreeLister.Request(folder: "", url: root, ancestry: [rootRealPath])
+            return FileTreeLister.Request(folder: "", url: root, ancestry: [rootRealPath], onlyFile: onlyFile)
         }
         let parent = (folder as NSString).deletingLastPathComponent
         guard let listing = listings[parent], let node = listing.entries.first(where: { $0.relativePath == folder }), node.isExpandable else {
@@ -170,6 +176,7 @@ public enum FileTreeLister {
         public let folder: String
         public let url: URL
         let ancestry: [String]
+        var onlyFile: String?
     }
 
     @concurrent
@@ -181,8 +188,9 @@ public enum FileTreeLister {
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
         // Listed at its real location: FileManager won't list through a symlinked folder. Nodes still name the path the
         // sidebar reached them by.
-        let contents = try FileManager.default.contentsOfDirectory(
-            at: request.url.resolvingSymlinksInPath(),
+        let folder = request.url.resolvingSymlinksInPath()
+        let contents = try request.onlyFile.map { [folder.appendingPathComponent($0)] } ?? FileManager.default.contentsOfDirectory(
+            at: folder,
             includingPropertiesForKeys: keys,
             options: []
         )

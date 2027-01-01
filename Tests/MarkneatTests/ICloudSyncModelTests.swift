@@ -217,6 +217,9 @@ extension ICloudSyncModelTests {
         #expect(model.sharingAvailability(ofNoteAt: "Trip.md", in: .folder(at: folder.url)) == .unavailable(
             "Only notes in iCloud workspaces can be shared with people. Move this note into one to share it."
         ))
+        #expect(model.sharingAvailability(ofNoteAt: "Trip.md", in: .file(at: folder.url.appendingPathComponent("Trip.md"))) == .unavailable(
+            "Only notes in iCloud workspaces can be shared with people. Copy this note into one to share it."
+        ))
         let noICloud = NoteSharingAvailability.unavailable("This build of Markneat can't use iCloud.")
         #expect(model.sharingAvailability(ofNoteAt: "Welcome.md", in: .internal(.notes)) == noICloud, "No share service")
         #expect(app.services.iCloud.sharingAvailability(ofNoteAt: "Welcome.md", in: .internal(.notes)) == noICloud)
