@@ -38,9 +38,9 @@ Always launch through `./scripts/desktop/run.sh` rather than `swift run`: only t
 | `./scripts/ios/run.sh [--demo [scene]] [iphone\|ipad\|duo \| --device [name]]` | Builds the debug app and launches it on a simulator (the iPhone by default), or on a paired iPhone or iPad; `--demo` opens a demo scene instead, on a simulator |
 | `./scripts/ios/test.sh [--build-only \| --without-building] [--device iphone\|ipad] [filter ...]` | Runs the iOS tests on one iPhone and one iPad simulator, or only the `--device` given; any warning, runtime issue, or skipped test fails the run, and so does a run with no tests. CI builds once with `--build-only` and tests each device on its own runner with `--without-building` |
 | `./scripts/ios/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the iPhone and iPad snapshot baselines |
-| `./scripts/ios/screenshots.sh [-o <dir>] [iphone\|ipad ...] [scene ...]` | Captures each demo scene on the iPhone and iPad simulators in light and dark, for the website |
+| `./scripts/ios/screenshots.sh [--app-store] [-o <dir>] [device ...] [scene ...]` | Captures each demo scene on the iPhone and iPad simulators in light and dark, for the website, or with `--app-store` for App Store Connect, on the iPhone Duo too |
 
-Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests, snapshots, and screenshots, on the iOS version that device's baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it). Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts, and register the App IDs (iCloud, steps 1 and 2), first.
+Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcode only after one has run, and never edit it: changes go in `iOS/project.yml`. The simulators are ones the scripts make: `Markneat <device>` on the newest iOS runtime installed for `run.sh`, and `Markneat Test <device>` for the tests, snapshots, and screenshots, on the iOS version that device's baselines were recorded on (`ios_test_runtime` in `scripts/lib/ios.sh`; `test.sh` says how to install it), or for the devices only `screenshots.sh --app-store` uses, the one `ios_app_store_simulator` names there. Running on a device signs through Xcode's automatic signing, so sign in to the team's Apple Account in Xcode ▸ Settings ▸ Accounts, and register the App IDs (iCloud, steps 1 and 2), first.
 
 ### Apple Watch
 
@@ -50,7 +50,7 @@ Each script regenerates `iOS/MarkneatMobile.xcodeproj` first, so open it in Xcod
 | `./scripts/watch/run.sh [--demo [scene]] [watch\|ultra \| --device [name or UDID]]` | Builds the debug watch app and launches it on a simulator (the Series 12 by default) or on a paired Apple Watch; `--demo` opens a demo scene instead, on a simulator |
 | `./scripts/watch/test.sh [--build-only \| --without-building] [--device watch] [filter ...]` | Runs the watch app's tests on the Series 12 simulator, failing as `ios/test.sh` does |
 | `./scripts/watch/snapshots.sh <verify\|record> [filter ...]` | Verifies or re-records the watch's snapshot baselines, which are dark only |
-| `./scripts/watch/screenshots.sh [-o <dir>] [scene ...]` | Captures each of the watch's demo scenes on the Series 12 simulator, for the website |
+| `./scripts/watch/screenshots.sh [--app-store] [-o <dir>] [scene ...]` | Captures each of the watch's demo scenes on the Series 12 simulator, for the website, or with `--app-store` for App Store Connect |
 
 The watch app is a target of the iOS project, which carries it, so these scripts regenerate it as the iOS ones do, and make their simulators the same way: `Markneat Test Apple Watch Series 12 (46mm)` runs the tests on the watchOS version its baselines were recorded on (`watch_test_runtime` in `scripts/lib/watch.sh`). Xcode pairs a watch only when it asks: open Device Hub ▸ File ▸ Pair Nearby Device…, then on the watch choose Settings ▸ Privacy & Security ▸ Developer Mode and pair with the Mac, entering the code it shows. `run.sh --device` signs as the iOS app does, and registers the watch with the team the first time; register the watch's App IDs before that (iCloud, steps 1 and 2).
 
@@ -70,7 +70,7 @@ The watch app is a target of the iOS project, which carries it, so these scripts
 | `Sources/MarkneatQuickLookThumbnail` | The Quick Look thumbnail extension, which `./scripts/desktop/build.sh` puts inside the Mac app |
 | `Sources/MarkneatWidgets`, `Sources/MarkneatWidgetIntents` | The apps' widgets, complications, and New Note control, and the workspace choice and `NewNoteIntent` they share with the apps |
 | `Sources/MarkneatWidgetsExtension` | The widget extension's entry point, which `./scripts/desktop/build.sh` puts inside the Mac app and `iOS/project.yml` builds for the iOS and watch apps |
-| `iOS` | The iOS app (`MarkneatMobile`: its scenes and the iOS services) and the watch app (`MarkneatWatch`), their tests and snapshot baselines, and `project.yml` |
+| `iOS` | The iOS app (`MarkneatMobile`: its scenes and the iOS services) and the watch app (`MarkneatWatch`), their tests and snapshot baselines, `MarkneatHinge`, which folds the iPhone Duo simulator for `./scripts/ios/screenshots.sh`, and `project.yml` |
 | `Sources/MarkneatBenchmarks` | The scroll, source-mode, and edit benchmarks `./scripts/desktop/benchmark.sh` runs |
 | `Resources` | The app's `Info.plist` and each extension's, the Icon Composer app icon, and the accent color |
 | `Config` | The debug build's signing requirement, and the entitlements `./scripts/desktop/build.sh` signs with: the app's for iCloud, and each extension's sandbox |
@@ -111,6 +111,8 @@ Debug builds of every app have a demo mode for the website's screenshots: a live
 
 - `./scripts/watch/run.sh --demo [scene]` opens `notes` or `showcase` on a simulator.
 - `./scripts/watch/screenshots.sh` builds the debug watch app and captures both, or those named, on the tests' Series 12 simulator, as `.build/screenshots/watch/<scene>.png`: the screen at full resolution with transparent corners, dark as every watch app is. watchOS takes no status bar override, so the clock shows the Mac's time.
+
+The iOS and watch `screenshots.sh` take `--app-store` to capture for App Store Connect instead, in `.build/screenshots/app-store/<ios|watch>`: [sizes it takes](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/), as full rectangles without transparency. On iOS that's the iPhone 18 Pro (`iphone`) and Pro Max (`iphone-max`), the 13-inch iPad (`ipad`), and both of the iPhone Duo's screens (`duo`), which needs the iOS 27.3 simulator: no earlier one lets a script unfold it.
 
 To add a scene, add a case to `DemoScene` (`Sources/MarkneatAppCore/Demo/DemoSeed.swift`), to its `editorScenes` or `watchScenes`, and to `demo_scenes` or `watch_demo_scenes` in `scripts/lib/demo.sh`; `DemoModeTests` checks that the lists match and that each Mac and iOS scene opens its file. Run `scripts/desktop/screenshots.sh` with `-b` after changing the app, or it captures the last debug build.
 

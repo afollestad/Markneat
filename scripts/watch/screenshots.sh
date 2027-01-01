@@ -7,7 +7,7 @@ source "$repo_root/scripts/lib/demo.sh"
 
 usage() {
   cat <<USAGE
-Usage: ./scripts/watch/screenshots.sh [--no-xcsift] [-o|--output <dir>] [scene ...]
+Usage: ./scripts/watch/screenshots.sh [--no-xcsift] [--app-store] [-o|--output <dir>] [scene ...]
 
 Builds the debug watch app, then captures each demo scene (${watch_demo_scenes[*]}), or only those named, on the tests'
 Apple Watch simulator as <dir>/<scene>.png, .build/screenshots/watch by default: the screen alone, its corners
@@ -15,15 +15,23 @@ transparent, dark as every watch app is. watchOS takes no status bar override, s
 
 Each capture launches the copy run.sh --demo installs, "Markneat", over throwaway storage, so the dev build and its data
 are left as they were. A simulator the run boots, it shuts down again.
+
+--app-store captures for App Store Connect instead: without transparency, in .build/screenshots/app-store/watch by
+default.
 USAGE
 }
 
-output_dir="$repo_root/.build/screenshots/watch"
+app_store=false
+output_dir=
 scenes=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-xcsift)
       use_xcsift=false
+      shift
+      ;;
+    --app-store)
+      app_store=true
       shift
       ;;
     -o|--output)
@@ -55,6 +63,12 @@ done
 if [ ${#scenes[@]} -eq 0 ]; then
   scenes=("${watch_demo_scenes[@]}")
 fi
+mask=alpha
+if $app_store; then
+  mask=ignored
+  : "${output_dir:=$repo_root/.build/screenshots/app-store/watch}"
+fi
+: "${output_dir:=$repo_root/.build/screenshots/watch}"
 xcsift_flags+=(-q)
 
 work_dir="$repo_root/.build/watch-screenshot-work"
@@ -74,6 +88,9 @@ trap cleanup EXIT
 rm -rf "$work_dir"
 mkdir -p "$work_dir" "$output_dir"
 xcrun swiftc -O "$repo_root/scripts/lib/screenshot-diff.swift" -o "$work_dir/screenshot-diff"
+if $app_store; then
+  xcrun swiftc -O "$repo_root/scripts/lib/screenshot-flatten.swift" -o "$work_dir/screenshot-flatten"
+fi
 
 # The tests' simulator, on one watchOS version, so captures change only with the app.
 udid=$(watch_simulator watch test)
@@ -95,6 +112,10 @@ for scene in "${scenes[@]}"; do
   rm -f "$shown"
   launched=$(xcrun simctl launch "$udid" "$demo_bundle_id" -DemoScene "$scene")
   destination="$output_dir/$scene.png"
-  capture_settled "$udid" "$destination" "${launched##*: }" "$shown"
+  capture_settled "$udid" "$work_dir/settled.png" "${launched##*: }" "$shown" --mask="$mask"
+  if $app_store; then
+    finish_app_store_capture "$work_dir/settled.png" 416x496
+  fi
+  mv "$work_dir/settled.png" "$destination"
   echo "Saved $destination"
 done

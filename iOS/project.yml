@@ -267,7 +267,24 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         # Xcode runs its App Intents steps on this bundle too, and they fail on one with no identifier.
         PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.tests
+  # Folds and unfolds the iPhone Duo simulator for `screenshots.sh --app-store`, from a scheme of its own that no other
+  # script builds.
+  MarkneatHinge:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - MarkneatHinge
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.afollestad.markneat.hinge
 schemes:
+  MarkneatHinge:
+    build:
+      targets:
+        MarkneatHinge: [test]
+    test:
+      targets: [MarkneatHinge]
   MarkneatMobile:
     build:
       targets:

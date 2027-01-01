@@ -87,6 +87,19 @@ ios_simulator() {
   markneat_simulator iOS "$device_type" "$test_runtime"
 }
 
+# The UDID of the simulator App Store screenshots are taken on, by the name `screenshots.sh --app-store` takes. The iPad is
+# the 13-inch, not the tests', because App Store Connect requires that size; the Duo's iOS is the first that lets
+# `set_hinge` move it.
+ios_app_store_simulator() {
+  case "$1" in
+    iphone) ios_simulator iphone test ;;
+    iphone-max) markneat_simulator iOS "iPhone 18 Pro Max" 27.2 ;;
+    ipad) markneat_simulator iOS "iPad Pro 13-inch (M5)" 27.2 ;;
+    duo) markneat_simulator iOS "iPhone Duo" 27.3 ;;
+    *) return 1 ;;
+  esac
+}
+
 # The UDID of `Markneat <device type>` on the newest `$1` (iOS, watchOS) runtime installed that runs it, or with a
 # runtime version `$3`, `Markneat Test <device type>` on that one. Made the first time it's asked for, so a run never
 # lands on a simulator someone else set up differently.
@@ -131,12 +144,22 @@ sys.exit(0 if any(d["udid"] == sys.argv[1] and d["state"] == "Booted" for d in d
 ' "$1"
 }
 
+# Folds the booted iPhone Duo simulator `$1` to `$2` degrees: 0 is closed, 180 flat open. simctl can't, but a UI test can.
+set_hinge() {
+  TEST_RUNNER_HINGE_DEGREES=$2 run_filtered ios-hinge xcodebuild test -project "$ios_project" -scheme MarkneatHinge \
+    -destination "id=$1" -derivedDataPath "$ios_derived_data" "${ios_build_settings[@]}" >/dev/null || {
+    echo "error: couldn't fold or unfold the iPhone Duo; see $logs_dir/ios-hinge.log" >&2
+    return 1
+  }
+}
+
 # Captures simulator `$1`'s screen to `$2` once the app, process `$3`, is in front, which it says by writing
 # `$4`, and stops changing the screen: two captures a second apart that match pixel for pixel. Gives up after 30
-# seconds, or when the app has quit, so neither a crash nor the home screen ever passes for a scene. Needs `work_dir` to
-# hold scripts/lib/screenshot-diff.swift built as `screenshot-diff`.
+# seconds, or when the app has quit, so neither a crash nor the home screen ever passes for a scene. Any further arguments
+# go to `simctl io screenshot`. Needs `work_dir` to hold scripts/lib/screenshot-diff.swift built as `screenshot-diff`.
 capture_settled() {
   local udid=$1 destination=$2 pid=$3 shown=$4
+  shift 4
   local previous="$work_dir/previous.png" current="$work_dir/current.png" attempt
   rm -f "$previous"
   for attempt in $(seq 1 30); do
@@ -148,7 +171,7 @@ capture_settled() {
     if [ ! -f "$shown" ]; then
       continue
     fi
-    if ! xcrun simctl io "$udid" screenshot --type=png --mask=alpha "$current" >"$work_dir/io.log" 2>&1; then
+    if ! xcrun simctl io "$udid" screenshot --type=png "$@" "$current" >"$work_dir/io.log" 2>&1; then
       cat "$work_dir/io.log" >&2
       return 1
     fi
@@ -164,6 +187,18 @@ capture_settled() {
     echo "error: the screen never settled" >&2
   fi
   return 1
+}
+
+# Makes capture `$1` one App Store Connect takes, without an alpha channel, and checks that it's `$2` pixels, as
+# <width>x<height>. Needs `work_dir` to hold scripts/lib/screenshot-flatten.swift built as `screenshot-flatten`.
+finish_app_store_capture() {
+  local found
+  "$work_dir/screenshot-flatten" "$1" || return 1
+  found=$(sips -g pixelWidth -g pixelHeight "$1" | awk '/pixelWidth/ { width = $2 } /pixelHeight/ { print width "x" $2 }')
+  if [ "$found" != "$2" ]; then
+    echo "error: the capture is $found pixels; the App Store takes $2" >&2
+    return 1
+  fi
 }
 
 # The debug app the scripts build for the simulator.
