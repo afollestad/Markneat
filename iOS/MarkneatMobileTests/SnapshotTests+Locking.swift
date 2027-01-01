@@ -173,6 +173,40 @@ extension SnapshotTests {
         #expect(counts == [0, 4])
     }
 
+    @Test func theRestCountsAsReadUntilVoiceOverLeavesTheNote() async throws {
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        let view = BlockListUIView(theme: EditorTheme(textSize: 15))
+        view.frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        view.engine.setDocument(MarkdownParser.parse(SourceBuffer(Array(repeating: "Words in one paragraph.", count: 200).joined(separator: "\n\n"))))
+        window.addSubview(view)
+        view.layoutIfNeeded()
+        let canvas = view.canvas
+        var pauses = 0
+        canvas.voiceOver.isRunning = { true }
+        canvas.voiceOver.pause = {
+            // The first page's count, cancelled by the next one's, still gets here.
+            try Task.checkCancellation()
+            pauses += 1
+            // Past a screenful's.
+            if pauses == 50 {
+                canvas.accessibilityElementDidLoseFocus()
+            }
+            try Task.checkCancellation()
+        }
+        _ = canvas.accessibilityPageContent()
+        #expect(canvas.reading != nil)
+        canvas.accessibilityElementDidBecomeFocused()
+        #expect(canvas.accessibilityScroll(.next))
+        _ = canvas.accessibilityPageContent()
+        var counts = 0
+        NotesActivity.follow(in: window) { counts += 1 }
+
+        await canvas.reading?.value
+
+        #expect(pauses == 50)
+        #expect(counts == 49)
+    }
+
     /// The model of a window showing a locked note, unlocked.
     func openLockedNote(
         in profile: AppStorageProfile, text: String = "---\ntags: [beach]\n---\n\n# Secret\n", system: MobileSystem = MobileSystem()

@@ -133,19 +133,52 @@ extension BlockListCanvasUIView: UIAccessibilityReadingContent {
         guard direction == .next, let list, let start = nextPageStart else {
             return false
         }
+        let isRest = turnsToRest
         spokenPage = nil
         guard list.engine.scroll(toText: start) else {
             return false
         }
         list.layoutIfNeeded()
-        let end = shownText?.upperBound ?? start
-        spokenPage = list.engine.topPlace().map { SpokenPage(text: start..<max(start, end), top: $0) }
+        let end = isRest ? endOfRest(from: start) : shownText?.upperBound ?? start
+        spokenPage = list.engine.topPlace().map { SpokenPage(text: start..<max(start, end), top: $0, isRest: isRest) }
         voiceOver.post(.pageScrolled)
         return true
     }
 
+    /// VoiceOver takes the page before it focuses the note. Starting there, Read All takes it again before turning it,
+    /// which `accessibilityPageContent()` notes; coming from another element (the toolbar), it turns once, then stops.
+    override func accessibilityElementDidBecomeFocused() {
+        turnsToRest = true
+    }
+
     override func accessibilityElementDidLoseFocus() {
         spokenPage = nil
+        turnsToRest = false
+        reading?.cancel()
+    }
+
+    /// The note's end, or in a huge one the end of the line 100,000 characters on, about two hours of speech.
+    private func endOfRest(from start: Int) -> Int {
+        guard let text = documentText, let line = text.line(containing: min(start + 100_000, text.length)),
+              let range = text.range(ofLine: line) else {
+            return start
+        }
+        return range.upperBound
+    }
+
+    /// Counts a page as being read while VoiceOver speaks it, asking for nothing, or a locked note would lock partway.
+    /// VoiceOver doesn't say when it stops: until it leaves the note, or for as long as the slowest text takes at its
+    /// usual speed (Chinese, or card numbers: 4 characters a second).
+    private func countReading(of length: Int) {
+        reading?.cancel()
+        reading = Task { [weak self, pause = voiceOver.pause] in
+            for _ in 0..<(length / 40) {
+                guard (try? await pause()) != nil, let self, voiceOver.isRunning() else {
+                    return
+                }
+                NotesActivity.count(in: window)
+            }
+        }
     }
 
     /// After the page VoiceOver last took, while its end shows or the view is still in place; else after what shows.
@@ -212,13 +245,18 @@ extension BlockListCanvasUIView: UIAccessibilityReadingContent {
 
     func accessibilityPageContent() -> String? {
         NotesActivity.count(in: window)
+        turnsToRest = false
         guard let text = documentText, var taken = shownText, let top = list?.engine.topPlace() else {
             return nil
         }
+        var isRest = false
         if let spokenPage, isInPlace(spokenPage), taken.contains(spokenPage.text.lowerBound) {
-            taken = spokenPage.text.lowerBound..<taken.upperBound
+            let start = spokenPage.text.lowerBound
+            isRest = spokenPage.isRest
+            taken = start..<(isRest ? endOfRest(from: start) : taken.upperBound)
         }
-        spokenPage = SpokenPage(text: taken, top: top)
+        spokenPage = SpokenPage(text: taken, top: top, isRest: isRest)
+        countReading(of: taken.count)
         return text.string(in: taken)
     }
 
@@ -263,12 +301,16 @@ struct SpokenPage {
     /// In `documentText`. The last page can start below `top`, where some of the one before still shows.
     let text: Range<Int>
     let top: BlockListPlace
+    /// Whether it runs on past what shows, for a Read All that turns no more pages.
+    var isRest = false
 }
 
 /// VoiceOver as the canvas asks and tells it, for a test to stand in for.
 struct VoiceOverLink {
     var isRunning = { UIAccessibility.isVoiceOverRunning }
     var post = { UIAccessibility.post(notification: $0, argument: nil) }
+    /// The 10 seconds `countReading(of:)` counts on, under the notes' shortest timeout (`NotesTimeout`).
+    var pause: () async throws -> Void = { try await Task.sleep(for: .seconds(10)) }
 }
 
 extension UIAccessibility.Notification {

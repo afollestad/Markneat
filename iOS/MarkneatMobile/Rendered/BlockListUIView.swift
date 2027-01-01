@@ -172,6 +172,9 @@ final class BlockListCanvasUIView: UIView {
     weak var inputDelegate: (any UITextInputDelegate)?
     var voiceOver = VoiceOverLink()
     var spokenPage: SpokenPage?
+    /// Whether VoiceOver's next page turn gets the rest of the note (`accessibilityElementDidBecomeFocused()`).
+    var turnsToRest = false
+    var reading: Task<Void, Never>?
     lazy var tokenizer: any UITextInputTokenizer = BlockTokenizer(canvas: self)
     var markedTextStyle: [NSAttributedString.Key: Any]?
     /// Markdown's own quotes and dashes, as typed: a curly quote or an em dash would go into the file in their place.
