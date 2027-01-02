@@ -106,12 +106,11 @@ extension SnapshotTests {
         window.rootViewController = UIHostingController(rootView: WorkspaceScreen(model: model))
         model.select("Plain.md")
 
-        var bar: UINavigationBar?
+        // The bar can get its title before its behavior.
         try await poll {
-            bar = window.first(UINavigationBar.self) { $0.topItem?.title == "Plain.md" }
-            return bar != nil && model.document?.session?.phase == .ready
+            let bar = window.first(UINavigationBar.self) { $0.topItem?.title == "Plain.md" }
+            return bar?.topItem?.navigationBarMinimization.minimizationBehavior == .never && model.document?.session?.phase == .ready
         }
-        #expect(bar?.topItem?.navigationBarMinimization.minimizationBehavior == .never)
 
         await model.deactivate()
     }
