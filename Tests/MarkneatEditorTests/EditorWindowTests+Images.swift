@@ -24,7 +24,8 @@ extension EditorWindowTests {
         editing.list.engine.imageStore = store
         editing.list.engine.setImageSource(directory: folder, allowsRemote: false)
         let data = try given ?? png(width: width, height: height)
-        try data.write(to: folder.appendingPathComponent(name))
+        // The blocks are loading it already: a load that read it half-written would record it as broken, over `finish`.
+        try data.write(to: folder.appendingPathComponent(name), options: .atomic)
         let key = ImageReference.file(folder.appendingPathComponent(name).standardizedFileURL).key
         store.finish(key, ImageDecoder.decode(data), sketch: SketchChunk.contains(data))
         editing.list.imageDidLoad(Notification(name: ImageStore.didLoad, userInfo: [ImageStore.keyInfo: key]))

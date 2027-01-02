@@ -92,7 +92,8 @@ extension SnapshotTests {
         )
         let png = try #require(sketch.png())
         let url = folder.appendingPathComponent(name)
-        try png.write(to: url)
+        // As `loadImage(in:folder:)` does: the blocks are loading it already.
+        try png.write(to: url, options: .atomic)
         let key = ImageReference.file(url.standardizedFileURL).key
         store.finish(key, ImageDecoder.decode(png), sketch: SketchChunk.contains(png))
         view.engine.imageDidLoad(key: key)

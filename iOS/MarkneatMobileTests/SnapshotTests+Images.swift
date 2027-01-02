@@ -433,7 +433,8 @@ extension SnapshotTests {
         view.engine.setImageSource(directory: folder, allowsRemote: false)
         let data = try png()
         let url = folder.appendingPathComponent("a.png")
-        try data.write(to: url)
+        // The blocks are loading it already: a load that read it half-written would record it as broken, over `finish`.
+        try data.write(to: url, options: .atomic)
         let key = ImageReference.file(url.standardizedFileURL).key
         store.finish(key, ImageDecoder.decode(data))
         view.engine.imageDidLoad(key: key)
