@@ -55,6 +55,8 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         CKSharingSupported: true
         NSFaceIDUsageDescription: Face ID opens your locked notes in place of your notes password.
+        # Answers App Store Connect's encryption question: notes are locked with Apple's own frameworks alone.
+        ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         UIBackgroundModes: [remote-notification]
@@ -170,6 +172,7 @@ targets:
         WKCompanionAppBundleIdentifier: $(MARKNEAT_COMPANION_ID)
         WKRunsIndependentlyOfCompanionApp: true
         UIBackgroundModes: [remote-notification]
+        ITSAppUsesNonExemptEncryption: false
         # As the iOS app's: a note's web images may be plain `http`.
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
