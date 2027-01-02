@@ -225,6 +225,8 @@ extension EditorWindowTests {
         editing.list.engine.imageStore = store
         editing.list.engine.setImageSource(directory: folder.url, allowsRemote: false)
         editing.list.setDocument(MarkdownParser.parse(SourceBuffer("![late](late.png)\n")))
+        // Its block checks the file as it's shown: a check still under way would read the new one half-written, or miss it.
+        try await poll { store.entry(for: key).map { !$0.isChecking && !$0.isLoading } == true }
         try Self.png(width: 600, height: 450).write(to: file)
         editing.list.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
         try await waitUntil { loads.count > 0 && store.image(for: key)?.size == CGSize(width: 600, height: 450) }
