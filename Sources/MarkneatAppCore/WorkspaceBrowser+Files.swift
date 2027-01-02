@@ -40,7 +40,7 @@ extension WorkspaceBrowser {
         defer { renamingFrom.remove(path) }
         let renamed: URL
         do {
-            renamed = try await FileWork.offMain { try files.rename(url, to: name) }
+            renamed = try await FileWork.onQueue { try files.rename(url, to: name) }
         } catch {
             return .failed(WorkspaceError(failure, error))
         }
@@ -136,7 +136,7 @@ extension WorkspaceBrowser {
         let files = services.files
         let parent = WorkspacePaths.url(of: folder, in: root)
         do {
-            let url = try await FileWork.offMain { try make(files, parent) }
+            let url = try await FileWork.onQueue { try make(files, parent) }
             if !url.hasDirectoryPath {
                 services.summaries.fileCreated(at: url)
             }

@@ -281,7 +281,7 @@ struct ClosingWindowTests {
         let window = await app.window(notes)
 
         let key = try #require(app.services.notes.key)
-        try await FileWork.offMain { try MarkdownFileStore.lock(secret, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(secret, with: key) }
         AppSyncHost(services: app.services).noteLocked(at: "Secret.md", in: .notes)
         try await waitUntil { tags.tags.isEmpty }
         await finish()
@@ -330,7 +330,7 @@ struct ClosingWindowTests {
             window.renamingFrom.remove("Trips")
         }
         return MovingTrips(land: {
-            try await FileWork.offMain { try CoordinatedFiles.move(old, to: new) }
+            try await FileWork.onQueue { try CoordinatedFiles.move(old, to: new) }
             try await waitUntil { window.openFile == "Archive/Trips/Plan.md" }
         }, finish: finish)
     }

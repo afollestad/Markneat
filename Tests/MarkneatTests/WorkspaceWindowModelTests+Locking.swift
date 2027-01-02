@@ -354,7 +354,7 @@ extension WorkspaceWindowModelTests {
         let notes = app.services.notes
         try await notes.setPassword("one", hint: nil)
         let key = try #require(notes.key)
-        try await FileWork.offMain { try MarkdownFileStore.lock(locked, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(locked, with: key) }
         let window = await app.window(.internal(.notes))
         let undo = UndoManager()
         window.undoManagerOverride = undo

@@ -123,7 +123,7 @@ extension WorkspaceWindowModelTests {
         let url = try #require(window.openFileURL)
         let key = try await NoteKey.derive(from: "password", parameters: .random())
         keys.add(key)
-        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(url, with: key) }
         await document.session?.checkDisk()
 
         document.editor.load("# Trip Plans\n")

@@ -37,7 +37,7 @@ extension NotesLockServiceTests {
         try await notes.setPassword("one", hint: nil)
         await notes.catchingUp?.value
         let key = try #require(notes.key)
-        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(url, with: key) }
         if arrives {
             let host = AppSyncHost(services: services)
             host.noteLocked(at: "Secret.md", in: .notes)
@@ -149,7 +149,7 @@ extension NotesLockServiceTests {
             try FileManager.default.moveItem(at: url, to: now)
             host.fileMoved(from: "Diary.md", in: .notes, to: "Diary 2.md", in: .notes)
         }
-        try await FileWork.offMain { try MarkdownFileStore.lock(now, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(now, with: key) }
         host.noteLocked(at: now.lastPathComponent, in: .notes)
         try await poll { !tags.load().contains { $0.tags == ["plans"] } }
         await window.deactivate()
@@ -232,7 +232,7 @@ extension NotesLockServiceTests {
             await app.services.notes.catchingUp?.value
             let key = try #require(app.services.notes.key)
             #expect(stored().contains("PIN 1234"))
-            try await FileWork.offMain { try MarkdownFileStore.lock(url, with: key) }
+            try await FileWork.onQueue { try MarkdownFileStore.lock(url, with: key) }
         }
         let real = FileTreeLister.realPath(of: root)
         window.filesChanged([WorkspaceFileEvent(path: rescans ? real : path, flags: rescans ? [.mustRescan, .isDirectory] : [.renamed])])

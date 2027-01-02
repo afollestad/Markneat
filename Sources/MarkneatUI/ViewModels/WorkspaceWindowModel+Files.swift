@@ -44,7 +44,7 @@ extension WorkspaceWindowModel {
         let files = services.files
         let parent = WorkspacePaths.url(of: folder, in: root)
         do {
-            let url = try await FileWork.offMain { try files.createFile(in: parent, key: key) }
+            let url = try await FileWork.onQueue { try files.createFile(in: parent, key: key) }
             services.summaries.fileCreated(at: url)
             if isLocked {
                 services.summaries.noteLocked(at: FileTreeLister.realPath(of: url))
@@ -94,7 +94,7 @@ extension WorkspaceWindowModel {
         let files = services.files
         let parent = WorkspacePaths.url(of: folder, in: root)
         do {
-            let url = try await FileWork.offMain { try files.createFolder(in: parent) }
+            let url = try await FileWork.onQueue { try files.createFolder(in: parent) }
             let path = Self.join(folder, url.lastPathComponent)
             showFiles()
             await openFolders(above: path)
@@ -215,7 +215,7 @@ extension WorkspaceWindowModel {
         let realPath = FileTreeLister.realPath(of: url)
         let renamed: URL
         do {
-            renamed = try await FileWork.offMain { try files.rename(url, to: name) }
+            renamed = try await FileWork.onQueue { try files.rename(url, to: name) }
         } catch {
             await reopenIfKept(closed)
             throw error

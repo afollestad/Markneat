@@ -250,7 +250,7 @@ extension NotesLockServiceTests {
         let notes = app.services.notes
         let url = try write("Theirs\n", to: "Theirs.md", in: app)
         let key = try await NoteKey.derive(from: "theirs", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(url, with: key) }
         try await notes.setPassword("one", hint: nil)
         _ = try await notes.unlock("theirs", for: url)
         let window = await app.window(.internal(.notes), sourceMode: false)

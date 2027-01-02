@@ -203,7 +203,7 @@ extension WorkspaceWindowModelTests {
 
         let key = try await NoteKey.derive(from: "password", parameters: .random())
         keys.add(key)
-        try await FileWork.offMain { try MarkdownFileStore.lock(trip, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(trip, with: key) }
         await session.checkDisk()
         #expect(session.phase == .ready)
         let document = try #require(window.document)

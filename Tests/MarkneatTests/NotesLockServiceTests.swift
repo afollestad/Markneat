@@ -265,7 +265,7 @@ struct NotesLockServiceTests {
         let notes = app.services.notes
         let url = try write("Theirs\n", to: "Theirs.md", in: app)
         let theirs = try await NoteKey.derive(from: "their password", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: theirs) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(url, with: theirs) }
         try await notes.setPassword("one", hint: nil)
         await notes.relock()
 
@@ -286,7 +286,7 @@ struct NotesLockServiceTests {
         let notes = app.services.notes
         let url = try write("Theirs\n", to: "Theirs.md", in: app)
         let theirs = try await NoteKey.derive(from: "their password", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: theirs) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(url, with: theirs) }
         #expect(try await notes.unlock("their password", for: url) == .opened)
         await notes.relock()
         #expect(try await notes.unlockWithDevice(for: url, reason: "Open") == .opened)
@@ -321,7 +321,7 @@ struct NotesLockServiceTests {
         let image = try write("a", to: "a.png", in: app)
         try await notes.setPassword("one", hint: nil)
         let key = try #require(notes.key)
-        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(url, with: key) }
         await notes.relock()
         #expect(!LockedImageEnvelope.isLocked(image))
         _ = try await notes.unlock("one")

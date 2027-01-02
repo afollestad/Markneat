@@ -124,7 +124,7 @@ package final class WorkspaceRouter {
             return
         }
         do {
-            let note = try await FileWork.offMain { [files = services.files] in try files.move(copy, into: folder) }
+            let note = try await FileWork.onQueue { [files = services.files] in try files.move(copy, into: folder) }
             services.summaries.fileCreated(at: note)
             open([note])
         } catch {

@@ -1,14 +1,9 @@
 import Foundation
 
 package enum FileWork {
-    /// Runs `work` off the main actor: coordination can wait on other processes, and copies take their time.
-    @concurrent
-    package static func offMain<Result: Sendable>(_ work: @Sendable () throws -> Result) async throws -> Result {
-        try work()
-    }
-
-    /// Runs `work`, which reads many of the workspace's notes, on a dispatch queue rather than as a task: a read stuck on
-    /// a slow volume holds its thread, and Swift's shared ones are few (`Sources/MarkneatKit/AGENTS.md`).
+    /// Runs `work` off the main actor on a dispatch queue, never as a task: file coordination, and reads on a slow volume,
+    /// block their thread, and Swift's shared ones are few. With all of them blocked, macOS may never deliver the file
+    /// presenter callbacks a coordination waits on, which freezes the app.
     package static func onQueue<Result: Sendable>(_ work: @escaping @Sendable () -> Result) async -> Result {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {

@@ -221,9 +221,8 @@ extension WorkspaceWindowModel {
 
     /// Makes `request`'s move or copy (`AssetAwareMover`), the open notes saved first, so the images it takes along are
     /// ones no note shows as typed; `nil` when it fails, said, and throwing `CancellationError` when it's cancelled
-    /// through its progress. Either way the note `closed` for it to leave opens again. On a dispatch queue: following
-    /// the moved notes' wiki links reads the workspace. `landings` gives where items moved before it in the same drop
-    /// went, and records where it went.
+    /// through its progress. Either way the note `closed` for it to leave opens again. `landings` gives where items moved
+    /// before it in the same drop went, and records where it went.
     func transferred(
         _ request: AssetAwareMover.Request,
         reopening closed: String?,
@@ -258,7 +257,6 @@ extension WorkspaceWindowModel {
     func putBack(_ undo: AssetAwareMover.Undo) async throws -> [URL] {
         let (files, rewrites, forGood) = (services.files, services.sessions.rewrites, Self.deletesForGood)
         let links = undo.mode == .move ? services.iCloud.sync?.linksLeaving(undo.destination) : nil
-        // Putting a moved note's wiki links back reads the workspace (`FileWork.onQueue`).
         let unrestored = try await FileWork.onQueue { try files.undo(undo, rewrites: rewrites, forGood: forGood) }
         if undo.mode == .move {
             services.sketchDrafts.itemMoved(from: undo.destination, to: undo.item)

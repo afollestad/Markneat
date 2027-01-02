@@ -74,7 +74,7 @@ extension WorkspaceWindowModelTests {
         defer { app.cleanUp() }
         let notes = try Self.notes(in: app, files: ["Secret.md": "1\n"])
         let key = try await NoteKey.derive(from: "password", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(notes.appendingPathComponent("Secret.md"), with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(notes.appendingPathComponent("Secret.md"), with: key) }
         let window = await app.window(.internal(.notes))
 
         let trashing = Task { await window.moveToTrash("Secret.md") }

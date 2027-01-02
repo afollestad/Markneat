@@ -56,7 +56,7 @@ package final class RecentlyDeletedModel {
         let restored: RestoredItem
         let reserved = services.iCloud.sync?.linkedNames(restoringTo: item.original)
         do {
-            restored = try await FileWork.offMain { [trash, keys = services.noteKeys] in
+            restored = try await FileWork.onQueue { [trash, keys = services.noteKeys] in
                 try trash.restore(item, reserved: reserved, keys: keys)
             }
         } catch FileUndoError.gone(let folder) {

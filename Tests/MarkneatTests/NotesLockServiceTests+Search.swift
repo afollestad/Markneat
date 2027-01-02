@@ -36,7 +36,7 @@ extension NotesLockServiceTests {
             try await waitUntil { window.openFile == "Renamed.md" }
             url = new
         }
-        try await FileWork.offMain { [url] in try MarkdownFileStore.lock(url, with: key) }
+        try await FileWork.onQueue { [url] in try MarkdownFileStore.lock(url, with: key) }
         await session.checkDisk()
         try await waitUntil { window.searchResults.map(\.path) == ["Other.md"] }
         await window.deactivate()
@@ -111,7 +111,7 @@ extension NotesLockServiceTests {
         app.clock.advance(by: WorkspaceWindowModel.searchDelay)
         try await waitUntil { window.searchResults.count == 2 && !window.isSearching }
 
-        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(url, with: key) }
         let real = FileTreeLister.realPath(of: folder.url)
         window.filesChanged(["/Secret.md", "/Other.md"].map { WorkspaceFileEvent(path: real + $0, flags: .modified) })
         try await waitUntil { window.searchResults.map(\.path) == ["Other.md"] }

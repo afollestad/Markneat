@@ -50,7 +50,7 @@ extension WorkspaceWindowModelTests {
         let (window, session) = try await openKyoto(app, sourceMode: false)
         let url = session.url
         let key = try await NoteKey.derive(from: "password", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(url, with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(url, with: key) }
         await session.checkDisk()
         #expect(session.phase == .locked)
         try await waitUntil { window.title == "Kyoto.md" }

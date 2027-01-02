@@ -107,7 +107,7 @@ extension WorkspaceBrowserTests {
         try await waitUntil { browser.searchResults.map(\.path) == ["Kyoto.md"] && !browser.isSearching }
 
         let root = try #require(browser.root)
-        try await FileWork.offMain { try MarkdownFileStore.lock(root.appendingPathComponent("Kyoto.md"), with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(root.appendingPathComponent("Kyoto.md"), with: key) }
         browser.filesChanged([WorkspaceFileEvent(path: FileTreeLister.realPath(of: root) + "/Kyoto.md", flags: .modified)])
         try await waitUntil { browser.searchResults.isEmpty }
         await browser.deactivate()

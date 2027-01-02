@@ -154,7 +154,6 @@ extension WorkspaceWindowModel {
         var trashed: TrashedItem?
         var images: [String] = []
         do {
-            // Finding a note's own images reads the workspace's notes (`FileWork.onQueue`).
             if forGood {
                 images = try await FileWork.onQueue { try files.deleteForGood(url, root: root, unsaved: unsaved) }
             } else {
@@ -206,7 +205,7 @@ extension WorkspaceWindowModel {
     private func putBack(_ trashed: TrashedItem, at path: String, marks: ItemMarks, answer: StopSharingAnswer?) async throws -> FileUndoStep {
         let url = try place(of: path)
         let (files, reserved) = (services.files, services.iCloud.sync?.linkedNames(around: url, besides: url))
-        let restored = try await FileWork.offMain { try files.putBack(trashed, to: url, reserved: reserved) }
+        let restored = try await FileWork.onQueue { try files.putBack(trashed, to: url, reserved: reserved) }
         if !restored.isRewritten {
             report(.imagesRenamed(in: url))
         }

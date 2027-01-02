@@ -46,7 +46,7 @@ extension WorkspaceWindowModelTests {
         let (_, root) = try await placeSharedNote(in: app)
         let note = root.appendingPathComponent("Trips/Plan.md")
         let theirs = try await NoteKey.derive(from: "theirs", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(note, with: theirs) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(note, with: theirs) }
         let window = await app.window(.folder(at: folder.url))
         let dropping = Task { await window.drop([.outside(note)], into: "", copying: false) }
         guard case .unlockNotes = try await answerSheet(window, {}) else {
@@ -68,7 +68,7 @@ extension WorkspaceWindowModelTests {
         try setSharedNoteReadOnly(false, in: sync)
         let note = root.appendingPathComponent("Trips/Plan.md")
         let theirs = try await NoteKey.derive(from: "theirs", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(note, with: theirs) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(note, with: theirs) }
         let window = await app.window(.internal(.notes))
         await window.open("Trips/Plan.md")
         try await waitUntil { window.document?.session?.phase == .locked }
@@ -87,7 +87,7 @@ extension WorkspaceWindowModelTests {
         let (_, root) = try await placeSharedNote(in: app)
         let note = root.appendingPathComponent("Trips/Plan.md")
         let theirs = try await NoteKey.derive(from: "theirs", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(note, with: theirs) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(note, with: theirs) }
         let window = await app.window(.internal(.notes))
         let moving = Task { await window.transfer("Trips/Plan.md", into: "Archive", copying: false) }
         try await waitUntil { window.sheet != nil || window.expandedFolders.contains("Archive") }
@@ -107,7 +107,7 @@ extension WorkspaceWindowModelTests {
         let (sync, root) = try await placeSharedNote(in: app)
         let note = root.appendingPathComponent("Trips/Plan.md")
         let theirs = try await NoteKey.derive(from: "theirs", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(note, with: theirs) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(note, with: theirs) }
         (sync.transport as? StubSyncTransport)?.account = nil
         await sync.connect()
         sync.receivedNotes = [:]

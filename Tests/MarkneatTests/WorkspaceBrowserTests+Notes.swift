@@ -16,7 +16,7 @@ extension WorkspaceBrowserTests {
         try await waitUntil { note.reading != nil }
 
         let key = try await NoteKey.derive(from: "password", parameters: .random())
-        try await FileWork.offMain { try MarkdownFileStore.lock(root.appendingPathComponent("Lisbon.md"), with: key) }
+        try await FileWork.onQueue { try MarkdownFileStore.lock(root.appendingPathComponent("Lisbon.md"), with: key) }
         await note.session.checkDisk()
         try await waitUntil { note.isLocked && note.reading == nil }
         #expect(note.headings.isEmpty)
@@ -466,7 +466,7 @@ extension WorkspaceBrowserTests {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let trash = try folder.folder(".Trash").appendingPathComponent("Trips")
-        try await Task.detached { try CoordinatedFiles.move(old.appendingPathComponent("Trips"), to: trash) }.value
+        try await FileWork.onQueue { try CoordinatedFiles.move(old.appendingPathComponent("Trips"), to: trash) }
         try await waitUntil { note.session.isDeleted }
 
         try app.services.workspaces.rename(.notes, to: "Renamed")

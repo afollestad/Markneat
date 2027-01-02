@@ -33,7 +33,7 @@ extension WorkspaceWindowModelTests {
 
         let going = rootWent ? root : root.appendingPathComponent("Trips")
         let trash = try folder.folder(".Trash").appendingPathComponent(going.lastPathComponent)
-        try await Task.detached { try CoordinatedFiles.move(going, to: trash) }.value
+        try await FileWork.onQueue { try CoordinatedFiles.move(going, to: trash) }
         await document.session?.checkDisk()
         try await waitUntil { document.session?.isDeleted == true }
         await window.load("")
@@ -86,7 +86,7 @@ extension WorkspaceWindowModelTests {
         let folder = try TemporaryFolder()
         defer { folder.cleanUp() }
         let trash = try folder.folder(".Trash").appendingPathComponent("Trips")
-        try await Task.detached { try CoordinatedFiles.move(trips, to: trash) }.value
+        try await FileWork.onQueue { try CoordinatedFiles.move(trips, to: trash) }
         try await waitUntil { document.session?.isDeleted == true }
 
         #expect(app.services.renameICloudWorkspace(work.id, to: "Job") == nil)
