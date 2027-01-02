@@ -4,12 +4,16 @@ Markneat ships as a GitHub Release with a `Markneat.app.zip` asset containing an
 
 ## Versioning
 
-The version lives in `Resources/Info.plist`:
+The version lives in `Resources/Info.plist`, and the iOS and watch apps' plists are generated with the same numbers:
 
 - `CFBundleShortVersionString`: the `X.Y.Z` release version.
-- `CFBundleVersion`: an integer build number that must increase with every release.
+- `CFBundleVersion`: an integer build number that must increase with every release, and with every upload to App Store Connect.
 
-To release, bump both, commit as `Release Markneat vX.Y.Z`, and push to `main`. CI creates the tag; never push release tags yourself.
+To release, run `./scripts/bump-version.sh X.Y.Z`, which raises both, commit as `Release Markneat vX.Y.Z`, and push to `main`. CI creates the tag; never push release tags yourself.
+
+For another upload of the same version, `./scripts/bump-version.sh --build` raises the build number alone.
+
+Before archiving the iOS app, run that script, or `./scripts/ios/build.sh` when the numbers are already right: Xcode copies none itself.
 
 ## Release builds
 

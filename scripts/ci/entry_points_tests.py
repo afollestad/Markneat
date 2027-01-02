@@ -12,7 +12,8 @@ SCRIPTS_DIRECTORY = CI_DIRECTORY.parent
 def entry_points() -> list[Path]:
     """The scripts the workflows and `RELEASING.md` run directly, by path."""
     scripts = [path for path in CI_DIRECTORY.iterdir() if path.suffix in (".sh", ".py") and not path.name.endswith("_tests.py")]
-    return sorted(scripts) + [SCRIPTS_DIRECTORY / name for name in ("set-certificate-secrets.sh", "set-provisioning-profile-secret.sh")]
+    beside_ci = ("bump-version.sh", "set-certificate-secrets.sh", "set-provisioning-profile-secret.sh")
+    return sorted(scripts) + [SCRIPTS_DIRECTORY / name for name in beside_ci]
 
 
 class EntryPointsTests(unittest.TestCase):

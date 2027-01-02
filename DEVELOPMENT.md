@@ -14,6 +14,7 @@ The Mac app is a pure Swift package: `Package.swift` is the whole project, with 
 |---|---|
 | `./scripts/setup.sh` | Installs tools, resolves packages, generates the iOS app's Xcode project, and installs the pre-commit lint hook |
 | `./scripts/lint.sh [--fix]` | Runs SwiftLint; every violation is an error |
+| `./scripts/bump-version.sh <X.Y.Z \| --build>` | Raises the version and build number, or the build number alone, in all three apps ([RELEASING.md](RELEASING.md#versioning)) |
 | `./scripts/accent-from-icon.sh` | Re-derives the accent color from the app icon |
 | `./scripts/set-certificate-secrets.sh [--dry-run] [identities.p12]`, `./scripts/set-provisioning-profile-secret.sh [--dry-run] <profile>` | Checks the release's signing certificate and provisioning profile, then stores them as the repository secrets the release workflow signs with ([RELEASING.md](RELEASING.md#secrets)) |
 
