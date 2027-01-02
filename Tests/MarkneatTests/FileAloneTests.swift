@@ -251,9 +251,12 @@ struct FileAloneTests {
         let session = try #require(window.document?.session)
         try await waitUntil { session.phase == .ready }
 
-        let place = try isDeleted ? app.profile.trashDirectory : alone.folder.folder(".stversions")
-        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
-        try FileManager.default.moveItem(at: file, to: place.appendingPathComponent("Lone~20260101-120000.md"))
+        if isDeleted {
+            _ = try app.profile.trash.trash(file)
+        } else {
+            let versions = try alone.folder.folder(".stversions")
+            try FileManager.default.moveItem(at: file, to: versions.appendingPathComponent("Lone~20260101-120000.md"))
+        }
         await app.services.lifecycle.enterBackground()
         app.services.lifecycle.enterForeground()
         try await waitUntil { session.isDeleted }
