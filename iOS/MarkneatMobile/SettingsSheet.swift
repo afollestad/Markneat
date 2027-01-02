@@ -29,6 +29,11 @@ struct SettingsSheet: View {
                 }
                 Section {
                     PrivacyPolicyLink()
+                    NavigationLink {
+                        LicensesScreen()
+                    } label: {
+                        Label("Licenses", systemImage: "doc.text")
+                    }
                 }
             }
             .navigationTitle("Settings")

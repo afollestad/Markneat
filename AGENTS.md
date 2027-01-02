@@ -25,6 +25,7 @@ Read the nearest `AGENTS.md` before editing; `find . -name AGENTS.md -not -path 
 - `MarkneatEditorCore`, `MarkneatEditor`, `MarkneatAppCore`, `MarkneatUI`, and `Markneat` default to main-actor isolation, and a `nonisolated` async function runs on its caller's actor: mark off-main work `@concurrent`, and anything AppKit calls off the main thread `nonisolated`.
 - **Keep `Int` math in code the watch runs within 32 bits, or use a sized type:** older watches run `arm64_32`, where reaching 2³¹ traps and a wrapping hash differs from other devices', and every test runs on 64 bits.
 - Pin dependencies exactly and commit `Package.resolved`; never edit dependency sources under `.build/`.
+- **Add the license of any dependency an app links to `SoftwareLicense.all` (`Sources/MarkneatAppCore/SoftwareLicense.swift`),** which each app shows.
 - **Derive every path Markneat writes for itself from `AppStorageProfile`** (`Sources/MarkneatKit/Storage/`), so the dev build never touches release data.
 - **Never write a locked note's or image's contents, or text taken from them, to disk unsealed**, caches and logs included; only removing the lock and an export the person asks for may.
 - **Turn Writing Tools off in every text view or field that shows a locked note's text** (`BlockListEngine.allowsWritingTools`), one being edited as the note locks included: they can send it to Apple's servers.

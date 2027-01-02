@@ -2,7 +2,7 @@ import MarkneatAppCore
 import MarkneatKit
 import SwiftUI
 
-/// iCloud sync, where it stands and the choices only the person can make, the notes password, and the version.
+/// iCloud sync, where it stands and the choices only the person can make, the notes password, the version, and the licenses.
 struct SettingsScreen: View {
     let iCloud: ICloudSyncModel
 
@@ -66,6 +66,7 @@ struct SettingsScreen: View {
             }
             Section {
                 LabeledContent("Version", value: Self.version)
+                NavigationLink("Licenses", value: BrowserPlace.licenses)
             }
         }
         .navigationTitle("Settings")
