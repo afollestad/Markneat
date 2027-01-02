@@ -32,6 +32,24 @@ public enum WorkspacePaths {
         return nil
     }
 
+    /// `url`, where macOS says a file that was at `home` went, by way of the symbolic link `home` went through, if that leads
+    /// there: it tells of another app's move by the real path.
+    static func place(_ url: URL, reachedFrom home: URL) -> URL {
+        let folder = url.deletingLastPathComponent()
+        guard !folder.isThroughLink else {
+            // As when the link itself moved.
+            return url
+        }
+        var above = home.deletingLastPathComponent()
+        while above.pathComponents.count > 1 {
+            if (try? FileManager.default.destinationOfSymbolicLink(atPath: above.path)) != nil, let below = relativePath(of: folder, in: above) {
+                return Self.url(of: below, in: above).appendingPathComponent(url.lastPathComponent)
+            }
+            above.deleteLastPathComponent()
+        }
+        return url
+    }
+
     /// The URL of `relativePath` inside `root`.
     public static func url(of relativePath: String, in root: URL) -> URL {
         relativePath.isEmpty ? root : root.appendingPathComponent(relativePath)

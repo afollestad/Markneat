@@ -7,7 +7,7 @@ import MarkneatTestSupport
 /// Orderings between another app's write, the session hearing of it, and saves, driven step by step over in-memory
 /// files that no presenter hears about.
 extension DocumentSessionTests {
-    private nonisolated static let url = URL(fileURLWithPath: "/virtual/Note.md")
+    nonisolated static let url = URL(fileURLWithPath: "/virtual/Note.md")
 
     /// A save queued after the agent found a change, but before the session applied it, doesn't write over it.
     @Test
@@ -423,31 +423,6 @@ extension DocumentSessionTests {
         await session.close(discardingChanges: true)
     }
 
-    /// Opened through a link to a folder under a hidden one, as `~/.claude/plans`.
-    @Test(arguments: [
-        (".hidden/Plans/Old/Note.md", ".hidden/Plans/Old/Renamed.md", ".hidden/Plans/Old/Renamed.md"),
-        (".hidden/Plans/Old", ".hidden/Plans/New", ".hidden/Plans/New/Note.md"),
-        ("Linked", "Renamed", "Renamed/Old/Note.md")
-    ])
-    func moveNoticeUnderALinkedHiddenFolderIsFollowed(_ item: String, renamed: String, note: String) async throws {
-        let folder = try TemporaryFolder()
-        defer { folder.cleanUp() }
-        _ = try folder.write(Self.original, to: ".hidden/Plans/Old/Note.md")
-        let link = folder.url.appendingPathComponent("Linked")
-        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder.url.appendingPathComponent(".hidden/Plans"))
-        let session = DocumentSession(url: link.appendingPathComponent("Old/Note.md"), clock: ManualClock())
-        await session.open()
-        try #require(session.phase == .ready)
-
-        try FileManager.default.moveItem(at: folder.url.appendingPathComponent(item), to: folder.url.appendingPathComponent(renamed))
-        let new = folder.url.appendingPathComponent(note)
-        session.presenter.presentedItemDidMove(to: new)
-        try await waitUntil { session.url.canonicalFilePath == new.canonicalFilePath }
-        await session.checkDisk()
-        #expect(!session.isDeleted)
-        await session.close()
-    }
-
     /// Use Theirs takes whether the file can be written from the disk as it is then, not as it was when the conflict was
     /// found: a file made read-only meanwhile stays so. In memory: the system tells a presenter of a real file's
     /// permissions changing, which would do the check this waits for.
@@ -469,9 +444,9 @@ extension DocumentSessionTests {
         await session.close()
     }
 
-    private func openInMemory(_ storage: InMemoryStorage) async throws -> DocumentSession {
+    func openInMemory(_ storage: InMemoryStorage, clock: ManualClock = ManualClock()) async throws -> DocumentSession {
         storage.put(Self.original, at: Self.url)
-        let session = DocumentSession(url: Self.url, storage: storage, clock: ManualClock())
+        let session = DocumentSession(url: Self.url, storage: storage, clock: clock)
         await session.open()
         try #require(session.phase == .ready)
         return session

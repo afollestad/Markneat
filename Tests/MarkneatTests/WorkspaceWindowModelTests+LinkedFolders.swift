@@ -1,5 +1,5 @@
 import Foundation
-import MarkneatKit
+@testable import MarkneatKit
 import MarkneatTestSupport
 @testable import MarkneatUI
 import Testing
@@ -50,6 +50,48 @@ extension WorkspaceWindowModelTests {
 
         try await expectOpen(window, at: new, in: notes)
         #expect(window.document === document)
+        await window.deactivate()
+    }
+
+    /// By the real path, which the link leads to.
+    @Test(arguments: [("A.md", "New.md", "Linked/New.md"), ("Sub", "New", "Linked/New/B.md")])
+    func aNoteInALinkedFolderStaysOpenAsAnotherAppRenamesIt(_ item: String, _ name: String, _ after: String) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let notes = try Self.linking(outside, in: app)
+        let window = await app.window(.internal(.notes))
+        let old = after.replacingOccurrences(of: name, with: item)
+        window.select(old)
+        await window.open(old)
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+
+        try CoordinatedFiles.move(outside.url.appendingPathComponent(item), to: outside.url.appendingPathComponent(name))
+        try await expectOpen(window, at: after, in: notes)
+        #expect(window.document === document)
+        try await waitUntil { window.children(of: "Linked").map(\.name).contains(name) }
+        #expect(!window.children(of: "Linked").map(\.name).contains(item))
+        await window.deactivate()
+    }
+
+    @Test(arguments: [("A.md", "A.md"), ("Sub", "Sub/B.md")])
+    func aNoteAnotherAppMovesOutOfALinkedFolderLeavesItsListing(_ item: String, _ note: String) async throws {
+        let app = TestApp()
+        defer { app.cleanUp() }
+        let outside = try TemporaryFolder()
+        defer { outside.cleanUp() }
+        let notes = try Self.linking(outside, in: app)
+        let window = await app.window(.internal(.notes))
+        await window.reveal("Linked/" + note).value
+        #expect(window.children(of: "Linked").map(\.name).contains(item))
+        let document = try #require(window.document)
+        try await waitUntil { document.isTextLoaded }
+
+        try CoordinatedFiles.move(outside.url.appendingPathComponent(item), to: notes.appendingPathComponent(item))
+        try await expectOpen(window, at: note, in: notes)
+        try await waitUntil { !window.children(of: "Linked").map(\.name).contains(item) }
         await window.deactivate()
     }
 

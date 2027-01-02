@@ -135,8 +135,9 @@ extension DocumentSession {
                 return
             }
             url = new
-            if isDeleted {
-                // An earlier look at the old path found nothing; this looks at where the file went.
+            // An earlier look at the old path found nothing, or nothing was heard for a moment; this looks at where the file
+            // went.
+            if presentAgainIfNeeded() || isDeleted {
                 requestDiskCheck()
             }
         case .changed:
@@ -157,7 +158,7 @@ extension DocumentSession {
             case .saved(let outcome):
                 await apply(outcome)
             }
-            presentAgainIfReplaced()
+            presentAgainIfNeeded()
             lockIfSaved()
             finishedApplying(finding.sequence)
         }
@@ -183,18 +184,19 @@ extension DocumentSession {
         return check
     }
 
-    /// Registers the presenter again for a file that replaced the one it was registered for
-    /// (`SessionState.Values.presentsReplacedFile`), so renames and deletions of this one reach it.
-    private func presentAgainIfReplaced() {
-        let replaced = state.update { values in
-            defer { values.presentsReplacedFile = false }
-            return values.presentsReplacedFile
+    /// Registers the presenter again when it would miss renames and deletions of the file (`SessionState.Values.mustPresentAgain`).
+    @discardableResult
+    private func presentAgainIfNeeded() -> Bool {
+        let isNeeded = state.update { values in
+            defer { values.mustPresentAgain = false }
+            return values.mustPresentAgain
         }
-        guard replaced, phase == .ready || phase == .locked, !isPresentingSuspended else {
-            return
+        guard isNeeded, phase == .ready || phase == .locked, !isPresentingSuspended else {
+            return false
         }
         NSFileCoordinator.removeFilePresenter(presenter)
         NSFileCoordinator.addFilePresenter(presenter)
+        return true
     }
 
     private func apply(_ outcome: SaveOutcome) async {
@@ -226,6 +228,9 @@ extension DocumentSession {
         case .missing(let checked):
             if checked != state.snapshot.url {
                 requestDiskCheck()
+                if duringSave {
+                    scheduleAutosave()
+                }
             } else if !isDeleted {
                 markDeleted()
             }

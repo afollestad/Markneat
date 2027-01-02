@@ -433,7 +433,7 @@ extension WorkspaceWindowModel {
         guard !isFileAlone || followedFileAlone(to: url) else {
             return
         }
-        guard let path = itemPath(of: url), !path.isEmpty else {
+        guard let root, let path = itemPath(of: url), !path.isEmpty else {
             if openFileURL.map({ FileManager.default.fileExists(atPath: $0.path) }) == true {
                 // Another note took its name while the app was in the background, and any pin there is that one's.
                 services.workspaceState.forgetMarks(of: [old], in: workspace)
@@ -456,8 +456,13 @@ extension WorkspaceWindowModel {
         let oldRealPath = openFileRealPath
         openFileRealPath = FileTreeLister.realPath(of: url)
         services.workspaceState.itemMoved(from: old, to: path, in: workspace)
-        if services.workspaceState.isPinned(path, in: workspace) {
-            // The monitor's listing may have landed before the pin moved, leaving the copy on the old path.
+        // By real paths, as a link isn't followed to a folder that's gone.
+        let isLinkedIn = [oldRealPath, openFileRealPath].compactMap(\.self).contains {
+            WorkspacePaths.relativePath(of: URL(fileURLWithPath: $0), in: root) == nil
+        }
+        if isLinkedIn || services.workspaceState.isPinned(path, in: workspace) {
+            // The monitor hears nothing of a folder linked in from outside, and its listing may have landed before the pin
+            // moved, leaving the copy on the old path.
             Task { await loadMovedOpenFile(from: old, to: path) }
         }
         services.iCloud.itemMoved(from: old, to: path, in: workspace, made: false)

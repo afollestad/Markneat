@@ -173,7 +173,7 @@ actor DocumentFileAgent {
             } catch MarkdownFileError.changedOnDisk {
                 let check = inspect(presenter: presenter)
                 switch check {
-                case .missing(let checked) where checked != state.snapshot.url:
+                case .missing(let checked) where hasMoved(from: checked):
                     // Renamed under the write; the next attempt writes at the new URL.
                     continue
                 case .changed, .missing:
@@ -191,13 +191,21 @@ actor DocumentFileAgent {
                 return .failed(error.localizedDescription, generation: snapshot.generation)
             }
             knownDigest = Self.digest(serialized.bytes)
+            let isUnfollowed = mode == .recreating || current.url.isThroughLink
             state.update { values in
                 values.savedGeneration = max(values.savedGeneration, snapshot.generation)
-                values.presentsReplacedFile = values.presentsReplacedFile || mode == .recreating
+                values.mustPresentAgain = values.mustPresentAgain || isUnfollowed
             }
             return .saved(serialized, generation: snapshot.generation, mode: mode, key: current.key)
         }
         return .failed("The file keeps changing on disk.", generation: snapshot.generation)
+    }
+
+    /// Whether the presenter followed the file from `url`. Never by waiting for its queue, which holds another app's request
+    /// to save (`savePresentedItemChanges`) until the save here is done.
+    private func hasMoved(from url: URL) -> Bool {
+        state.following.withLock { _ in }
+        return state.snapshot.url != url
     }
 
     /// Reads the file and compares it with what Markneat last read or wrote.
@@ -247,7 +255,7 @@ actor DocumentFileAgent {
     /// came back, or another writer's replacement.
     private func noticeReplacement(_ stamp: FileStamp?) {
         if let number = stamp?.fileNumber, let known = knownStamp?.fileNumber, number != known {
-            state.update { $0.presentsReplacedFile = true }
+            state.update { $0.mustPresentAgain = true }
         }
     }
 

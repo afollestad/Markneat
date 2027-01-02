@@ -27,11 +27,11 @@ final class SessionState: Sendable {
         var hasConflict = false
         /// The digest of a change on disk the agent found that the session hasn't reloaded or held as a conflict yet.
         var unreviewedDigest: Data?
-        /// The file at the URL isn't the one the presenter was registered for: written back after a deletion, or
-        /// another writer's replacement, which the system doesn't follow when it skipped coordination. The system follows
-        /// a presented file by its identity, so until the session registers the presenter again, a rename of this one
-        /// reads as a deletion.
-        var presentsReplacedFile = false
+        /// The system would miss a rename until the session registers the presenter again. It follows a presented file by
+        /// its identity, and the one at the URL is another: written back after a deletion, or another writer's replacement
+        /// that skipped coordination. By way of a link it also loses track for a second once a save replaces the file, and
+        /// after it tells of a move by the real path, never tells of the link's own.
+        var mustPresentAgain = false
         var isClosed = false
 
         /// Neither closed nor locked; one locked over unsaved edits counts until they save.
@@ -54,6 +54,8 @@ final class SessionState: Sendable {
     }
 
     private let values: Mutex<Values>
+    /// Held while the presenter works out where a move led, which reads the disk; a save that found no file waits for it.
+    let following = Mutex(())
 
     init(url: URL) {
         values = Mutex(Values(url: url))
@@ -111,18 +113,25 @@ final class DocumentFilePresenter: NSObject, NSFilePresenter, Sendable {
     /// version, or one after a deletion notice (a deleter moving the file aside): those stop saving at once and keep the
     /// URL where the file was, which is where `recreate()` writes it back.
     func presentedItemDidMove(to newURL: URL) {
-        // Read before the lock, as it looks at the disk.
-        let isPutBy = newURL.isInTrash || newURL.isEarlierVersion(of: state.snapshot.url)
+        state.following.withLock { _ in follow(to: newURL) }
+    }
+
+    private func follow(to newURL: URL) {
+        // Read before the values' lock, as these look at the disk.
+        let home = state.snapshot.url
+        let place = WorkspacePaths.place(newURL, reachedFrom: home)
+        let isPutBy = place.isInTrash || place.isEarlierVersion(of: home)
         let followed = state.update { values in
             if isPutBy || values.deletionAnnounced {
                 values.isDeleted = true
                 values.deletionAnnounced = true
                 return false
             }
-            values.url = newURL
+            values.url = place
+            values.mustPresentAgain = values.mustPresentAgain || place.path != newURL.path
             return true
         }
-        events.yield(followed ? .moved(newURL) : .deleted)
+        events.yield(followed ? .moved(place) : .deleted)
     }
 
     func presentedItemDidChange() {

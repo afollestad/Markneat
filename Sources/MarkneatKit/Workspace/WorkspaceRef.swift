@@ -140,8 +140,8 @@ extension URL {
     /// the note even with none in its place. A folder moved into a hidden one is still that folder, but a note in it can't
     /// be told from one put by.
     ///
-    /// Hidden by both its paths, as written and real: for a note opened through a link into a hidden folder, macOS tells of a
-    /// move by the real path, and of the link's own by the link's.
+    /// Hidden by both its paths, as written and real: a note opened through a link into a hidden folder may move elsewhere in
+    /// that folder, or the link may.
     func isEarlierVersion(of home: URL) -> Bool {
         Self.hiddenFolders(above: path) > Self.hiddenFolders(above: home.path)
             && Self.hiddenFolders(above: canonicalPathIfGone) > Self.hiddenFolders(above: home.canonicalPathIfGone)
@@ -164,6 +164,11 @@ extension URL {
             return String(path.dropFirst("/private".count))
         }
         return path
+    }
+
+    /// Whether a symbolic link is on the way to it, or is it.
+    var isThroughLink: Bool {
+        canonicalFilePath != standardizedFileURL.path
     }
 
     /// `canonicalFilePath` of an item that may be gone with folders it was in, through the nearest one still there. A link
