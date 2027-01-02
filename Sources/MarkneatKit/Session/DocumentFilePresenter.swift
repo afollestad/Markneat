@@ -107,12 +107,14 @@ final class DocumentFilePresenter: NSObject, NSFilePresenter, Sendable {
         state.snapshot.url
     }
 
-    /// Follows a rename or move, except one into the Trash (how Finder deletes) or one after a deletion notice (a
-    /// deleter moving the file aside): those stop saving at once and keep the URL where the file was, which is where
-    /// `recreate()` writes it back.
+    /// Follows a rename or move, except one into the Trash (how Finder deletes), one that puts the file by as an earlier
+    /// version, or one after a deletion notice (a deleter moving the file aside): those stop saving at once and keep the
+    /// URL where the file was, which is where `recreate()` writes it back.
     func presentedItemDidMove(to newURL: URL) {
+        // Read before the lock, as it looks at the disk.
+        let isPutBy = newURL.isInTrash || newURL.isEarlierVersion(of: state.snapshot.url)
         let followed = state.update { values in
-            if Self.isInTrash(newURL) || values.deletionAnnounced {
+            if isPutBy || values.deletionAnnounced {
                 values.isDeleted = true
                 values.deletionAnnounced = true
                 return false
@@ -156,10 +158,5 @@ final class DocumentFilePresenter: NSObject, NSFilePresenter, Sendable {
                 completionHandler(nil)
             }
         }
-    }
-
-    /// Whether `url` is inside a Trash folder: the user's, iCloud Drive's, or a volume's.
-    static func isInTrash(_ url: URL) -> Bool {
-        url.pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
     }
 }

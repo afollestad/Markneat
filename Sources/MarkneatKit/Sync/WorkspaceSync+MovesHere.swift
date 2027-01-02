@@ -99,7 +99,7 @@ extension WorkspaceSync {
 
     /// The workspace `url` is in, and its path there.
     func workspaceItem(at url: URL) -> (WorkspaceID, String)? {
-        let path = Self.canonicalPath(of: url)
+        let path = url.canonicalPathIfGone
         let workspaces = registry.directory.canonicalFilePath + "/"
         guard path.hasPrefix(workspaces) else {
             return nil
@@ -110,18 +110,6 @@ extension WorkspaceSync {
             return nil
         }
         return (workspace.id, components[1])
-    }
-
-    /// `url`'s path with symbolic links such as `/var` resolved through the nearest folder above it that's still there,
-    /// since the item, and the folders it was in, may be gone.
-    private static func canonicalPath(of url: URL) -> String {
-        var folder = url.deletingLastPathComponent()
-        var rest = [url.lastPathComponent]
-        while !FileManager.default.fileExists(atPath: folder.path), folder.pathComponents.count > 1 {
-            rest.insert(folder.lastPathComponent, at: 0)
-            folder = folder.deletingLastPathComponent()
-        }
-        return ([folder.canonicalFilePath] + rest).joined(separator: "/")
     }
 }
 

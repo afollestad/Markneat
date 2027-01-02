@@ -213,6 +213,25 @@ extension DocumentSessionTests {
         await session.close()
     }
 
+    /// The stop is real, as only the disk tells a file from a folder.
+    @Test
+    func caseOnlyFolderRenameIsFollowedPastItsHiddenStop() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let storage = InMemoryStorage()
+        let session = try await openInMemory(storage)
+        let stop = try folder.write(Self.original, to: "\(CoordinatedFiles.temporaryPrefix)1234/Note.md")
+        let renamed = URL(fileURLWithPath: "/Virtual/Note.md")
+
+        storage.move(from: Self.url, to: renamed)
+        session.presenter.presentedItemDidMove(to: stop)
+        session.presenter.presentedItemDidMove(to: renamed)
+        try await waitUntil { session.url == renamed }
+        await session.checkDisk()
+        #expect(!session.isDeleted)
+        await session.close()
+    }
+
     /// A check of the old path, made before the presenter follows a rename, finds nothing; the session looks again at
     /// the new one rather than ending up deleted.
     @Test
@@ -375,6 +394,57 @@ extension DocumentSessionTests {
         await session.flush()
         #expect(storage.text(at: moved) == "# Title\n\nFollowed\n")
         #expect(storage.text(at: Self.url) == nil)
+        await session.close()
+    }
+
+    /// As Syncthing keeps an open note's earlier versions, as it's edited elsewhere or deleted. In memory, as the test above
+    /// is, but for the one put by.
+    @Test(arguments: [false, true])
+    func moveNoticeToAnEarlierVersionIsNotFollowed(isDeleted: Bool) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        let storage = InMemoryStorage()
+        let session = try await openInMemory(storage)
+        let putBy = try folder.write(Self.original, to: ".stversions/Note~20260101-120000.md")
+
+        storage.move(from: Self.url, to: putBy)
+        if !isDeleted {
+            storage.put("# Title\n\nTheirs\n", at: Self.url)
+        }
+        session.presenter.presentedItemDidMove(to: putBy)
+        await session.checkDisk()
+        #expect(session.url == Self.url)
+        #expect(session.isDeleted == isDeleted)
+        #expect(isDeleted || session.bodyText(at: 1) == "Theirs")
+        session.edit { $0.setBody("Mine") }
+        await session.flush()
+        #expect(storage.text(at: putBy) == Self.original)
+        #expect(storage.text(at: Self.url) == (isDeleted ? nil : "# Title\n\nMine\n"))
+        await session.close(discardingChanges: true)
+    }
+
+    /// Opened through a link to a folder under a hidden one, as `~/.claude/plans`.
+    @Test(arguments: [
+        (".hidden/Plans/Old/Note.md", ".hidden/Plans/Old/Renamed.md", ".hidden/Plans/Old/Renamed.md"),
+        (".hidden/Plans/Old", ".hidden/Plans/New", ".hidden/Plans/New/Note.md"),
+        ("Linked", "Renamed", "Renamed/Old/Note.md")
+    ])
+    func moveNoticeUnderALinkedHiddenFolderIsFollowed(_ item: String, renamed: String, note: String) async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.cleanUp() }
+        _ = try folder.write(Self.original, to: ".hidden/Plans/Old/Note.md")
+        let link = folder.url.appendingPathComponent("Linked")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder.url.appendingPathComponent(".hidden/Plans"))
+        let session = DocumentSession(url: link.appendingPathComponent("Old/Note.md"), clock: ManualClock())
+        await session.open()
+        try #require(session.phase == .ready)
+
+        try FileManager.default.moveItem(at: folder.url.appendingPathComponent(item), to: folder.url.appendingPathComponent(renamed))
+        let new = folder.url.appendingPathComponent(note)
+        session.presenter.presentedItemDidMove(to: new)
+        try await waitUntil { session.url.canonicalFilePath == new.canonicalFilePath }
+        await session.checkDisk()
+        #expect(!session.isDeleted)
         await session.close()
     }
 

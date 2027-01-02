@@ -130,19 +130,29 @@ public final class FolderAccess: Sendable {
 }
 
 extension URL {
-    /// In a Trash, where something is deleted, not moved: following it there would edit files in the Trash.
+    /// In a Trash (the user's, iCloud Drive's, or a volume's), where something is deleted, not moved: following it there
+    /// would edit files in the Trash.
     public var isInTrash: Bool {
         pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
     }
 
     /// Whether this is a file that was at `home`, put by as an earlier version, as a sync app may (`.stversions`): it's not
-    /// the note even with none in its place. A folder moved into a hidden one is still that folder.
+    /// the note even with none in its place. A folder moved into a hidden one is still that folder, but a note in it can't
+    /// be told from one put by.
+    ///
+    /// Hidden by both its paths, as written and real: for a note opened through a link into a hidden folder, macOS tells of a
+    /// move by the real path, and of the link's own by the link's.
     func isEarlierVersion(of home: URL) -> Bool {
-        hiddenFolders > home.hiddenFolders && (try? resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false
+        Self.hiddenFolders(above: path) > Self.hiddenFolders(above: home.path)
+            && Self.hiddenFolders(above: canonicalPathIfGone) > Self.hiddenFolders(above: home.canonicalPathIfGone)
+            && (try? resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false
     }
 
-    private var hiddenFolders: Int {
-        deletingLastPathComponent().pathComponents.count { $0.hasPrefix(".") }
+    /// Without the hidden name a folder's case-only rename passes through: a note in it goes on from there.
+    private static func hiddenFolders(above path: String) -> Int {
+        (path as NSString).deletingLastPathComponent.split(separator: "/").count {
+            $0.hasPrefix(".") && !$0.hasPrefix(CoordinatedFiles.temporaryPrefix)
+        }
     }
 
     /// The path with symlinks resolved and `.`/`..` removed: one string per file or folder however it was reached, for
@@ -154,5 +164,17 @@ extension URL {
             return String(path.dropFirst("/private".count))
         }
         return path
+    }
+
+    /// `canonicalFilePath` of an item that may be gone with folders it was in, through the nearest one still there. A link
+    /// it ends in stays as it is.
+    var canonicalPathIfGone: String {
+        var folder = deletingLastPathComponent()
+        var rest = [lastPathComponent]
+        while !FileManager.default.fileExists(atPath: folder.path), folder.pathComponents.count > 1 {
+            rest.insert(folder.lastPathComponent, at: 0)
+            folder = folder.deletingLastPathComponent()
+        }
+        return ([folder.canonicalFilePath] + rest).joined(separator: "/")
     }
 }
